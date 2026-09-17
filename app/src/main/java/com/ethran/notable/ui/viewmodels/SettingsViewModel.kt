@@ -46,6 +46,7 @@ import javax.inject.Inject
 data class GestureRowModel(
     val titleRes: Int,
     val currentValue: AppSettings.GestureAction,
+    val blockedByOnyxGestures: Boolean = false,
     val onUpdate: (AppSettings.GestureAction) -> Unit
 )
 
@@ -324,6 +325,11 @@ class SettingsViewModel @Inject constructor(
             settings.twoFingerTapAction,
         ) { a -> updateSettings { it.copy(twoFingerTapAction = a) } },
         GestureRowModel(
+            (R.string.gestures_three_finger_tap_action),
+            settings.threeFingerTapAction,
+            true,
+        ) { a -> updateSettings { it.copy(threeFingerTapAction = a) } },
+        GestureRowModel(
             (R.string.gestures_swipe_left_action),
             settings.swipeLeftAction,
         ) { a -> updateSettings { it.copy(swipeLeftAction = a) } },
@@ -333,12 +339,14 @@ class SettingsViewModel @Inject constructor(
         ) { a -> updateSettings { it.copy(swipeRightAction = a) } },
         GestureRowModel(
             (R.string.gestures_three_finger_swipe_left_action),
-            settings.twoFingerSwipeLeftAction,
-        ) { a -> updateSettings { it.copy(twoFingerSwipeLeftAction = a) } },
+            settings.threeFingerSwipeLeftAction,
+            true,
+        ) { a -> updateSettings { it.copy(threeFingerSwipeLeftAction = a) } },
         GestureRowModel(
             R.string.gestures_three_finger_swipe_right_action,
-            settings.twoFingerSwipeRightAction,
-        ) { a -> updateSettings { it.copy(twoFingerSwipeRightAction = a) } },
+            settings.threeFingerSwipeRightAction,
+            true,
+        ) { a -> updateSettings { it.copy(threeFingerSwipeRightAction = a) } },
     )
 
 
