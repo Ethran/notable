@@ -22,7 +22,8 @@ private const val RECOVERY_ATTEMPTS = 5
  * draws. Events only record what is wanted and call [applyState]. Apart from opening and closing
  * the session, only [applyState] writes the surface or switches the pen, so these rules hold
  * whatever the order of events:
- * - The pen is on or off as a whole (input and firmware render together) and no page write runs
+ * - The pen is on or off as a whole (input and firmware render together; only an overlay,
+ *   [beginOverlay], turns the render off alone for the rest of a gesture) and no page write runs
  *   under it. A write while the pen is on turns it off; it comes back [postSettleMillis] after
  *   the last post. With the pen already off (a popup closing), it comes back right after the post.
  * - While the page moves ([pageMoving], a scroll, pan or zoom) the pen is off. Once it settles,
@@ -61,6 +62,12 @@ class RawDrawingController<P : Any>(
     /** The pen draws: input and render on (what the SDK was last told). */
     var enabled = false
         private set
+
+    /** The firmware render was turned off for a gesture ([beginOverlay]); stale once the pen is off. */
+    private var renderFrozen = false
+
+    /** The app draws over the firmware layer: input is on, the firmware render off. */
+    val overlayActive get() = enabled && renderFrozen
 
     // --- What the surface should show, and what is still to write ---
 
@@ -223,6 +230,35 @@ class RawDrawingController<P : Any>(
         }
     }
 
+    /**
+     * The app draws over the firmware layer for the rest of the pen gesture under way: the firmware
+     * render goes off and input stays on ([exitRawDrawing] would drop the rest of the gesture).
+     * Returns false, doing nothing, if the pen is off. Anything that turns the pen off ends it.
+     */
+    fun beginOverlay(): Boolean {
+        checkThread()
+        if (!enabled) return false
+        if (!renderFrozen) {
+            pen.setRenderEnabled(false)
+            renderFrozen = true
+        }
+        return true
+    }
+
+    /** Runs [post], a forced push, if the app still draws over the firmware layer; else false. */
+    fun pushOverlay(post: () -> Boolean): Boolean {
+        checkThread()
+        return overlayActive && post()
+    }
+
+    /** The gesture ended: the firmware renders again, unless the pen went off meanwhile. */
+    fun endOverlay() {
+        checkThread()
+        if (!overlayActive) return
+        renderFrozen = false
+        pen.setRenderEnabled(true)
+    }
+
     // --- Every write and every pen switch ---
 
     /**
@@ -297,6 +333,7 @@ class RawDrawingController<P : Any>(
         configurePen()
         pen.setInputEnabled(true)
         pen.setRenderEnabled(true)
+        renderFrozen = false
         enabled = true
         steps += "pen on"
     }

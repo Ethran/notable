@@ -3,6 +3,7 @@ package com.ethran.notable.editor.canvas
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -108,6 +109,38 @@ class DrawCanvas(
     suspend fun refreshUiSuspend() {
         CanvasEventBus.waitForDrawing()
         refreshUi(null)
+    }
+
+    /** Last region [drawOverFirmware] pushed to the panel, in screen coordinates. */
+    private val pushedZone = Rect()
+
+    /**
+     * Draws [onCanvas] onto the surface during a pen gesture and returns the pushed area, inflated
+     * by [inset] so the caller can wipe it next time; null when nothing was pushed, which is always
+     * so outside [RawDrawingController.beginOverlay]. [dirty] is cleared by blitting the page bitmap
+     * into it first.
+     *
+     * Each call is one EPD transaction, so callers must throttle it: never per pen-move point.
+     */
+    fun drawOverFirmware(dirty: Rect, inset: Int = 24, onCanvas: (Canvas) -> Unit): Rect? {
+        if (dirty.isEmpty) return null
+        val zone = Rect(dirty).apply { inset(-inset, -inset) }
+        zone.sort()
+        if (!zone.intersect(0, 0, page.viewWidth, page.viewHeight) || zone.isEmpty) return null
+        val pushed = rawDrawing.pushOverlay {
+            surfaceWriter.write(zone, bitmap = null, force = true, overlay = onCanvas)
+        }
+        if (!pushed) return null
+        pushedZone.set(zone)
+        return zone
+    }
+
+    /** Wipes what [drawOverFirmware] left on the panel. Call before the overlay ends. */
+    fun clearOverFirmware() {
+        val zone = Rect(pushedZone)
+        pushedZone.setEmpty()
+        if (zone.isEmpty) return
+        drawOverFirmware(zone, inset = 0) { /* blit only */ }
     }
 
     /**

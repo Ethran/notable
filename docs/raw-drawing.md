@@ -37,6 +37,10 @@ also leave strokes without live ink.
   a post covering the erase and any firmware-only ink before clearing the
   firmware layer. The erase settle is 150 ms for a stroke erase and 500 ms for
   an area erase or scribble-to-erase.
+- **Rectify band.** While a pen gesture is rectified the app draws the band itself:
+  `beginOverlay()` turns firmware rendering off and leaves input on, the band is forced
+  through, and `endOverlay()` turns rendering back on at pen-up. Anything that turns
+  the pen off ends the overlay.
 - **QuickNav.** A preview owns the surface for its scrub. Page redraws wait and
   the pen stays off. Ending the owning scrub requests a full page redraw.
 - **Write failure.** The requested content stays pending. The idle canvas can
