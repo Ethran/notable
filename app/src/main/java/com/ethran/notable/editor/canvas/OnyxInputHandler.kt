@@ -87,6 +87,12 @@ class OnyxInputHandler(
         if (!rawDrawing.beginOverlay()) return
         rectifyMode = true
         lastBandB = b
+
+        drawCanvas.drawOverFirmware(
+            Rect(0, 0, page.viewWidth, page.viewHeight),
+            inset = 0,
+        ) { /* blit only */ }
+
         drawLiveBand(a, b)
         if (bandRect == null) abandonRectify()
     }
