@@ -17,6 +17,28 @@ import com.ethran.notable.editor.utils.onSurfaceChanged
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 
+/**
+ * The region [DrawCanvas.drawOverFirmware] pushes for [dirty]: inflated by [inset], ordered, and
+ * clipped to the [viewWidth] x [viewHeight] view. Null when nothing should be pushed, which covers
+ * an empty [dirty] and a region that misses the view entirely.
+ *
+ * Split out of that method because the rest of it needs a `SurfaceHolder` and the EPD, while this
+ * arithmetic is what decides whether a rectify band reaches the panel at all — a null here is what
+ * tells the engine not to rectify.
+ */
+internal fun pushZoneFor(
+    dirty: Rect,
+    inset: Int,
+    viewWidth: Int,
+    viewHeight: Int,
+): Rect? {
+    if (dirty.isEmpty) return null
+    val zone = Rect(dirty).apply { inset(-inset, -inset) }
+    zone.sort()
+    if (!zone.intersect(0, 0, viewWidth, viewHeight) || zone.isEmpty) return null
+    return zone
+}
+
 
 @SuppressLint("ViewConstructor") // we never execute constructor from XML
 class DrawCanvas(
@@ -123,10 +145,7 @@ class DrawCanvas(
      * Each call is one EPD transaction, so callers must throttle it: never per pen-move point.
      */
     fun drawOverFirmware(dirty: Rect, inset: Int = 24, onCanvas: (Canvas) -> Unit): Rect? {
-        if (dirty.isEmpty) return null
-        val zone = Rect(dirty).apply { inset(-inset, -inset) }
-        zone.sort()
-        if (!zone.intersect(0, 0, page.viewWidth, page.viewHeight) || zone.isEmpty) return null
+        val zone = pushZoneFor(dirty, inset, page.viewWidth, page.viewHeight) ?: return null
         val pushed = rawDrawing.pushOverlay {
             surfaceWriter.write(zone, bitmap = null, force = true, overlay = onCanvas)
         }
