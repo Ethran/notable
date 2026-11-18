@@ -127,9 +127,9 @@ data class ToolbarUiState(
     val activePenSetting: PenSetting
         get() = penSettings[penPresetId] ?: PenSetting(5f, android.graphics.Color.BLACK)
 
-    /** The pen of [presetId] is the one in use. It stays selected in Line mode, which draws with it. */
+    /** The pen of [presetId] is the one in use. */
     fun isPenSelected(presetId: String): Boolean =
-        (mode == Mode.Draw || mode == Mode.Line) && penPresetId == presetId
+        mode == Mode.Draw && penPresetId == presetId
 
     /**
      * Whether the UI wants the pen to draw. The canvas's RawDrawingController turns raw drawing on
