@@ -53,6 +53,9 @@ class CanvasObserverRegistry(
         // cancels the previous one, guaranteeing exactly one live observer set even if an old
         // DrawCanvas instance leaked.
         private var activeObserverJob: Job? = null
+
+        // How long the sheet's area on the screen stays put before the pen session follows.
+        private const val SHEET_AREA_SETTLE_MS = 150L
     }
 
     fun registerAll() {
@@ -163,12 +166,23 @@ class CanvasObserverRegistry(
         drawCanvas.refreshUi(null)
     }
 
+    @OptIn(FlowPreview::class)
     private fun observeZoom() {
         observerScope.launch {
             page.viewport.map { it.zoom }.distinctUntilChanged().drop(1).collect { zoom ->
                 log.v("zoom level change: $zoom")
                 inputHandler.updatePenAndStroke()
             }
+        }
+        // The pen works on the sheet only, and where that lies on the screen follows the viewport and
+        // the shown page's sheet, so the session is rebuilt over the new area when it changes. Once
+        // it has settled: a pan or pinch changes it at every step, and a rebuild takes tens of
+        // milliseconds.
+        observerScope.launch {
+            page.sheetAreas.drop(1).debounce(SHEET_AREA_SETTLE_MS).collect { area ->
+                    log.v("sheet now at $area on the screen")
+                    inputHandler.updateActiveSurface()
+                }
         }
     }
 

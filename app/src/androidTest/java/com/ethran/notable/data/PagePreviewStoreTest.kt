@@ -4,12 +4,15 @@ import android.app.Application
 import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.core.graphics.createBitmap
+import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.utils.deletePagePreviews
 import com.ethran.notable.editor.utils.getThumbnailFile
 import com.ethran.notable.editor.utils.loadHQPagePreview
+import com.ethran.notable.editor.utils.saveHQPagePreview
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.testStroke
@@ -26,6 +29,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -56,7 +60,7 @@ class PagePreviewStoreTest {
     // The preview of [pageId] at the top of the page, if it is on disk and not older than
     // [updatedAtMs].
     private fun preview(pageId: String, updatedAtMs: Long? = null) =
-        loadHQPagePreview(app, pageId, PageViewport(), pageUpdatedAtMs = updatedAtMs)
+        loadHQPagePreview(app, pageId, PageViewport(), sheet = null, viewWidth = 0, viewHeight = 0, pageUpdatedAtMs = updatedAtMs)
 
     // Opens an editor view on [pageId], waits until the page is loaded, lets [edit] change it, and
     // closes the view and its scope, as closing the editor does.
@@ -120,5 +124,21 @@ class PagePreviewStoreTest {
         assertFalse("thumbnail of deleted page", getThumbnailFile(app, edited).exists())
         assertEquals("preview of deleted page", null, preview(edited))
         assertNotNull("preview of the other page", preview(untouched))
+    }
+
+    /**
+     * A sheet wider than the view opens at whatever x it was left at, so a preview is shown only at
+     * the scroll it was captured at, on both axes: one from elsewhere would put the writing off.
+     */
+    @Test(timeout = 60000)
+    fun aPreview_isShownOnlyAtTheScrollItWasCapturedAt() {
+        val pageId = "preview-scroll-test"
+        pageIds += pageId
+        val wide = SheetSize(800, 1200)
+        val captured = PageViewport(Offset(300f, 0f))
+        saveHQPagePreview(app, createBitmap(400, 600), pageId, captured, System.currentTimeMillis())
+
+        assertNotNull(loadHQPagePreview(app, pageId, captured, wide, 400, 600, pageUpdatedAtMs = null))
+        assertNull(loadHQPagePreview(app, pageId, PageViewport(), wide, 400, 600, pageUpdatedAtMs = null))
     }
 }

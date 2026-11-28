@@ -260,5 +260,16 @@
     <string name="toolbar_element_home">Biblioteka</string>
     <string name="toolbar_element_menu">Menu</string>
     <string name="toolbar_element_divider">Separator</string>
+    <string name="details_notebook_page_format">Format strony</string>
+    <string name="details_notebook_sheet">Strona: %1$s (%2$d × %3$d px)</string>
+    <string name="page_format_infinite">Nieskończone płótno</string>
+    <string name="page_format_a4">A4</string>
+    <string name="page_format_letter">Letter</string>
+    <string name="page_format_legal">Legal</string>
+    <string name="default_page_format">Domyślny format strony</string>
+    <string name="page_format_tabloid">Tabloid</string>
+    <string name="page_orientation">Orientacja</string>
+    <string name="page_orientation_portrait">Pionowa</string>
+    <string name="page_orientation_landscape">Pozioma</string>
 
 </resources>

@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.os.Debug
 import android.os.SystemClock
+import androidx.compose.ui.unit.IntOffset
 import com.ethran.notable.BuildConfig
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
@@ -143,10 +144,10 @@ internal class PageChanges {
     val strokes = HashMap<String, Stroke?>()
     val images = HashMap<String, Image?>()
 
-    /** Scroll to persist, or null if unchanged. Not an edit: it doesn't advance edit timestamps. */
-    var scrollY: Int? = null
+    /** Position to persist, or null if unchanged. Not an edit: it doesn't advance edit timestamps. */
+    var position: IntOffset? = null
 
-    /** Whether strokes or images changed, not only the scroll. */
+    /** Whether strokes or images changed, not only the position. */
     val hasEdits: Boolean get() = strokes.isNotEmpty() || images.isNotEmpty()
 
     /** When strokes or images last changed, in epoch millis; 0 if they didn't. */
@@ -156,7 +157,7 @@ internal class PageChanges {
     fun putAll(newer: PageChanges) {
         strokes.putAll(newer.strokes)
         images.putAll(newer.images)
-        newer.scrollY?.let { scrollY = it }
+        newer.position?.let { position = it }
         editedAtMs = max(editedAtMs, newer.editedAtMs)
     }
 }
@@ -1007,10 +1008,10 @@ class PageDataManager @Inject constructor(
         entry.images = withRemoved(entry.images, imageIds, Image::id, changes.images)
     }
 
-    /** Records [scrollY] as [pageId]'s vertical scroll, to be saved. */
-    fun recordScroll(pageId: String, scrollY: Int) {
+    /** Records [position] as [pageId]'s position (the page point at the view's top-left), to be saved. */
+    fun recordPosition(pageId: String, position: IntOffset) {
         if (pageId.isEmpty()) return
-        synchronized(lock) { unsavedLocked(pageId).scrollY = scrollY }
+        synchronized(lock) { unsavedLocked(pageId).position = position }
         unsavedSignal.trySend(Unit)
     }
 

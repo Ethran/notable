@@ -18,7 +18,7 @@ import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.db.getBackgroundType
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.BackgroundType.Native
-import com.ethran.notable.editor.drawing.drawBg
+import com.ethran.notable.editor.drawing.drawTemplate
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.editor.drawing.StrokeRenderers
 import com.ethran.notable.utils.ensureNotMainThread
@@ -114,7 +114,7 @@ class PageContentRenderer @Inject constructor(
         withContext(Dispatchers.Default) {
             canvas.scale(scaleFactor, scaleFactor)
 
-            drawBg(
+            drawTemplate(
                 canvas = canvas,
                 backgroundType = resolvedBackgroundType,
                 background = data.page.background,
