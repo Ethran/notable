@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Color
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntRect
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.SCREEN_HEIGHT
@@ -16,7 +17,14 @@ import com.ethran.notable.testing.SheetPageViews
 import com.ethran.notable.testing.onMain
 import com.ethran.notable.testing.testStroke
 import com.ethran.notable.utils.AppResult
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -176,6 +184,29 @@ class SheetViewportTest {
         assertFalse("the one beside it is not", inkIn(page, Rect(right + 3, 0, viewWidth, viewHeight)))
         assertFalse("the one above it is not", inkIn(page, Rect(0, 0, viewWidth, top - 3)))
         assertFalse("the one below it is not", inkIn(page, Rect(0, bottom + 3, viewWidth, viewHeight)))
+    }
+
+    /**
+     * Turning to a page with another sheet, or none, at an equal viewport moves the sheet's area all
+     * the same: the pen follows it, so it must not stay held to the old sheet.
+     */
+    @Test(timeout = 60_000)
+    fun theSheetArea_followsAPageTurn_atAnEqualViewport() = runBlocking<Unit> {
+        // A short sheet panned to (0, 0), then an infinite page, which opens at (0, 0) too.
+        val viewWidth = A6_SHEET.width * 2
+        val viewHeight = A6_SHEET.height + 150
+        val page = open(A6_SHEET, viewWidth, viewHeight)
+        val watcher = CoroutineScope(Dispatchers.Default)
+        val area = page.sheetAreas.stateIn(watcher, SharingStarted.Eagerly, null)
+        try {
+            onMain { page.updateScroll(page.currentPageId, -page.scroll) }
+            assertEquals(PageViewport(), page.viewport.value)
+            views.show(page, views.seedPage(null))
+            assertEquals(PageViewport(), page.viewport.value)
+            withTimeout(2_000) { area.first { it == IntRect(0, 0, viewWidth, viewHeight) } }
+        } finally {
+            watcher.cancel()
+        }
     }
 
     /**

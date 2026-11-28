@@ -5,7 +5,6 @@ import android.graphics.Rect
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
-import com.ethran.notable.editor.sheetAreaFor
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.utils.ImageHandler
@@ -180,8 +179,7 @@ class CanvasObserverRegistry(
         // it has settled: a pan or pinch changes it at every step, and a rebuild takes tens of
         // milliseconds.
         observerScope.launch {
-            page.viewport.map { sheetAreaFor(page.sheet, it, page.viewWidth, page.viewHeight) }
-                .distinctUntilChanged().drop(1).debounce(SHEET_AREA_SETTLE_MS).collect { area ->
+            page.sheetAreas.drop(1).debounce(SHEET_AREA_SETTLE_MS).collect { area ->
                     log.v("sheet now at $area on the screen")
                     inputHandler.updateActiveSurface()
                 }

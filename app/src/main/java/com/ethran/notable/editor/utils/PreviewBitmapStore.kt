@@ -96,11 +96,12 @@ private fun previewFiles(dir: File, pageID: String): List<File> =
     dir.listFiles { f -> f.name.startsWith("$pageID-") }?.toList().orEmpty()
 
 /**
- * The name of [pageID]'s preview captured at [viewport]. It carries the vertical scroll, rounded
- * to whole pixels, since the page opens at the scroll it was left at.
+ * The name of [pageID]'s preview captured at [viewport]. It carries the scroll, rounded to whole
+ * pixels, since the page opens at the scroll it was left at, which on a sheet wider than the view
+ * may be any x within it.
  */
 private fun previewFileName(pageID: String, viewport: PageViewport): String =
-    "$pageID-sy${viewport.scroll.y.roundToInt()}.webp"
+    "$pageID-sx${viewport.scroll.x.roundToInt()}-sy${viewport.scroll.y.roundToInt()}.webp"
 
 /** Deletes [pageID]'s thumbnail and previews, whatever scroll they were captured at. */
 fun deletePagePreviews(filesDir: File, pageID: String) {

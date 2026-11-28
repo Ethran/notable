@@ -52,9 +52,12 @@ import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicReference
@@ -157,6 +160,17 @@ class PageView(
     // steps change it through [commitViewport]. A resize resets its zoom.
     private val viewportFlow = MutableStateFlow(PageViewport())
     val viewport: StateFlow<PageViewport> = viewportFlow.asStateFlow()
+
+    // The shown page's sheet, set with the page by [showPrepared].
+    private val shownSheetFlow = MutableStateFlow<SheetSize?>(null)
+
+    /**
+     * Where the shown page's sheet lies on the screen ([sheetArea]), each time it moves: with the
+     * viewport, or with the page shown, which may be at an equal viewport.
+     */
+    val sheetAreas: Flow<IntRect> = combine(shownSheetFlow, viewportFlow) { sheet, viewport ->
+        sheetAreaFor(sheet, viewport, viewWidth, viewHeight)
+    }.distinctUntilChanged()
 
     // Top left corner of the view, in page coordinates.
     val scroll: Offset
@@ -335,6 +349,7 @@ class PageView(
             scrollBackBuffer = null
 
             openPageRef.set(page)
+            shownSheetFlow.value = page.sheet
             viewportFlow.value = shown
             // Under the lock, so no page is reported after [disposeOldPage] returns.
             onPageShown(page.pageId)
