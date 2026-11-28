@@ -2,6 +2,7 @@ package com.ethran.notable.editor
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
+import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -99,5 +100,13 @@ class SheetLayoutTest {
             PageViewport(Offset(-202f, 300f), 1f),
             openingViewport(left, Offset.Zero, 1f, narrow, viewWidth, viewHeight),
         )
+    }
+
+    @Test
+    fun fitToWidth_scalesTheSheetToTheView_originalSizeKeepsZoomOne() {
+        val sheet = SheetSize(1860, 2632)
+        assertEquals(viewWidth / 1860f, fitZoom(FitMode.FIT_TO_WIDTH, sheet, viewWidth), 0f)
+        assertEquals(1f, fitZoom(FitMode.REAL, sheet, viewWidth), 0f)
+        assertEquals(1f, fitZoom(FitMode.FIT_TO_WIDTH, null, viewWidth), 0f)
     }
 }

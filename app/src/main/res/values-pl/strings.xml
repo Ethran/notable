@@ -260,6 +260,10 @@
     <string name="toolbar_element_home">Biblioteka</string>
     <string name="toolbar_element_menu">Menu</string>
     <string name="toolbar_element_divider">Separator</string>
+    <string name="toolbar_element_fit_mode">Dopasowanie</string>
+    <string name="toolbar_fit_mode">Dopasowanie</string>
+    <string name="toolbar_fit_mode_fit_to_width">Dopasuj do szerokości</string>
+    <string name="toolbar_fit_mode_real">Rozmiar oryginalny</string>
     <string name="details_notebook_page_format">Format strony</string>
     <string name="details_notebook_sheet">Strona: %1$s (%2$d × %3$d px)</string>
     <string name="page_format_infinite">Nieskończone płótno</string>

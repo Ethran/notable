@@ -28,6 +28,7 @@ import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.model.BackgroundType
+import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicReference
@@ -75,6 +77,9 @@ const val OVERLAP = 2
 // Backgrounds are rendered this much larger than the current zoom so a small zoom-in reuses the
 // cached bitmap instead of re-rendering (trades a little memory/render cost for fewer reloads).
 private const val BACKGROUND_ZOOM_HEADROOM = 1.2f
+
+// Two zooms within this of each other are the same zoom: a fitted zoom is a division.
+private const val ZOOM_APPROX_EPSILON = 0.01f
 
 data class PageCutMoveResult(
     val previousStrokes: List<Stroke>,
@@ -171,6 +176,15 @@ class PageView(
     val sheetAreas: Flow<IntRect> = combine(shownSheetFlow, viewportFlow) { sheet, viewport ->
         sheetAreaFor(sheet, viewport, viewWidth, viewHeight)
     }.distinctUntilChanged()
+
+    /** The fit this view applies to the shown page: this device's setting for the view's orientation. */
+    private val appliedFitModeFlow = MutableStateFlow(FitMode.REAL)
+    val appliedFitMode: StateFlow<FitMode> = appliedFitModeFlow.asStateFlow()
+
+    /** Whether the shown zoom differs from the zoom the active fit prescribes. */
+    val needsResetView: Flow<Boolean> = viewportFlow
+        .map { !isApprox(it.zoom, prescribedZoom()) }
+        .distinctUntilChanged()
 
     // Top left corner of the view, in page coordinates.
     val scroll: Offset
@@ -306,7 +320,7 @@ class PageView(
     private fun viewportToShow(page: OpenPage): PageViewport = openingViewport(
         left = synchronized(pageLock) { leftPages[page.pageId] },
         saved = Offset((page.record?.positionX ?: 0).toFloat(), (page.record?.positionY ?: 0).toFloat()),
-        zoom = 1f,
+        zoom = prescribedZoom(fitModeFor(isLandscape), page.sheet),
         sheet = page.sheet,
         viewWidth = viewWidth,
         viewHeight = viewHeight,
@@ -335,6 +349,8 @@ class PageView(
             lease = pageLeases.acquire(page.pageId)
             previous?.close()
 
+            // Which fit is in force follows this view's orientation, so it is settled with the page.
+            appliedFitModeFlow.value = fitModeFor(isLandscape)
             val shown = viewportToShow(page)
             leftPages.remove(page.pageId)
             // A resize since the bitmap was drawn changed the view's size or the page's zoom. Left
@@ -679,6 +695,24 @@ class PageView(
         return Rect(left, top, right, bottom)
     }
 
+    /** Whether this view is wider than tall, read from its own size rather than the device's. */
+    val isLandscape: Boolean
+        get() = viewWidth > viewHeight
+
+    /** The fit this device applies to sheets held as this view is: a per-device setting. */
+    private fun fitModeFor(landscape: Boolean): FitMode =
+        GlobalAppSettings.current.let { if (landscape) it.fitLandscape else it.fitPortrait }
+
+    /** The zoom [mode] prescribes for [sheet] in this view. */
+    private fun prescribedZoom(mode: FitMode, sheet: SheetSize?): Float =
+        fitZoom(mode, sheet, viewWidth)
+
+    /** The zoom the fit currently applied to the shown page prescribes here. */
+    private fun prescribedZoom(): Float = prescribedZoom(appliedFitModeFlow.value, sheet)
+
+    /** Two zooms equal enough to be the same one; see [ZOOM_APPROX_EPSILON]. */
+    private fun isApprox(a: Float, b: Float): Boolean = abs(a - b) <= ZOOM_APPROX_EPSILON
+
     suspend fun updateScroll(pageId: String, dragDelta: Offset) {
         // before scrolling, make sure that strokes are drawn.
         waitForDrawingWithSnack()
@@ -780,13 +814,25 @@ class PageView(
     }
 
     /**
-     * Unzooms the page and scrolls it back to its left edge, keeping its vertical scroll, then
-     * frames its sheet ([framedOnSheet]).
+     * Takes the page to the zoom its active fit prescribes, back to its left edge and keeping its
+     * vertical scroll, then frames its sheet ([framedOnSheet]).
      */
     suspend fun resetView(pageId: String) {
         waitForDrawingWithSnack()
         val start = viewportStart(pageId) ?: return
-        redrawAt(pageId, framed(PageViewport(scroll = Offset(0f, start.scroll.y))))
+        redrawAt(pageId, framed(PageViewport(Offset(0f, start.scroll.y), prescribedZoom())))
+    }
+
+    /**
+     * Applies [mode] to [pageId], if it is shown and has a sheet. Saving it as this device's fit
+     * for the orientation is the caller's job.
+     */
+    suspend fun setFitMode(pageId: String, mode: FitMode) {
+        waitForDrawingWithSnack()
+        val start = viewportStart(pageId) ?: return
+        val pageSheet = openPage.takeIf { it.pageId == pageId }?.sheet ?: return
+        appliedFitModeFlow.value = mode
+        redrawAt(pageId, framed(PageViewport(Offset(0f, start.scroll.y), prescribedZoom(mode, pageSheet))))
     }
 
     /** Moves [pageId]'s view to [target], as fitted by [commitViewport], and redraws it whole. */
@@ -982,7 +1028,9 @@ class PageView(
         checkMainThread("PageView.updateDimensions")
         // A zoom fitted to the old size does not fit the new one. The shown page drops it here, the
         // pages left before when they come back ([openingViewport]).
-        commitViewport(openPage.pageId, framed(viewportFlow.value.copy(zoom = 1f)))
+        // The new size can be the other way round, and the fit follows the view, not the page.
+        appliedFitModeFlow.value = fitModeFor(isLandscape)
+        commitViewport(openPage.pageId, framed(viewportFlow.value.copy(zoom = prescribedZoom())))
         // Blank at the new size, rather than read from disk on the main thread; the redraw below
         // fills it.
         val zoom = viewportFlow.value.zoom

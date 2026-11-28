@@ -2,7 +2,10 @@ package com.ethran.notable.editor
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
+import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.gestures.MAX_ZOOM
+import com.ethran.notable.gestures.MIN_ZOOM
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -92,3 +95,9 @@ fun openingViewport(
         fittedToSheet(left.viewport, sheet, viewWidth, viewHeight)
     }
     else framedOnSheet(PageViewport(left?.viewport?.scroll ?: saved, zoom), sheet, viewWidth, viewHeight)
+
+/** The zoom [mode] asks for [sheet] in a view [viewWidth] wide; 1 for a page without a sheet. */
+fun fitZoom(mode: FitMode, sheet: SheetSize?, viewWidth: Int): Float {
+    if (mode == FitMode.REAL || sheet == null || sheet.width <= 0) return 1f
+    return (viewWidth / sheet.width.toFloat()).coerceIn(MIN_ZOOM, MAX_ZOOM)
+}

@@ -269,9 +269,13 @@
     <string name="toolbar_element_home">Library</string>
     <string name="toolbar_element_menu">Menu</string>
     <string name="toolbar_element_divider">Divider</string>
+    <string name="toolbar_element_fit_mode">Fit mode</string>
     <string name="no_undo_to_perform">Nothing to undo</string>
     <string name="no_redo_to_perform">Nothing to redo</string>
     <string name="toolbar_eraser">Eraser</string>
+    <string name="toolbar_fit_mode">Fit mode</string>
+    <string name="toolbar_fit_mode_fit_to_width">Fit to width</string>
+    <string name="toolbar_fit_mode_real">Original size</string>
     <string name="details_notebook_page_format">Page format</string>
     <string name="details_notebook_sheet">Page: %1$s (%2$d × %3$d px)</string>
     <string name="page_format_infinite">Infinite canvas</string>
