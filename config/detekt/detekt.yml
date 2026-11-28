@@ -1,0 +1,104 @@
+# detekt config: only differences from the defaults (buildUponDefaultConfig = true).
+# Defaults: https://github.com/detekt/detekt/blob/main/detekt-core/src/main/resources/default-detekt-config.yml
+#
+# What we keep: complexity, coroutine misuse, likely bugs, Compose rules.
+# What we turn off: style rules that only add noise without a formatter, and rules that
+# don't fit drawing code (graphics code is full of literal numbers).
+
+# Size and complexity rules are warnings: they show in the report but never fail the build
+# (app/build.gradle sets failOnSeverity = Error). A clear 90-line function is better than
+# five helpers cut out only to pass a limit. Warnings are a hint for the reviewer.
+# They don't apply to tests (randomized schedule tests are long by nature).
+complexity:
+  LongMethod:
+    severity: warning
+    allowedLines: 80
+    ignoreAnnotated: ['Preview']
+    excludes: ['**/test/**', '**/androidTest/**']
+  CyclomaticComplexMethod:
+    severity: warning
+    ignoreSimpleWhenEntries: true
+    excludes: ['**/test/**', '**/androidTest/**']
+  CognitiveComplexMethod:
+    severity: warning
+    excludes: ['**/test/**', '**/androidTest/**']
+  ComplexCondition:
+    severity: warning
+    excludes: ['**/test/**', '**/androidTest/**']
+  NestedBlockDepth:
+    severity: warning
+    excludes: ['**/test/**', '**/androidTest/**']
+  LargeClass:
+    severity: warning
+    excludes: ['**/test/**', '**/androidTest/**']
+  LongParameterList:
+    severity: warning
+    excludes: ['**/test/**', '**/androidTest/**']
+    # Composables take many parameters by design.
+    ignoreAnnotated: ['Composable']
+  TooManyFunctions:
+    active: false
+
+coroutines:
+  GlobalCoroutineUsage:
+    active: true
+  SuspendFunSwallowedCancellation:
+    active: true
+  SuspendFunInFinallySection:
+    active: true
+  # We don't inject dispatchers; Dispatchers.IO at the call site is fine here.
+  InjectDispatcher:
+    active: false
+
+exceptions:
+  # SDK and IO calls are wrapped in catch (e: Exception) on purpose. SwallowedException
+  # still flags the catches that lose the error.
+  TooGenericExceptionCaught:
+    active: false
+
+# Naming findings are warnings: they are never bugs (html_url mirrors a JSON field), and
+# baseline entries include the comment above the code, so editing only a comment would
+# otherwise fail the PR on an old finding.
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']
+  TopLevelPropertyNaming:
+    severity: warning
+  ConstructorParameterNaming:
+    severity: warning
+  VariableNaming:
+    severity: warning
+  # File names follow their main function (einkHelper.kt), not their only class.
+  MatchingDeclarationName:
+    active: false
+
+# Compose rules (io.nlopez.compose.rules). Kept: the ones that catch real bugs
+# (stale lambdas in effects, multiple emitters, ViewModels passed down).
+# Off: the ones written for library APIs.
+Compose:
+  ModifierMissing:
+    active: false
+  PreviewPublic:
+    active: false
+  ComposableParamOrder:
+    active: false
+  ParameterNaming:
+    active: false
+
+style:
+  NewLineAtEndOfFile:
+    active: false
+  MagicNumber:
+    active: false
+  MaxLineLength:
+    active: false
+  WildcardImport:
+    active: false
+  ReturnCount:
+    active: false
+  ThrowsCount:
+    active: false
+  ForbiddenComment:
+    active: false
+  LoopWithTooManyJumpStatements:
+    active: false

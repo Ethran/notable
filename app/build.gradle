@@ -5,6 +5,7 @@ plugins {
     alias libs.plugins.jetbrains.kotlin.plugin.compose
     alias libs.plugins.jetbrains.kotlin.plugin.serialization
     alias libs.plugins.google.dagger.hilt.android
+    alias libs.plugins.detekt
 }
 
 android {
@@ -159,6 +160,24 @@ dependencies {
     // WebDAV sync: background work and the HTTP client
     implementation libs.androidx.work.runtime.ktx
     implementation libs.okhttp
+
+    detektPlugins libs.compose.rules.detekt
+}
+
+// Static analysis. Our config only lists differences from detekt's defaults.
+// The baseline holds findings in existing code, so only new code is reported.
+// Only errors fail the build; size and complexity rules are warnings (see detekt.yml).
+//
+// Version: detekt bundles its own Kotlin compiler, so it must match our Kotlin version.
+// Update it by hand, not with the stable-only dependency sweep: the only stable line (1.23.x)
+// does not run on Kotlin 2.4. If a Kotlin upgrade breaks detekt before a matching release
+// exists, disable the PR Detekt workflow for a while instead of holding the upgrade back.
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    baseline = rootProject.file("config/detekt/baseline.xml")
+    failOnSeverity = dev.detekt.gradle.extensions.FailOnSeverity.Error
+    parallel = true
 }
 
 tasks.matching { it.name == 'assembleRelease' }.configureEach {

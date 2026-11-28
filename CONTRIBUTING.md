@@ -38,6 +38,10 @@ Small PRs get reviewed. Big PRs wait.
   on their own (e.g. data model → logic → UI). Say in each description where it fits in the chain.
 - Don't reformat files you aren't otherwise changing.
 
+### Static analysis
+
+Run `./gradlew :app:detekt` before pushing. Errors fail the PR check; warnings (size, complexity, naming) are hints for you and the reviewer.
+
 ## The PR description must be written by you
 
 **Write the PR description yourself, in your own words.** 
