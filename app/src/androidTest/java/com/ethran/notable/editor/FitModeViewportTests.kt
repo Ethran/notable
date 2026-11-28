@@ -62,6 +62,12 @@ class FitModeViewportTests {
     private fun useFits(portrait: FitMode, landscape: FitMode = FitMode.REAL) =
         GlobalAppSettings.update(settings.copy(fitPortrait = portrait, fitLandscape = landscape))
 
+    /** Chooses [fit] as the fit button does: saved for the view's orientation, then applied. */
+    private suspend fun choose(page: PageView, fit: FitMode) {
+        GlobalAppSettings.update(GlobalAppSettings.current.withFit(page.isLandscape, fit))
+        onMain { page.refit(page.currentPageId) }
+    }
+
     private suspend fun open(sheet: SheetSize?, viewWidth: Int, viewHeight: Int): PageView =
         views.open(views.seedPage(sheet), viewWidth, viewHeight)
 
@@ -77,7 +83,7 @@ class FitModeViewportTests {
         assertEquals(FitMode.FIT_TO_WIDTH, page.viewFit.first().fit)
 
         // At its own size the sheet is smaller than the view both ways, so it is centred both ways.
-        onMain { page.setFit(page.currentPageId, FitMode.REAL) }
+        choose(page, FitMode.REAL)
         val centred = Offset(-(viewWidth - A5_SHEET.width) / 2f, -(viewHeight - A5_SHEET.height) / 2f)
         assertEquals(PageViewport(centred), page.viewport.value)
         assertEquals(FitMode.REAL, page.viewFit.first().fit)
@@ -160,6 +166,30 @@ class FitModeViewportTests {
     }
 
     /**
+     * Whether the view is off its fit depends on the view's size too: a resize that leaves the
+     * viewport as it was can still bring it to the fit. Watched the whole time, as the toolbar does.
+     */
+    @Test(timeout = 60_000)
+    fun aResizeThatKeepsTheViewport_updatesWhetherTheViewIsOffItsFit() = runBlocking<Unit> {
+        useFits(portrait = FitMode.REAL)
+        val page = open(SheetSize(1000, 2000), viewWidth = 1000, viewHeight = 1500)
+        val watcher = CoroutineScope(Dispatchers.Default)
+        val isOffFit = page.viewFit.map { it.isOffFit }.stateIn(watcher, SharingStarted.Eagerly, null)
+        try {
+            // Panned 100 px sideways off a sheet as wide as the view: off the fit.
+            onMain { page.updateScroll(page.currentPageId, Offset(100f, 0f)) }
+            withTimeout(2_000) { isOffFit.first { it == true } }
+
+            // 100 px narrower, the sheet framed there is at the same scroll.
+            onMain { page.updateDimensions(900, 1500) }
+            assertEquals(PageViewport(Offset(100f, 0f)), page.viewport.value)
+            withTimeout(2_000) { isOffFit.first { it == false } }
+        } finally {
+            watcher.cancel()
+        }
+    }
+
+    /**
      * Choosing a fit whose zoom the page already shows leaves the viewport as it is, and the reset
      * has to go all the same. Watched the whole time, as the toolbar watches it, so a fresh read
      * can't hide a stale value.
@@ -179,7 +209,7 @@ class FitModeViewportTests {
             withTimeout(2_000) { isOffFit.first { it == true } }
 
             val before = page.viewport.value
-            onMain { page.setFit(page.currentPageId, FitMode.FIT_TO_WIDTH) }
+            choose(page, FitMode.FIT_TO_WIDTH)
             assertEquals(before, page.viewport.value)
             withTimeout(2_000) { isOffFit.first { it == false } }
         } finally {

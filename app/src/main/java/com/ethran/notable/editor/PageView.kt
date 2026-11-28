@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.toAndroidRect
 import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withScale
 import com.ethran.notable.R
@@ -174,30 +175,35 @@ class PageView(
     // The shown page's sheet, set with the page by [showPrepared].
     private val shownSheetFlow = MutableStateFlow<SheetSize?>(null)
 
+    // The view's size, set with [viewWidth] and [viewHeight] by [updateDimensions]: what the sheet's
+    // place and the fit depend on besides the page and the viewport.
+    private val viewSizeFlow = MutableStateFlow(IntSize(viewWidth, viewHeight))
+
     /**
      * Where the shown page's sheet lies on the screen ([sheetArea]), each time it moves: with the
      * viewport, or with the page shown, which may be at an equal viewport.
      */
-    val sheetAreas: Flow<IntRect> = combine(shownSheetFlow, viewportFlow) { sheet, viewport ->
-        sheetAreaFor(sheet, viewport, viewWidth, viewHeight)
+    val sheetAreas: Flow<IntRect> = combine(shownSheetFlow, viewportFlow, viewSizeFlow) { sheet, viewport, size ->
+        sheetAreaFor(sheet, viewport, size.width, size.height)
     }.distinctUntilChanged()
 
     // The fit in force: this device's setting for the view's orientation. It follows the view, not
-    // the page, so it is set when the view is made, resized, or given another fit ([setFit]).
+    // the page, so it is set when the view is made, resized, or given another fit ([refit]).
     private val fitFlow = MutableStateFlow(deviceFit())
 
     /** The shown page's sheet, the fit in force, and whether the view is off it, as they change. */
-    val viewFit: Flow<ViewFit> = combine(shownSheetFlow, fitFlow, viewportFlow) { sheet, fit, viewport ->
-        ViewFit(sheet, fit, isOffFit = isOffFit(viewport, sheet, fit))
-    }.distinctUntilChanged()
+    val viewFit: Flow<ViewFit> =
+        combine(shownSheetFlow, fitFlow, viewportFlow, viewSizeFlow) { sheet, fit, viewport, size ->
+            ViewFit(sheet, fit, isOffFit = isOffFit(viewport, sheet, fit, size))
+        }.distinctUntilChanged()
 
     /**
-     * Whether [viewport] is away from where [fit] puts a page with [sheet]: at another zoom, or, panned,
-     * no longer framing the sheet ([framedOnSheet]).
+     * Whether [viewport] is away from where [fit] puts a page with [sheet] in a view of [size]: at
+     * another zoom, or, panned, no longer framing the sheet ([framedOnSheet]).
      */
-    private fun isOffFit(viewport: PageViewport, sheet: SheetSize?, fit: FitMode): Boolean {
-        val framed = framedOnSheet(viewport, sheet, viewWidth, viewHeight).scroll
-        return abs(viewport.zoom - fitZoomFor(fit, sheet, viewWidth)) > ZOOM_APPROX_EPSILON ||
+    private fun isOffFit(viewport: PageViewport, sheet: SheetSize?, fit: FitMode, size: IntSize): Boolean {
+        val framed = framedOnSheet(viewport, sheet, size.width, size.height).scroll
+        return abs(viewport.zoom - fitZoomFor(fit, sheet, size.width)) > ZOOM_APPROX_EPSILON ||
             (viewport.scroll - framed).getDistance() > FRAMED_SLACK_PX
     }
 
@@ -833,13 +839,14 @@ class PageView(
     }
 
     /**
-     * Puts [fit] in force and takes [pageId] to it, if it is still shown. Saving it as this device's
-     * fit for the orientation is the caller's job.
+     * Puts this device's fit for the view's orientation, as saved now, in force and takes [pageId] to
+     * it, if it is still shown. Read when it runs, so a choice saved for one orientation never lands
+     * on a view rotated meanwhile.
      */
     @MainThread
-    suspend fun setFit(pageId: String, fit: FitMode) {
-        checkMainThread("PageView.setFit")
-        fitFlow.value = fit
+    suspend fun refit(pageId: String) {
+        checkMainThread("PageView.refit")
+        fitFlow.value = deviceFit()
         resetView(pageId)
     }
 
@@ -1029,6 +1036,7 @@ class PageView(
 
             viewWidth = newWidth
             viewHeight = newHeight
+            viewSizeFlow.value = IntSize(newWidth, newHeight)
             updateCanvasDimensions()
         }
     }

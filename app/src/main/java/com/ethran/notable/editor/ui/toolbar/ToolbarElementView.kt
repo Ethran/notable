@@ -2,6 +2,7 @@ package com.ethran.notable.editor.ui.toolbar
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -272,7 +273,7 @@ private fun fitModeLabel(mode: FitMode): Int =
         FitMode.REAL -> R.string.toolbar_fit_mode_real
     }
 
-/** The fit popup: every fit as an icon-and-label button, the one in force ticked. */
+/** The fit popup: one line per fit, its icon and its name, the one in force ticked. */
 @Composable
 private fun FitModeSubmenu(
     spec: FitModeSubmenuSpec,
@@ -283,29 +284,27 @@ private fun FitModeSubmenu(
         title = stringResource(R.string.toolbar_fit_mode),
         onDismiss = { onAction(ToolbarAction.ToggleFitModeMenu(false)) },
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max)
-                .border(1.dp, Color.Black),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
+        Column(modifier = Modifier.border(1.dp, Color.Black)) {
             spec.modes.forEach { mode ->
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                val choose = { onAction(ToolbarAction.ChangeFit(mode)) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = choose)
+                        .padding(end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     ToolbarButton(
                         vectorIcon = fitModeIcon(mode),
                         isSelected = uiState.fit == mode,
-                        onSelect = { onAction(ToolbarAction.ChangeFit(mode)) },
+                        onSelect = choose,
                         contentDescription = stringResource(fitModeLabel(mode)),
                         modifier = Modifier.height(BUTTON_SIZE.dp)
                     )
                     BasicText(
                         text = stringResource(fitModeLabel(mode)),
-                        modifier = Modifier.padding(bottom = 4.dp),
-                        style = TextStyle(
-                            color = Color.Black,
-                            fontSize = 11.sp
-                        )
+                        modifier = Modifier.padding(start = 6.dp),
+                        style = TextStyle(color = Color.Black, fontSize = 13.sp)
                     )
                 }
             }
