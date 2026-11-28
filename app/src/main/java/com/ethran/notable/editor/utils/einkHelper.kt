@@ -103,7 +103,12 @@ fun rawDrawingArea(view: View, toolbarHeight: Int, penArea: IntRect): RawDrawing
     }
 }
 
-fun refreshScreenRegion(view: View, dirtyRect: Rect) {
+/**
+ * Refreshes [dirtyRect] (view coordinates) on the panel with [mode]: a direct SurfaceFlinger
+ * request for that region. `EpdController.invalidate` with a rect does not do this: on a
+ * hardware-accelerated view the framework drops the rect and refreshes the whole view.
+ */
+fun refreshScreenRegion(view: View, dirtyRect: Rect, mode: UpdateMode = UpdateMode.ANIMATION_MONO) {
     if (!view.isAttachedToWindow) {
         log.e("View is not attached to window")
         logCallStack("refreshScreenRegion")
@@ -114,7 +119,7 @@ fun refreshScreenRegion(view: View, dirtyRect: Rect) {
         dirtyRect.top,
         dirtyRect.width(),
         dirtyRect.height(),
-        UpdateMode.ANIMATION_MONO
+        mode
     )
 }
 

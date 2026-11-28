@@ -130,6 +130,9 @@ class RawDrawingControllerTest {
         var preview: String? = null
         val writes = mutableListOf<Write>()
 
+        /** Areas given a GC refresh for the eraser marker's ghost. */
+        val ghostRefreshes = mutableListOf<ScreenArea>()
+
         /** Page changes not yet known to be on the panel (null: the whole page). */
         val pending = mutableListOf<ScreenArea?>()
 
@@ -160,6 +163,10 @@ class RawDrawingControllerTest {
             timer = timer,
             postSettleMillis = { SETTLE },
             eraseSettleMillis = { if (it) 500L else 150L },
+            clearMarkerGhost = { area ->
+                assertFalse("GC refresh under the pen", device.input || device.render)
+                ghostRefreshes += area
+            },
             checkThread = {},
             log = {},
         )
@@ -204,9 +211,9 @@ class RawDrawingControllerTest {
             controller.showPage(area)
         }
 
-        fun commitErase(area: ScreenArea, areaErase: Boolean) {
+        fun commitErase(area: ScreenArea, areaErase: Boolean, sideButton: Boolean = false) {
             pending += area
-            controller.commitErase(area, areaErase)
+            controller.commitErase(area, areaErase, sideButton)
         }
 
         /** A stroke handled; the firmware shows it if the pen is still on, else the app does. */
@@ -298,8 +305,9 @@ class RawDrawingControllerTest {
                     in 10..12 -> {
                         val a = area(random)
                         val areaErase = random.nextBoolean()
-                        h.commitErase(a, areaErase)
-                        "commitErase($a, $areaErase)"
+                        val sideButton = random.nextBoolean()
+                        h.commitErase(a, areaErase, sideButton)
+                        "commitErase($a, $areaErase, $sideButton)"
                     }
                     22, 23 -> {
                         // Also a late one, handled after the pen went off.
@@ -607,6 +615,17 @@ class RawDrawingControllerTest {
         h.timer.advanceUntilIdle()
         assertTrue("shown with the pen off", h.pending.isEmpty())
         assertFalse(h.device.input)
+    }
+
+    // --- The side-button eraser's marker ghost ---
+
+    @Test
+    fun aToolbarEraseGetsNoGcRefresh() {
+        val h = Harness()
+        h.rebuildSession()
+        h.commitErase(box, areaErase = false)
+        h.timer.advanceUntilIdle()
+        assertTrue(h.ghostRefreshes.isEmpty())
     }
 
     // --- Strokes only the firmware shows ---

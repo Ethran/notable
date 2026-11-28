@@ -96,7 +96,7 @@ class OnyxInputHandler(
         }
 
         override fun onRawErasingTouchPointListReceived(plist: TouchPointList?) =
-            onRawErasingList(plist, takeGesturePageId())
+            onRawErasingList(plist, takeGesturePageId(), sideButton = true)
 
         override fun onRawErasingTouchPointMoveReceived(p0: TouchPoint?) {
         }
@@ -192,7 +192,7 @@ class OnyxInputHandler(
         val pageId = takeGesturePageId()
 
         when (toolbarState.mode) {
-            Mode.Erase -> onRawErasingList(plist, pageId)
+            Mode.Erase -> onRawErasingList(plist, pageId, sideButton = false)
             Mode.Select -> {
                 // On the main thread, as drawing is: selecting draws into the page's screen bitmap.
                 coroutineScope.launch(Dispatchers.Main.immediate) {
@@ -333,14 +333,19 @@ class OnyxInputHandler(
         )
     }
 
-    private fun onRawErasingList(plist: TouchPointList?, pageId: String) {
+    /**
+     * @param sideButton from the pen's eraser button: the firmware drew its eraser marker, not a
+     *   toolbar-eraser stroke.
+     */
+    private fun onRawErasingList(plist: TouchPointList?, pageId: String, sideButton: Boolean) {
         if (plist == null) return
         val strokeArea = trackArea(plist)
         if (pageId != page.currentPageId) {
             // Made on a page no longer shown: only the eraser track is cleared.
             log.i("Erasing made on page $pageId dropped, another page is shown")
             rawDrawing.commitErase(
-                strokeArea.toScreenArea(), areaErase = toolbarState.eraser == Eraser.SELECT
+                strokeArea.toScreenArea(), areaErase = toolbarState.eraser == Eraser.SELECT,
+                sideButton = sideButton,
             )
             return
         }
@@ -364,7 +369,8 @@ class OnyxInputHandler(
         // Area (lasso/select) erase needs the longer 500ms settle; the
         // pen/marker erase uses the 150ms stroke settle.
         rawDrawing.commitErase(
-            dirty.toScreenArea(), areaErase = toolbarState.eraser == Eraser.SELECT
+            dirty.toScreenArea(), areaErase = toolbarState.eraser == Eraser.SELECT,
+            sideButton = sideButton,
         )
     }
 
