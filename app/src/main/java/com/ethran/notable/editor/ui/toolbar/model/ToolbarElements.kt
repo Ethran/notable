@@ -68,8 +68,11 @@ object ToolbarElements {
             id = ToolbarElementId.RESET_VIEW,
             icon = IconRef.Vector(FeatherIcons.RefreshCcw),
             contentDescription = "reset zoom and scroll",
-            // On a page with a sheet the fit button takes the view back.
-            visibleWhen = { state, _ -> state.showResetView && state.sheet == null },
+            // On a page with a sheet the fit button takes the view back, if the layout has one.
+            visibleWhen = { state, settings ->
+                state.showResetView && (state.sheet == null ||
+                    ToolbarElementId.FIT_MODE !in (settings.toolbarLayout ?: ToolbarLayout.DEFAULT))
+            },
             action = ToolbarAction.ResetView,
         ),
 

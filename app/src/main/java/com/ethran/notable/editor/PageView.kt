@@ -80,6 +80,9 @@ private const val BACKGROUND_ZOOM_HEADROOM = 1.2f
 // Two zooms within this of each other are the same zoom: a fitted zoom is a division.
 private const val ZOOM_APPROX_EPSILON = 0.01f
 
+// How far, in page pixels, a view may be from framing its sheet and still count as framed.
+private const val FRAMED_SLACK_PX = 0.5f
+
 data class PageCutMoveResult(
     val previousStrokes: List<Stroke>,
     val movedStrokes: List<Stroke>,
@@ -180,10 +183,24 @@ class PageView(
     private val appliedFitModeFlow = MutableStateFlow(FitMode.REAL)
     val appliedFitMode: StateFlow<FitMode> = appliedFitModeFlow.asStateFlow()
 
-    /** Whether the shown zoom differs from the zoom the active fit prescribes. */
-    val needsResetView: Flow<Boolean> = combine(viewportFlow, appliedFitModeFlow) { shown, mode ->
-        !isApprox(shown.zoom, prescribedZoom(mode, sheet))
+    // The zoom the applied fit prescribes for the shown page at this view's size. Set with the page,
+    // the fit and the size, the three it depends on, by [applyFit].
+    private val fitZoomFlow = MutableStateFlow(1f)
+
+    /**
+     * Whether the view is away from where the active fit puts it: at another zoom, or, panned, no
+     * longer framing the shown page's sheet ([framedOnSheet]).
+     */
+    val needsResetView: Flow<Boolean> = combine(viewportFlow, fitZoomFlow, shownSheetFlow) { shown, fitZoom, sheet ->
+        val framed = framedOnSheet(shown, sheet, viewWidth, viewHeight).scroll
+        !isApprox(shown.zoom, fitZoom) || (shown.scroll - framed).getDistance() > FRAMED_SLACK_PX
     }.distinctUntilChanged()
+
+    /** Applies [mode] as this view's fit for the shown page, and publishes the zoom it prescribes. */
+    private fun applyFit(mode: FitMode) {
+        appliedFitModeFlow.value = mode
+        fitZoomFlow.value = prescribedZoom(mode, sheet)
+    }
 
     // Top left corner of the view, in page coordinates.
     val scroll: Offset
@@ -348,8 +365,6 @@ class PageView(
             lease = pageLeases.acquire(page.pageId)
             previous?.close()
 
-            // Which fit is in force follows this view's orientation, so it is settled with the page.
-            appliedFitModeFlow.value = fitModeFor(isLandscape)
             val shown = viewportToShow(page)
             leftPages.remove(page.pageId)
             // A resize since the bitmap was drawn changed the view's size or the page's zoom. Left
@@ -365,6 +380,8 @@ class PageView(
 
             openPageRef.set(page)
             shownSheetFlow.value = page.sheet
+            // Which fit is in force follows this view's orientation, so it is settled with the page.
+            applyFit(fitModeFor(isLandscape))
             viewportFlow.value = shown
             // Under the lock, so no page is reported after [disposeOldPage] returns.
             onPageShown(page.pageId)
@@ -706,9 +723,6 @@ class PageView(
     private fun prescribedZoom(mode: FitMode, sheet: SheetSize?): Float =
         fitZoom(mode, sheet, viewWidth)
 
-    /** The zoom the fit currently applied to the shown page prescribes here. */
-    private fun prescribedZoom(): Float = prescribedZoom(appliedFitModeFlow.value, sheet)
-
     /** Two zooms equal enough to be the same one; see [ZOOM_APPROX_EPSILON]. */
     private fun isApprox(a: Float, b: Float): Boolean = abs(a - b) <= ZOOM_APPROX_EPSILON
 
@@ -819,7 +833,7 @@ class PageView(
     suspend fun resetView(pageId: String) {
         waitForDrawingWithSnack()
         val start = viewportStart(pageId) ?: return
-        redrawAt(pageId, framed(PageViewport(Offset(0f, start.scroll.y), prescribedZoom())))
+        redrawAt(pageId, framed(PageViewport(Offset(0f, start.scroll.y), fitZoomFlow.value)))
     }
 
     /**
@@ -829,9 +843,9 @@ class PageView(
     suspend fun setFitMode(pageId: String, mode: FitMode) {
         waitForDrawingWithSnack()
         val start = viewportStart(pageId) ?: return
-        val pageSheet = openPage.takeIf { it.pageId == pageId }?.sheet ?: return
-        appliedFitModeFlow.value = mode
-        redrawAt(pageId, framed(PageViewport(Offset(0f, start.scroll.y), prescribedZoom(mode, pageSheet))))
+        if (openPage.takeIf { it.pageId == pageId }?.sheet == null) return
+        applyFit(mode)
+        redrawAt(pageId, framed(PageViewport(Offset(0f, start.scroll.y), fitZoomFlow.value)))
     }
 
     /** Moves [pageId]'s view to [target], as fitted by [commitViewport], and redraws it whole. */
@@ -1028,8 +1042,8 @@ class PageView(
         // A zoom fitted to the old size does not fit the new one. The shown page drops it here, the
         // pages left before when they come back ([openingViewport]).
         // The new size can be the other way round, and the fit follows the view, not the page.
-        appliedFitModeFlow.value = fitModeFor(isLandscape)
-        commitViewport(openPage.pageId, framed(viewportFlow.value.copy(zoom = prescribedZoom())))
+        applyFit(fitModeFor(isLandscape))
+        commitViewport(openPage.pageId, framed(viewportFlow.value.copy(zoom = fitZoomFlow.value)))
         // Blank at the new size, rather than read from disk on the main thread; the redraw below
         // fills it.
         val zoom = viewportFlow.value.zoom

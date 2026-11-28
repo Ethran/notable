@@ -97,6 +97,15 @@ class ToolbarElementsTest {
     }
 
     @Test
+    fun `reset view stays on a sheet page when the layout has no fit button`() {
+        // A layout saved before the fit button existed.
+        val layout = ToolbarLayout(scrollable = listOf("RESET_VIEW"), pinned = listOf("MENU"))
+        val settings = AppSettings(version = 1, toolbarLayout = layout)
+        val reset = ToolbarElements.of(ToolbarElementId.RESET_VIEW)
+        assertTrue(reset.visibleWhen(ToolbarUiState(showResetView = true, sheet = SheetSize(1860, 2631)), settings))
+    }
+
+    @Test
     fun `pen element selected in draw and line mode with matching preset only`() {
         val ball = ToolbarElements.penElement(pens.first { it.id == "ball" })
         assertTrue(ball.isSelected(ToolbarUiState(mode = Mode.Draw, penPresetId = "ball")))

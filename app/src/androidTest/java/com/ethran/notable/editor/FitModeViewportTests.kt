@@ -70,12 +70,15 @@ class FitModeViewportTests {
     fun aPageOpensAtItsFit_andChoosingAnotherAppliesIt() = runBlocking {
         useFits(portrait = FitMode.FIT_TO_WIDTH)
         val viewWidth = (A5_SHEET.width * 1.5f).toInt()
-        val page = open(A5_SHEET, viewWidth, (viewWidth * 1.4f).toInt())
+        val viewHeight = (viewWidth * 1.4f).toInt()
+        val page = open(A5_SHEET, viewWidth, viewHeight)
         assertEquals(PageViewport(zoom = fitted(viewWidth, A5_SHEET)), page.viewport.value)
         assertEquals(FitMode.FIT_TO_WIDTH, page.appliedFitMode.value)
 
+        // At its own size the sheet is smaller than the view both ways, so it is centred both ways.
         onMain { page.setFitMode(page.currentPageId, FitMode.REAL) }
-        assertEquals(PageViewport(Offset(-(viewWidth - A5_SHEET.width) / 2f, 0f)), page.viewport.value)
+        val centred = Offset(-(viewWidth - A5_SHEET.width) / 2f, -(viewHeight - A5_SHEET.height) / 2f)
+        assertEquals(PageViewport(centred), page.viewport.value)
         assertEquals(FitMode.REAL, page.appliedFitMode.value)
     }
 
@@ -137,6 +140,24 @@ class FitModeViewportTests {
         assertEquals(false, page.needsResetView.first())
     }
 
+    /** A pan away from the framed sheet, at the fit's zoom, offers the reset too, and the reset frames it again. */
+    @Test(timeout = 60_000)
+    fun aPanAwayFromTheFramedSheet_offersTheReset() = runBlocking<Unit> {
+        useFits(portrait = FitMode.FIT_TO_WIDTH)
+        val viewWidth = (A5_SHEET.width * 1.5f).toInt()
+        val page = open(A5_SHEET, viewWidth, (viewWidth * 1.4f).toInt())
+        val framed = page.viewport.value
+        assertEquals(false, page.needsResetView.first())
+
+        onMain { page.updateScroll(page.currentPageId, Offset(200f, 0f)) }
+        assertEquals("panned at the fit's zoom", framed.zoom, page.zoom, 0f)
+        assertEquals(true, page.needsResetView.first())
+
+        onMain { page.resetView(page.currentPageId) }
+        assertEquals(framed, page.viewport.value)
+        assertEquals(false, page.needsResetView.first())
+    }
+
     /**
      * Choosing a fit whose zoom the page already shows leaves the viewport as it is, and the reset
      * has to go all the same. Watched the whole time, as the toolbar watches it, so a fresh read
@@ -151,12 +172,41 @@ class FitModeViewportTests {
         val watcher = CoroutineScope(Dispatchers.Default)
         val needsReset = page.needsResetView.stateIn(watcher, SharingStarted.Eagerly, null)
         try {
-            onMain { page.updateZoom(page.currentPageId, -0.5f, null) }
+            // About the origin, so the view stays framed: at 0.75 it spans the sheet exactly.
+            onMain { page.updateZoom(page.currentPageId, -0.5f, Offset.Zero) }
+            assertEquals(PageViewport(zoom = 0.75f), page.viewport.value)
             withTimeout(2_000) { needsReset.first { it == true } }
 
             val before = page.viewport.value
             onMain { page.setFitMode(page.currentPageId, FitMode.FIT_TO_WIDTH) }
             assertEquals(before, page.viewport.value)
+            withTimeout(2_000) { needsReset.first { it == false } }
+        } finally {
+            watcher.cancel()
+        }
+    }
+
+    /**
+     * The fit's zoom depends on the shown page's sheet too: switching to a page whose fit is the
+     * viewport already shown leaves both the viewport and the fit as they were, and the reset has
+     * to go all the same.
+     */
+    @Test(timeout = 60_000)
+    fun theReset_followsAPageSwitchThatKeepsTheViewport() = runBlocking<Unit> {
+        useFits(portrait = FitMode.FIT_TO_WIDTH)
+        GlobalAppSettings.update(GlobalAppSettings.current.copy(continuousZoom = false))
+        // Fitted at 900 / 1200 = 0.75; a pinch in about the origin snaps it to 1 at (0, 0).
+        val page = open(SheetSize(1200, 1600), viewWidth = 900, viewHeight = 1200)
+        val watcher = CoroutineScope(Dispatchers.Default)
+        val needsReset = page.needsResetView.stateIn(watcher, SharingStarted.Eagerly, null)
+        try {
+            onMain { page.updateZoom(page.currentPageId, 0.5f, Offset.Zero) }
+            assertEquals(PageViewport(), page.viewport.value)
+            withTimeout(2_000) { needsReset.first { it == true } }
+
+            // A sheet as wide as the view: fitted, it is shown at 1 at (0, 0) too.
+            views.show(page, views.seedPage(SheetSize(900, 1200)))
+            assertEquals(PageViewport(), page.viewport.value)
             withTimeout(2_000) { needsReset.first { it == false } }
         } finally {
             watcher.cancel()
