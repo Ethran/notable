@@ -68,7 +68,8 @@ object ToolbarElements {
             id = ToolbarElementId.RESET_VIEW,
             icon = IconRef.Vector(FeatherIcons.RefreshCcw),
             contentDescription = "reset zoom and scroll",
-            visibleWhen = { state, _ -> state.showResetView },
+            // On a page with a sheet the fit button takes the view back.
+            visibleWhen = { state, _ -> state.showResetView && state.sheet == null },
             action = ToolbarAction.ResetView,
         ),
 
@@ -171,7 +172,8 @@ object ToolbarElements {
      * the active pen preset's icon.
      */
     fun presentlyUsedToolIcon(state: ToolbarUiState, pens: List<ToolbarPen>): IconRef {
-        all.values.firstOrNull { it.isSelected(state) }?.icon?.let { return it }
+        // The fit button's selection is how the page is viewed, not a tool.
+        all.values.firstOrNull { it !is FitModeElement && it.isSelected(state) }?.icon?.let { return it }
         val pen = pens.find { it.id == state.penPresetId }?.pen
         // No preset matches only if the active one was deleted (or the transient DASHED
         // erase indicator) — show the dashed-line icon, mirroring the old fallback.

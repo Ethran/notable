@@ -3,7 +3,6 @@ package com.ethran.notable.editor.ui.toolbar.model
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.vector.ImageVector
 import com.ethran.notable.data.datastore.AppSettings
-import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.ToolbarAction
 import com.ethran.notable.editor.ToolbarUiState
 import com.ethran.notable.editor.state.Mode
@@ -97,7 +96,8 @@ data class ModeElement(
 }
 
 /**
- * The sheet-fit button, changes how the page is shown
+ * The sheet-fit button. Selected while the view is at the zoom the fit prescribes; a tap takes the
+ * view back there, and a tap while it is there opens the choice of fit.
  */
 data class FitModeElement(
     override val id: ToolbarElementId,
@@ -106,7 +106,7 @@ data class FitModeElement(
     override val visibleWhen: VisibleWhen = ALWAYS,
     val submenu: FitModeSubmenuSpec,
 ) : ToolbarElement {
-    override fun isSelected(state: ToolbarUiState): Boolean = state.fitMode != FitMode.REAL
+    override fun isSelected(state: ToolbarUiState): Boolean = !state.showResetView
 }
 
 /** Stateless action buttons: undo, redo, paste, reset view, home, toolbar toggle. */

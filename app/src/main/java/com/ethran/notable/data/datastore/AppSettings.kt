@@ -96,4 +96,11 @@ data class AppSettings(
     enum class Position {
         Top, Bottom, // Left,Right,
     }
+
+    /** This device's fit for sheets in a [landscape] or an upright view. */
+    fun fitFor(landscape: Boolean): FitMode = if (landscape) fitLandscape else fitPortrait
+
+    /** These settings with [mode] as the fit for a [landscape] or an upright view. */
+    fun withFit(landscape: Boolean, mode: FitMode): AppSettings =
+        if (landscape) copy(fitLandscape = mode) else copy(fitPortrait = mode)
 }

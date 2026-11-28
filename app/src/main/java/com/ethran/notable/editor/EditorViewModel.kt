@@ -894,8 +894,7 @@ class EditorViewModel @Inject constructor(
     /** Saves [mode] as this device's fit for sheets held [landscape] or upright. */
     fun saveFitMode(landscape: Boolean, mode: FitMode) {
         val settings = GlobalAppSettings.current
-        val updated =
-            if (landscape) settings.copy(fitLandscape = mode) else settings.copy(fitPortrait = mode)
+        val updated = settings.withFit(landscape, mode)
         if (updated == settings) return
         GlobalAppSettings.update(updated)
         viewModelScope.launch(Dispatchers.IO) {

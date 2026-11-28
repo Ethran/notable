@@ -230,7 +230,7 @@ private fun eraserIcon(eraser: Eraser): Int =
         Eraser.SELECT -> R.drawable.eraser_select
     }
 
-/** The sheet-fit button: one popup listing every [FitMode]; its icon and tick follow `uiState.fitMode`. */
+/** The sheet-fit button: back to the fit, or, once there, a popup listing every [FitMode]. */
 @Composable
 private fun FitModeElementView(
     element: FitModeElement,
@@ -240,7 +240,11 @@ private fun FitModeElementView(
     Box {
         ToolbarButton(
             isSelected = element.isSelected(uiState),
-            onSelect = { onAction(ToolbarAction.ToggleFitModeMenu(!uiState.isFitModeMenuOpen)) },
+            onSelect = {
+                if (element.isSelected(uiState))
+                    onAction(ToolbarAction.ToggleFitModeMenu(!uiState.isFitModeMenuOpen))
+                else onAction(ToolbarAction.ResetView)
+            },
             vectorIcon = fitModeIcon(uiState.fitMode),
             contentDescription = stringResource(R.string.toolbar_fit_mode),
         )

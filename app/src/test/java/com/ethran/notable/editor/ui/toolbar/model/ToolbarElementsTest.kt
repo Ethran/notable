@@ -79,12 +79,21 @@ class ToolbarElementsTest {
     }
 
     @Test
-    fun `fit mode button reads as selected only when a fit is in force`() {
-        // The collapsed toolbar has to show the fit without opening the popup, the way the eraser
-        // button shows the eraser type. REAL is "no fit", so it leaves the button unselected.
+    fun `fit mode button is selected while the view is at the fit, whichever fit`() {
+        // Original size is a fit like the other: at it, the button reads as applied.
         val fit = ToolbarElements.of(ToolbarElementId.FIT_MODE) as FitModeElement
-        assertFalse(fit.isSelected(ToolbarUiState(fitMode = FitMode.REAL)))
-        assertTrue(fit.isSelected(ToolbarUiState(fitMode = FitMode.FIT_TO_WIDTH)))
+        for (mode in FitMode.entries) {
+            assertTrue("$mode, at the fit", fit.isSelected(ToolbarUiState(fitMode = mode, showResetView = false)))
+            assertFalse("$mode, zoomed away", fit.isSelected(ToolbarUiState(fitMode = mode, showResetView = true)))
+        }
+    }
+
+    @Test
+    fun `reset view is left to the fit button on a page with a sheet`() {
+        val reset = ToolbarElements.of(ToolbarElementId.RESET_VIEW)
+        val settings = AppSettings(version = 1)
+        assertTrue(reset.visibleWhen(ToolbarUiState(showResetView = true), settings))
+        assertFalse(reset.visibleWhen(ToolbarUiState(showResetView = true, sheet = SheetSize(1860, 2631)), settings))
     }
 
     @Test

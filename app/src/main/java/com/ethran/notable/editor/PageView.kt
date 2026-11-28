@@ -59,7 +59,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicReference
@@ -182,9 +181,9 @@ class PageView(
     val appliedFitMode: StateFlow<FitMode> = appliedFitModeFlow.asStateFlow()
 
     /** Whether the shown zoom differs from the zoom the active fit prescribes. */
-    val needsResetView: Flow<Boolean> = viewportFlow
-        .map { !isApprox(it.zoom, prescribedZoom()) }
-        .distinctUntilChanged()
+    val needsResetView: Flow<Boolean> = combine(viewportFlow, appliedFitModeFlow) { shown, mode ->
+        !isApprox(shown.zoom, prescribedZoom(mode, sheet))
+    }.distinctUntilChanged()
 
     // Top left corner of the view, in page coordinates.
     val scroll: Offset
@@ -701,7 +700,7 @@ class PageView(
 
     /** The fit this device applies to sheets held as this view is: a per-device setting. */
     private fun fitModeFor(landscape: Boolean): FitMode =
-        GlobalAppSettings.current.let { if (landscape) it.fitLandscape else it.fitPortrait }
+        GlobalAppSettings.current.fitFor(landscape)
 
     /** The zoom [mode] prescribes for [sheet] in this view. */
     private fun prescribedZoom(mode: FitMode, sheet: SheetSize?): Float =
