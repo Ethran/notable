@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
+import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.testing.A5_SHEET
@@ -184,6 +185,52 @@ class SheetViewportTest {
         assertFalse("the one beside it is not", inkIn(page, Rect(right + 3, 0, viewWidth, viewHeight)))
         assertFalse("the one above it is not", inkIn(page, Rect(0, 0, viewWidth, top - 3)))
         assertFalse("the one below it is not", inkIn(page, Rect(0, bottom + 3, viewWidth, viewHeight)))
+        assertTrue("the sheet's left edge shows", edgeAt(page, left, (top + bottom) / 2))
+    }
+
+    /**
+     * With writable margins a stroke beside, above or below the sheet is drawn over the strips, and
+     * the strips keep their dots: the page's background stays on the sheet.
+     */
+    @Test(timeout = 60_000)
+    fun withWritableMargins_aStrokeOffTheSheet_isDrawnOverTheStrips() = runBlocking {
+        val sheet = A6_SHEET
+        val pageId = views.seedPage(sheet)
+        views.data.db.strokeDao().create(
+            listOf(
+                testStroke(pageId, x = sheet.width + 50f, y = 100f),
+                testStroke(pageId, x = 100f, y = sheet.height + 50f),
+                testStroke(pageId, x = 100f, y = -50f),
+            ),
+        )
+        val viewWidth = sheet.width * 2
+        val viewHeight = sheet.height + 150
+        withWritableMargins {
+            val page = views.open(pageId, viewWidth, viewHeight)
+            onMain { page.drawAreaScreenCoordinates(Rect(0, 0, viewWidth, viewHeight)) }
+
+            val left = (viewWidth - sheet.width) / 2
+            val right = left + sheet.width
+            val top = (viewHeight - sheet.height) / 2
+            val bottom = top + sheet.height
+            assertTrue("the stroke beside it is drawn", inkIn(page, Rect(right + 3, 0, viewWidth, viewHeight)))
+            assertTrue("the one above it", inkIn(page, Rect(0, 0, viewWidth, top - 3)))
+            assertTrue("the one below it", inkIn(page, Rect(0, bottom + 3, viewWidth, viewHeight)))
+            assertTrue("the strip left of the sheet keeps its dots", dotsIn(page, Rect(0, 0, left - 3, viewHeight)))
+            assertTrue("the sheet's left edge shows", edgeAt(page, left, (top + bottom) / 2))
+        }
+    }
+
+    /** With writable margins the pen works on the whole view, strips included. */
+    @Test(timeout = 60_000)
+    fun withWritableMargins_thePenWorksOnTheWholeView() = runBlocking {
+        val viewWidth = A6_SHEET.width * 2
+        val viewHeight = A6_SHEET.height + 150
+        val page = open(A6_SHEET, viewWidth, viewHeight)
+        assertEquals(page.sheetArea, page.writableArea)
+        withWritableMargins {
+            assertEquals(IntRect(0, 0, viewWidth, viewHeight), page.writableArea)
+        }
     }
 
     /**
@@ -191,13 +238,13 @@ class SheetViewportTest {
      * the same: the pen follows it, so it must not stay held to the old sheet.
      */
     @Test(timeout = 60_000)
-    fun theSheetArea_followsAPageTurn_atAnEqualViewport() = runBlocking<Unit> {
+    fun thePenArea_followsAPageTurn_atAnEqualViewport() = runBlocking<Unit> {
         // A short sheet panned to (0, 0), then an infinite page, which opens at (0, 0) too.
         val viewWidth = A6_SHEET.width * 2
         val viewHeight = A6_SHEET.height + 150
         val page = open(A6_SHEET, viewWidth, viewHeight)
         val watcher = CoroutineScope(Dispatchers.Default)
-        val area = page.sheetAreas.stateIn(watcher, SharingStarted.Eagerly, null)
+        val area = page.writableAreas.stateIn(watcher, SharingStarted.Eagerly, null)
         try {
             onMain { page.updateScroll(page.currentPageId, -page.scroll) }
             assertEquals(PageViewport(), page.viewport.value)
@@ -217,21 +264,67 @@ class SheetViewportTest {
     fun theStrips_stayPut_throughAScrollAndAPinch() = runBlocking {
         val viewWidth = A6_SHEET.width * 2
         val page = open(A6_SHEET, viewWidth, 700)
-        val previousSettings = GlobalAppSettings.current
-        GlobalAppSettings.update(previousSettings.copy(continuousZoom = false))
+        withSettings({ it.copy(continuousZoom = false) }) {
+            assertScrollAndPinchLookAsARedraw(page, viewWidth, 700)
+        }
+    }
+
+    /**
+     * With writable margins, a stroke on a strip moves with the page through a scroll and a pinch,
+     * while the dots stay put: the screen looks as a full redraw at the same viewport draws it.
+     */
+    @Test(timeout = 60_000)
+    fun withWritableMargins_theStripsAndTheirStrokes_lookRight_afterAScrollAndAPinch() = runBlocking {
+        val viewWidth = A6_SHEET.width * 2
+        val pageId = views.seedPage(A6_SHEET)
+        // In the strip left of the sheet, which at zoom 1 is half the sheet wide.
+        views.data.db.strokeDao().create(listOf(testStroke(pageId, x = -150f, y = 200f)))
+        withSettings({ it.copy(writableMargins = true, continuousZoom = false) }) {
+            val page = views.open(pageId, viewWidth, 700)
+            onMain { page.drawAreaScreenCoordinates(Rect(0, 0, viewWidth, 700)) }
+            assertTrue("the stroke shows on the strip", inkIn(page, Rect(0, 0, page.sheetArea.left - 3, 700)))
+            assertScrollAndPinchLookAsARedraw(page, viewWidth, 700)
+        }
+    }
+
+    /** After a scroll, then a pinch, the screen off the sheet looks as a full redraw at that viewport draws it. */
+    private suspend fun assertScrollAndPinchLookAsARedraw(page: PageView, viewWidth: Int, viewHeight: Int) {
+        val steps = listOf<suspend () -> Unit>(
+            { page.updateScroll(page.currentPageId, Offset(0f, 4f)) },
+            { page.updateZoom(page.currentPageId, -0.5f, null) },
+        )
+        for (step in steps) {
+            onMain { step() }
+            val moved = offSheet(page)
+            onMain { page.drawAreaScreenCoordinates(Rect(0, 0, viewWidth, viewHeight)) }
+            assertArrayEquals("at zoom ${page.zoom}", offSheet(page), moved)
+        }
+    }
+
+    private suspend fun withWritableMargins(block: suspend () -> Unit) =
+        withSettings({ it.copy(writableMargins = true) }, block)
+
+    private suspend fun withSettings(change: (AppSettings) -> AppSettings, block: suspend () -> Unit) {
+        val previous = GlobalAppSettings.current
+        GlobalAppSettings.update(change(previous))
         try {
-            val steps = listOf<suspend () -> Unit>(
-                { page.updateScroll(page.currentPageId, Offset(0f, 4f)) },
-                { page.updateZoom(page.currentPageId, -0.5f, null) },
-            )
-            for (step in steps) {
-                onMain { step() }
-                val moved = offSheet(page)
-                onMain { page.drawAreaScreenCoordinates(Rect(0, 0, viewWidth, 700)) }
-                assertArrayEquals("at zoom ${page.zoom}", offSheet(page), moved)
-            }
+            block()
         } finally {
-            GlobalAppSettings.update(previousSettings)
+            GlobalAppSettings.update(previous)
+        }
+    }
+
+    /** Whether [page]'s screen shows the sheet's edge line, two pixels wide, just left of x [sheetLeft] at [y]. */
+    private fun edgeAt(page: PageView, sheetLeft: Int, y: Int): Boolean =
+        listOf(sheetLeft - 2, sheetLeft - 1).all { page.windowedBitmap.getPixel(it, y) == Color.MAGENTA }
+
+    /** Whether [page]'s screen shows the strips' grey dots in [area]. */
+    private fun dotsIn(page: PageView, area: Rect): Boolean {
+        val bitmap = page.windowedBitmap
+        val row = IntArray(area.width())
+        return (area.top until area.bottom).any { y ->
+            bitmap.getPixels(row, 0, row.size, area.left, y, row.size, 1)
+            row.any { Color.red(it) in 80..200 && Color.red(it) == Color.blue(it) }
         }
     }
 

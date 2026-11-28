@@ -380,36 +380,39 @@ fun drawBg(
     }
 }
 
+/** The strips beside, above and below a sheet lying at [sheet] in a view [viewWidth] x [viewHeight]; some may be empty. */
+fun stripsAround(sheet: IntRect, viewWidth: Int, viewHeight: Int): List<Rect> = listOf(
+    Rect(0, 0, sheet.left, viewHeight),
+    Rect(sheet.right, 0, viewWidth, viewHeight),
+    Rect(sheet.left, 0, sheet.right, sheet.top),
+    Rect(sheet.left, sheet.bottom, sheet.right, viewHeight),
+)
+
 /**
  * The view around a sheet lying at [sheet] in a view [viewWidth] x [viewHeight], in [area] (screen
  * pixels, on an unscaled [canvas]): dotted strips beside, above and below it, with a line along its
  * edges. Not page drawing: no page content shows there.
  */
 fun drawStrips(canvas: Canvas, area: Rect, sheet: IntRect, viewWidth: Int, viewHeight: Int) {
-    val strips = listOf(
-        Rect(0, 0, sheet.left, viewHeight),
-        Rect(sheet.right, 0, viewWidth, viewHeight),
-        Rect(sheet.left, 0, sheet.right, sheet.top),
-        Rect(sheet.left, sheet.bottom, sheet.right, viewHeight),
-    )
-    for (strip in strips) {
+    for (strip in stripsAround(sheet, viewWidth, viewHeight)) {
         if (strip.intersect(area)) canvas.drawRect(strip, stripPaint)
     }
-    // The edges that border a strip, where they pass through the area.
+    // The edges that border a strip, where they pass through the area: on the strip's two pixels
+    // next to the sheet, so drawing the page over the sheet leaves them whole.
     fun near(at: Int, from: Int, until: Int) = at >= from - 2 && at <= until + 2
     val top = max(area.top, sheet.top).toFloat()
     val bottom = min(area.bottom, sheet.bottom).toFloat()
     if (top < bottom) {
-        for (x in listOf(sheet.left, sheet.right)) {
-            if (x in 1 until viewWidth && near(x, area.left, area.right))
+        for ((x, hasStrip) in listOf(sheet.left - 1 to (sheet.left > 0), sheet.right + 1 to (sheet.right < viewWidth))) {
+            if (hasStrip && near(x, area.left, area.right))
                 canvas.drawLine(x.toFloat(), top, x.toFloat(), bottom, marginPaint)
         }
     }
     val left = max(area.left, sheet.left).toFloat()
     val right = min(area.right, sheet.right).toFloat()
     if (left < right) {
-        for (y in listOf(sheet.top, sheet.bottom)) {
-            if (y in 1 until viewHeight && near(y, area.top, area.bottom))
+        for ((y, hasStrip) in listOf(sheet.top - 1 to (sheet.top > 0), sheet.bottom + 1 to (sheet.bottom < viewHeight))) {
+            if (hasStrip && near(y, area.top, area.bottom))
                 canvas.drawLine(left, y.toFloat(), right, y.toFloat(), marginPaint)
         }
     }

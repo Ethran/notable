@@ -82,6 +82,13 @@ fun GeneralSettings(
             })
 
         SettingToggleRow(
+            label = stringResource(R.string.writable_margins),
+            value = settings.writableMargins,
+            onToggle = { isChecked ->
+                onSettingsChange(settings.copy(writableMargins = isChecked))
+            })
+
+        SettingToggleRow(
             label = stringResource(R.string.paginate_pdf),
             value = settings.paginatePdf,
             onToggle = { isChecked ->

@@ -45,6 +45,8 @@ data class AppSettings(
     /** How a page with a sheet opens on this device, held upright and sideways. */
     val fitPortrait: FitMode = FitMode.REAL,
     val fitLandscape: FitMode = FitMode.REAL,
+    /** Whether the pen writes, and the page shows, beside a page's sheet too, not only on it. */
+    val writableMargins: Boolean = false,
     val quickNavPages: List<String> = listOf(),
     val scribbleToEraseEnabled: Boolean = false,
     val toolbarPosition: Position = Position.Top,

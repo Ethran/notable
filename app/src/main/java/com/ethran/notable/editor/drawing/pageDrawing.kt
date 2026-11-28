@@ -137,11 +137,16 @@ fun drawDebugRectWithLabels(
 }
 
 
+/**
+ * Draws [page]'s content in [pageArea], within [canvasClipBounds] of the scaled [canvas], over its
+ * background within [backgroundClipBounds] (none if null).
+ */
 fun drawOnCanvasFromPage(
     page: PageView,
     canvas: Canvas,
     canvasClipBounds: Rect,
     pageArea: Rect,
+    backgroundClipBounds: Rect? = canvasClipBounds,
     ignoredStrokeIds: List<String> = listOf(),
     ignoredImageIds: List<String> = listOf(),
 ): AppResult<Unit, DomainError> {
@@ -155,9 +160,12 @@ fun drawOnCanvasFromPage(
 
     // Canvas is scaled, it will scale page area.
     canvas.withClip(canvasClipBounds) {
-        // for debugging:
-        drawColor(Color.WHITE)
-        page.drawBgToCanvas(this)
+        backgroundClipBounds?.let {
+            withClip(it) {
+                drawColor(Color.WHITE)
+                page.drawBgToCanvas(this)
+            }
+        }
         if (GlobalAppSettings.current.debugMode) {
             drawDebugRectWithLabels(canvas, RectF(canvasClipBounds), Color.BLACK)
         }

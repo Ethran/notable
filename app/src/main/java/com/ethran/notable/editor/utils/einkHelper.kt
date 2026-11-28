@@ -84,20 +84,20 @@ fun onSurfaceChanged(view: View) {
 data class RawDrawingArea(val limit: Rect, val exclude: Rect)
 
 /**
- * Where raw drawing works on [view]: the [sheet] area (the whole view for an infinite page), but
- * not the toolbar.
+ * Where raw drawing works on [view]: the [writable] area (the sheet's, or the whole view), but not
+ * the toolbar.
  */
-fun rawDrawingArea(view: View, toolbarHeight: Int, sheet: IntRect): RawDrawingArea {
+fun rawDrawingArea(view: View, toolbarHeight: Int, writable: IntRect): RawDrawingArea {
     val viewWidth = view.width
     val viewHeight = view.height
     return if (GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top) {
         RawDrawingArea(
-            limit = Rect(sheet.left, max(sheet.top, toolbarHeight), sheet.right, sheet.bottom),
+            limit = Rect(writable.left, max(writable.top, toolbarHeight), writable.right, writable.bottom),
             exclude = Rect(0, 0, viewWidth, toolbarHeight),
         )
     } else {
         RawDrawingArea(
-            limit = Rect(sheet.left, sheet.top, sheet.right, min(sheet.bottom, viewHeight - toolbarHeight)),
+            limit = Rect(writable.left, writable.top, writable.right, min(writable.bottom, viewHeight - toolbarHeight)),
             exclude = Rect(0, viewHeight - toolbarHeight, viewWidth, viewHeight),
         )
     }
