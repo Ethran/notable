@@ -39,6 +39,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import kotlin.math.roundToInt
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
@@ -50,6 +51,28 @@ import kotlin.coroutines.cancellation.CancellationException
  * infinite page the screen's width.
  */
 internal fun pdfExportScale(sheet: SheetSize?): Float = A4_WIDTH.toFloat() / (sheet?.width ?: SCREEN_WIDTH)
+
+/** One PDF page of a page's export: [height] points tall, showing the page from [top] down (page pixels). */
+internal data class PdfExportPart(val height: Int, val top: Float)
+
+/**
+ * The PDF pages a page [contentHeight] page pixels tall makes at [scale]: a page with a [sheet] is one
+ * PDF page of its sheet. An infinite page is cut into A4 pages if [paginate], else is one tall page.
+ */
+internal fun pdfExportPages(
+    sheet: SheetSize?,
+    contentHeight: Int,
+    scale: Float,
+    paginate: Boolean,
+): List<PdfExportPart> {
+    if (sheet != null || !paginate) return listOf(PdfExportPart((contentHeight * scale).roundToInt(), 0f))
+    // An A4 page shows A4_HEIGHT / scale page pixels.
+    val step = A4_HEIGHT / scale
+    return generateSequence(0f) { it + step }
+        .takeWhile { it < contentHeight }
+        .map { PdfExportPart(A4_HEIGHT, it) }
+        .toList()
+}
 
 /* ---------------------------- Public API ---------------------------- */
 
@@ -410,44 +433,20 @@ class ExportEngine @Inject constructor(
     private suspend fun writePageToPdfDocument(doc: PdfDocument, pageId: String, pageNumber: Int) {
         ensureNotMainThread("ExportPdf")
         val data = pageContentRenderer.loadPageContent(pageId) ?: return
-        val (_, contentHeightPx) = pageContentRenderer.computeContentDimensions(data)
-
-        val scaleFactor = pdfExportScale(data.page.sheet)
-        val scaledHeight = (contentHeightPx * scaleFactor).toInt()
-
-        if (GlobalAppSettings.current.paginatePdf) {
-            // drawPage consumes `scroll` in *content* pixels (it offsets strokes/images before
-            // canvas.scale). So the vertical step and the loop bound must be in content pixels too.
-            // One A4 page shows A4_HEIGHT/scaleFactor content px; stepping by A4_HEIGHT (output px)
-            // instead advanced only ~scaleFactor of a page each time, so consecutive pages overlapped.
-            val pageContentHeightPx = A4_HEIGHT / scaleFactor
-            var currentTop = 0f
-            var logicalPageNumber = pageNumber
-            while (currentTop < contentHeightPx) {
-                val pageInfo =
-                    PdfDocument.PageInfo.Builder(A4_WIDTH, A4_HEIGHT, logicalPageNumber).create()
-                val page = doc.startPage(pageInfo)
+        val (_, contentHeight) = pageContentRenderer.computeContentDimensions(data)
+        val sheet = data.page.sheet
+        val scale = pdfExportScale(sheet)
+        pdfExportPages(sheet, contentHeight, scale, GlobalAppSettings.current.paginatePdf)
+            .forEachIndexed { i, part ->
+                val page = doc.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, part.height, pageNumber + i).create())
                 pageContentRenderer.drawPage(
                     canvas = page.canvas,
                     data = data,
-                    scroll = Offset(0f, currentTop),
-                    scaleFactor = scaleFactor,
+                    scroll = Offset(0f, part.top),
+                    scaleFactor = scale,
                 )
                 doc.finishPage(page)
-                currentTop += pageContentHeightPx
-                logicalPageNumber++
             }
-        } else {
-            val pageInfo = PdfDocument.PageInfo.Builder(A4_WIDTH, scaledHeight, pageNumber).create()
-            val page = doc.startPage(pageInfo)
-            pageContentRenderer.drawPage(
-                canvas = page.canvas,
-                data = data,
-                scroll = Offset.Zero,
-                scaleFactor = scaleFactor,
-            )
-            doc.finishPage(page)
-        }
     }
 
 

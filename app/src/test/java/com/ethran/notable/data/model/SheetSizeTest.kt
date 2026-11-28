@@ -23,6 +23,13 @@ class SheetSizeTest {
     }
 
     @Test
+    fun `a sheet with a side rounded to nothing, or too long, is not valid`() {
+        assertEquals(false, SheetSize.ofPaper(14400f, 2f, 1860, 2480).isValid)
+        assertEquals(false, SheetSize(1860, SheetSize.MAX_SIDE + 1).isValid)
+        assertEquals(true, SheetSize(1, SheetSize.MAX_SIDE).isValid)
+    }
+
+    @Test
     fun `square paper is as wide as the screen's short side`() {
         assertEquals(SheetSize(1860, 1860), SheetSize.ofPaper(500f, 500f, 2480, 1860))
     }

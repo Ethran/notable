@@ -24,7 +24,7 @@ class DownloadedRowsTest {
             SheetSize(1404, 1872),
             SheetSize(0, 0),
             SheetSize(-1, 2632),
-            SheetSize(1860, MAX_SYNCED_SHEET_SIDE + 1),
+            SheetSize(1860, SheetSize.MAX_SIDE + 1),
         )
         for (remote in remotes) {
             assertTrue("remote $remote", downloadedSheet(remote, local = sheet) != null)
@@ -36,8 +36,8 @@ class DownloadedRowsTest {
         assertEquals(SheetSize(1404, 1872), downloadedSheet(SheetSize(1404, 1872), local = sheet))
         assertEquals(SheetSize(1404, 1872), downloadedSheet(SheetSize(1404, 1872), local = null))
         assertEquals(
-            SheetSize(MAX_SYNCED_SHEET_SIDE, 1),
-            downloadedSheet(SheetSize(MAX_SYNCED_SHEET_SIDE, 1), local = null),
+            SheetSize(SheetSize.MAX_SIDE, 1),
+            downloadedSheet(SheetSize(SheetSize.MAX_SIDE, 1), local = null),
         )
     }
 
@@ -48,7 +48,7 @@ class DownloadedRowsTest {
             SheetSize(0, 0),
             SheetSize(1860, 0),
             SheetSize(-1, 2632),
-            SheetSize(MAX_SYNCED_SHEET_SIDE + 1, 2632),
+            SheetSize(SheetSize.MAX_SIDE + 1, 2632),
         )
         for (remote in invalid) {
             assertEquals("remote $remote, local sheet", sheet, downloadedSheet(remote, local = sheet))

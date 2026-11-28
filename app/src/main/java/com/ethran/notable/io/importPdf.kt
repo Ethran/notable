@@ -52,7 +52,8 @@ fun handleFileSaving(
 
 /**
  * The sheet of each page of the PDF at [path], with that page's proportions; empty if the file
- * can't be read. A page whose size can't be read gets none, so it is an infinite canvas.
+ * can't be read. A page whose size can't be read, or whose proportions make no valid sheet (a side
+ * rounded to nothing, or too long), gets none, so it is an infinite canvas.
  */
 @WorkerThread
 fun pdfPageSheets(path: String): List<SheetSize?> {
@@ -60,7 +61,7 @@ fun pdfPageSheets(path: String): List<SheetSize?> {
     return getPdfPageSizes(path).map { size ->
         val (width, height) = size ?: return@map null
         if (width <= 0 || height <= 0) null
-        else SheetSize.ofPaper(width.toFloat(), height.toFloat(), SCREEN_WIDTH, SCREEN_HEIGHT)
+        else SheetSize.ofPaper(width.toFloat(), height.toFloat(), SCREEN_WIDTH, SCREEN_HEIGHT).takeIf { it.isValid }
     }
 }
 

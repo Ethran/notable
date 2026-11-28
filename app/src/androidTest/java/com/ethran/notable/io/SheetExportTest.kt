@@ -18,6 +18,7 @@ import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.testing.TestDatabaseFactory
 import com.ethran.notable.testing.createAppRepositoryForTest
+import com.ethran.notable.testing.testStroke
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -64,6 +65,30 @@ class SheetExportTest {
 
         assertEquals(wide.width to wide.height, bitmap.width to bitmap.height)
         assertEquals(Color.BLACK, bitmap.getPixel(wide.width - 5, 10))
+    }
+
+    /** A thumbnail of a sheet page has the sheet's shape, the whole sheet in it. */
+    @Test
+    fun aThumbnailOfAWideSheet_isTheWholeSheet() = runBlocking {
+        val pageId = seedPageWithBlackBackground(wide)
+        val renderer = PageContentRenderer(context, PageRepository(db.pageDao()), createAppRepositoryForTest(context, db))
+
+        val bitmap = renderer.renderPageBitmap(pageId, RenderTarget.Thumbnail(maxWidthPx = 180))
+
+        assertEquals(180 to 101, bitmap.width to bitmap.height)
+        assertEquals(Color.BLACK, bitmap.getPixel(175, 98))
+    }
+
+    /** What lies beside the sheet, such as ink written in its margins, is left out. */
+    @Test
+    fun aStrokeBesideTheSheet_isLeftOut() = runBlocking {
+        val pageId = seedPageWithBlackBackground(wide)
+        db.strokeDao().create(listOf(testStroke(pageId, x = wide.width + 300f, y = wide.height + 300f)))
+        val renderer = PageContentRenderer(context, PageRepository(db.pageDao()), createAppRepositoryForTest(context, db))
+
+        val bitmap = renderer.renderPageBitmap(pageId, RenderTarget.Full)
+
+        assertEquals(wide.width to wide.height, bitmap.width to bitmap.height)
     }
 
     @Test

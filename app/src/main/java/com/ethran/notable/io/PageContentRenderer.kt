@@ -49,7 +49,10 @@ class PageContentRenderer @Inject constructor(
 
         return withContext(Dispatchers.Default) {
             val (contentWidth, contentHeight) = computeContentDimensions(data)
-            val size = resolveRenderSize(contentWidth, contentHeight, target)
+            // A thumbnail has its sheet's shape; on an infinite page, it shows the first screen.
+            val shape = if (data.page.sheet != null) contentHeight.toFloat() / contentWidth
+            else SCREEN_HEIGHT.toFloat() / SCREEN_WIDTH
+            val size = resolveRenderSize(contentWidth, contentHeight, shape, target)
 
             Log.d("PageContentRenderer", "size: ${size.width}, ${size.height}, ${size.scale}")
             createBitmap(size.width, size.height).also { bitmap ->
@@ -135,14 +138,13 @@ class PageContentRenderer @Inject constructor(
     }
 
     /**
-     * The (width, height) of [data]'s page to export, in page pixels: its content, but at least its
-     * sheet, or the screen for an infinite page.
+     * The (width, height) of [data]'s page to export, in page pixels: its sheet, whatever lies beside
+     * it left out; for an infinite page its content, but at least the screen.
      */
     fun computeContentDimensions(data: PageWithData): Pair<Int, Int> {
-        val minWidth = data.page.sheet?.width ?: SCREEN_WIDTH
-        val minHeight = data.page.sheet?.height ?: SCREEN_HEIGHT
+        data.page.sheet?.let { return it.width to it.height }
         if (data.strokes.isEmpty() && data.images.isEmpty()) {
-            return minWidth to minHeight
+            return SCREEN_WIDTH to SCREEN_HEIGHT
         }
 
         val strokeBottom = data.strokes.maxOfOrNull { it.bottom.toInt() } ?: 0
@@ -154,20 +156,21 @@ class PageContentRenderer @Inject constructor(
                 if (GlobalAppSettings.current.visualizePdfPagination) 0 else 50
         val rawWidth = maxOf(strokeRight, imageRight) + 50
 
-        val height = rawHeight.coerceAtLeast(minHeight)
-        val width = rawWidth.coerceAtLeast(minWidth)
+        val height = rawHeight.coerceAtLeast(SCREEN_HEIGHT)
+        val width = rawWidth.coerceAtLeast(SCREEN_WIDTH)
         return width to height
     }
 
+    /** The bitmap for [target]: a thumbnail bounded by width or height is [shape] (height / width). */
     private fun resolveRenderSize(
         contentWidth: Int,
         contentHeight: Int,
+        shape: Float,
         target: RenderTarget,
     ): RenderSize {
         return when (target) {
             RenderTarget.Full -> RenderSize(contentWidth, contentHeight, 1f)
             is RenderTarget.Thumbnail -> {
-                val screenRatio = SCREEN_HEIGHT.toFloat() / SCREEN_WIDTH.toFloat()
 
                 val width: Int
                 val height: Int
@@ -176,12 +179,12 @@ class PageContentRenderer @Inject constructor(
                 if (target.maxWidthPx != null && target.maxHeightPx == null) {
                     val w = target.maxWidthPx.coerceAtLeast(1)
                     width = w
-                    height = (w * screenRatio).toInt()
+                    height = (w * shape).toInt()
                     scale = w.toFloat() / contentWidth.toFloat()
                 } else if (target.maxHeightPx != null && target.maxWidthPx == null) {
                     val h = target.maxHeightPx.coerceAtLeast(1)
                     height = h
-                    width = (h / screenRatio).toInt()
+                    width = (h / shape).toInt()
                     scale = h.toFloat() / contentHeight.toFloat()
                 } else if (target.maxWidthPx != null && target.maxHeightPx != null) {
                     val boundedWidth = target.maxWidthPx.coerceAtLeast(1)
@@ -198,7 +201,7 @@ class PageContentRenderer @Inject constructor(
                 } else {
                     val w = com.ethran.notable.editor.utils.THUMBNAIL_WIDTH.coerceAtLeast(1)
                     width = w
-                    height = (w * screenRatio).toInt()
+                    height = (w * shape).toInt()
                     scale = w.toFloat() / contentWidth.toFloat()
                 }
 

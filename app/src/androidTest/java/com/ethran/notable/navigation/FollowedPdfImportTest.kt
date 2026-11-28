@@ -139,12 +139,13 @@ class FollowedPdfImportTest {
         SCREEN_WIDTH = 1500
         SCREEN_HEIGHT = 1000
         try {
-            writePdf(pdf, listOf(200 to 280, 300 to 200))
+            // The last page is so wide its sheet would be under half a pixel tall.
+            writePdf(pdf, listOf(200 to 280, 300 to 200, 14400 to 4))
             resolver.import(link(1))
 
             val book = db.notebookDao().getAll().single()
             val sheets = book.pageIds.map { db.pageDao().getById(it)?.sheet }
-            assertEquals(listOf(SheetSize(1000, 1400), SheetSize(1500, 1000)), sheets)
+            assertEquals(listOf(SheetSize(1000, 1400), SheetSize(1500, 1000), null), sheets)
             assertEquals(SheetSize(1000, 1400), book.defaultSheet)
         } finally {
             SCREEN_WIDTH = screen.first

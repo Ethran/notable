@@ -18,7 +18,14 @@ data class SheetSize(
     @ColumnInfo(name = "Width") val width: Int,
     @ColumnInfo(name = "Height") val height: Int,
 ) {
+    /** Whether this can be a page's sheet: each side at least a pixel and at most [MAX_SIDE]. */
+    val isValid: Boolean
+        get() = width in 1..MAX_SIDE && height in 1..MAX_SIDE
+
     companion object {
+        /** The longest side a sheet may have, in page pixels; a longer one is corrupt. */
+        const val MAX_SIDE = 20_000
+
         /**
          * The sheet for paper [paperWidth] x [paperHeight] (any unit, only the proportions count),
          * as wide as the screen held the paper's way: its short side for upright paper, its long side
