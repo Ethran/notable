@@ -18,6 +18,7 @@ import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.PageRepository
+import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.di.IoDispatcher
 import com.ethran.notable.ui.components.getFolderList
@@ -43,6 +44,12 @@ import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * The scale from page pixels to a PDF page's points: a page's sheet spans the PDF page's width, an
+ * infinite page the screen's width.
+ */
+internal fun pdfExportScale(sheet: SheetSize?): Float = A4_WIDTH.toFloat() / (sheet?.width ?: SCREEN_WIDTH)
 
 /* ---------------------------- Public API ---------------------------- */
 
@@ -405,7 +412,7 @@ class ExportEngine @Inject constructor(
         val data = pageContentRenderer.loadPageContent(pageId) ?: return
         val (_, contentHeightPx) = pageContentRenderer.computeContentDimensions(data)
 
-        val scaleFactor = A4_WIDTH.toFloat() / SCREEN_WIDTH.toFloat()
+        val scaleFactor = pdfExportScale(data.page.sheet)
         val scaledHeight = (contentHeightPx * scaleFactor).toInt()
 
         if (GlobalAppSettings.current.paginatePdf) {

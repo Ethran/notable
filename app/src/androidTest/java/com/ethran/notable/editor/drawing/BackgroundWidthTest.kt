@@ -9,11 +9,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
+import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.SheetSize
-import com.ethran.notable.io.loadBackgroundBitmap
+import com.ethran.notable.testing.SheetPageViews
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -49,26 +53,41 @@ class BackgroundWidthTest {
     }
 
     /**
-     * Each PDF page is rendered as wide as it's drawn: a wide page across the screen's long side
-     * (500), an upright one across its short side (400). The renderer oversamples both alike.
+     * A PDF page is rendered for the width its page's sheet stores, here wider than either side of
+     * this screen, as on a page made on a bigger screen.
      */
     @Test
-    fun pdfPages_areRenderedAsWideAsTheyAreDrawn() {
-        val pdf = File(InstrumentationRegistry.getInstrumentation().targetContext.cacheDir, "pages.pdf")
+    fun aPdfPage_isRenderedForItsSheetsWidth_notThisScreens() = runBlocking<Unit> {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val pdf = File(context.cacheDir, "wide.pdf")
         val document = PdfDocument()
         try {
-            for ((i, size) in listOf(300 to 200, 200 to 300).withIndex()) {
-                val info = PdfDocument.PageInfo.Builder(size.first, size.second, i + 1).create()
-                document.finishPage(document.startPage(info))
-            }
+            document.finishPage(document.startPage(PdfDocument.PageInfo.Builder(300, 200, 1).create()))
             pdf.outputStream().use { document.writeTo(it) }
         } finally {
             document.close()
         }
-        val wide = loadBackgroundBitmap(pdf.path, 0, scale = 1f)!!.width
-        val upright = loadBackgroundBitmap(pdf.path, 1, scale = 1f)!!.width
+        SheetPageViews(context).use { views ->
+            val page = Page(sheet = SheetSize(700, 467), background = pdf.path, backgroundType = BackgroundType.Pdf(0).key)
+            views.data.db.pageDao().create(page)
+            views.open(page.id, 500, 400)
+            val background = views.data.pageDataManager.getBackground(page.id)
+            assertNotNull(background.bitmap)
+            assertTrue("rendered ${background.renderWidth} wide", background.renderWidth >= 700)
+        }
         pdf.delete()
-        assertEquals("wide $wide, upright $upright", 500f / 400f, wide.toFloat() / upright, 0.01f)
+    }
+
+    /** A repeating image thinner than a pixel once scaled still tiles the page, and ends. */
+    @Test(timeout = 10_000)
+    fun aThinRepeatingImage_tilesThePage() {
+        val image = createBitmap(1000, 1).apply { eraseColor(Color.BLACK) }
+        val page = createBitmap(600, 600)
+        drawTemplate(
+            Canvas(page), BackgroundType.ImageRepeating, "image.png", SheetSize(300, 450),
+            Offset.Zero, image, repeat = true,
+        )
+        assertEquals(Color.BLACK, page.getPixel(100, 500))
     }
 
     /** Where a black image background drawn on a white page stops, along a row near its top. */

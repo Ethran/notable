@@ -256,7 +256,8 @@ fun drawBitmapToCanvas(
     val canvasHeight = canvas.height
 
     val scaleFactor = width.toFloat() / imageWidth
-    val scaledHeight = (imageHeight * scaleFactor).toInt()
+    // At least a pixel, so the repeating tiles advance even for an image thinner than that.
+    val scaledHeight = (imageHeight * scaleFactor).toInt().coerceAtLeast(1)
 
     // TODO: It's working, but its not nice -- do it in better style.
     // Draw the first image, considering the scroll offset
@@ -298,6 +299,9 @@ fun drawBitmapToCanvas(
     }
 }
 
+/** How wide a background image is drawn on a page with [sheet], in page pixels. */
+fun backgroundWidth(sheet: SheetSize?): Int = sheet?.width ?: min(SCREEN_WIDTH, SCREEN_HEIGHT)
+
 /**
  * The page's template or background image, as an export or a preview shows it. The canvas is
  * scaled by [scale], so its own width and height are in screen pixels. An image is as wide as the
@@ -335,8 +339,7 @@ fun drawTemplate(
 
         else -> {
             if (resourceBitmap != null) {
-                val width = sheet?.width ?: min(SCREEN_WIDTH, SCREEN_HEIGHT)
-                drawBitmapToCanvas(canvas, resourceBitmap, scroll, scale, repeat, width)
+                drawBitmapToCanvas(canvas, resourceBitmap, scroll, scale, repeat, backgroundWidth(sheet))
                 if (backgroundType is BackgroundType.CoverImage) {
                     drawTitleBox(canvas)
                 }

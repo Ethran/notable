@@ -42,6 +42,9 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 
+// An image is decoded at its own size, whatever width it is asked for.
+private const val IMAGE_WIDTH = 1000
+
 /** A page's background follows its file: once the file is there, and after the file changes. */
 @RunWith(AndroidJUnit4::class)
 class BackgroundFileChangeTest {
@@ -101,11 +104,11 @@ class BackgroundFileChangeTest {
             onPageShown = {},
         )
         assertTrue(waitForCondition(5000) { pageDataManager.validatePageDataLoaded(pageId) })
-        assertNull(view.getOrLoadBackground(pageId, image.path, -1, 1f))
-        assertNull(view.getOrLoadBackground(pageId, image.path, -1, 1f))
+        assertNull(view.getOrLoadBackground(pageId, image.path, -1, 1f, IMAGE_WIDTH))
+        assertNull(view.getOrLoadBackground(pageId, image.path, -1, 1f, IMAGE_WIDTH))
 
         image.outputStream().use { solid(Color.BLUE).compress(Bitmap.CompressFormat.PNG, 100, it) }
-        val shown = view.getOrLoadBackground(pageId, image.path, -1, 1f)
+        val shown = view.getOrLoadBackground(pageId, image.path, -1, 1f, IMAGE_WIDTH)
         view.disposeOldPage()
         assertNotNull("background drawn once its file is there", shown)
         assertEquals(Color.BLUE, shown!!.center())
@@ -297,7 +300,7 @@ class BackgroundFileChangeTest {
 
         // The file appears, and the page is drawn: rendered by the drawing path, not by a load.
         writeImage(image, Color.RED)
-        pageDataManager.renderBackground(pageId, image.path, -1, 1f)
+        pageDataManager.renderBackground(pageId, image.path, -1, IMAGE_WIDTH)
         writeImage(image, Color.BLUE)
 
         assertTrue("render dropped", waitForCondition(10000) { !hasBackground(pageId) })
@@ -312,7 +315,7 @@ class BackgroundFileChangeTest {
         pageDataManager.requestPageLoadJoin(pageId)
 
         // The page now shows another file; it stays cached, so it isn't loaded again.
-        pageDataManager.renderBackground(pageId, second.path, -1, 1f)
+        pageDataManager.renderBackground(pageId, second.path, -1, IMAGE_WIDTH)
         writeImage(second, Color.BLUE)
 
         assertTrue("render dropped", waitForCondition(10000) { !hasBackground(pageId) })
@@ -323,7 +326,7 @@ class BackgroundFileChangeTest {
         // The file is a pipe at first, so that it changes while the render reads it.
         val image = File(dir, "background.png")
         Os.mkfifo(image.path, "600".toInt(8))
-        val rendering = async(Dispatchers.IO) { pageDataManager.renderBackground("page", image.path, -1, 1f) }
+        val rendering = async(Dispatchers.IO) { pageDataManager.renderBackground("page", image.path, -1, IMAGE_WIDTH) }
         // Opening the pipe for writing waits until the render has opened it for reading.
         val old = FileOutputStream(image)
         val next = File(dir, "background.png.part")

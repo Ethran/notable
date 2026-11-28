@@ -57,13 +57,12 @@ fun handleFileSaving(
 @WorkerThread
 fun pdfPageSheets(path: String): List<SheetSize?> {
     ensureNotMainThread("Reading PDF page sizes")
-    return getPdfPageSizes(path).map { (width, height) -> pdfPageSheet(width, height) }
+    return getPdfPageSizes(path).map { size ->
+        val (width, height) = size ?: return@map null
+        if (width <= 0 || height <= 0) null
+        else SheetSize.ofPaper(width.toFloat(), height.toFloat(), SCREEN_WIDTH, SCREEN_HEIGHT)
+    }
 }
-
-/** The sheet of a PDF page [width] x [height] points: its proportions, sized to this screen. */
-fun pdfPageSheet(width: Int, height: Int): SheetSize? =
-    if (width <= 0 || height <= 0) null
-    else SheetSize.ofPaper(width.toFloat(), height.toFloat(), SCREEN_WIDTH, SCREEN_HEIGHT)
 
 /** Saves a page for each of [sheets], the sheets of the PDF [fileToSave]'s pages, in order. */
 @WorkerThread

@@ -227,16 +227,20 @@ fun copyStreamToFile(inputStream: InputStream, outputFile: File) {
 fun canonicalPath(path: String): String =
     runCatching { File(path).canonicalPath }.getOrDefault(path)
 
-/** The width and height of each page of the PDF at [path], in points; empty if it can't be read. */
-fun getPdfPageSizes(path: String): List<Pair<Int, Int>> = readPdf(path) { renderer ->
-    List(renderer.pageCount) { i -> renderer.openPage(i).use { it.width to it.height } }
+/**
+ * The width and height of each page of the PDF at [path], in points: null for a page that can't be
+ * opened, and empty if the file can't be read.
+ */
+fun getPdfPageSizes(path: String): List<Pair<Int, Int>?> = readPdf(path) { renderer ->
+    List(renderer.pageCount) { i ->
+        try {
+            renderer.openPage(i).use { it.width to it.height }
+        } catch (e: Exception) {
+            fileUtilsLog.e("Failed to read the size of page $i of $path: ${e.message}")
+            null
+        }
+    }
 } ?: emptyList()
-
-/** The width and height of page [index] of the PDF at [path], in points; null if it can't be read. */
-fun getPdfPageSize(path: String, index: Int): Pair<Int, Int>? = readPdf(path) { renderer ->
-    if (index in 0 until renderer.pageCount) renderer.openPage(index).use { it.width to it.height }
-    else null
-}
 
 private fun <T> readPdf(path: String, read: (PdfRenderer) -> T): T? = try {
     ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->

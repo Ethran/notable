@@ -8,12 +8,12 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.utils.Timing
 import com.ethran.notable.utils.ensureNotMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import java.io.File
+import kotlin.math.roundToInt
 
 
 private val log = ShipBook.getLogger("renderFromFile")
@@ -47,11 +47,22 @@ fun uriToBitmap(context: Context, uri: Uri): Bitmap? {
 }
 
 
-fun loadBackgroundBitmap(filePath: String, pageNumber: Int, scale: Float): Bitmap? {
+/** How many pixels wide to render a background drawn [drawnWidth] page pixels wide at [scale]. */
+fun backgroundRenderWidth(drawnWidth: Int, scale: Float): Int =
+    (drawnWidth * scale.coerceAtMost(MAX_BACKGROUND_SCALE)).roundToInt()
+
+// Sharper is not worth the memory.
+private const val MAX_BACKGROUND_SCALE = 2f
+
+/**
+ * The background at [filePath]: an image as it is, or page [pageNumber] of a PDF rendered
+ * [renderWidth] pixels wide (see [backgroundRenderWidth]), oversampled.
+ */
+fun loadBackgroundBitmap(filePath: String, pageNumber: Int, renderWidth: Int): Bitmap? {
     // TODO: it's very slow, needs to be changed for better tool
     if (filePath.isEmpty()) return null
     ensureNotMainThread("loadBackgroundBitmap")
-    log.v("Reloading background, path: $filePath, scale: $scale")
+    log.v("Reloading background, path: $filePath, width: $renderWidth")
     val file = File(filePath)
     if (!file.exists()) {
         log.v("getOrLoadBackground: File does not exist at path: $filePath")
@@ -76,17 +87,12 @@ fun loadBackgroundBitmap(filePath: String, pageNumber: Int, scale: Float): Bitma
             log.e("getOrLoadBackground: Error loading background - ${e.message}", e)
         }
     }
-    // As wide as the sheet an imported page of this PDF page gets, which is how wide it is drawn.
-    // An infinite page draws it at the screen's short side, so a wide page is oversampled there.
-    val drawnWidth = getPdfPageSize(filePath, pageNumber)
-        ?.let { (width, height) -> pdfPageSheet(width, height) }?.width ?: SCREEN_WIDTH
-    val targetWidth = drawnWidth * (scale.coerceAtMost(2f))
     timer.step("start android Pdf")
     log.d("Rendering using ${if (GlobalAppSettings.current.muPdfRendering) "MuPdf" else "Android Pdf"}")
     val newBitmap: Bitmap? = if (GlobalAppSettings.current.muPdfRendering)
-        renderPdfPageMuPdf(filePath, pageNumber, targetWidth.toInt(), resolutionModifier = 1.5f)
+        renderPdfPageMuPdf(filePath, pageNumber, renderWidth, resolutionModifier = 1.5f)
     else
-        renderPdfPageAndroid(file, pageNumber, targetWidth.toInt(), resolutionModifier = 1.2f)
+        renderPdfPageAndroid(file, pageNumber, renderWidth, resolutionModifier = 1.2f)
     timer.end("loaded background")
     return newBitmap
 }

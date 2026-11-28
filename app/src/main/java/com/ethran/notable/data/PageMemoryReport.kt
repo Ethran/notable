@@ -40,7 +40,8 @@ data class BackgroundMemoryRow(
     val name: String,
     /** PDF page this was rendered from, or -1 for whole-image backgrounds. */
     val pageNumber: Int,
-    val scale: Float,
+    /** How many pixels wide it was rendered. */
+    val renderWidth: Int,
     val bytes: Long,
     val resident: Boolean,
     /** LRU stamp on the pool's own eviction line, independent of the page LRU. */

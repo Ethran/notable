@@ -18,6 +18,7 @@ import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.db.getBackgroundType
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.BackgroundType.Native
+import com.ethran.notable.editor.drawing.backgroundWidth
 import com.ethran.notable.editor.drawing.drawTemplate
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.editor.drawing.StrokeRenderers
@@ -103,7 +104,10 @@ class PageContentRenderer @Inject constructor(
                         val resId = R.drawable.iris
                         ImageBitmap.imageResource(context.resources, resId).asAndroidBitmap()
                     } else {
-                        loadBackgroundBitmap(data.page.background, pageNumber, scaleFactor)
+                        loadBackgroundBitmap(
+                            data.page.background, pageNumber,
+                            backgroundRenderWidth(backgroundWidth(data.page.sheet), scaleFactor),
+                        )
                     }
                 }
 
@@ -130,10 +134,15 @@ class PageContentRenderer @Inject constructor(
         }
     }
 
-    // Returns (width, height)
+    /**
+     * The (width, height) of [data]'s page to export, in page pixels: its content, but at least its
+     * sheet, or the screen for an infinite page.
+     */
     fun computeContentDimensions(data: PageWithData): Pair<Int, Int> {
+        val minWidth = data.page.sheet?.width ?: SCREEN_WIDTH
+        val minHeight = data.page.sheet?.height ?: SCREEN_HEIGHT
         if (data.strokes.isEmpty() && data.images.isEmpty()) {
-            return SCREEN_WIDTH to SCREEN_HEIGHT
+            return minWidth to minHeight
         }
 
         val strokeBottom = data.strokes.maxOfOrNull { it.bottom.toInt() } ?: 0
@@ -145,8 +154,8 @@ class PageContentRenderer @Inject constructor(
                 if (GlobalAppSettings.current.visualizePdfPagination) 0 else 50
         val rawWidth = maxOf(strokeRight, imageRight) + 50
 
-        val height = rawHeight.coerceAtLeast(SCREEN_HEIGHT)
-        val width = rawWidth.coerceAtLeast(SCREEN_WIDTH)
+        val height = rawHeight.coerceAtLeast(minHeight)
+        val width = rawWidth.coerceAtLeast(minWidth)
         return width to height
     }
 
