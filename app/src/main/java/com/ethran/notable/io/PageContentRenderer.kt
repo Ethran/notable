@@ -118,6 +118,7 @@ class PageContentRenderer @Inject constructor(
                 canvas = canvas,
                 backgroundType = resolvedBackgroundType,
                 background = data.page.background,
+                sheet = data.page.sheet,
                 scroll = scroll,
                 resourceBitmap = bgImage,
                 scale = scaleFactor,

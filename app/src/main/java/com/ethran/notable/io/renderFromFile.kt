@@ -76,7 +76,11 @@ fun loadBackgroundBitmap(filePath: String, pageNumber: Int, scale: Float): Bitma
             log.e("getOrLoadBackground: Error loading background - ${e.message}", e)
         }
     }
-    val targetWidth = SCREEN_WIDTH * (scale.coerceAtMost(2f))
+    // As wide as the sheet an imported page of this PDF page gets, which is how wide it is drawn.
+    // An infinite page draws it at the screen's short side, so a wide page is oversampled there.
+    val drawnWidth = getPdfPageSize(filePath, pageNumber)
+        ?.let { (width, height) -> pdfPageSheet(width, height) }?.width ?: SCREEN_WIDTH
+    val targetWidth = drawnWidth * (scale.coerceAtMost(2f))
     timer.step("start android Pdf")
     log.d("Rendering using ${if (GlobalAppSettings.current.muPdfRendering) "MuPdf" else "Android Pdf"}")
     val newBitmap: Bitmap? = if (GlobalAppSettings.current.muPdfRendering)

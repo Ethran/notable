@@ -5,10 +5,13 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.annotation.WorkerThread
+import com.ethran.notable.SCREEN_HEIGHT
+import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.copyBackgroundToDatabase
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.model.BackgroundType
+import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.utils.ensureNotMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import java.io.File
@@ -47,22 +50,38 @@ fun handleFileSaving(
     }
 }
 
+/**
+ * The sheet of each page of the PDF at [path], with that page's proportions; empty if the file
+ * can't be read. A page whose size can't be read gets none, so it is an infinite canvas.
+ */
+@WorkerThread
+fun pdfPageSheets(path: String): List<SheetSize?> {
+    ensureNotMainThread("Reading PDF page sizes")
+    return getPdfPageSizes(path).map { (width, height) -> pdfPageSheet(width, height) }
+}
+
+/** The sheet of a PDF page [width] x [height] points: its proportions, sized to this screen. */
+fun pdfPageSheet(width: Int, height: Int): SheetSize? =
+    if (width <= 0 || height <= 0) null
+    else SheetSize.ofPaper(width.toFloat(), height.toFloat(), SCREEN_WIDTH, SCREEN_HEIGHT)
+
+/** Saves a page for each of [sheets], the sheets of the PDF [fileToSave]'s pages, in order. */
 @WorkerThread
 suspend fun importPdf(
     fileToSave: File,
+    sheets: List<SheetSize?>,
     options: ImportOptions,
     savePageToDatabase: suspend (PageWithData) -> Unit
 ): String {
     log.v("Importing PDF from")
 
-    val numberOfPages = getPdfPageCount(fileToSave.toString())
-
-    for (i in 0 until numberOfPages) {
+    sheets.forEachIndexed { i, sheet ->
         val page = Page(
             notebookId = options.saveToBookId,
             background = fileToSave.toString(),
             backgroundType = if (options.linkToExternalFile) BackgroundType.AutoPdf.key
-            else BackgroundType.Pdf(i).key
+            else BackgroundType.Pdf(i).key,
+            sheet = sheet,
         )
         savePageToDatabase(PageWithData(page, emptyList(), emptyList()))
     }

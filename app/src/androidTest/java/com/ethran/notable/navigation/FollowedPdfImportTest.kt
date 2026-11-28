@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.pdf.PdfDocument
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ethran.notable.SCREEN_HEIGHT
+import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.ImageRepository
@@ -12,6 +14,7 @@ import com.ethran.notable.data.db.PageDao
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.StrokeRepository
 import com.ethran.notable.data.events.DefaultAppEventBus
+import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.io.ImportEngine
 import com.ethran.notable.io.ThumbnailBackfillQueue
 import com.ethran.notable.navigation.DeepLinkResolver.Target
@@ -125,13 +128,40 @@ class FollowedPdfImportTest {
         assertEquals(Target.Editor(book.pageIds[0], book.id), target)
     }
 
+    /**
+     * Each page gets a sheet with its PDF page's proportions, as wide as the screen held that
+     * page's way; the notebook's pages added later get the first page's.
+     */
+    @Test(timeout = 30_000)
+    fun importedPages_getTheSheetsOfTheirPdfPages() = runBlocking {
+        // No activity sets the screen size here, so the test gives one.
+        val screen = SCREEN_WIDTH to SCREEN_HEIGHT
+        SCREEN_WIDTH = 1500
+        SCREEN_HEIGHT = 1000
+        try {
+            writePdf(pdf, listOf(200 to 280, 300 to 200))
+            resolver.import(link(1))
+
+            val book = db.notebookDao().getAll().single()
+            val sheets = book.pageIds.map { db.pageDao().getById(it)?.sheet }
+            assertEquals(listOf(SheetSize(1000, 1400), SheetSize(1500, 1000)), sheets)
+            assertEquals(SheetSize(1000, 1400), book.defaultSheet)
+        } finally {
+            SCREEN_WIDTH = screen.first
+            SCREEN_HEIGHT = screen.second
+        }
+    }
+
     private fun link(page: Int) = DeepLink.Pdf(pdf.path, page)
 
-    private fun writePdf(file: File, pages: Int) {
+    private fun writePdf(file: File, pages: Int) = writePdf(file, List(pages) { 200 to 280 })
+
+    /** A PDF with a page of each of [sizes], in points. */
+    private fun writePdf(file: File, sizes: List<Pair<Int, Int>>) {
         val document = PdfDocument()
         try {
-            repeat(pages) {
-                val page = document.startPage(PdfDocument.PageInfo.Builder(200, 280, it + 1).create())
+            sizes.forEachIndexed { i, (width, height) ->
+                val page = document.startPage(PdfDocument.PageInfo.Builder(width, height, i + 1).create())
                 document.finishPage(page)
             }
             file.outputStream().use { document.writeTo(it) }

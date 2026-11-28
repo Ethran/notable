@@ -185,22 +185,25 @@ class ImportEngine @Inject constructor(
             ?: return AppResult.Error(DomainError.UnexpectedState("Couldn't determine file path. Does the app have permission to read external storage?"))
 
         val filePath = fileToSave.toString()
-        // Checked before the notebook exists, so an unreadable PDF leaves nothing behind.
-        if (getPdfPageCount(filePath) == 0)
+        // Read before the notebook exists, so an unreadable PDF leaves nothing behind.
+        val sheets = pdfPageSheets(filePath)
+        if (sheets.isEmpty())
             return AppResult.Error(DomainError.UnexpectedState("No pages could be read from ${fileToSave.name}"))
 
         val book = Notebook(
             title = options.bookTitle,
             parentFolderId = options.folderId,
             defaultBackground = filePath,
-            defaultBackgroundType = BackgroundType.AutoPdf.key
+            defaultBackgroundType = BackgroundType.AutoPdf.key,
+            // For the pages added later: most PDFs have one page size.
+            defaultSheet = sheets.first(),
         )
         bookRepo.createEmpty(book)
 
         val importedPageIds = mutableListOf<String>()
         var persistentError: DomainError? = null
 
-        importPdf(fileToSave, options) { pageData ->
+        importPdf(fileToSave, sheets, options) { pageData ->
             try {
                 pageRepo.create(pageData.page.copy(notebookId = book.id))
                 if (pageData.strokes.isNotEmpty())
