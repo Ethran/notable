@@ -166,7 +166,9 @@ dependencies {
 
 // Static analysis. Our config only lists differences from detekt's defaults.
 // The baseline holds findings in existing code, so only new code is reported.
-// Only errors fail the build; size and complexity rules are warnings (see detekt.yml).
+// Only errors fail the build; size, complexity and naming rules are warnings (see detekt.yml).
+// The plain `detekt` task is syntax-only and by default scans only src/main and src/test;
+// androidTest is added below so instrumentation tests get the same checks.
 //
 // Version: detekt bundles its own Kotlin compiler, so it must match our Kotlin version.
 // Update it by hand, not with the stable-only dependency sweep: the only stable line (1.23.x)
@@ -176,6 +178,7 @@ detekt {
     buildUponDefaultConfig = true
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
     baseline = rootProject.file("config/detekt/baseline.xml")
+    source.setFrom("src/main/java", "src/test/java", "src/androidTest/java")
     failOnSeverity = dev.detekt.gradle.extensions.FailOnSeverity.Error
     parallel = true
 }

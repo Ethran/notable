@@ -33,7 +33,12 @@ jobs:
         if: always()
         run: |
           report=app/build/reports/detekt/detekt.md
-          if [ -f "$report" ]; then cat "$report" >> "$GITHUB_STEP_SUMMARY"; fi
+          if [ -f "$report" ]; then
+            cat "$report" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::detekt report not found, warnings are not shown"
+            echo "detekt report not found ($report); warnings are not shown." >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload report
         if: failure()

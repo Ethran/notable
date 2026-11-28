@@ -4,6 +4,11 @@
 # What we keep: complexity, coroutine misuse, likely bugs, Compose rules.
 # What we turn off: style rules that only add noise without a formatter, and rules that
 # don't fit drawing code (graphics code is full of literal numbers).
+#
+# The check is syntax-only: CI runs the plain `detekt` task (seconds, no compilation).
+# Rules that need type resolution (e.g. SuspendFunSwallowedCancellation,
+# SuspendFunInFinallySection, IgnoredReturnValue) silently do nothing there, so they are not
+# configured here. `detektDebug` runs them, but compiles the app (about 2 min).
 
 # Size and complexity rules are warnings: they show in the report but never fail the build
 # (app/build.gradle sets failOnSeverity = Error). A clear 90-line function is better than
@@ -42,10 +47,6 @@ complexity:
 coroutines:
   GlobalCoroutineUsage:
     active: true
-  SuspendFunSwallowedCancellation:
-    active: true
-  SuspendFunInFinallySection:
-    active: true
   # We don't inject dispatchers; Dispatchers.IO at the call site is fine here.
   InjectDispatcher:
     active: false
@@ -56,18 +57,13 @@ exceptions:
   TooGenericExceptionCaught:
     active: false
 
-# Naming findings are warnings: they are never bugs (html_url mirrors a JSON field), and
+# All naming rules are warnings: they are never bugs (html_url mirrors a JSON field), and
 # baseline entries include the comment above the code, so editing only a comment would
 # otherwise fail the PR on an old finding.
 naming:
+  severity: warning
   FunctionNaming:
     ignoreAnnotated: ['Composable']
-  TopLevelPropertyNaming:
-    severity: warning
-  ConstructorParameterNaming:
-    severity: warning
-  VariableNaming:
-    severity: warning
   # File names follow their main function (einkHelper.kt), not their only class.
   MatchingDeclarationName:
     active: false
