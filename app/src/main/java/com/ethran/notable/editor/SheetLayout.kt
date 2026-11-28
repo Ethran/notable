@@ -96,8 +96,8 @@ fun openingViewport(
     }
     else framedOnSheet(PageViewport(left?.viewport?.scroll ?: saved, zoom), sheet, viewWidth, viewHeight)
 
-/** The zoom [mode] asks for [sheet] in a view [viewWidth] wide; 1 for a page without a sheet. */
-fun fitZoom(mode: FitMode, sheet: SheetSize?, viewWidth: Int): Float {
-    if (mode == FitMode.REAL || sheet == null || sheet.width <= 0) return 1f
+/** The zoom [fit] gives [sheet] in a view [viewWidth] wide; 1 for a page without a sheet. */
+fun fitZoomFor(fit: FitMode, sheet: SheetSize?, viewWidth: Int): Float {
+    if (fit == FitMode.REAL || sheet == null || sheet.width <= 0) return 1f
     return (viewWidth / sheet.width.toFloat()).coerceIn(MIN_ZOOM, MAX_ZOOM)
 }

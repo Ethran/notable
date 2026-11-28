@@ -197,12 +197,12 @@ class EditorControlTower(
         }
     }
 
-    /** Fits the shown page with [mode] and saves it as this device's fit for the orientation. */
-    fun setFitMode(mode: FitMode) {
+    /** Puts [fit] in force, takes the shown page to it, and saves it as this device's fit for the orientation. */
+    fun setFit(fit: FitMode) {
         val pageId = page.currentPageId
-        viewModel.saveFitMode(page.isLandscape, mode)
+        viewModel.saveFit(page.isLandscape, fit)
         scope.launch {
-            scrollInProgress.withLock { page.setFitMode(pageId, mode) }
+            scrollInProgress.withLock { page.setFit(pageId, fit) }
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }

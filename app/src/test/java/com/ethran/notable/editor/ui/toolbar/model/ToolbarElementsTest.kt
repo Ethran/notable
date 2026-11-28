@@ -1,7 +1,6 @@
 package com.ethran.notable.editor.ui.toolbar.model
 
 import com.ethran.notable.data.datastore.AppSettings
-import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.ToolbarUiState
@@ -64,9 +63,8 @@ class ToolbarElementsTest {
 
     @Test
     fun `fit mode is offered only for a page with a sheet`() {
-        // The predicate mirrors the precondition `PageView.setFitMode` checks, so the button never
-        // appears where clicking it would do nothing. The fit is the device's, so a page of no
-        // notebook gets it too.
+        // An infinite canvas has nothing to fit, so the button would do nothing there. The fit is
+        // the device's, so a page of no notebook gets it too.
         val fit = ToolbarElements.of(ToolbarElementId.FIT_MODE)
         val settings = AppSettings(version = 1)
 
@@ -79,21 +77,17 @@ class ToolbarElementsTest {
     }
 
     @Test
-    fun `fit mode button is selected while the view is at the fit, whichever fit`() {
-        // Original size is a fit like the other: at it, the button reads as applied.
-        val fit = ToolbarElements.of(ToolbarElementId.FIT_MODE) as FitModeElement
-        for (mode in FitMode.entries) {
-            assertTrue("$mode, at the fit", fit.isSelected(ToolbarUiState(fitMode = mode, showResetView = false)))
-            assertFalse("$mode, zoomed away", fit.isSelected(ToolbarUiState(fitMode = mode, showResetView = true)))
-        }
+    fun `the collapsed toolbar shows the tool in use, not the fit button at its fit`() {
+        val atFit = ToolbarUiState(penPresetId = "ball", isOffFit = false)
+        assertEquals(ToolbarElements.penIcon(Pen.BALLPEN), ToolbarElements.presentlyUsedToolIcon(atFit, pens))
     }
 
     @Test
     fun `reset view is left to the fit button on a page with a sheet`() {
         val reset = ToolbarElements.of(ToolbarElementId.RESET_VIEW)
         val settings = AppSettings(version = 1)
-        assertTrue(reset.visibleWhen(ToolbarUiState(showResetView = true), settings))
-        assertFalse(reset.visibleWhen(ToolbarUiState(showResetView = true, sheet = SheetSize(1860, 2631)), settings))
+        assertTrue(reset.visibleWhen(ToolbarUiState(isOffFit = true), settings))
+        assertFalse(reset.visibleWhen(ToolbarUiState(isOffFit = true, sheet = SheetSize(1860, 2631)), settings))
     }
 
     @Test
@@ -102,7 +96,7 @@ class ToolbarElementsTest {
         val layout = ToolbarLayout(scrollable = listOf("RESET_VIEW"), pinned = listOf("MENU"))
         val settings = AppSettings(version = 1, toolbarLayout = layout)
         val reset = ToolbarElements.of(ToolbarElementId.RESET_VIEW)
-        assertTrue(reset.visibleWhen(ToolbarUiState(showResetView = true, sheet = SheetSize(1860, 2631)), settings))
+        assertTrue(reset.visibleWhen(ToolbarUiState(isOffFit = true, sheet = SheetSize(1860, 2631)), settings))
     }
 
     @Test

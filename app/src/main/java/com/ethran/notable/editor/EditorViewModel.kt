@@ -89,11 +89,14 @@ data class ToolbarUiState(
     /** The pen preset whose stroke menu (size and colour popup) is open, or null. */
     val penMenuPresetId: String? = null,
     val isBackgroundSelectorModalOpen: Boolean = false,
-    val showResetView: Boolean = false,
 
+    // The view's fit ([ViewFit]), as the page view reports it.
     /** The shown page's sheet; null for an infinite canvas, which has nothing to fit. */
     val sheet: SheetSize? = null,
-    val fitMode: FitMode = FitMode.REAL,
+    /** The fit in force. */
+    val fit: FitMode = FitMode.REAL,
+    /** Whether the view is away from the fit in force: zoomed, or panned off the framed sheet. */
+    val isOffFit: Boolean = false,
     val isFitModeMenuOpen: Boolean = false,
 
     // Canvas / drawing
@@ -164,7 +167,7 @@ sealed class ToolbarAction {
     object Redo : ToolbarAction()
     object Paste : ToolbarAction()
     object ResetView : ToolbarAction()
-    data class ChangeFitMode(val mode: FitMode) : ToolbarAction()
+    data class ChangeFit(val fit: FitMode) : ToolbarAction()
     object ClearAllStrokes : ToolbarAction()
 
     data class ImagePicked(val uri: Uri) : ToolbarAction()
@@ -194,7 +197,7 @@ sealed class CanvasCommand {
     object Paste : CanvasCommand()
     object ResetView : CanvasCommand()
     /** Store [mode] as the fit for the current orientation and move the page to the viewport it asks for. */
-    data class ChangeFitMode(val mode: FitMode) : CanvasCommand()
+    data class ChangeFit(val fit: FitMode) : CanvasCommand()
     object ClearAllStrokes : CanvasCommand()
     object RefreshCanvas : CanvasCommand()
     data class CopyImageToCanvas(val uri: Uri) : CanvasCommand()
@@ -439,7 +442,7 @@ class EditorViewModel @Inject constructor(
             ToolbarAction.Redo -> sendCanvasCommand(CanvasCommand.Redo)
             ToolbarAction.Paste -> sendCanvasCommand(CanvasCommand.Paste)
             ToolbarAction.ResetView -> sendCanvasCommand(CanvasCommand.ResetView)
-            is ToolbarAction.ChangeFitMode -> sendCanvasCommand(CanvasCommand.ChangeFitMode(action.mode))
+            is ToolbarAction.ChangeFit -> sendCanvasCommand(CanvasCommand.ChangeFit(action.fit))
             ToolbarAction.ClearAllStrokes -> sendCanvasCommand(CanvasCommand.ClearAllStrokes)
 
             ToolbarAction.NavigateToLibrary -> handleNavigateToLibrary()
@@ -662,7 +665,6 @@ class EditorViewModel @Inject constructor(
                 backgroundType = page.backgroundType,
                 backgroundPath = page.background,
                 backgroundPageNumber = bgPageNumber,
-                sheet = page.sheet
             )
         }
 
@@ -883,18 +885,15 @@ class EditorViewModel @Inject constructor(
         _toolbarState.update { it.copy(hasClipboard = hasClipboard) }
     }
 
-    fun setShowResetView(showResetView: Boolean) {
-        _toolbarState.update { it.copy(showResetView = showResetView) }
+    /** Shows the page view's [viewFit] in the toolbar. */
+    fun showViewFit(viewFit: ViewFit) {
+        _toolbarState.update { it.copy(sheet = viewFit.sheet, fit = viewFit.fit, isOffFit = viewFit.isOffFit) }
     }
 
-    fun setAppliedFitMode(fitMode: FitMode) {
-        _toolbarState.update { it.copy(fitMode = fitMode) }
-    }
-
-    /** Saves [mode] as this device's fit for sheets held [landscape] or upright. */
-    fun saveFitMode(landscape: Boolean, mode: FitMode) {
+    /** Saves [fit] as this device's fit for sheets held [landscape] or upright. */
+    fun saveFit(landscape: Boolean, fit: FitMode) {
         val settings = GlobalAppSettings.current
-        val updated = settings.withFit(landscape, mode)
+        val updated = settings.withFit(landscape, fit)
         if (updated == settings) return
         GlobalAppSettings.update(updated)
         viewModelScope.launch(Dispatchers.IO) {

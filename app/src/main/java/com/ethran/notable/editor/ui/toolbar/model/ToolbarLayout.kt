@@ -33,9 +33,6 @@ data class ToolbarLayout(
      *
      * Everything else — including hiding elements by omission — is the user's business.
      */
-    /** Whether [id] is placed in either zone. */
-    operator fun contains(id: ToolbarElementId): Boolean = id.name in scrollable || id.name in pinned
-
     fun validated(pens: List<ToolbarPen>): ToolbarLayout {
         val seen = mutableSetOf<String>()
 
@@ -59,6 +56,9 @@ data class ToolbarLayout(
         }
         return ToolbarLayout(cleanScrollable, cleanPinned)
     }
+
+    /** Whether [id] is placed in either zone. */
+    operator fun contains(id: ToolbarElementId): Boolean = id.name in scrollable || id.name in pinned
 
     companion object {
         /** References the stable seed ids of [ToolbarPen.DEFAULT_PENS]. */

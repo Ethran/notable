@@ -21,7 +21,7 @@ sealed interface IconRef {
 
 /**
  * Visibility predicate for an element. Absorbs the legacy layout conditionals
- * (hasClipboard, showResetView, notebookId): settings are passed in explicitly so the
+ * (hasClipboard, isOffFit, notebookId): settings are passed in explicitly so the
  * model stays unit-testable without Compose snapshot state.
  *
  * Deliberate deviation from the design doc's `(ToolbarUiState) -> Boolean`: settings
@@ -47,6 +47,7 @@ sealed interface ToolbarElement {
     val contentDescription: String
     val visibleWhen: VisibleWhen
 
+    /** Whether this is the tool in use: the selected pen, eraser, lasso or shape. */
     fun isSelected(state: ToolbarUiState): Boolean = false
 }
 
@@ -96,8 +97,9 @@ data class ModeElement(
 }
 
 /**
- * The sheet-fit button. Selected while the view is at the zoom the fit prescribes; a tap takes the
- * view back there, and a tap while it is there opens the choice of fit.
+ * The sheet-fit button. Not a tool, so never [isSelected]: it reads as highlighted while the view is
+ * at the fit in force ([ToolbarUiState.isOffFit] false). A tap off the fit takes the view back to it,
+ * and a tap at the fit opens the choice of fit.
  */
 data class FitModeElement(
     override val id: ToolbarElementId,
@@ -105,9 +107,7 @@ data class FitModeElement(
     override val contentDescription: String,
     override val visibleWhen: VisibleWhen = ALWAYS,
     val submenu: FitModeSubmenuSpec,
-) : ToolbarElement {
-    override fun isSelected(state: ToolbarUiState): Boolean = !state.showResetView
-}
+) : ToolbarElement
 
 /** Stateless action buttons: undo, redo, paste, reset view, home, toolbar toggle. */
 data class ActionElement(

@@ -16,7 +16,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.ui.EditorSurface
@@ -161,7 +160,7 @@ fun EditorView(
                     CanvasCommand.Redo -> editorControlTower.redo()
                     CanvasCommand.Paste -> editorControlTower.pasteFromClipboard()
                     CanvasCommand.ResetView -> editorControlTower.resetZoomAndScroll()
-                    is CanvasCommand.ChangeFitMode -> editorControlTower.setFitMode(command.mode)
+                    is CanvasCommand.ChangeFit -> editorControlTower.setFit(command.fit)
                     CanvasCommand.ClearAllStrokes -> {
                         CanvasEventBus.clearPageSignal.emit(Unit)
                         snackManager.displaySnack(
@@ -200,15 +199,7 @@ fun EditorView(
         }
 
         // Sync PageView state to ViewModel for Toolbar rendering.
-        val needsResetView by remember(page) { page.needsResetView }
-            .collectAsStateWithLifecycle(initialValue = false)
-        val appliedFitMode by remember(page) { page.appliedFitMode }
-            .collectAsStateWithLifecycle(initialValue = FitMode.REAL)
-        LaunchedEffect(needsResetView, appliedFitMode) {
-            log.v("EditorView: needsResetView=$needsResetView, fitMode=$appliedFitMode")
-            viewModel.setShowResetView(needsResetView)
-            viewModel.setAppliedFitMode(appliedFitMode)
-        }
+        LaunchedEffect(page) { page.viewFit.collect(viewModel::showViewFit) }
 
         DisposableEffect(Unit) {
             onDispose {
