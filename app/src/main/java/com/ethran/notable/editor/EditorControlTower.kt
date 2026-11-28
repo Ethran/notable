@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
 import com.ethran.notable.data.datastore.GlobalAppSettings
+import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
@@ -191,6 +192,17 @@ class EditorControlTower(
         val pageId = page.currentPageId
         scope.launch {
             scrollInProgress.withLock { page.resetView(pageId) }
+            // Request UI update
+            CanvasEventBus.refreshUiImmediately.emit(Unit)
+        }
+    }
+
+    /** Saves [fit] as this device's fit for the view's orientation, and takes the shown page to it. */
+    fun setFit(fit: FitMode) {
+        val pageId = page.currentPageId
+        viewModel.saveFit(page.isLandscape, fit)
+        scope.launch {
+            scrollInProgress.withLock { page.refit(pageId) }
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }

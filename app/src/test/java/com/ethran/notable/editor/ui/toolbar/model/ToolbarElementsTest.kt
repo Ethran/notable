@@ -1,5 +1,7 @@
 package com.ethran.notable.editor.ui.toolbar.model
 
+import com.ethran.notable.data.datastore.AppSettings
+import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.ToolbarUiState
 import com.ethran.notable.editor.state.Mode
@@ -57,6 +59,44 @@ class ToolbarElementsTest {
         assertNull("Deleted preset must not resolve", ToolbarElements.resolve("PEN:gone", pens))
         assertNull("Bare PEN sentinel must not resolve", ToolbarElements.resolve("PEN", pens))
         assertNull(ToolbarElements.resolve("FROM_THE_FUTURE", pens))
+    }
+
+    @Test
+    fun `fit mode is offered only for a page with a sheet`() {
+        // An infinite canvas has nothing to fit, so the button would do nothing there. The fit is
+        // the device's, so a page of no notebook gets it too.
+        val fit = ToolbarElements.of(ToolbarElementId.FIT_MODE)
+        val settings = AppSettings(version = 1)
+
+        fun offered(notebookId: String?, sheet: SheetSize?) =
+            fit.visibleWhen(ToolbarUiState(notebookId = notebookId, sheet = sheet), settings)
+
+        assertTrue("a sheet page of a notebook", offered("nb", SheetSize(1860, 2631)))
+        assertTrue("a sheet page of no notebook", offered(null, SheetSize(1860, 2631)))
+        assertFalse("an infinite canvas has no sheet to fit", offered("nb", null))
+    }
+
+    @Test
+    fun `the collapsed toolbar shows the tool in use, not the fit button at its fit`() {
+        val atFit = ToolbarUiState(penPresetId = "ball", isOffFit = false)
+        assertEquals(ToolbarElements.penIcon(Pen.BALLPEN), ToolbarElements.presentlyUsedToolIcon(atFit, pens))
+    }
+
+    @Test
+    fun `reset view is left to the fit button on a page with a sheet`() {
+        val reset = ToolbarElements.of(ToolbarElementId.RESET_VIEW)
+        val settings = AppSettings(version = 1)
+        assertTrue(reset.visibleWhen(ToolbarUiState(isOffFit = true), settings))
+        assertFalse(reset.visibleWhen(ToolbarUiState(isOffFit = true, sheet = SheetSize(1860, 2631)), settings))
+    }
+
+    @Test
+    fun `reset view stays on a sheet page when the layout has no fit button`() {
+        // A layout saved before the fit button existed.
+        val layout = ToolbarLayout(scrollable = listOf("RESET_VIEW"), pinned = listOf("MENU"))
+        val settings = AppSettings(version = 1, toolbarLayout = layout)
+        val reset = ToolbarElements.of(ToolbarElementId.RESET_VIEW)
+        assertTrue(reset.visibleWhen(ToolbarUiState(isOffFit = true, sheet = SheetSize(1860, 2631)), settings))
     }
 
     @Test

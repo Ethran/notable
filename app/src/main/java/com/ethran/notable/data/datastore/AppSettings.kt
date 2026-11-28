@@ -2,6 +2,7 @@ package com.ethran.notable.data.datastore
 
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.PageFormat
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarLayout
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
@@ -41,6 +42,9 @@ data class AppSettings(
     val monitorBgFiles: Boolean = false,
     val defaultNativeTemplate: String = "blank",
     val defaultPageFormat: PageFormat = PageFormat.INFINITE,
+    /** How a page with a sheet opens on this device, held upright and sideways. */
+    val fitPortrait: FitMode = FitMode.REAL,
+    val fitLandscape: FitMode = FitMode.REAL,
     val quickNavPages: List<String> = listOf(),
     val scribbleToEraseEnabled: Boolean = false,
     val toolbarPosition: Position = Position.Top,
@@ -92,4 +96,11 @@ data class AppSettings(
     enum class Position {
         Top, Bottom, // Left,Right,
     }
+
+    /** This device's fit for sheets in a [landscape] or an upright view. */
+    fun fitFor(landscape: Boolean): FitMode = if (landscape) fitLandscape else fitPortrait
+
+    /** These settings with [mode] as the fit for a [landscape] or an upright view. */
+    fun withFit(landscape: Boolean, mode: FitMode): AppSettings =
+        if (landscape) copy(fitLandscape = mode) else copy(fitPortrait = mode)
 }

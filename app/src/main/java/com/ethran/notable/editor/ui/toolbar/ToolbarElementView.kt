@@ -2,9 +2,11 @@ package com.ethran.notable.editor.ui.toolbar
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -35,6 +38,7 @@ import androidx.compose.ui.window.PopupProperties
 import com.ethran.notable.R
 import com.ethran.notable.data.datastore.BUTTON_SIZE
 import com.ethran.notable.data.datastore.GlobalAppSettings
+import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.ToolbarAction
 import com.ethran.notable.editor.ToolbarUiState
 import com.ethran.notable.editor.state.Mode
@@ -43,6 +47,8 @@ import com.ethran.notable.editor.ui.toolbar.model.CustomElement
 import com.ethran.notable.editor.ui.toolbar.model.CustomKind
 import com.ethran.notable.editor.ui.toolbar.model.DividerElement
 import com.ethran.notable.editor.ui.toolbar.model.EraserSubmenuSpec
+import com.ethran.notable.editor.ui.toolbar.model.FitModeElement
+import com.ethran.notable.editor.ui.toolbar.model.FitModeSubmenuSpec
 import com.ethran.notable.editor.ui.toolbar.model.IconRef
 import com.ethran.notable.editor.ui.toolbar.model.ModeElement
 import com.ethran.notable.editor.ui.toolbar.model.PenElement
@@ -52,6 +58,9 @@ import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.ui.components.OnOffSwitch
 import com.ethran.notable.ui.components.ScaledPopup
 import com.ethran.notable.ui.noRippleClickable
+import compose.icons.FeatherIcons
+import compose.icons.feathericons.Maximize
+import compose.icons.feathericons.Minimize
 
 /**
  * The single generic renderer for toolbar elements: draws the button (via [ToolbarButton]),
@@ -92,6 +101,8 @@ fun ToolbarElementView(
             )
 
         is ModeElement -> ModeElementView(element, uiState, onAction)
+
+        is FitModeElement -> FitModeElementView(element, uiState, onAction)
 
         is ActionElement ->
             ToolbarButton(
@@ -221,6 +232,86 @@ private fun eraserIcon(eraser: Eraser): Int =
         Eraser.SELECT -> R.drawable.eraser_select
     }
 
+/** The sheet-fit button: back to the fit, or, once there, a popup listing every [FitMode]. */
+@Composable
+private fun FitModeElementView(
+    element: FitModeElement,
+    uiState: ToolbarUiState,
+    onAction: (ToolbarAction) -> Unit,
+) {
+    val atFit = !uiState.isOffFit
+    Box {
+        ToolbarButton(
+            isSelected = atFit,
+            onSelect = {
+                if (atFit) onAction(ToolbarAction.ToggleFitModeMenu(!uiState.isFitModeMenuOpen))
+                else onAction(ToolbarAction.ResetView)
+            },
+            vectorIcon = fitModeIcon(uiState.fit),
+            contentDescription = stringResource(R.string.toolbar_fit_mode),
+        )
+
+        if (uiState.isFitModeMenuOpen) {
+            FitModeSubmenu(
+                spec = element.submenu,
+                uiState = uiState,
+                onAction = onAction,
+            )
+        }
+    }
+}
+
+private fun fitModeIcon(mode: FitMode): ImageVector =
+    when (mode) {
+        FitMode.FIT_TO_WIDTH -> FeatherIcons.Maximize
+        FitMode.REAL -> FeatherIcons.Minimize
+    }
+
+private fun fitModeLabel(mode: FitMode): Int =
+    when (mode) {
+        FitMode.FIT_TO_WIDTH -> R.string.toolbar_fit_mode_fit_to_width
+        FitMode.REAL -> R.string.toolbar_fit_mode_real
+    }
+
+/** The fit popup: one line per fit, its icon and its name, the one in force ticked. */
+@Composable
+private fun FitModeSubmenu(
+    spec: FitModeSubmenuSpec,
+    uiState: ToolbarUiState,
+    onAction: (ToolbarAction) -> Unit,
+) {
+    ToolbarSubmenuPopup(
+        title = stringResource(R.string.toolbar_fit_mode),
+        onDismiss = { onAction(ToolbarAction.ToggleFitModeMenu(false)) },
+    ) {
+        Column(modifier = Modifier.border(1.dp, Color.Black)) {
+            spec.modes.forEach { mode ->
+                val choose = { onAction(ToolbarAction.ChangeFit(mode)) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = choose)
+                        .padding(end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ToolbarButton(
+                        vectorIcon = fitModeIcon(mode),
+                        isSelected = uiState.fit == mode,
+                        onSelect = choose,
+                        contentDescription = stringResource(fitModeLabel(mode)),
+                        modifier = Modifier.height(BUTTON_SIZE.dp)
+                    )
+                    BasicText(
+                        text = stringResource(fitModeLabel(mode)),
+                        modifier = Modifier.padding(start = 6.dp),
+                        style = TextStyle(color = Color.Black, fontSize = 13.sp)
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** The eraser popup: eraser-type picker plus the global scribble-to-erase toggle. */
 @Composable
 private fun EraserSubmenu(
@@ -228,18 +319,79 @@ private fun EraserSubmenu(
     uiState: ToolbarUiState,
     onAction: (ToolbarAction) -> Unit,
 ) {
-    val density = LocalDensity.current
+    ToolbarSubmenuPopup(
+        title = stringResource(R.string.toolbar_eraser),
+        onDismiss = { onAction(ToolbarAction.ToggleEraserMenu(false)) },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max)
+                .border(1.dp, Color.Black),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            spec.erasers.forEach { eraser ->
+                ToolbarButton(
+                    iconId = eraserIcon(eraser),
+                    isSelected = uiState.eraser == eraser,
+                    onSelect = {
+                        onAction(ToolbarAction.ChangeEraser(eraser))
+                    },
+                    modifier = Modifier.height(BUTTON_SIZE.dp)
+                )
+            }
+        }
 
-    ScaledPopup(
-        offset = with(density) {
-            IntOffset(
-                0,
-                43.dp.roundToPx()
+        Row(
+            modifier = Modifier
+                .padding(4.dp)
+                .background(Color.White),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BasicText(
+                text = stringResource(
+                    R.string.toolbar_scribble_to_erase_two_lined_short
+                ),
+                modifier = Modifier.padding(end = 6.dp),
+                style = TextStyle(
+                    color = Color.Black,
+                    fontSize = 13.sp
+                )
             )
-        },
-        onDismissRequest = {
-            onAction(ToolbarAction.ToggleEraserMenu(false))
-        },
+
+            val initialState =
+                GlobalAppSettings.current.scribbleToEraseEnabled
+
+            var isChecked by remember {
+                mutableStateOf(initialState)
+            }
+
+            Spacer(modifier = Modifier.width(15.dp))
+
+            OnOffSwitch(
+                checked = isChecked,
+                onCheckedChange = { checked ->
+                    isChecked = checked
+                    onAction(
+                        ToolbarAction.ToggleScribbleToErase(checked)
+                    )
+                }
+            )
+        }
+    }
+}
+
+/** A toolbar button's popup: below the button, boxed, with [title] above its [content]. */
+@Composable
+private fun ToolbarSubmenuPopup(
+    title: String,
+    onDismiss: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val density = LocalDensity.current
+    ScaledPopup(
+        offset = with(density) { IntOffset(0, 43.dp.roundToPx()) },
+        onDismissRequest = onDismiss,
         properties = PopupProperties(focusable = true),
         alignment = Alignment.TopCenter
     ) {
@@ -251,7 +403,6 @@ private fun EraserSubmenu(
                 .border(1.dp, Color.Black)
                 .height(IntrinsicSize.Max)
         ) {
-            // Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -259,68 +410,9 @@ private fun EraserSubmenu(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                Text(
-                    text = stringResource(R.string.toolbar_eraser),
-                    color = Color.Black,
-                    fontWeight = FontWeight.Bold
-                )
+                Text(text = title, color = Color.Black, fontWeight = FontWeight.Bold)
             }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max)
-                    .border(1.dp, Color.Black),
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                spec.erasers.forEach { eraser ->
-                    ToolbarButton(
-                        iconId = eraserIcon(eraser),
-                        isSelected = uiState.eraser == eraser,
-                        onSelect = {
-                            onAction(ToolbarAction.ChangeEraser(eraser))
-                        },
-                        modifier = Modifier.height(BUTTON_SIZE.dp)
-                    )
-                }
-            }
-
-            Row(
-                modifier = Modifier
-                    .padding(4.dp)
-                    .background(Color.White),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BasicText(
-                    text = stringResource(
-                        R.string.toolbar_scribble_to_erase_two_lined_short
-                    ),
-                    modifier = Modifier.padding(end = 6.dp),
-                    style = TextStyle(
-                        color = Color.Black,
-                        fontSize = 13.sp
-                    )
-                )
-
-                val initialState =
-                    GlobalAppSettings.current.scribbleToEraseEnabled
-
-                var isChecked by remember {
-                    mutableStateOf(initialState)
-                }
-
-                Spacer(modifier = Modifier.width(15.dp))
-
-                OnOffSwitch(
-                    checked = isChecked,
-                    onCheckedChange = { checked ->
-                        isChecked = checked
-                        onAction(
-                            ToolbarAction.ToggleScribbleToErase(checked)
-                        )
-                    }
-                )
-            }
+            content()
         }
     }
 }
