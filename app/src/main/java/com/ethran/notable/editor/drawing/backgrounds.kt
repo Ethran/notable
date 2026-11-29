@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.IntRect
 import androidx.core.graphics.withClip
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
-import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.scaleRect
@@ -339,8 +338,7 @@ fun drawTemplate(
 
 /**
  * The background as the editor shows it: [drawTemplate], then what only the editor draws. A page
- * without a [sheet] gets the margin and, if enabled, the breaks of a paginated PDF export; a sheet,
- * a page break every sheet height.
+ * without a [sheet] gets the margin; a sheet, a page break every sheet height.
  */
 fun drawBg(
     canvas: Canvas,
@@ -363,11 +361,6 @@ fun drawBg(
         drawPageBreaks(canvas, scroll, scale, sheet.width.toFloat(), sheet.height.toFloat())
     } else {
         drawMargin(canvas, scroll, scale)
-        if (GlobalAppSettings.current.visualizePdfPagination) {
-            // The pages of a paginated export: A4, as wide as the screen's short side.
-            val width = min(SCREEN_HEIGHT, SCREEN_WIDTH).toFloat()
-            drawPageBreaks(canvas, scroll, scale, width, width * 297f / 210f)
-        }
     }
     if (clipRect != null) {
         canvas.restore()
