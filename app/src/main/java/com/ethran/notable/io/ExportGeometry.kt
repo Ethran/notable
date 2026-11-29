@@ -19,7 +19,7 @@ private const val EXPORT_BORDER = 50
 fun exportSize(data: PageWithData): Pair<Int, Int> {
     data.page.sheet?.let { return it.width to it.height }
     val contentRight = maxOf(
-        data.strokes.maxOfOrNull { it.right.toInt() } ?: 0,
+        data.strokes.maxOfOrNull { ceil(it.right).toInt() } ?: 0,
         data.images.maxOfOrNull { it.x + it.width } ?: 0,
     )
     val width = (contentRight + EXPORT_BORDER).coerceAtLeast(screenShortSide)
@@ -27,9 +27,9 @@ fun exportSize(data: PageWithData): Pair<Int, Int> {
     return width to height
 }
 
-/** How far down [data]'s strokes and images reach, in page pixels. */
+/** How far down [data]'s strokes and images reach, in page pixels, rounded up so no fraction is cut. */
 internal fun contentBottom(data: PageWithData): Int = maxOf(
-    data.strokes.maxOfOrNull { it.bottom.toInt() } ?: 0,
+    data.strokes.maxOfOrNull { ceil(it.bottom).toInt() } ?: 0,
     data.images.maxOfOrNull { it.y + it.height } ?: 0,
 )
 
