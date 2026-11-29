@@ -9,7 +9,9 @@ import androidx.lifecycle.viewModelScope
 import com.ethran.notable.R
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
+import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.data.db.KvProxy
+import com.ethran.notable.data.db.downgradeTo38
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.sync.CapabilityProbeService
@@ -33,6 +35,7 @@ import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.isLatestVersion
 import dagger.hilt.android.lifecycle.HiltViewModel
+import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -86,11 +89,14 @@ class SettingsViewModel @Inject constructor(
     private val capabilityProbeService: CapabilityProbeService,
     private val snackDispatcher: SnackDispatcher,
     private val appEventBus: AppEventBus,
+    private val database: AppDatabase,
     @param:ApplicationScope private val appScope: CoroutineScope,
     private val pdfReceiver: PdfReceiver,
     private val receiverSecrets: ReceiverSecrets,
     private val directGroup: DirectGroup,
 ) : ViewModel() {
+
+    private val log = ShipBook.getLogger("SettingsViewModel")
 
     // We use the GlobalAppSettings object directly.
     val settings: AppSettings
@@ -132,6 +138,28 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
+
+    /**
+     * Turns the database back into a version 38 one ([downgradeTo38]), so an app version from before
+     * sheet layouts opens it, then ends the app: the open database no longer matches this version's
+     * schema. To try this version and go back. Every sheet becomes one page per sheet.
+     */
+    fun downgradeDatabaseTo38() {
+        appScope.launch(Dispatchers.IO) {
+            try {
+                downgradeTo38(database.openHelper.writableDatabase)
+                database.close()
+            } catch (e: Exception) {
+                log.e("Downgrading the database failed: ${e.message}", e)
+                snackDispatcher.showOrUpdateSnack(
+                    SnackConf(text = "Downgrading the database failed: ${e.message}", duration = 4000)
+                )
+                return@launch
+            }
+            log.i("Database downgraded to version 38; ending the app")
+            android.os.Process.killProcess(android.os.Process.myPid())
+        }
+    }
 
     /**
      * Checks if the app is the latest version.
