@@ -222,6 +222,33 @@ class SheetViewportTest {
         }
     }
 
+    /**
+     * Writing beside the sheet, a redraw of a part of the sheet leaves the ink on the strip next to
+     * it: the sheet's edge line is drawn within the redrawn part only, not over a stroke across it.
+     */
+    @Test(timeout = 60_000)
+    fun writingBesideTheSheet_aRedrawOnTheSheet_keepsTheInkAcrossItsEdge() = runBlocking {
+        val sheet = A6_SHEET
+        val pageId = views.seedPage(sheet)
+        // From 20 pixels left of the sheet to 20 pixels on it.
+        views.data.db.strokeDao().create(listOf(testStroke(pageId, x = -20f, y = 100f)))
+        val viewWidth = sheet.width * 2
+        val viewHeight = sheet.height + 150
+        writingBesideTheSheet {
+            val page = views.open(pageId, viewWidth, viewHeight)
+            onMain { page.drawAreaScreenCoordinates(Rect(0, 0, viewWidth, viewHeight)) }
+            val left = (viewWidth - sheet.width) / 2
+            val top = (viewHeight - sheet.height) / 2
+            val edge = Rect(left - 2, top, left, top + sheet.height)
+            val before = pixels(page, edge)
+            assertTrue("the stroke covers the edge line", before.any { it != MARGIN_COLOR })
+
+            onMain { page.drawAreaScreenCoordinates(Rect(left, top, left + 30, top + sheet.height)) }
+
+            assertArrayEquals("the edge beside the redrawn part", before, pixels(page, edge))
+        }
+    }
+
     /** Writing beside the sheet, the pen works on the whole view, strips included. */
     @Test(timeout = 60_000)
     fun writingBesideTheSheet_thePenWorksOnTheWholeView() = runBlocking {
@@ -344,6 +371,11 @@ class SheetViewportTest {
         return regions.flatMap { r ->
             IntArray(r.width() * r.height()).also { bitmap.getPixels(it, 0, r.width(), r.left, r.top, r.width(), r.height()) }.toList()
         }.toIntArray()
+    }
+
+    /** [page]'s screen in [area], row by row. */
+    private fun pixels(page: PageView, area: Rect): IntArray = IntArray(area.width() * area.height()).also {
+        page.windowedBitmap.getPixels(it, 0, area.width(), area.left, area.top, area.width(), area.height())
     }
 
     /** Whether [page]'s screen has dark ink (not the strips' grey dots) in [area]. */

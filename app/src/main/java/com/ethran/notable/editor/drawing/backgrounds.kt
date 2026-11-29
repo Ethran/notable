@@ -13,6 +13,7 @@ import android.graphics.Shader
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
+import androidx.core.graphics.withClip
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.datastore.GlobalAppSettings
@@ -399,28 +400,24 @@ fun drawStrips(canvas: Canvas, area: Rect, sheet: IntRect, viewWidth: Int, viewH
     for (strip in stripsAround(sheet, viewWidth, viewHeight)) {
         if (strip.intersect(area)) canvas.drawRect(strip, stripPaint)
     }
-    // The edges that border a strip, where they pass through the area. Each is a line two pixels
-    // wide on the strip's side, so drawing the page over the sheet leaves it whole: centred on
-    // left - 1 it covers left - 2 and left - 1; right is exclusive, so centred on right + 1 it covers
-    // right and right + 1. The same for top and bottom.
-    fun near(at: Int, from: Int, until: Int) = at >= from - 2 && at <= until + 2
-    val top = max(area.top, sheet.top).toFloat()
-    val bottom = min(area.bottom, sheet.bottom).toFloat()
-    fun verticalEdge(x: Int) {
-        if (near(x, area.left, area.right)) canvas.drawLine(x.toFloat(), top, x.toFloat(), bottom, marginPaint)
-    }
-    if (top < bottom) {
-        if (sheet.left > 0) verticalEdge(sheet.left - 1)
-        if (sheet.right < viewWidth) verticalEdge(sheet.right + 1)
-    }
-    val left = max(area.left, sheet.left).toFloat()
-    val right = min(area.right, sheet.right).toFloat()
-    fun horizontalEdge(y: Int) {
-        if (near(y, area.top, area.bottom)) canvas.drawLine(left, y.toFloat(), right, y.toFloat(), marginPaint)
-    }
-    if (left < right) {
-        if (sheet.top > 0) horizontalEdge(sheet.top - 1)
-        if (sheet.bottom < viewHeight) horizontalEdge(sheet.bottom + 1)
+    // The edges that border a strip, within the area only: beside the sheet the strip may hold ink,
+    // which a redraw of another area must leave alone. Each is a line two pixels wide on the
+    // strip's side, so drawing the page over the sheet leaves it whole: centred on left - 1 it
+    // covers left - 2 and left - 1; right is exclusive, so centred on right + 1 it covers right and
+    // right + 1. The same for top and bottom.
+    canvas.withClip(area) {
+        val top = max(area.top, sheet.top).toFloat()
+        val bottom = min(area.bottom, sheet.bottom).toFloat()
+        if (top < bottom) {
+            if (sheet.left > 0) drawLine(sheet.left - 1f, top, sheet.left - 1f, bottom, marginPaint)
+            if (sheet.right < viewWidth) drawLine(sheet.right + 1f, top, sheet.right + 1f, bottom, marginPaint)
+        }
+        val left = max(area.left, sheet.left).toFloat()
+        val right = min(area.right, sheet.right).toFloat()
+        if (left < right) {
+            if (sheet.top > 0) drawLine(left, sheet.top - 1f, right, sheet.top - 1f, marginPaint)
+            if (sheet.bottom < viewHeight) drawLine(left, sheet.bottom + 1f, right, sheet.bottom + 1f, marginPaint)
+        }
     }
 }
 
