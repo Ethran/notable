@@ -119,6 +119,8 @@ class PageContentRenderer @Inject constructor(
 
         withContext(Dispatchers.Default) {
             canvas.scale(scaleFactor, scaleFactor)
+            // A page with a sheet shows its sheet only, also on an output rounded up a little taller.
+            data.page.sheet?.let { canvas.clipRect(-scroll.x, -scroll.y, it.width - scroll.x, it.height - scroll.y) }
 
             drawTemplate(
                 canvas = canvas,
