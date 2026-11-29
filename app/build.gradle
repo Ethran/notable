@@ -17,8 +17,8 @@ android {
         minSdk 29
         targetSdk 35
 
-        versionCode 42
-        versionName '0.2.8'
+        versionCode 43
+        versionName '0.2.9'
         if (project.hasProperty('IS_NEXT') && project.property('IS_NEXT').toBoolean()) {
             def timestamp = new Date().format('dd.MM.YYYY-HH:mm')
             versionName = "${versionName}-next-${timestamp}"
