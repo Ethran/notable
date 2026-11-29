@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
-import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
@@ -51,10 +50,7 @@ class EditorControlTower(
     private sealed interface ViewportCommand {
         val pageId: String
 
-        /** A one-finger scroll (or a pan over an open page cut) by [delta] screen pixels. */
-        data class Scroll(override val pageId: String, val delta: Offset) : ViewportCommand
-
-        /** One input sample of transform [token]. */
+        /** One input sample of transform [token]: a step of a scroll, a drag or a pinch. */
         data class Sample(override val pageId: String, val token: Int, val transform: ScreenTransform) :
             ViewportCommand
 
@@ -119,12 +115,12 @@ class EditorControlTower(
 
     override fun requestScroll(delta: Offset) {
         if (delta == Offset.Zero || !page.isTransformationAllowed) return
+        // A transform of one step, drawn on the same path, but posted as one edit: the pen is not
+        // held off for it (a moving page's start and settle would post the page twice).
+        val token = ++lastTransformToken
         val pageId = page.currentPageId
-        // Merged into a scroll just before it, for the same page.
-        val last = pendingWork.lastOrNull()
-        if (last is ViewportCommand.Scroll && last.pageId == pageId)
-            pendingWork[pendingWork.lastIndex] = last.copy(delta = last.delta + delta)
-        else pendingWork += ViewportCommand.Scroll(pageId, delta)
+        pendingWork += ViewportCommand.Sample(pageId, token, ScreenTransform(pan = delta))
+        pendingWork += ViewportCommand.Settle(pageId, token, snapPivotPx = null)
         workAdded.trySend(Unit)
     }
 
@@ -145,8 +141,6 @@ class EditorControlTower(
         val transform = transforms[token] ?: return
         // A transform moves only the page it began on: left meanwhile, the rest of it is dropped.
         if (transform.pageId != page.currentPageId || !page.isTransformationAllowed) return
-        // A pan over an open page cut moves the cut, not the view.
-        if (isPageCutOpen()) return requestScroll(pan)
         val factor = if (isZoomAllowed()) scaleFactor else 1f
         if (pan == Offset.Zero && factor == 1f) return
         if (factor != 1f) transform.lastZoomPivotPx = zoomPivotPx
@@ -197,15 +191,15 @@ class EditorControlTower(
     private fun refineWhenResting(sample: ViewportCommand.Sample) {
         refineJob = scope.launch(Dispatchers.Main.immediate) {
             delay(PREVIEW_REFINE_DELAY_MS)
-            viewportMutex.withLock { page.refinePreview(sample.pageId) }
-            CanvasEventBus.refreshUiImmediately.emit(Unit)
+            // Only a zoom has a preview; a scroll or a drag was drawn as it went.
+            if (viewportMutex.withLock { page.refinePreview(sample.pageId) })
+                CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
     }
 
     /**
-     * Renders [commands] in order: adjacent scrolls of a page as one, adjacent samples of a
-     * transform as one step, a transform's last samples together with its settle. Returns the
-     * tokens of the transforms settled.
+     * Renders [commands] in order: adjacent samples of a transform as one step, a transform's last
+     * samples together with its settle. Returns the tokens of the transforms settled.
      */
     private suspend fun render(commands: List<ViewportCommand>): List<Int> {
         // First, so whether zooming is allowed is read after it: a stroke finished meanwhile (a
@@ -215,12 +209,6 @@ class EditorControlTower(
         var i = 0
         while (i < commands.size) {
             when (val command = commands[i]) {
-                is ViewportCommand.Scroll -> {
-                    // Merged when added; only a scroll for another page follows directly.
-                    scrollTo(command.pageId, command.delta)
-                    i++
-                }
-
                 is ViewportCommand.Sample -> {
                     val samples = mutableListOf<ScreenTransform>()
                     while (i < commands.size) {
@@ -230,12 +218,14 @@ class EditorControlTower(
                         samples += next.transform.let { if (isZoomAllowed()) it else it.copy(scaleFactor = 1f) }
                         i++
                     }
+                    // Over an open page cut the pans move the cut, not the view.
+                    if (movedOpenPageCut(command.pageId, samples)) samples.clear()
                     val settle = commands.getOrNull(i) as? ViewportCommand.Settle
                     if (settle?.token == command.token) {
                         renderSettle(settle, samples)
                         settled += settle.token
                         i++
-                    } else {
+                    } else if (samples.isNotEmpty()) {
                         page.previewTransform(command.pageId, samples)
                     }
                 }
@@ -250,13 +240,17 @@ class EditorControlTower(
         return settled
     }
 
-    private suspend fun scrollTo(pageId: String, delta: Offset) {
-        if (isPageCutOpen()) {
-            // Dropped if queued on a page left; the cut belongs to that page.
-            if (pageId == page.currentPageId) onOpenPageCut(delta / page.zoom)
-        } else {
-            onPageScroll(pageId, -delta)
-        }
+    /**
+     * With a page cut open, moves it by [samples]' pans, which are then not the view's (zooming is
+     * not allowed over it). Returns whether it did. Dropped if queued on a page left: the cut
+     * belongs to that page.
+     */
+    private fun movedOpenPageCut(pageId: String, samples: List<ScreenTransform>): Boolean {
+        if (!isPageCutOpen()) return false
+        val pan = samples.fold(Offset.Zero) { sum, sample -> sum + sample.pan }
+        // No move (a pinch's samples, their zoom dropped) leaves the cut open, uncommitted.
+        if (pageId == page.currentPageId && pan != Offset.Zero) onOpenPageCut(pan / page.zoom)
+        return true
     }
 
     // Snapped only if it zoomed, and only while zooming is allowed.
@@ -265,12 +259,12 @@ class EditorControlTower(
 
     /**
      * The transforms [tokens] have settled. Once none is left the page has settled: the controller
-     * posts it and brings the pen back. Returns whether that was the last.
+     * posts it and brings the pen back. Returns whether that was the last. A swipe's token
+     * ([requestScroll]) never held the pen, so it is not counted.
      */
     private fun releaseTransforms(tokens: List<Int>): Boolean {
-        if (tokens.isEmpty()) return false
-        tokens.forEach { transforms.remove(it) }
-        if (transforms.isNotEmpty()) return false
+        val released = tokens.count { transforms.remove(it) != null }
+        if (released == 0 || transforms.isNotEmpty()) return false
         CanvasEventBus.pageMoving.tryEmit(false)
         return true
     }
@@ -355,14 +349,6 @@ class EditorControlTower(
         )
 
         viewModel.selectionState.reset()
-    }
-
-    private suspend fun onPageScroll(pageId: String, dragDelta: Offset) {
-        // scroll is in Page coordinates
-        if (GlobalAppSettings.current.simpleRendering)
-            page.simpleUpdateScroll(pageId, dragDelta)
-        else
-            page.updateScroll(pageId, dragDelta)
     }
 
 

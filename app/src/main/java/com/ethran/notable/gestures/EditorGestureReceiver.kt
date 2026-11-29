@@ -228,7 +228,7 @@ private fun applyModeTransitions(recognizer: Recognizer, ctx: GestureContext) {
         )
         return
     }
-    if (isHoldingOneFinger(tracker, ctx.thresholds)) {
+    if (isHoldingOneFinger(tracker, recognizer.mode, ctx.thresholds)) {
         applyGestureMode(recognizer, GestureMode.Selection, ctx)
         ctx.updateSelectionCues(
             tracker.lastPosition()?.toIntOffset(),
@@ -252,8 +252,9 @@ private fun applyModeTransitions(recognizer: Recognizer, ctx: GestureContext) {
 private fun streamActiveMode(recognizer: Recognizer, ctx: GestureContext) {
     when (recognizer.mode) {
         GestureMode.Scroll -> {
+            // A vertical pan of the scroll's transform: the same path as a two-finger drag.
             val delta = recognizer.tracker.consumeDragDelta()
-            ctx.actions.requestScroll(Offset(0f, delta.y))
+            ctx.actions.requestTransform(recognizer.transformToken, Offset(0f, delta.y), 1f, Offset.Zero)
         }
 
         GestureMode.Transform -> {

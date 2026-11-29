@@ -10,7 +10,10 @@ import androidx.compose.ui.geometry.Offset
  * against a fake and never reaches into editor internals directly.
  */
 interface GestureActions {
-    /** Moves the content by [delta] screen pixels, as a finger dragging it (one-finger scroll). */
+    /**
+     * Moves the content by [delta] screen pixels at once, as a finger dragging it (a swipe with
+     * smooth scrolling off): a transform of one step.
+     */
     fun requestScroll(delta: Offset)
 
     /**

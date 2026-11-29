@@ -75,9 +75,9 @@ class GestureClassifierTest {
     fun `hold triggers at the threshold, not before`() {
         tracker.down(1, 50f, 50f, T0)
         clockTime = T0 + HOLD_THRESHOLD_MS - 1
-        assertFalse(isHoldingOneFinger(tracker, thresholds))
+        assertFalse(isHoldingOneFinger(tracker, GestureMode.Normal, thresholds))
         clockTime = T0 + HOLD_THRESHOLD_MS.toLong()
-        assertTrue(isHoldingOneFinger(tracker, thresholds))
+        assertTrue(isHoldingOneFinger(tracker, GestureMode.Normal, thresholds))
     }
 
     @Test
@@ -85,7 +85,19 @@ class GestureClassifierTest {
         tracker.down(1, 50f, 50f, T0)
         tracker.moveTo(1, 70f, 50f, T0 + 100) // 20 px > 15 px tolerance
         clockTime = T0 + 400
-        assertFalse(isHoldingOneFinger(tracker, thresholds))
+        assertFalse(isHoldingOneFinger(tracker, GestureMode.Normal, thresholds))
+    }
+
+    /** Boox log: a scroll down and back up passed its start after 1 s and became a selection. */
+    @Test
+    fun `a scroll that comes back past its start is not a hold`() {
+        tracker.down(1, 50f, 500f, T0)
+        tracker.moveTo(1, 50f, 1400f, T0 + 500) // scrolled
+        assertTrue(shouldEnterScroll(tracker, GestureMode.Normal, thresholds))
+        tracker.moveTo(1, 50f, 505f, T0 + 1000) // back near where it landed
+        clockTime = T0 + 1000
+        assertTrue("held, as measured", isHoldingOneFinger(tracker, GestureMode.Normal, thresholds))
+        assertFalse(isHoldingOneFinger(tracker, GestureMode.Scroll, thresholds))
     }
 
     @Test
@@ -93,7 +105,7 @@ class GestureClassifierTest {
         tracker.down(1, 50f, 50f, T0)
         tracker.down(2, 60f, 50f, T0 + 50)
         clockTime = T0 + 400
-        assertFalse(isHoldingOneFinger(tracker, thresholds))
+        assertFalse(isHoldingOneFinger(tracker, GestureMode.Normal, thresholds))
     }
 
     // --- QuickNav swipe-up (3+ fingers, app-level) ----------------------------
