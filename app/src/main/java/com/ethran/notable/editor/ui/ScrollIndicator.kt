@@ -25,8 +25,7 @@ import kotlin.math.max
 
 /**
  * Vertical scroll indicator (right side).
- * Shows the part of the sheet on the screen, or, on a page without one, the vertical scroll of
- * [PageView.viewport] against [PageView.contentHeight].
+ * Shows the vertical scroll of [PageView.viewport] against [PageView.contentHeight], sheet or not.
  */
 @Composable
 fun ScrollIndicator(viewModel: EditorViewModel, page: PageView) {
@@ -41,10 +40,10 @@ fun ScrollIndicator(viewModel: EditorViewModel, page: PageView) {
         val viewportHeightPx = convertDpToPixel(this.maxHeight, LocalContext.current).toInt()
         val scrollY = viewport.scroll.y
 
-        // Without a sheet, an approximation: contentHeight is the total content height (page
+        // Without a sheet's height, an approximation: contentHeight is the total content height (page
         // coordinates), and scrollY + viewportHeightPx keeps the indicator showing near the bottom.
         val bar = barAlong(
-            page.sheet?.height, max(contentHeight, scrollY.toInt() + viewportHeightPx).toFloat(),
+            null, max(contentHeight, scrollY.toInt() + viewportHeightPx).toFloat(),
             viewportHeightPx, scrollY, viewport.zoom,
         ) ?: return@BoxWithConstraints
         val indicatorSizeDp = (bar.endInclusive - bar.start) * this.maxHeight.value

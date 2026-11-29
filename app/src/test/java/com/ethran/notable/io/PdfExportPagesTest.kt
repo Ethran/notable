@@ -33,6 +33,29 @@ class PdfExportPagesTest {
         assertEquals(2, a4PdfPages(1190, contentBottom = 1685).size)
     }
 
+    @Test
+    fun `a sheet page is cut into one PDF page per sheet its content reaches`() {
+        // An A4 sheet at 304.8 dpi.
+        val a4 = SheetSize(2519, 3564)
+        val pageHeightPt = 842
+        assertEquals(
+            listOf(PdfExportPart(pageHeightPt, 0f), PdfExportPart(pageHeightPt, 3564f), PdfExportPart(pageHeightPt, 7128f)),
+            sheetPdfPages(a4, contentBottom = 9000),
+        )
+        assertEquals(1, sheetPdfPages(a4, contentBottom = 3564).size)
+        assertEquals(2, sheetPdfPages(a4, contentBottom = 3565).size)
+        assertEquals("an empty page is still one sheet", 1, sheetPdfPages(a4, contentBottom = 0).size)
+        assertEquals(PdfExportPart(335, 1012f), sheetPdfPages(SheetSize(1800, 1012), contentBottom = 1500)[1])
+    }
+
+    @Test
+    fun `a sheet page counts the whole sheets its content reaches`() {
+        val sheet = SheetSize(1000, 1500)
+        assertEquals(1, sheetCount(sheet, 0))
+        assertEquals(1, sheetCount(sheet, 1500))
+        assertEquals(41, sheetCount(sheet, 60_523))
+    }
+
     /** A screen taller than A4 (a Palma, 824 x 1648) doesn't add a blank page to a short page. */
     @Test
     fun `a short page is one A4 page, also from a tall screen`() {
