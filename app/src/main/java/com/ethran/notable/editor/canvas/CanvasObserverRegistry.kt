@@ -174,12 +174,12 @@ class CanvasObserverRegistry(
                 inputHandler.updatePenAndStroke()
             }
         }
-        // Where the pen works (the sheet, unless the margins are writable) follows the viewport and
+        // Where the pen works (the sheet, unless writing beside it is on) follows the viewport and
         // the shown page's sheet, so the session is rebuilt over the new area when it changes. Once
         // it has settled: a pan or pinch changes it at every step, and a rebuild takes tens of
         // milliseconds.
         observerScope.launch {
-            page.writableAreas.drop(1).debounce(PEN_AREA_SETTLE_MS).collect { area ->
+            page.penAreas.drop(1).debounce(PEN_AREA_SETTLE_MS).collect { area ->
                     log.v("pen area now at $area on the screen")
                     inputHandler.updateActiveSurface()
                 }

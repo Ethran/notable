@@ -145,8 +145,8 @@ fun drawOnCanvasFromPage(
     page: PageView,
     canvas: Canvas,
     canvasClipBounds: Rect,
+    backgroundClipBounds: Rect?,
     pageArea: Rect,
-    backgroundClipBounds: Rect? = canvasClipBounds,
     ignoredStrokeIds: List<String> = listOf(),
     ignoredImageIds: List<String> = listOf(),
 ): AppResult<Unit, DomainError> {

@@ -12,6 +12,7 @@ import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.editor.drawing.MARGIN_COLOR
 import com.ethran.notable.testing.A5_SHEET
 import com.ethran.notable.testing.A6_SHEET
 import com.ethran.notable.testing.SheetPageViews
@@ -189,11 +190,11 @@ class SheetViewportTest {
     }
 
     /**
-     * With writable margins a stroke beside, above or below the sheet is drawn over the strips, and
-     * the strips keep their dots: the page's background stays on the sheet.
+     * Writing beside the sheet, a stroke beside, above or below it is drawn over the strips, and the
+     * strips keep their dots: the page's background stays on the sheet.
      */
     @Test(timeout = 60_000)
-    fun withWritableMargins_aStrokeOffTheSheet_isDrawnOverTheStrips() = runBlocking {
+    fun writingBesideTheSheet_aStrokeOffTheSheet_isDrawnOverTheStrips() = runBlocking {
         val sheet = A6_SHEET
         val pageId = views.seedPage(sheet)
         views.data.db.strokeDao().create(
@@ -205,7 +206,7 @@ class SheetViewportTest {
         )
         val viewWidth = sheet.width * 2
         val viewHeight = sheet.height + 150
-        withWritableMargins {
+        writingBesideTheSheet {
             val page = views.open(pageId, viewWidth, viewHeight)
             onMain { page.drawAreaScreenCoordinates(Rect(0, 0, viewWidth, viewHeight)) }
 
@@ -221,15 +222,15 @@ class SheetViewportTest {
         }
     }
 
-    /** With writable margins the pen works on the whole view, strips included. */
+    /** Writing beside the sheet, the pen works on the whole view, strips included. */
     @Test(timeout = 60_000)
-    fun withWritableMargins_thePenWorksOnTheWholeView() = runBlocking {
+    fun writingBesideTheSheet_thePenWorksOnTheWholeView() = runBlocking {
         val viewWidth = A6_SHEET.width * 2
         val viewHeight = A6_SHEET.height + 150
         val page = open(A6_SHEET, viewWidth, viewHeight)
-        assertEquals(page.sheetArea, page.writableArea)
-        withWritableMargins {
-            assertEquals(IntRect(0, 0, viewWidth, viewHeight), page.writableArea)
+        assertEquals(page.sheetArea, page.penArea)
+        writingBesideTheSheet {
+            assertEquals(IntRect(0, 0, viewWidth, viewHeight), page.penArea)
         }
     }
 
@@ -244,7 +245,7 @@ class SheetViewportTest {
         val viewHeight = A6_SHEET.height + 150
         val page = open(A6_SHEET, viewWidth, viewHeight)
         val watcher = CoroutineScope(Dispatchers.Default)
-        val area = page.writableAreas.stateIn(watcher, SharingStarted.Eagerly, null)
+        val area = page.penAreas.stateIn(watcher, SharingStarted.Eagerly, null)
         try {
             onMain { page.updateScroll(page.currentPageId, -page.scroll) }
             assertEquals(PageViewport(), page.viewport.value)
@@ -270,16 +271,16 @@ class SheetViewportTest {
     }
 
     /**
-     * With writable margins, a stroke on a strip moves with the page through a scroll and a pinch,
+     * Writing beside the sheet, a stroke on a strip moves with the page through a scroll and a pinch,
      * while the dots stay put: the screen looks as a full redraw at the same viewport draws it.
      */
     @Test(timeout = 60_000)
-    fun withWritableMargins_theStripsAndTheirStrokes_lookRight_afterAScrollAndAPinch() = runBlocking {
+    fun writingBesideTheSheet_theStripsAndTheirStrokes_lookRight_afterAScrollAndAPinch() = runBlocking {
         val viewWidth = A6_SHEET.width * 2
         val pageId = views.seedPage(A6_SHEET)
         // In the strip left of the sheet, which at zoom 1 is half the sheet wide.
         views.data.db.strokeDao().create(listOf(testStroke(pageId, x = -150f, y = 200f)))
-        withSettings({ it.copy(writableMargins = true, continuousZoom = false) }) {
+        withSettings({ it.copy(writeBesideSheet = true, continuousZoom = false) }) {
             val page = views.open(pageId, viewWidth, 700)
             onMain { page.drawAreaScreenCoordinates(Rect(0, 0, viewWidth, 700)) }
             assertTrue("the stroke shows on the strip", inkIn(page, Rect(0, 0, page.sheetArea.left - 3, 700)))
@@ -301,8 +302,8 @@ class SheetViewportTest {
         }
     }
 
-    private suspend fun withWritableMargins(block: suspend () -> Unit) =
-        withSettings({ it.copy(writableMargins = true) }, block)
+    private suspend fun writingBesideTheSheet(block: suspend () -> Unit) =
+        withSettings({ it.copy(writeBesideSheet = true) }, block)
 
     private suspend fun withSettings(change: (AppSettings) -> AppSettings, block: suspend () -> Unit) {
         val previous = GlobalAppSettings.current
@@ -316,9 +317,12 @@ class SheetViewportTest {
 
     /** Whether [page]'s screen shows the sheet's edge line, two pixels wide, just left of x [sheetLeft] at [y]. */
     private fun edgeAt(page: PageView, sheetLeft: Int, y: Int): Boolean =
-        listOf(sheetLeft - 2, sheetLeft - 1).all { page.windowedBitmap.getPixel(it, y) == Color.MAGENTA }
+        listOf(sheetLeft - 2, sheetLeft - 1).all { page.windowedBitmap.getPixel(it, y) == MARGIN_COLOR }
 
-    /** Whether [page]'s screen shows the strips' grey dots in [area]. */
+    /**
+     * Whether [page]'s screen shows the strips' grey dots in [area]: a pixel of an even grey in the
+     * range an anti-aliased dot (120 at its darkest) has.
+     */
     private fun dotsIn(page: PageView, area: Rect): Boolean {
         val bitmap = page.windowedBitmap
         val row = IntArray(area.width())

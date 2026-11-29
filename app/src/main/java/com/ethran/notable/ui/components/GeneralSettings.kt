@@ -36,6 +36,12 @@ fun GeneralSettings(
                 )
             }
         )
+        SettingToggleRow(
+            label = stringResource(R.string.write_beside_sheet),
+            value = settings.writeBesideSheet,
+            onToggle = { isChecked ->
+                onSettingsChange(settings.copy(writeBesideSheet = isChecked))
+            })
         SelectorRow(
             label = stringResource(R.string.toolbar_position), options = listOf(
                 AppSettings.Position.Top to stringResource(R.string.toolbar_position_top),
@@ -79,13 +85,6 @@ fun GeneralSettings(
             value = settings.continuousStrokeSlider,
             onToggle = { isChecked ->
                 onSettingsChange(settings.copy(continuousStrokeSlider = isChecked))
-            })
-
-        SettingToggleRow(
-            label = stringResource(R.string.writable_margins),
-            value = settings.writableMargins,
-            onToggle = { isChecked ->
-                onSettingsChange(settings.copy(writableMargins = isChecked))
             })
 
         SettingToggleRow(

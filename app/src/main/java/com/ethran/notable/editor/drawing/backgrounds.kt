@@ -57,8 +57,10 @@ private val stripPaint = Paint().apply {
 
 // For drawing Hexagons
 private val defaultPaintStroke = defaultPaint.copy().apply { this.style = Paint.Style.STROKE }
+/** The colour of the margin line, and of the line along a sheet's edges. */
+internal const val MARGIN_COLOR = Color.MAGENTA
 private val marginPaint = Paint().apply {
-    this.color = Color.MAGENTA
+    this.color = MARGIN_COLOR
     this.strokeWidth = 2f
 }
 private val paginationLinePaint = Paint().apply {
@@ -397,24 +399,28 @@ fun drawStrips(canvas: Canvas, area: Rect, sheet: IntRect, viewWidth: Int, viewH
     for (strip in stripsAround(sheet, viewWidth, viewHeight)) {
         if (strip.intersect(area)) canvas.drawRect(strip, stripPaint)
     }
-    // The edges that border a strip, where they pass through the area: on the strip's two pixels
-    // next to the sheet, so drawing the page over the sheet leaves them whole.
+    // The edges that border a strip, where they pass through the area. Each is a line two pixels
+    // wide on the strip's side, so drawing the page over the sheet leaves it whole: centred on
+    // left - 1 it covers left - 2 and left - 1; right is exclusive, so centred on right + 1 it covers
+    // right and right + 1. The same for top and bottom.
     fun near(at: Int, from: Int, until: Int) = at >= from - 2 && at <= until + 2
     val top = max(area.top, sheet.top).toFloat()
     val bottom = min(area.bottom, sheet.bottom).toFloat()
+    fun verticalEdge(x: Int) {
+        if (near(x, area.left, area.right)) canvas.drawLine(x.toFloat(), top, x.toFloat(), bottom, marginPaint)
+    }
     if (top < bottom) {
-        for ((x, hasStrip) in listOf(sheet.left - 1 to (sheet.left > 0), sheet.right + 1 to (sheet.right < viewWidth))) {
-            if (hasStrip && near(x, area.left, area.right))
-                canvas.drawLine(x.toFloat(), top, x.toFloat(), bottom, marginPaint)
-        }
+        if (sheet.left > 0) verticalEdge(sheet.left - 1)
+        if (sheet.right < viewWidth) verticalEdge(sheet.right + 1)
     }
     val left = max(area.left, sheet.left).toFloat()
     val right = min(area.right, sheet.right).toFloat()
+    fun horizontalEdge(y: Int) {
+        if (near(y, area.top, area.bottom)) canvas.drawLine(left, y.toFloat(), right, y.toFloat(), marginPaint)
+    }
     if (left < right) {
-        for ((y, hasStrip) in listOf(sheet.top - 1 to (sheet.top > 0), sheet.bottom + 1 to (sheet.bottom < viewHeight))) {
-            if (hasStrip && near(y, area.top, area.bottom))
-                canvas.drawLine(left, y.toFloat(), right, y.toFloat(), marginPaint)
-        }
+        if (sheet.top > 0) horizontalEdge(sheet.top - 1)
+        if (sheet.bottom < viewHeight) horizontalEdge(sheet.bottom + 1)
     }
 }
 
