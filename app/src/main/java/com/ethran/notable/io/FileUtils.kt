@@ -46,10 +46,6 @@ fun getLinkedFilesDir(): File {
 /** Where the PDF receiver writes the files pushed to it: `Received` in the database folder. */
 fun getReceivedFilesDir(): File = File(dbDirPath(), "Received")
 
-/** Whether [path] is a file the PDF receiver writes: it reports its changes itself, unwatched. */
-fun isReceivedFile(path: String): Boolean =
-    File(path).absoluteFile.parentFile == getReceivedFilesDir().absoluteFile
-
 
 fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): File {
     val fileName = getFileNameFromUri(context, fileUri)

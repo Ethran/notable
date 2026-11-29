@@ -32,12 +32,10 @@ interface ReceiverHost {
     fun isReady(): Boolean
     fun countPages(file: File): Int
 
-    /** Redraws the pages showing [file], which the receiver has just written. */
-    fun written(file: File)
-
     /**
      * Finds the notebook observing [link]'s file, importing the file as a notebook that observes it
-     * if there is none, and shows it when [link] asks for a page or the notebook is new.
+     * if there is none, and shows it when [link] asks for a page or the notebook is new. A notebook
+     * that observes the file redraws it on its own, as for any change to the file.
      */
     suspend fun open(link: DeepLink.Pdf): Pushed
     fun log(message: String)
@@ -94,42 +92,14 @@ fun Application.pdfReceiver(host: ReceiverHost) {
             val target = File(host.receiveDir, name)
             val written = withContext(Dispatchers.IO) {
                 call.receiveStream().use { body ->
-                    // Reported here, so that a server stopped right after the write still redraws.
-                    // A body longer than it said may not end, so it is not read to its end.
                     writeReceivedPdf(body, length, target, host::countPages).also {
-                        when (it) {
-                            WriteResult.Written -> host.written(target)
-                            WriteResult.TooLarge -> Unit
-                            else -> body.skipRest()
-                        }
+                        // A body longer than it said may not end, so it is not read to its end.
+                        if (it != WriteResult.Written && it != WriteResult.TooLarge) body.skipRest()
                     }
                 }
             }
-            when (written) {
-                WriteResult.NotPdf -> return@put reply(HttpStatusCode.UnsupportedMediaType, "Not a PDF")
-                WriteResult.TooLarge ->
-                    return@put reply(HttpStatusCode.PayloadTooLarge, "Larger than ${MAX_PDF_BYTES shr 20} MB")
-                WriteResult.Incomplete ->
-                    return@put reply(HttpStatusCode.BadRequest, "The upload ended early; the old file is kept")
-                WriteResult.Unreadable ->
-                    return@put reply(HttpStatusCode.UnprocessableEntity, "Not a readable PDF; the old one is kept")
-                is WriteResult.Failed -> return@put reply(
-                    HttpStatusCode.InternalServerError,
-                    "Writing failed, the old file is kept: ${written.error.message}"
-                )
-                WriteResult.Written -> Unit
-            }
-
-            val pushed = try {
-                host.open(DeepLink.Pdf(target.path, page))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // The file is written by now, which a 500 would deny.
-                host.log("Opening ${target.path} failed: $e")
-                Pushed(Target.Failed(e.message ?: e.toString()))
-            }
-            val (status, text) = responseFor(pushed, page)
+            val (status, text) = refusalFor(written)
+                ?: responseFor(host.openWritten(DeepLink.Pdf(target.path, page)), page)
             reply(status, text)
         }
 
@@ -142,6 +112,30 @@ fun Application.pdfReceiver(host: ReceiverHost) {
             }
         }
     }
+}
+
+/**
+ * [ReceiverHost.open] for a file already written: a failure is a 202, as a 500 would deny the
+ * write.
+ */
+private suspend fun ReceiverHost.openWritten(link: DeepLink.Pdf): Pushed = try {
+    open(link)
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Exception) {
+    log("Opening ${link.path} failed: $e")
+    Pushed(Target.Failed(e.message ?: e.toString()))
+}
+
+/** The answer to an upload that was not written; null when it was. */
+internal fun refusalFor(result: WriteResult): Pair<HttpStatusCode, String>? = when (result) {
+    WriteResult.Written -> null
+    WriteResult.NotPdf -> HttpStatusCode.UnsupportedMediaType to "Not a PDF"
+    WriteResult.TooLarge -> HttpStatusCode.PayloadTooLarge to "Larger than ${MAX_PDF_BYTES shr 20} MB"
+    WriteResult.Incomplete -> HttpStatusCode.BadRequest to "The upload ended early; the old file is kept"
+    WriteResult.Unreadable -> HttpStatusCode.UnprocessableEntity to "Not a readable PDF; the old one is kept"
+    is WriteResult.Failed ->
+        HttpStatusCode.InternalServerError to "Writing failed, the old file is kept: ${result.error.message}"
 }
 
 /**

@@ -6,7 +6,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.ethran.notable.BuildConfig
-import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
@@ -53,10 +52,9 @@ import javax.inject.Singleton
 @Singleton
 class PdfReceiver @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    // Lazy: the receiver is created at app start, before storage access is granted, and these
-    // open the database.
+    // Lazy: the receiver is created at app start, before storage access is granted, and this opens
+    // the database.
     private val deepLinkResolver: dagger.Lazy<DeepLinkResolver>,
-    private val pageDataManager: dagger.Lazy<PageDataManager>,
     private val linkRequests: LinkRequests,
     private val appEventBus: AppEventBus,
     @param:ApplicationScope private val appScope: CoroutineScope,
@@ -150,19 +148,14 @@ class PdfReceiver @Inject constructor(
 
     override fun countPages(file: File): Int = getPdfPageCount(file.path)
 
-    override fun written(file: File) = pageDataManager.get().backgroundFileWritten(file.path)
-
     override suspend fun open(link: DeepLink.Pdf): Pushed = openMutex.withLock {
-        // Not cancellable: an import cut off when Notable leaves the foreground would leave a
-        // notebook with only some of the pages, which later pushes would find and keep.
-        withContext(NonCancellable) {
-            val found = deepLinkResolver.get().resolve(link)
-            val imported = found is Target.AskToImport
-            // Turning the receiver on is the consent a link asks for: a received file is followed.
-            val target = if (imported) deepLinkResolver.get().import(link) else found
-            if (link.page != null || imported) linkRequests.show(target)
-            Pushed(target, imported)
-        }
+        val found = deepLinkResolver.get().resolve(link)
+        val imported = found is Target.AskToImport
+        // Turning the receiver on is the consent a link asks for: a received file is followed. The
+        // import runs on the application scope, so a server stopping now doesn't cut it off.
+        val target = if (imported) deepLinkResolver.get().import(link) else found
+        if (link.page != null || imported) linkRequests.show(target)
+        Pushed(target, imported)
     }
 
     override fun log(message: String) = logger.i(message)

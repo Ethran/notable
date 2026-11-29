@@ -36,15 +36,10 @@ class ReceiverRoutesTest {
         var pushed = Pushed(Target.Editor("p-1", "b-1"))
         var openFails = false
         val opened = mutableListOf<DeepLink.Pdf>()
-        val written = mutableListOf<File>()
 
         override fun isAuthorized(authorization: String?) = authorization == "Bearer t0ken"
         override fun isReady() = ready
         override fun countPages(file: File) = 1
-        override fun written(file: File) {
-            written += file
-        }
-
         override suspend fun open(link: DeepLink.Pdf): Pushed {
             opened += link
             if (openFails) throw IllegalStateException("database is locked")
@@ -86,7 +81,6 @@ class ReceiverRoutesTest {
         }
         val file = File(folder.root, "ADE ż+x changes.pdf")
         assertTrue(pdf.contentEquals(file.readBytes()))
-        assertEquals(listOf(file), host.written)
         assertEquals(listOf(DeepLink.Pdf(file.path, page = 3)), host.opened)
     }
 
@@ -105,7 +99,6 @@ class ReceiverRoutesTest {
             assertEquals(HttpStatusCode.ServiceUnavailable, push("name=a.pdf").status)
         }
         assertEquals(emptySet<String>(), received())
-        assertEquals(emptyList<File>(), host.written)
         assertEquals(emptyList<DeepLink.Pdf>(), host.opened)
     }
 

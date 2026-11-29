@@ -24,7 +24,6 @@ import com.ethran.notable.data.model.BackgroundType.ImageRepeating
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
-import com.ethran.notable.io.isReceivedFile
 import com.ethran.notable.io.loadBackgroundBitmap
 import com.ethran.notable.utils.logCallStack
 import io.shipbook.shipbooksdk.ShipBook
@@ -1147,11 +1146,9 @@ class PageDataManager @Inject constructor(
      * If the page follows its background file, the file is watched before it is read, so that a
      * change during the render, or right after it, is reported and drops what was rendered. A file
      * missing then can't be watched; if it is there for the render, it is watched after it.
-     * Received files aren't watched: the receiver reports them ([backgroundFileWritten]).
      */
     fun renderBackground(pageId: String, path: String, pageNumber: Int, renderWidth: Int): Bitmap? {
-        val follows = !isReceivedFile(path) &&
-            synchronized(lock) { entries[pageId]?.followsBackgroundFile == true }
+        val follows = synchronized(lock) { entries[pageId]?.followsBackgroundFile == true }
         // Blocking I/O, so outside the lock; only a lookup once the file is watched.
         val watched = follows && backgroundFileWatcher.watch(pageId, path)
         val bitmap = renderAndLink(pageId, path, pageNumber, renderWidth)
@@ -1249,15 +1246,6 @@ class PageDataManager @Inject constructor(
                 }
             }
         }
-    }
-
-    /**
-     * Shows the new version of the background file at [path], which the app has just written, on
-     * the pages showing it. Without the hint a change from outside gets: the writer reports it.
-     */
-    fun backgroundFileWritten(path: String) {
-        log.i("Background file written: $path")
-        if (dropBackgroundsOf(setOf(path))) dataLoadingScope.launch { CanvasEventBus.forceUpdate.emit(Unit) }
     }
 
     /**
