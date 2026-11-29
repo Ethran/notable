@@ -61,7 +61,7 @@ fun pdfPageSheets(path: String): List<SheetSize?> {
     return getPdfPageSizes(path).map { size ->
         val (width, height) = size ?: return@map null
         if (width <= 0 || height <= 0) null
-        else SheetSize.ofPaper(width.toFloat(), height.toFloat(), SCREEN_WIDTH, SCREEN_HEIGHT).takeIf { it.isValid }
+        else SheetSize.ofPaper(width, height, SCREEN_WIDTH, SCREEN_HEIGHT).takeIf { it.isValid }
     }
 }
 

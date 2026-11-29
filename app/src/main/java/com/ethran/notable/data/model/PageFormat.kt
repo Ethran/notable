@@ -23,7 +23,7 @@ enum class PageFormat(val width: Int, val height: Int, @StringRes val displayNam
     fun sheetSize(orientation: SheetOrientation, screenWidth: Int, screenHeight: Int): SheetSize? {
         if (this == INFINITE) return null
         val (across, down) = if (orientation == SheetOrientation.PORTRAIT) width to height else height to width
-        return SheetSize.ofPaper(across.toFloat(), down.toFloat(), screenWidth, screenHeight)
+        return SheetSize.ofPaper(across, down, screenWidth, screenHeight)
     }
 
     companion object {

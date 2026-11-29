@@ -31,11 +31,11 @@ data class SheetSize(
          * as wide as the screen held the paper's way: its short side for upright paper, its long side
          * for wide paper.
          */
-        fun ofPaper(paperWidth: Float, paperHeight: Float, screenWidth: Int, screenHeight: Int): SheetSize {
+        fun ofPaper(paperWidth: Int, paperHeight: Int, screenWidth: Int, screenHeight: Int): SheetSize {
             val width =
                 if (paperWidth > paperHeight) maxOf(screenWidth, screenHeight)
                 else minOf(screenWidth, screenHeight)
-            return SheetSize(width, (width * paperHeight / paperWidth).roundToInt())
+            return SheetSize(width, (width.toFloat() * paperHeight / paperWidth).roundToInt())
         }
     }
 }
