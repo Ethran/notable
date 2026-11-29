@@ -8,8 +8,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ethran.notable.data.db.AppDatabase
+import com.ethran.notable.data.model.SheetLayout
 import com.ethran.notable.data.model.SheetSize
 import junit.framework.TestCase.assertEquals
+import junit.framework.TestCase.assertFalse
 import junit.framework.TestCase.assertNull
 import junit.framework.TestCase.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -312,6 +314,62 @@ class MigrationTest {
             assertEquals(SheetSize(1860, 2632), roomDb.pageDao().getById("page1")!!.sheet)
         }
 
+        roomDb.close()
+    }
+
+    /** 38 -> 39 adds the sheet layout: existing sheets are single pages, infinite pages stay so. */
+    @Test(timeout = 60000)
+    @Throws(IOException::class)
+    fun migrate38To39_leavesEverySheetPaged() {
+        val dbName = "migration-test-39"
+
+        // 1. v38: a sheet page and an infinite one.
+        val oldDb = helper.createDatabase(dbName, 38)
+        oldDb.execSQL(
+            """
+            INSERT INTO Notebook (id, title, pageIds, defaultBackground, defaultBackgroundType,
+                                  createdAt, updatedAt, defaultSheetWidth, defaultSheetHeight)
+            VALUES ('nb1', 'nb', '["sheet","infinite"]', 'blank', 'native', 1620000000000,
+                    1620000000000, 2519, 3564)
+            """.trimIndent()
+        )
+        oldDb.execSQL(
+            """
+            INSERT INTO Page (id, positionX, positionY, notebookId, background, backgroundType,
+                              createdAt, updatedAt, sheetWidth, sheetHeight)
+            VALUES ('sheet', 0, 400, 'nb1', 'blank', 'native', 1620000000000, 1620000000000, 2519, 3564),
+                   ('infinite', 0, 0, 'nb1', 'blank', 'native', 1620000000000, 1620000000000, NULL, NULL)
+            """.trimIndent()
+        )
+        oldDb.execSQL(
+            """
+            INSERT INTO Stroke (id, size, pen, top, bottom, `left`, `right`, points, pageId,
+                                createdAt, updatedAt)
+            VALUES ('stroke1', 3.0, 'BALLPEN', 10.0, 20.0, 10.0, 20.0, x'00', 'sheet',
+                    1620000000000, 1620000000000)
+            """.trimIndent()
+        )
+        oldDb.close()
+
+        // 2. Migrate and validate.
+        helper.runMigrationsAndValidate(dbName, 39, true).close()
+
+        // 3. Sheets read as single pages; an endless one is stored.
+        val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName).build()
+        runBlocking {
+            val sheetPage = roomDb.pageDao().getById("sheet")!!
+            assertEquals(SheetSize(2519, 3564), sheetPage.sheet)
+            assertFalse(sheetPage.sheet!!.isEndless)
+            assertNull(roomDb.pageDao().getById("infinite")!!.sheet)
+            assertEquals(SheetSize(2519, 3564), roomDb.notebookDao().getById("nb1")!!.defaultSheet)
+
+            val endless = SheetSize(2519, 3564, SheetLayout.ENDLESS)
+            roomDb.pageDao().update(sheetPage.copy(sheet = endless))
+            assertEquals(endless, roomDb.pageDao().getById("sheet")!!.sheet)
+        }
+        roomDb.openHelper.writableDatabase.query("SELECT id FROM Stroke WHERE pageId = 'sheet'").use {
+            assertEquals("the page's stroke survives", 1, it.count)
+        }
         roomDb.close()
     }
 }

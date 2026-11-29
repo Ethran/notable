@@ -287,11 +287,13 @@ private fun NotebookConfigContent(
             Text(stringResource(R.string.details_notebook_pages, book.pageIds.size))
             // Display only: the sheet is chosen when the notebook is made.
             book.defaultSheet?.let { sheet ->
-                // The preset's name, if one matches.
-                val preset = PageFormat.matching(sheet, screenXdpi)?.let { stringResource(it.displayNameId) }
-                Text(
-                    stringResource(R.string.details_notebook_sheet, preset ?: "—", sheet.width, sheet.height)
+                // The preset's name, or the size if none matches.
+                val name = PageFormat.matching(sheet, screenXdpi)?.let { stringResource(it.displayNameId) }
+                    ?: "${sheet.width} × ${sheet.height} px"
+                val layout = stringResource(
+                    if (sheet.isEndless) R.string.sheet_layout_endless else R.string.sheet_layout_paged
                 )
+                Text(stringResource(R.string.details_notebook_sheet, "$name, $layout"))
             }
             Text("Size: TODO!")
             Row {

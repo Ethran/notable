@@ -13,13 +13,16 @@ import kotlin.math.roundToInt
 private const val EXPORT_BORDER = 50
 
 /**
- * The (width, height) of [data]'s page in an export, in page pixels. A page with a sheet is as many
- * sheets as its content needs, whatever lies beside it left out. An infinite page is its content,
- * but at least the screen held upright: it does not change as the device turns, and its ink is
- * never cut off.
+ * The (width, height) of [data]'s page in an export, in page pixels. A page with a sheet is its
+ * sheet, whatever lies beside it left out; an endless one, as many sheets as its content needs. An
+ * infinite page is its content, but at least the screen held upright: it does not change as the
+ * device turns, and its ink is never cut off.
  */
 fun exportSize(data: PageWithData): Pair<Int, Int> {
-    data.page.sheet?.let { return it.width to sheetCount(it, contentBottomOnSheet(data, it)) * it.height }
+    data.page.sheet?.let { sheet ->
+        val sheets = if (sheet.isEndless) sheetCount(sheet, contentBottomOnSheet(data, sheet)) else 1
+        return sheet.width to sheets * sheet.height
+    }
     val contentRight = maxOf(
         data.strokes.maxOfOrNull { ceil(it.right).toInt() } ?: 0,
         data.images.maxOfOrNull { it.x + it.width } ?: 0,
@@ -73,7 +76,7 @@ internal fun a4PdfPages(width: Int, contentBottom: Int): List<PdfExportPart> {
     return List(pages) { PdfExportPart(A4_HEIGHT, it * step) }
 }
 
-/** One A4-wide PDF page per sheet of [sheet], down to [contentBottom]. */
+/** One A4-wide PDF page per sheet of an endless [sheet], down to [contentBottom]. */
 internal fun sheetPdfPages(sheet: SheetSize, contentBottom: Int): List<PdfExportPart> {
     val heightPt = (sheet.height * exportScale(sheet.width)).roundToInt().coerceAtLeast(1)
     return List(sheetCount(sheet, contentBottom)) { PdfExportPart(heightPt, it * sheet.height.toFloat()) }

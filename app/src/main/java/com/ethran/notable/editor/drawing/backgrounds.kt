@@ -338,7 +338,7 @@ fun drawTemplate(
 
 /**
  * The background as the editor shows it: [drawTemplate], then what only the editor draws. A page
- * without a [sheet] gets the margin; a sheet, a page break every sheet height.
+ * without a [sheet] gets the margin; an endless sheet, a page break every sheet height.
  */
 fun drawBg(
     canvas: Canvas,
@@ -357,10 +357,10 @@ fun drawBg(
         canvas.clipRect(scaleRect(it, scale))
     }
     drawTemplate(canvas, backgroundType, background, sheet, scroll, resourceBitmap, scale, repeat)
-    if (sheet != null) {
-        drawPageBreaks(canvas, scroll, scale, sheet.width.toFloat(), sheet.height.toFloat())
-    } else {
+    if (sheet == null) {
         drawMargin(canvas, scroll, scale)
+    } else if (sheet.isEndless) {
+        drawPageBreaks(canvas, scroll, scale, sheet.width.toFloat(), sheet.height.toFloat())
     }
     if (clipRect != null) {
         canvas.restore()

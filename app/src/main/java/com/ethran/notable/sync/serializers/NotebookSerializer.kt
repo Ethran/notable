@@ -7,6 +7,7 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.decodeStrokePoints
 import com.ethran.notable.data.db.encodeStrokePoints
 import com.ethran.notable.data.db.withNormalizedPressure
+import com.ethran.notable.data.model.SheetLayout
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.utils.AppResult
@@ -390,12 +391,13 @@ object NotebookSerializer {
         val images: List<ImageDto>
     )
 
-    /** A [SheetSize] in page pixels. Left out for an infinite page. */
+    /** A [SheetSize] in page pixels. Left out for an infinite page. An unknown [layout] reads as none. */
     @Serializable
-    private data class SheetDto(val width: Int, val height: Int)
+    private data class SheetDto(val width: Int, val height: Int, val layout: String? = null)
 
-    private fun SheetSize.toDto() = SheetDto(width, height)
-    private fun SheetDto.toSheetSize() = SheetSize(width, height)
+    private fun SheetSize.toDto() = SheetDto(width, height, layout?.name)
+    private fun SheetDto.toSheetSize() =
+        SheetSize(width, height, SheetLayout.entries.firstOrNull { it.name == layout })
 
     @Serializable
     private data class StrokeDto(

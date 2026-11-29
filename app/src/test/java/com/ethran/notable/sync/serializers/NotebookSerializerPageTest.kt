@@ -5,6 +5,7 @@ import com.ethran.notable.data.db.MAX_PRESSURE_NORMALIZED
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.model.SheetLayout
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.utils.AppResult
@@ -147,6 +148,29 @@ class NotebookSerializerPageTest {
     fun page_round_trip_preserves_the_sheet() {
         val page = samplePage(sheet = SheetSize(1860, 2632))
         val json = NotebookSerializer.serializePage(page, listOf(sampleStroke("s-1")), emptyList())
+
+        val result = NotebookSerializer.deserializePage(json)
+        assertTrue("expected Success, got $result", result is AppResult.Success)
+        assertEquals(SheetSize(1860, 2632), (result as AppResult.Success).data.first.sheet)
+    }
+
+    @Test
+    fun page_round_trip_preserves_the_sheets_layout() {
+        for (layout in SheetLayout.entries) {
+            val page = samplePage(sheet = SheetSize(1860, 2632, layout))
+            val json = NotebookSerializer.serializePage(page, emptyList(), emptyList())
+
+            val result = NotebookSerializer.deserializePage(json)
+            assertTrue("expected Success, got $result", result is AppResult.Success)
+            assertEquals(SheetSize(1860, 2632, layout), (result as AppResult.Success).data.first.sheet)
+        }
+    }
+
+    // A newer version's layout still parses here, as none.
+    @Test
+    fun page_file_with_an_unknown_layout_parses_without_it() {
+        val json = NotebookSerializer.serializePage(samplePage(sheet = SheetSize(1860, 2632, SheetLayout.ENDLESS)), emptyList(), emptyList())
+            .replace("\"ENDLESS\"", "\"SPIRAL\"")
 
         val result = NotebookSerializer.deserializePage(json)
         assertTrue("expected Success, got $result", result is AppResult.Success)

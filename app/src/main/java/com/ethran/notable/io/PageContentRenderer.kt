@@ -144,8 +144,11 @@ class PageContentRenderer @Inject constructor(
 
         withContext(Dispatchers.Default) {
             canvas.scale(scaleFactor, scaleFactor)
-            // A page with a sheet shows its sheet only, also on an output rounded up a little taller.
-            data.page.sheet?.let { canvas.clipRect(-scroll.x, -scroll.y, it.width - scroll.x, it.height - scroll.y) }
+            // A page with a sheet shows its sheet only; an endless one has no bottom (1e7: a finite clip).
+            data.page.sheet?.let {
+                val bottom = if (it.isEndless) 1e7f else it.height - scroll.y
+                canvas.clipRect(-scroll.x, -scroll.y, it.width - scroll.x, bottom)
+            }
 
             drawTemplate(
                 canvas = canvas,

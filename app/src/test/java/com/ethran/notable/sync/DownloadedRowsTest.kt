@@ -2,6 +2,7 @@ package com.ethran.notable.sync
 
 import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.db.Page
+import com.ethran.notable.data.model.SheetLayout
 import com.ethran.notable.data.model.SheetSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -39,6 +40,16 @@ class DownloadedRowsTest {
             SheetSize(SheetSize.MAX_SIDE, 1),
             downloadedSheet(SheetSize(SheetSize.MAX_SIDE, 1), local = null),
         )
+    }
+
+    @Test
+    fun a_remote_sheet_without_a_layout_keeps_the_local_layout() {
+        // As written back by an app version without layouts.
+        val endless = sheet.copy(layout = SheetLayout.ENDLESS)
+        assertEquals(SheetSize(1404, 1872, SheetLayout.ENDLESS), downloadedSheet(SheetSize(1404, 1872), local = endless))
+        assertEquals("new here: paged", SheetSize(1404, 1872), downloadedSheet(SheetSize(1404, 1872), local = null))
+        val paged = SheetSize(1404, 1872, SheetLayout.PAGED)
+        assertEquals(paged, downloadedSheet(paged, local = endless))
     }
 
     @Test

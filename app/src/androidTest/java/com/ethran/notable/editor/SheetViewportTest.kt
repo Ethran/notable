@@ -11,6 +11,7 @@ import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
+import com.ethran.notable.data.model.SheetLayout
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.drawing.MARGIN_COLOR
 import com.ethran.notable.testing.A5_SHEET
@@ -78,8 +79,8 @@ class SheetViewportTest {
     }
 
     @Test(timeout = 60_000)
-    fun aDrag_goesOnDownPastTheSheetsHeight() = runBlocking {
-        val page = open(A5_SHEET, viewWidth = A5_SHEET.width, viewHeight = 400)
+    fun aDrag_onAnEndlessSheet_goesOnDownPastItsHeight() = runBlocking {
+        val page = open(ENDLESS_A5, viewWidth = A5_SHEET.width, viewHeight = 400)
         val down = A5_SHEET.height * 5f
         onMain { page.moveViewBy(page.currentPageId, Offset(0f, down)) }
         assertEquals(down, page.scroll.y, 0.01f)
@@ -161,14 +162,9 @@ class SheetViewportTest {
         assertEquals(-(newWidth - sheetWidth) / 2f, page.scroll.x, 0.01f)
     }
 
-    /** Pans the sheet's top [SHEET_TOP] pixels down the view, so a strip shows above it. */
-    private suspend fun showStripAbove(page: PageView) {
-        onMain { page.updateScroll(page.currentPageId, Offset(0f, -SHEET_TOP.toFloat())) }
-    }
-
     /**
-     * Page content shows on the sheet only. A stroke beside or above a sheet, moved there or written
-     * on another device, is kept in the page but not drawn over the strips.
+     * Page content shows on the sheet only. A stroke beside, above or below a sheet, moved there or
+     * written on another device, is kept in the page but not drawn over the strips.
      */
     @Test(timeout = 60_000)
     fun aStrokeOffTheSheet_isNotDrawnOverTheStrips() = runBlocking {
@@ -178,30 +174,31 @@ class SheetViewportTest {
             listOf(
                 testStroke(pageId, x = 100f, y = 100f),
                 testStroke(pageId, x = sheet.width + 50f, y = 100f),
+                testStroke(pageId, x = 100f, y = sheet.height + 50f),
                 testStroke(pageId, x = 100f, y = -50f),
             ),
         )
-        // Strips beside the sheet, and above it once panned.
+        // Wider and taller than the sheet, so there are strips on every side of it.
         val viewWidth = sheet.width * 2
         val viewHeight = sheet.height + 150
         val page = views.open(pageId, viewWidth, viewHeight)
-        showStripAbove(page)
         onMain { page.drawAreaScreenCoordinates(Rect(0, 0, viewWidth, viewHeight)) }
 
-        // At zoom 1 the sheet is centred across at its own size.
+        // At zoom 1 the sheet is centred at its own size.
         val left = (viewWidth - sheet.width) / 2
         val right = left + sheet.width
-        val top = SHEET_TOP
-        assertEquals(IntRect(left, top, right, viewHeight), page.sheetArea)
-        assertTrue("the stroke on the sheet is drawn", inkIn(page, Rect(left, top, right, viewHeight)))
+        val top = (viewHeight - sheet.height) / 2
+        val bottom = top + sheet.height
+        assertTrue("the stroke on the sheet is drawn", inkIn(page, Rect(left, top, right, bottom)))
         assertFalse("the one beside it is not", inkIn(page, Rect(right + 3, 0, viewWidth, viewHeight)))
         assertFalse("the one above it is not", inkIn(page, Rect(0, 0, viewWidth, top - 3)))
-        assertTrue("the sheet's left edge shows", edgeAt(page, left, (top + viewHeight) / 2))
+        assertFalse("the one below it is not", inkIn(page, Rect(0, bottom + 3, viewWidth, viewHeight)))
+        assertTrue("the sheet's left edge shows", edgeAt(page, left, (top + bottom) / 2))
     }
 
     @Test(timeout = 60_000)
-    fun aStrokeBelowTheSheetsHeight_isOnTheSheet_pastAPageBreak() = runBlocking {
-        val sheet = A6_SHEET
+    fun aStrokeBelowAnEndlessSheetsHeight_isOnTheSheet_pastAPageBreak() = runBlocking {
+        val sheet = ENDLESS_A6
         val pageId = views.seedPage(sheet)
         views.data.db.strokeDao().create(listOf(testStroke(pageId, x = 100f, y = sheet.height + 50f)))
         val viewWidth = sheet.width * 2
@@ -219,8 +216,8 @@ class SheetViewportTest {
     }
 
     /**
-     * Writing beside the sheet, a stroke beside or above it is drawn over the strips, and the strips
-     * keep their dots: the page's background stays on the sheet.
+     * Writing beside the sheet, a stroke beside, above or below it is drawn over the strips, and the
+     * strips keep their dots: the page's background stays on the sheet.
      */
     @Test(timeout = 60_000)
     fun writingBesideTheSheet_aStrokeOffTheSheet_isDrawnOverTheStrips() = runBlocking {
@@ -229,6 +226,7 @@ class SheetViewportTest {
         views.data.db.strokeDao().create(
             listOf(
                 testStroke(pageId, x = sheet.width + 50f, y = 100f),
+                testStroke(pageId, x = 100f, y = sheet.height + 50f),
                 testStroke(pageId, x = 100f, y = -50f),
             ),
         )
@@ -236,16 +234,17 @@ class SheetViewportTest {
         val viewHeight = sheet.height + 150
         writingBesideTheSheet {
             val page = views.open(pageId, viewWidth, viewHeight)
-            showStripAbove(page)
             onMain { page.drawAreaScreenCoordinates(Rect(0, 0, viewWidth, viewHeight)) }
 
             val left = (viewWidth - sheet.width) / 2
             val right = left + sheet.width
-            val top = SHEET_TOP
+            val top = (viewHeight - sheet.height) / 2
+            val bottom = top + sheet.height
             assertTrue("the stroke beside it is drawn", inkIn(page, Rect(right + 3, 0, viewWidth, viewHeight)))
             assertTrue("the one above it", inkIn(page, Rect(0, 0, viewWidth, top - 3)))
+            assertTrue("the one below it", inkIn(page, Rect(0, bottom + 3, viewWidth, viewHeight)))
             assertTrue("the strip left of the sheet keeps its dots", dotsIn(page, Rect(0, 0, left - 3, viewHeight)))
-            assertTrue("the sheet's left edge shows", edgeAt(page, left, (top + viewHeight) / 2))
+            assertTrue("the sheet's left edge shows", edgeAt(page, left, (top + bottom) / 2))
         }
     }
 
@@ -264,9 +263,8 @@ class SheetViewportTest {
         writingBesideTheSheet {
             val page = views.open(pageId, viewWidth, viewHeight)
             onMain { page.drawAreaScreenCoordinates(Rect(0, 0, viewWidth, viewHeight)) }
-            // The page opens at the sheet's top.
             val left = (viewWidth - sheet.width) / 2
-            val top = 0
+            val top = (viewHeight - sheet.height) / 2
             val edge = Rect(left - 2, top, left, top + sheet.height)
             val before = pixels(page, edge)
             assertTrue("the stroke covers the edge line", before.any { it != MARGIN_COLOR })
@@ -386,10 +384,11 @@ class SheetViewportTest {
     }
 
     private companion object {
-        const val SHEET_TOP = 75
+        val ENDLESS_A5 = A5_SHEET.copy(layout = SheetLayout.ENDLESS)
+        val ENDLESS_A6 = A6_SHEET.copy(layout = SheetLayout.ENDLESS)
     }
 
-    /** The pixels of [page]'s screen off the sheet: its left strip and the strip above, short of the edge lines. */
+    /** The pixels of [page]'s screen off the sheet: its left strip and the strips above and below, short of the edge lines. */
     private fun offSheet(page: PageView): IntArray {
         val area = page.sheetArea
         val bitmap = page.windowedBitmap
