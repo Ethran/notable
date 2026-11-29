@@ -69,7 +69,7 @@ private class Recognizer {
     val tracker = PointerTracker(now = { SystemClock.uptimeMillis() })
     var mode: GestureMode = GestureMode.Normal
 
-    /** The editor's token for the two-finger transform under way ([GestureActions.beginTransform]). */
+    /** The editor's token for the scroll or transform under way ([GestureActions.beginTransform]). */
     var transformToken: Int = 0
 
     /** The transform pinched ([isPinching]): until then it only drags, drawn as a scroll; from then on it zooms too, until the fingers lift. */
@@ -189,8 +189,8 @@ private suspend fun AwaitPointerEventScope.trackGesture(
                 if (change.type != PointerType.Touch) continue
                 sawFinger = true
                 change.consume()
-                recognizer.tracker.update(change)
             }
+            recognizer.tracker.update(event.changes)
             // The gesture lives until all fingers are up. E-ink panels
             // routinely drop one contact of a multi-finger gesture for a
             // few ms, so multi-finger gestures get a grace window in which
@@ -206,10 +206,9 @@ private suspend fun AwaitPointerEventScope.trackGesture(
                 } ?: return TrackResult.Completed
                 for (i in relandEvent.changes.indices) {
                     val change = relandEvent.changes[i]
-                    if (change.type != PointerType.Touch) continue
-                    change.consume()
-                    recognizer.tracker.update(change)
+                    if (change.type == PointerType.Touch) change.consume()
                 }
+                recognizer.tracker.update(relandEvent.changes)
             }
         }
         // events are only sent on change; hold detection re-evaluates against
@@ -299,9 +298,7 @@ private fun finishModalGesture(recognizer: Recognizer, ctx: GestureContext): Boo
 
         GestureMode.Transform -> {
             log.d("Transform (pan/zoom) ended -- settling")
-            // The preview is a rescaled screen; draw the page afresh.
-            ctx.actions.settleTransform(recognizer.transformToken)
-            // return screen updates to normal.
+            // Settles it: the preview is a rescaled screen, the page is drawn afresh.
             applyGestureMode(recognizer, GestureMode.Normal, ctx)
         }
 
@@ -428,13 +425,11 @@ private fun cleanupGesture(recognizer: Recognizer, ctx: GestureContext) {
             ctx.updateSelectionCues(null, null)
         }
 
-        GestureMode.Transform -> {
-            log.d("Transform (pan/zoom) abandoned -- settling")
-            ctx.actions.settleTransform(recognizer.transformToken)
-        }
+        GestureMode.Transform -> log.d("Transform (pan/zoom) abandoned -- settling")
 
         GestureMode.Scroll, GestureMode.Normal -> {}
     }
+    // Settles a scroll or a transform.
     applyGestureMode(recognizer, GestureMode.Normal, ctx)
 }
 
@@ -451,18 +446,21 @@ private fun applyGestureMode(
     val previous = recognizer.mode
     if (previous == new) return
     log.d("Entered ${new.name} gesture mode")
+    // The pen stays off while the selection cues show. A scroll or a transform keeps it off with its
+    // token instead, from its start until its last step is drawn and the page posted and settled
+    // (GestureActions.beginTransform): that one post, not a second one for the flag.
+    if (previous.movesPage) ctx.actions.settleTransform(recognizer.transformToken)
+    if (previous == GestureMode.Selection) ctx.actions.setSelectionGestureActive(false)
+    if (new == GestureMode.Selection) ctx.actions.setSelectionGestureActive(true)
+    if (new.movesPage) recognizer.transformToken = ctx.actions.beginTransform()
     when (new) {
         GestureMode.Transform, GestureMode.Scroll, GestureMode.Selection -> {
             if (ctx.refreshHandle == null)
                 ctx.refreshHandle = EpdRefreshArbiter.acquire("gesture")
-            // The pen stays off: the selection cues show, and each scroll or
-            // zoom step posts the page without turning the pen off and on.
-            if (previous == GestureMode.Normal) ctx.actions.setTouchGestureActive(true)
-            // Here, so a transform's start is tied to entering the mode: its token, and the
-            // deltas measured from where both fingers were down.
+            // Here, so a transform's start is tied to entering the mode: its deltas measured
+            // from where both fingers were down.
             if (new == GestureMode.Transform) {
                 recognizer.zooming = false
-                recognizer.transformToken = ctx.actions.beginTransform()
                 recognizer.tracker.startTransformFromPair()
             }
         }
@@ -475,8 +473,6 @@ private fun applyGestureMode(
             // flick re-acquire before quality refresh returns.
             ctx.refreshHandle?.releaseAfterMillis(GESTURE_REFRESH_SETTLE_MS)
             ctx.refreshHandle = null
-            // A transform keeps the pen off until it has settled, with its token.
-            if (previous != GestureMode.Normal) ctx.actions.setTouchGestureActive(false)
         }
     }
     recognizer.mode = new

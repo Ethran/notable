@@ -2,6 +2,7 @@ package com.ethran.notable.gestures
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.IntRect
 import kotlin.math.abs
 
@@ -52,17 +53,12 @@ class PointerTracker(
     var maxConcurrentPressed: Int = 0
         private set
 
-    // The two pointers pinch math is computed from, fixed when the second
-    // finger lands so both distances always use the same finger pair, and
-    // their distance then: a finger that moved before the other landed made no
-    // pinch. Kept even after a finger lifts: end-of-gesture classification
-    // reads it, from the last positions the pair had.
-    private var pinchPair: Pair<Long, Long>? = null
-    private var pinchStartDistance: Float? = null
-
-    // The pair live zoom follows: the first one, until it loses a contact,
-    // then the next two fingers pressed together. Its reference distance
-    // restarts with each pair, so a new pair makes no jump.
+    // The two pointers pinch math is computed from: the first two down, until
+    // one lifts while two others are pressed; then those two. Its reference
+    // distance and center are taken when both are down (a finger that moved
+    // before the other landed made no pinch), so a new pair makes no jump.
+    // Kept after the fingers lift: end-of-gesture classification reads it,
+    // from the last positions the pair had.
     private var livePair: Pair<Long, Long>? = null
     private var liveStartDistance: Float? = null
     private var liveStartCentroid: Offset? = null
@@ -84,12 +80,34 @@ class PointerTracker(
     private var netTravelRefIds: Set<Long> = emptySet()
     private var netTravel: Offset = Offset.Zero
 
-    /** Feed every touch [PointerInputChange] of the gesture through this. */
-    fun update(change: PointerInputChange) =
-        update(change.id.value, change.position, change.pressed, change.uptimeMillis)
+    /**
+     * Feed every pointer event of the gesture through this: its touch changes, all of them, then
+     * the fingers they leave down. Indexed loop: it runs on every pointer event, allocation-free.
+     */
+    fun update(changes: List<PointerInputChange>) {
+        for (i in changes.indices) {
+            val change = changes[i]
+            if (change.type == PointerType.Touch) apply(change)
+        }
+        endEvent()
+    }
 
-    /** Raw-value overload for tests. */
+    /** A pointer event of one change, such as the first finger down. */
+    fun update(change: PointerInputChange) {
+        apply(change)
+        endEvent()
+    }
+
+    /** Raw-value overload for tests: a pointer event of one change. */
     fun update(id: Long, position: Offset, pressed: Boolean, timestamp: Long) {
+        apply(id, position, pressed, timestamp)
+        endEvent()
+    }
+
+    private fun apply(change: PointerInputChange) =
+        apply(change.id.value, change.position, change.pressed, change.uptimeMillis)
+
+    private fun apply(id: Long, position: Offset, pressed: Boolean, timestamp: Long) {
         lastInputTimestamp = timestamp
         val track = pointers[id]
         if (track == null) {
@@ -97,16 +115,20 @@ class PointerTracker(
             pointers[id] = PointerTrack(position, position)
             val pressedNow = pressedCount()
             if (pressedNow > maxConcurrentPressed) maxConcurrentPressed = pressedNow
-            if (pressedNow == 2 && !isPressedPair(livePair)) startLivePair()
-            if (pinchPair == null && pressedNow == 2) {
-                pinchPair = livePair
-                pinchStartDistance = liveStartDistance
-            }
         } else {
             track.currentPosition = position
             track.pressed = pressed
         }
         advanceNetTravel()
+    }
+
+    /**
+     * Two fingers down, landed or left by a third lifting, become the live pair: once the whole
+     * event is in, so its distance and center are where both fingers are now, whatever the order
+     * of the event's changes.
+     */
+    private fun endEvent() {
+        if (!isPressedPair(livePair) && pressedCount() == 2) startLivePair()
     }
 
     private fun advanceNetTravel() {
@@ -315,12 +337,12 @@ class PointerTracker(
     }
 
     /**
-     * Pinch growth ratio over the gesture (0 = unchanged): the first pair's
-     * last distance over its distance when both were down.
+     * Pinch growth ratio (0 = unchanged): the live pair's last distance over
+     * its distance when both were down.
      */
     fun pinchRatio(): Float {
-        val currentDistance = distance(pinchPair) ?: return 0f
-        val startDistance = pinchStartDistance ?: return 0f
+        val currentDistance = distance(livePair) ?: return 0f
+        val startDistance = liveStartDistance ?: return 0f
         if (startDistance == 0f) return 0f
         return currentDistance / startDistance - 1f
     }

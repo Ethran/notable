@@ -8,12 +8,15 @@ import kotlin.math.pow
  * transitions carry EPD refresh-mode side effects and are applied in one
  * place (`applyGestureMode`).
  */
-enum class GestureMode {
+enum class GestureMode(
+    /** The page moves: the pen stays off from the start until it has settled. */
+    val movesPage: Boolean = false,
+) {
     Selection,
-    Scroll,
+    Scroll(movesPage = true),
 
     /** Two fingers panning and pinch-zooming together — one continuous transform. */
-    Transform,
+    Transform(movesPage = true),
     Normal,
 }
 

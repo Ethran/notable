@@ -850,8 +850,9 @@ class PageView(
         val next = commitViewport(pageId, target) ?: return
         val preview = transformPreview ?: startPreview(start)
         windowedBitmap.eraseColor(Color.WHITE)
-        Canvas(windowedBitmap).drawBitmap(preview.bitmap, preview.viewport.screenTransformTo(next), null)
+        // setBitmap resets the matrix: the preview is drawn in screen pixels, then the page's zoom is set.
         windowedCanvas.setBitmap(windowedBitmap)
+        windowedCanvas.drawBitmap(preview.bitmap, preview.viewport.screenTransformTo(next), null)
         windowedCanvas.scale(next.zoom, next.zoom)
         log.d("Transform preview: $start -> $next")
     }
@@ -1160,7 +1161,7 @@ class PageView(
 
     private fun toPageCoordinates(rect: Rect): Rect = viewport.value.toPage(rect)
 
-    private suspend fun waitForDrawingWithSnack() {
+    suspend fun waitForDrawingWithSnack() {
         if (drawingInProgress.isLocked) {
             snackManager.runWithSnack("Waiting for drawing to finish…", resultDurationMs = 0) {
                 waitForDrawing()

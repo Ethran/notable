@@ -58,7 +58,10 @@ class EditorControlTower(
         data class Sample(override val pageId: String, val token: Int, val transform: ScreenTransform) :
             ViewportCommand
 
-        /** Transform [token] ended; a zoom near the fit or 100% snaps to it about [snapPivotPx] (null: no snap). */
+        /**
+         * Transform or scroll [token] ended; a zoom near the fit or 100% snaps to it about
+         * [snapPivotPx] (null: no snap).
+         */
         data class Settle(override val pageId: String, val token: Int, val snapPivotPx: Offset?) :
             ViewportCommand
     }
@@ -205,6 +208,9 @@ class EditorControlTower(
      * tokens of the transforms settled.
      */
     private suspend fun render(commands: List<ViewportCommand>): List<Int> {
+        // First, so whether zooming is allowed is read after it: a stroke finished meanwhile (a
+        // lasso) may select. No stroke starts while the page moves, the pen is off.
+        page.waitForDrawingWithSnack()
         val settled = mutableListOf<Int>()
         var i = 0
         while (i < commands.size) {
@@ -220,7 +226,7 @@ class EditorControlTower(
                     while (i < commands.size) {
                         val next = commands[i] as? ViewportCommand.Sample ?: break
                         if (next.token != command.token) break
-                        // Rechecked now: a selection may have come while it waited.
+                        // Rechecked now, after the drawing wait: a selection may have come while it waited.
                         samples += next.transform.let { if (isZoomAllowed()) it else it.copy(scaleFactor = 1f) }
                         i++
                     }
@@ -269,8 +275,8 @@ class EditorControlTower(
         return true
     }
 
-    override fun setTouchGestureActive(active: Boolean) =
-        viewModel.setTouchGestureActive(active)
+    override fun setSelectionGestureActive(active: Boolean) =
+        viewModel.setSelectionGestureActive(active)
 
     override fun toggleTool() {
         val mode = viewModel.toolbarState.value.mode

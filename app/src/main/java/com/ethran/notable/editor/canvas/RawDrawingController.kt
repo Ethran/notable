@@ -25,7 +25,7 @@ private const val RECOVERY_ATTEMPTS = 5
  * - The pen is on or off as a whole (input and firmware render together) and no page write runs
  *   under it. A write while the pen is on turns it off; it comes back [postSettleMillis] after
  *   the last post. With the pen already off (a popup closing), it comes back right after the post.
- * - While the page moves ([pageMoving], a two-finger pan or zoom) the pen is off. Once it settles,
+ * - While the page moves ([pageMoving], a scroll, pan or zoom) the pen is off. Once it settles,
  *   the whole page is posted and the pen comes back [postSettleMillis] after that post.
  * - An erase commit pushes the erased area and the strokes only the firmware shows, exits raw
  *   drawing, and keeps the pen off for [eraseSettleMillis].
@@ -137,7 +137,7 @@ class RawDrawingController<P : Any>(
     }
 
     /**
-     * The page starts [moving] (a two-finger pan or zoom), or has settled. While it moves the pen is
+     * The page starts [moving] (a scroll, pan or zoom), or has settled. While it moves the pen is
      * off and the page is posted as it changes. Once it has settled the whole page is posted, a new
      * view of it, and the pen comes back only [postSettleMillis] after that post: a post the pen
      * comes on under is lost.

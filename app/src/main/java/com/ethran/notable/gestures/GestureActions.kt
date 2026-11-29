@@ -14,8 +14,9 @@ interface GestureActions {
     fun requestScroll(delta: Offset)
 
     /**
-     * Starts a two-finger pan and zoom. Returns its token, for [requestTransform] and
-     * [settleTransform]. The pen stays off until it has settled.
+     * Starts a two-finger pan and zoom, or a one-finger scroll. Returns its token, for
+     * [requestTransform] and [settleTransform]. The pen stays off until it has settled: its last
+     * step drawn, the page posted and that post settled on the panel.
      */
     fun beginTransform(): Int
 
@@ -33,8 +34,8 @@ interface GestureActions {
     fun undo()
     fun redo()
 
-    /** A finger gesture (selection, scroll, pan or zoom) is on the canvas; the pen stays off meanwhile. */
-    fun setTouchGestureActive(active: Boolean)
+    /** A selection rectangle is being held/dragged; the pen stays off meanwhile. */
+    fun setSelectionGestureActive(active: Boolean)
     fun showHint(text: String)
 
     /** Select the page content inside [rect] (screen coordinates). */

@@ -126,8 +126,8 @@ editor and the code around it.
   and becomes the preview's source (`refinePreview`). When the fingers lift, a zoom near the fit's
   or 100% snaps to it, and the page is rendered once at the final viewport
   (`PageView.settleTransform`). With pinch to zoom off, two fingers only pan. The pen is off from
-  the first gesture's start until the last one has settled (each has its own token,
-  `beginTransform`): the tower sends `CanvasEventBus.pageMoving`, in order, to
+  the first gesture's start until the last one has settled (each two-finger gesture or one-finger
+  scroll has its own token, `beginTransform`): the tower sends `CanvasEventBus.pageMoving`, in order, to
   `RawDrawingController.pageMoving`, which posts the settled page once and brings the pen back
   `postSettleMillis` after that post.
 - Each committed step records the scroll, both axes, with `PageDataManager.recordPosition`;

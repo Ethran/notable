@@ -131,6 +131,35 @@ class PointerTrackerTest {
         assertEquals(Offset(300f, 0f), requireNotNull(tracker.livePinchCenter()))
     }
 
+    @Test
+    fun `the two fingers left when one of three lifts make the new live pair`() {
+        tracker.down(1, 0f, 0f, T0)
+        tracker.down(2, 100f, 0f, T0 + 10)
+        tracker.consumePinchFactor()
+        tracker.down(3, 300f, 0f, T0 + 20)
+        tracker.up(1, 0f, 0f, T0 + 30)
+        assertEquals(1f, tracker.consumePinchFactor(), 1e-6f) // a new reference
+        tracker.moveTo(3, 500f, 0f, T0 + 50)
+        assertEquals(2f, tracker.consumePinchFactor(), 1e-6f)
+        assertEquals(Offset(300f, 0f), requireNotNull(tracker.livePinchCenter()))
+    }
+
+    @Test
+    fun `a new live pair starts where its fingers are after the event, whatever the order of its changes`() {
+        for (liftFirst in listOf(true, false)) {
+            val tracker = PointerTracker(now = { clockTime })
+            tracker.down(1, 0f, 0f, T0)
+            tracker.down(2, 100f, 0f, T0 + 10)
+            tracker.down(3, 300f, 0f, T0 + 20)
+            // One event: finger 1 lifts and finger 2 moves 100 px towards finger 3.
+            val lift = touch(1, 0f, 0f, pressed = false, at = T0 + 30)
+            val move = touch(2, 200f, 0f, pressed = true, at = T0 + 30)
+            tracker.update(if (liftFirst) listOf(lift, move) else listOf(move, lift))
+            assertEquals("lift first: $liftFirst", 0f, tracker.liveSpreadChange(), 1e-6f)
+            assertEquals("lift first: $liftFirst", Offset(250f, 0f), requireNotNull(tracker.livePinchCenter()))
+        }
+    }
+
     // --- Drag deltas ------------------------------------------------------
 
     @Test
