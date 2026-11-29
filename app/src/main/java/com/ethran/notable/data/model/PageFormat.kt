@@ -3,39 +3,37 @@ package com.ethran.notable.data.model
 import androidx.annotation.StringRes
 import com.ethran.notable.R
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
-/**
- * The sheet presets a notebook can be created with, by paper size in PDF points. A preset only
- * gives the sheet's proportions: [sheetSize] turns it into a [SheetSize] in page pixels, sized to
- * the screen it is created on. The ISO A sizes share one proportion, so A4 stands for all of them.
- */
+private const val POINTS_PER_INCH = 72f
+
+/** The sheet presets a notebook can be created with, by paper size in PDF points, upright. */
 enum class PageFormat(val width: Int, val height: Int, @StringRes val displayNameId: Int) {
     INFINITE(0, 0, R.string.page_format_infinite),
+
+    // ISO 216
+    A3(842, 1191, R.string.page_format_a3),
     A4(595, 842, R.string.page_format_a4),
+    A5(420, 595, R.string.page_format_a5),
+    A6(298, 420, R.string.page_format_a6),
+
+    // ANSI
     LETTER(612, 792, R.string.page_format_letter),
     LEGAL(612, 1008, R.string.page_format_legal),
     TABLOID(792, 1224, R.string.page_format_tabloid);
 
-    /**
-     * The sheet for this preset in [orientation], as wide as the screen held that way: its short
-     * side in portrait, its long side in landscape. Null for [INFINITE].
-     */
-    fun sheetSize(orientation: SheetOrientation, screenWidth: Int, screenHeight: Int): SheetSize? {
+    /** This paper at real size on a screen of [xdpi], in page pixels; null for [INFINITE]. */
+    fun sheetSize(xdpi: Float): SheetSize? {
         if (this == INFINITE) return null
-        val (across, down) = if (orientation == SheetOrientation.PORTRAIT) width to height else height to width
-        return SheetSize.ofPaper(across, down, screenWidth, screenHeight)
+        return SheetSize(toPixels(width, xdpi), toPixels(height, xdpi))
     }
 
     companion object {
-        /** The preset with [sheet]'s proportions, in either orientation; null if none matches. */
-        fun matching(sheet: SheetSize): PageFormat? {
-            val long = maxOf(sheet.width, sheet.height).toFloat()
-            val short = minOf(sheet.width, sheet.height).toFloat()
-            return entries.firstOrNull {
-                it != INFINITE && abs(long / short - it.height.toFloat() / it.width) < 0.01f
-            }
+        /** The preset whose real size on a screen of [xdpi] is [sheet], to a pixel; null if none. */
+        fun matching(sheet: SheetSize, xdpi: Float): PageFormat? = entries.firstOrNull { format ->
+            format.sheetSize(xdpi)?.let { abs(it.width - sheet.width) <= 1 && abs(it.height - sheet.height) <= 1 } == true
         }
+
+        private fun toPixels(points: Int, xdpi: Float): Int = (points * xdpi / POINTS_PER_INCH).roundToInt()
     }
 }
-
-enum class SheetOrientation { PORTRAIT, LANDSCAPE }
