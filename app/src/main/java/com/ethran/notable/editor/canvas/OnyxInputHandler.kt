@@ -9,6 +9,7 @@ import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
+import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.calculateBoundingBox
@@ -321,9 +322,8 @@ class OnyxInputHandler(
         }
     }
 
-    // The screen area the firmware drew [plist]'s track over.
-    private fun trackArea(plist: TouchPointList): Rect {
-        val padding = 10
+    // The screen area the firmware drew [plist]'s track over, [padding] px beyond its points.
+    private fun trackArea(plist: TouchPointList, padding: Int = 10): Rect {
         val boundingBox = (calculateBoundingBox(plist.points) { Pair(it.x, it.y) }).toRect()
         return Rect(
             boundingBox.left - padding,
@@ -339,7 +339,11 @@ class OnyxInputHandler(
      */
     private fun onRawErasingList(plist: TouchPointList?, pageId: String, sideButton: Boolean) {
         if (plist == null) return
-        val strokeArea = trackArea(plist)
+        // The side button's marker is ERASER_SWATH_WIDTH wide: half of it, plus a margin, beyond the
+        // track, so its push and GC cover the marker's edges.
+        val strokeArea =
+            if (sideButton) trackArea(plist, padding = ERASER_SWATH_WIDTH.toInt() / 2 + 5)
+            else trackArea(plist)
         if (pageId != page.currentPageId) {
             // Made on a page no longer shown: only the eraser track is cleared.
             log.i("Erasing made on page $pageId dropped, another page is shown")
