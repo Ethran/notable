@@ -266,7 +266,12 @@ private fun streamActiveMode(recognizer: Recognizer, ctx: GestureContext) {
             val pivot = tracker.livePinchCenter()
             // Read every step, so a zoom starts from the step it is recognized at, without a jump.
             val pinch = tracker.consumePinchFactor()
-            if (ctx.appSettings.continuousZoom && isPinching(tracker, ctx.thresholds)) recognizer.zooming = true
+            if (ctx.appSettings.continuousZoom && !recognizer.zooming) {
+                if (isPinching(tracker, ctx.thresholds)) recognizer.zooming = true
+                // Each stretch of dragging by the slop restarts the measure: a drag's drift counts
+                // over a short stretch only, and a pinch after a long drag is not held back by it.
+                else if (tracker.liveCenterTravel() > ctx.thresholds.pinchSlopPx) tracker.restartSpreadMeasure()
+            }
             val factor = if (recognizer.zooming && pivot != null) zoomForSpread(pinch) else 1f
             ctx.actions.requestTransform(recognizer.transformToken, pan, factor, pivot ?: Offset.Zero)
         }

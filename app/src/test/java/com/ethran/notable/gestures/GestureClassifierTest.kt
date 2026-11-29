@@ -232,6 +232,24 @@ class GestureClassifierTest {
         assertFalse(isPinching(tracker, thresholds))
     }
 
+    /** As the receiver drives it: each stretch of dragging by the slop restarts the measure. */
+    @Test
+    fun `a pinch after a long two-finger drag pinches`() {
+        tracker.down(1, 100f, 100f, T0)
+        tracker.down(2, 400f, 100f, T0 + 10)
+        for (step in 1..20) {
+            val y = 100f + step * 20f // 400 px down, drifting 1 px apart per step
+            tracker.moveTo(1, 100f - step * 0.5f, y, T0 + 10 + step * 30L)
+            tracker.moveTo(2, 400f + step * 0.5f, y, T0 + 10 + step * 30L)
+            assertFalse("step $step drags", isPinching(tracker, thresholds))
+            if (tracker.liveCenterTravel() > thresholds.pinchSlopPx) tracker.restartSpreadMeasure()
+        }
+        // Then the fingers spread 80 px, staying where they are.
+        tracker.moveTo(1, 50f, 500f, T0 + 700)
+        tracker.moveTo(2, 450f, 500f, T0 + 700)
+        assertTrue(isPinching(tracker, thresholds))
+    }
+
     @Test
     fun `fingers spreading apart pinch, also with one of them still`() {
         tracker.down(1, 100f, 100f, T0)

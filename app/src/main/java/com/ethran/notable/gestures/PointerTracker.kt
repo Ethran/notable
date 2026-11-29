@@ -63,6 +63,11 @@ class PointerTracker(
     private var liveStartDistance: Float? = null
     private var liveStartCentroid: Offset? = null
 
+    // Where the live pair's spread and center travel are measured from: where both were down, or
+    // where the measure last restarted ([restartSpreadMeasure]).
+    private var spreadFromDistance: Float? = null
+    private var spreadFromCenter: Offset? = null
+
     // Reference for incremental drag deltas: centroid of pressed pointers and
     // the id set it was computed from. When the set changes (finger lands,
     // lifts, or id churns) the reference is reset instead of accumulating a
@@ -299,7 +304,16 @@ class PointerTracker(
         livePair = pressed.keys.first() to pressed.keys.last()
         liveStartDistance = (a.currentPosition - b.currentPosition).getDistance()
         liveStartCentroid = (a.currentPosition + b.currentPosition) / 2f
+        spreadFromDistance = liveStartDistance
+        spreadFromCenter = liveStartCentroid
         lastPinchDistance = null
+    }
+
+    /** The live pair's spread and center travel are measured from where it is now; nothing without a pair down. */
+    fun restartSpreadMeasure() {
+        if (!isPressedPair(livePair)) return
+        spreadFromDistance = distance(livePair)
+        spreadFromCenter = livePinchCenter()
     }
 
     private fun distance(pair: Pair<Long, Long>?): Float? {
@@ -322,16 +336,22 @@ class PointerTracker(
         lastPinchDistance = distance(livePair)
     }
 
-    /** How far the live pair's distance changed since both were down, in px (signed); 0 without a pair down. */
+    /**
+     * How far the live pair's distance changed since both were down or the measure restarted, in px
+     * (signed); 0 without a pair down.
+     */
     fun liveSpreadChange(): Float {
-        val startDistance = liveStartDistance ?: return 0f
+        val startDistance = spreadFromDistance ?: return 0f
         val currentDistance = distance(livePair)?.takeIf { isPressedPair(livePair) } ?: return 0f
         return currentDistance - startDistance
     }
 
-    /** How far the live pair's center moved since both were down, in px; 0 without a pair down. */
+    /**
+     * How far the live pair's center moved since both were down or the measure restarted, in px;
+     * 0 without a pair down.
+     */
     fun liveCenterTravel(): Float {
-        val start = liveStartCentroid ?: return 0f
+        val start = spreadFromCenter ?: return 0f
         val center = livePinchCenter() ?: return 0f
         return (center - start).getDistance()
     }

@@ -274,8 +274,11 @@ class CanvasObserverRegistry(
                     drawCanvas.rawDrawing.drawingConditionsChanged()
                 }
         }
+        // Through the same two hops as a refresh (this collector, then the view's queue), so the
+        // controller gets it in order with the refreshes of the steps around it: the pen is off
+        // before a step is posted, and no step's refresh is posted after the settled page.
         observerScope.launch(Dispatchers.Main) {
-            CanvasEventBus.pageMoving.collect { drawCanvas.rawDrawing.pageMoving(it) }
+            CanvasEventBus.pageMoving.collect { moving -> drawCanvas.post { drawCanvas.rawDrawing.pageMoving(moving) } }
         }
     }
 
