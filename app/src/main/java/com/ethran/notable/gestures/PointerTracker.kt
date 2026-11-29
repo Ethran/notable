@@ -55,8 +55,8 @@ class PointerTracker(
     // The two pointers pinch math is computed from, fixed when the second
     // finger lands so both distances always use the same finger pair, and
     // their distance then: a finger that moved before the other landed made no
-    // pinch. Kept even after a finger lifts: a zoom on release is evaluated at
-    // gesture end, from the last positions the pair had.
+    // pinch. Kept even after a finger lifts: end-of-gesture classification
+    // reads it, from the last positions the pair had.
     private var pinchPair: Pair<Long, Long>? = null
     private var pinchStartDistance: Float? = null
 
@@ -339,6 +339,5 @@ class PointerTracker(
         return Offset((positionA.x + positionB.x) / 2f, (positionA.y + positionB.y) / 2f)
     }
 
-    /** Where the first pair's fingers are centred (last), in screen coordinates. */
-    fun pinchCenter(): Offset? = pinchPair?.let { center(it) }
+
 }

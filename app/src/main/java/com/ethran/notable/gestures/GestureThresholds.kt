@@ -12,10 +12,9 @@ const val DOUBLE_TAP_TIMEOUT_MS = 170L
 const val DOUBLE_TAP_MIN_MS = 20L
 
 // Pinch thresholds are distance *ratios*, also density-independent.
-// How much the fingers' distance has to change for a pinch: applied when the
-// gesture ends (continuous zoom off), or to start zooming live (on).
-const val PINCH_ZOOM_THRESHOLD = 0.15f
-const val PINCH_ZOOM_THRESHOLD_CONTINUOUS = 0.1f
+// How much the fingers' distance has to change for a pinch: to start zooming,
+// and so it is not taken for a two-finger tap.
+const val PINCH_ZOOM_THRESHOLD = 0.1f
 
 // The zoom grows as the fingers' spread to this power: 1 tracks the fingers
 // exactly, lower zooms more gently, the point between them still staying there.

@@ -16,7 +16,7 @@
 
     <string name="enable_scribble_to_erase">Zamaż aby usunąć</string>
     <string name="enable_smooth_scrolling">Włącz płynne przewijanie</string>
-    <string name="continuous_zoom">Przybliżaj podczas gestu (wyłączone: po uniesieniu palców)</string>
+    <string name="continuous_zoom">Przybliżanie szczypaniem</string>
     <string name="continuous_stroke_slider">Płynny regulator grubości kreski</string>
     <string name="paginate_pdf">Podziel strony przy eksporcie</string>
     <string name="preview_pdf_pagination">Podgląd podziału stron</string>

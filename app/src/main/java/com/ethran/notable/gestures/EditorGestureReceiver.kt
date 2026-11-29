@@ -299,13 +299,6 @@ private fun finishModalGesture(recognizer: Recognizer, ctx: GestureContext): Boo
 
         GestureMode.Transform -> {
             log.d("Transform (pan/zoom) ended -- settling")
-            // With continuous zoom off the pan was live, the pinch is applied now.
-            if (!ctx.appSettings.continuousZoom) {
-                deferredPinchZoom(recognizer.tracker)?.let {
-                    ctx.actions.requestTransform(recognizer.transformToken, Offset.Zero, it.factor, it.center)
-                    recognizer.lastZoomPivot = it.center
-                }
-            }
             // The preview is a rescaled screen; draw the page afresh.
             ctx.actions.settleTransform(recognizer.transformToken, recognizer.lastZoomPivot)
             // return screen updates to normal.
@@ -332,7 +325,6 @@ private suspend fun AwaitPointerEventScope.handleGestureEnd(
         mode = recognizer.mode,
         flags = GestureFlags(
             smoothScroll = ctx.appSettings.smoothScroll,
-            continuousZoom = ctx.appSettings.continuousZoom,
         ),
         thresholds = ctx.thresholds,
     )
@@ -387,13 +379,6 @@ private fun dispatchEvent(event: GestureEvent, ctx: GestureContext) {
 
         is GestureEvent.HoldSelect ->
             resolveGesture(ctx.appSettings.holdAction, ctx, event.rect.toAndroidRect())
-
-        is GestureEvent.PinchZoom -> {
-            log.d("Zoom at the pinch's end: ${event.factor}")
-            val token = ctx.actions.beginTransform()
-            ctx.actions.requestTransform(token, Offset.Zero, event.factor, event.center)
-            ctx.actions.settleTransform(token, event.center)
-        }
 
         is GestureEvent.VerticalScroll -> {
             log.d("Discrete scrolling, verticalDrag: ${event.delta}")

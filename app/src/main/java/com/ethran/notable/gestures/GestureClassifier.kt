@@ -20,7 +20,6 @@ enum class GestureMode {
 /** The settings that affect *recognition* (not which action a gesture maps to). */
 data class GestureFlags(
     val smoothScroll: Boolean,
-    val continuousZoom: Boolean,
 )
 
 /**
@@ -41,10 +40,7 @@ fun classifyGesture(
     if (fingers == 1) {
         if (isOneFingerTap(tracker, thresholds)) events += GestureEvent.Tap(fingers = 1)
     } else if (fingers == 2) {
-        // A short, quick pinch can look like a tap too; a pinch is not a tap.
-        val pinch = if (flags.continuousZoom) null else deferredPinchZoom(tracker)
-        if (pinch != null) events += pinch
-        else if (isTwoFingerTap(tracker, mode, thresholds)) events += GestureEvent.Tap(fingers = 2)
+        if (isTwoFingerTap(tracker, mode, thresholds)) events += GestureEvent.Tap(fingers = 2)
     }
 
     if (mode == GestureMode.Normal) {
@@ -92,6 +88,8 @@ fun isTwoFingerTap(
 ): Boolean {
     if (tracker.maxConcurrentPressed == 1) return false
     if (mode != GestureMode.Normal) return false
+    // A short, quick pinch can be within the tap's travel and time; it is not a tap.
+    if (abs(tracker.pinchRatio()) > PINCH_ZOOM_THRESHOLD) return false
     val duration = tracker.inputDuration()
     return tracker.totalTravel() < thresholds.twoFingerTapMovementTolerancePx &&
             duration < TWO_FINGER_TOUCH_TAP_MAX_TIME &&
@@ -118,36 +116,24 @@ fun isHoldingOneFinger(tracker: PointerTracker, thresholds: GestureThresholds): 
             tracker.totalTravel() < thresholds.tapMovementTolerancePx
 }
 
-/**
- * The zoom a two-finger gesture made, to apply once it ends (continuous zoom
- * off), or null if the fingers' distance changed too little to be a pinch.
- */
-fun deferredPinchZoom(tracker: PointerTracker): GestureEvent.PinchZoom? {
-    if (tracker.maxConcurrentPressed != 2) return null
-    val ratio = tracker.pinchRatio()
-    val center = tracker.pinchCenter() ?: return null
-    return if (abs(ratio) > PINCH_ZOOM_THRESHOLD) GestureEvent.PinchZoom(zoomForSpread(1f + ratio), center) else null
-}
-
 /** How much the zoom grows when the fingers' distance grows by [spread] ([ZOOM_RESPONSE]). */
 fun zoomForSpread(spread: Float): Float = spread.pow(ZOOM_RESPONSE)
 
 /**
  * Two-finger transform (pan + pinch-zoom as one gesture). Enters on a pan
- * ([GestureThresholds.panEnterPx]) or, with continuous zoom on, on a pinch
- * ([PINCH_ZOOM_THRESHOLD_CONTINUOUS]). With continuous zoom off a pure pinch
- * stays in Normal and zooms once it ends ([deferredPinchZoom]).
+ * ([GestureThresholds.panEnterPx]) or, with [pinchZoom] on, on a pinch
+ * ([PINCH_ZOOM_THRESHOLD]). With it off a pinch does nothing.
  */
 fun shouldEnterTransform(
     tracker: PointerTracker,
     mode: GestureMode,
     thresholds: GestureThresholds,
-    continuousZoom: Boolean,
+    pinchZoom: Boolean,
 ): Boolean {
     if (mode != GestureMode.Normal) return false
     if (tracker.maxConcurrentPressed != 2 || tracker.pressedCount() != 2) return false
     val panning = tracker.centroidTravel() > thresholds.panEnterPx
-    val pinching = continuousZoom && abs(tracker.pinchRatio()) > PINCH_ZOOM_THRESHOLD_CONTINUOUS
+    val pinching = pinchZoom && abs(tracker.pinchRatio()) > PINCH_ZOOM_THRESHOLD
     return panning || pinching
 }
 

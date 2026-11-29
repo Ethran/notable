@@ -120,8 +120,8 @@ editor and the code around it.
   each kept within the zoom bounds and the sheet's (`fittedToSheet`), then shows as a preview: the
   screen the gesture started from, scaled to the new viewport, nothing rendered
   (`PageView.previewTransform`). When the fingers lift, a zoom near the fit's or 100% snaps to it,
-  and the page is rendered once at the final viewport (`PageView.settleTransform`). With zoom while
-  pinching off, the pinch is applied only then. The pen is off from the gesture's start until it
+  and the page is rendered once at the final viewport (`PageView.settleTransform`). With pinch to
+  zoom off, two fingers only pan. The pen is off from the gesture's start until it
   has settled and the settled page has reached the panel (`DeviceCompat.postSettleMillis` after
   its post): each gesture holds it with its own token (`beginTransform`).
 - Each committed step records the scroll, both axes, with `PageDataManager.recordPosition`;
