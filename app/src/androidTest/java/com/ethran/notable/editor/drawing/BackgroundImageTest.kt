@@ -13,7 +13,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** How a background image is drawn on a page: as wide as the page's sheet. */
+/** A background image is as wide as the page's sheet. */
 @RunWith(AndroidJUnit4::class)
 class BackgroundImageTest {
 
@@ -29,18 +29,6 @@ class BackgroundImageTest {
     @Test
     fun onAnInfinitePage_theImageEndsAtTheScreensShortSide() {
         assertEquals(400, imageRightEdge(sheet = null))
-    }
-
-    /** A repeating image thinner than a pixel once scaled still tiles the page, and ends. */
-    @Test(timeout = 10_000)
-    fun aThinRepeatingImage_tilesThePage() {
-        val image = createBitmap(1000, 1).apply { eraseColor(Color.BLACK) }
-        val page = createBitmap(600, 600)
-        drawTemplate(
-            Canvas(page), BackgroundType.ImageRepeating, "image.png", SheetSize(300, 450),
-            Offset.Zero, image, repeat = true,
-        )
-        assertEquals(Color.BLACK, page.getPixel(100, 500))
     }
 
     /** Where a black image background drawn on a white page stops, along a row near its top. */

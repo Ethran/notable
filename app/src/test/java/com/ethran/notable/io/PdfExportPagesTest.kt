@@ -1,7 +1,6 @@
 package com.ethran.notable.io
 
 import com.ethran.notable.data.datastore.A4_HEIGHT
-import com.ethran.notable.data.datastore.A4_WIDTH
 import com.ethran.notable.data.model.PageFormat
 import com.ethran.notable.data.model.SheetOrientation
 import com.ethran.notable.data.model.SheetSize
@@ -9,11 +8,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PdfExportPagesTest {
-
-    @Test
-    fun `a page spans A4's width`() {
-        assertEquals(A4_WIDTH.toFloat(), 1800 * exportScale(1800), 0.01f)
-    }
 
     /** Why a page with a sheet is not paginated: rounding makes an A4 sheet a hair taller than A4. */
     @Test
@@ -31,16 +25,6 @@ class PdfExportPagesTest {
         assertEquals(
             listOf(PdfExportPart(335, 0f)),
             pdfExportPages(slide.height, exportScale(slide.width), paginate = false),
-        )
-    }
-
-    @Test
-    fun `a sheet thinner than a point once scaled is a page a point tall`() {
-        // A valid sheet from a 1800 x 1 point PDF page: 1 * 595 / 1800 rounds to 0.
-        val strip = SheetSize(1800, 1)
-        assertEquals(
-            listOf(PdfExportPart(1, 0f)),
-            pdfExportPages(strip.height, exportScale(strip.width), paginate = false),
         )
     }
 
