@@ -8,7 +8,6 @@ import android.graphics.ImageDecoder
 import android.net.Uri
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.utils.Timing
 import com.ethran.notable.utils.ensureNotMainThread
@@ -47,11 +46,15 @@ fun uriToBitmap(context: Context, uri: Uri): Bitmap? {
 }
 
 
-fun loadBackgroundBitmap(filePath: String, pageNumber: Int, scale: Float): Bitmap? {
+/**
+ * The background at [filePath]: an image as it is, or page [pageNumber] of a PDF rendered
+ * [renderWidth] pixels wide (see [com.ethran.notable.editor.drawing.backgroundRenderWidth]), oversampled.
+ */
+fun loadBackgroundBitmap(filePath: String, pageNumber: Int, renderWidth: Int): Bitmap? {
     // TODO: it's very slow, needs to be changed for better tool
     if (filePath.isEmpty()) return null
     ensureNotMainThread("loadBackgroundBitmap")
-    log.v("Reloading background, path: $filePath, scale: $scale")
+    log.v("Reloading background, path: $filePath, width: $renderWidth")
     val file = File(filePath)
     if (!file.exists()) {
         log.v("getOrLoadBackground: File does not exist at path: $filePath")
@@ -76,13 +79,12 @@ fun loadBackgroundBitmap(filePath: String, pageNumber: Int, scale: Float): Bitma
             log.e("getOrLoadBackground: Error loading background - ${e.message}", e)
         }
     }
-    val targetWidth = SCREEN_WIDTH * (scale.coerceAtMost(2f))
     timer.step("start android Pdf")
     log.d("Rendering using ${if (GlobalAppSettings.current.muPdfRendering) "MuPdf" else "Android Pdf"}")
     val newBitmap: Bitmap? = if (GlobalAppSettings.current.muPdfRendering)
-        renderPdfPageMuPdf(filePath, pageNumber, targetWidth.toInt(), resolutionModifier = 1.5f)
+        renderPdfPageMuPdf(filePath, pageNumber, renderWidth, resolutionModifier = 1.5f)
     else
-        renderPdfPageAndroid(file, pageNumber, targetWidth.toInt(), resolutionModifier = 1.2f)
+        renderPdfPageAndroid(file, pageNumber, renderWidth, resolutionModifier = 1.2f)
     timer.end("loaded background")
     return newBitmap
 }

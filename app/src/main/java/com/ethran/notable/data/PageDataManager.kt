@@ -23,6 +23,7 @@ import com.ethran.notable.data.model.BackgroundType.CoverImage
 import com.ethran.notable.data.model.BackgroundType.ImageRepeating
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.canvas.CanvasEventBus
+import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.io.loadBackgroundBitmap
 import com.ethran.notable.utils.logCallStack
 import io.shipbook.shipbooksdk.ShipBook
@@ -42,14 +43,17 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.max
 
 
-// Save bitmap, to avoid loading from disk every time.
-data class CachedBackground(val path: String, val pageNumber: Int, val scale: Float) {
+/**
+ * A background rendered [renderWidth] pixels wide (see [backgroundRenderWidth]), kept to avoid
+ * loading it from disk every time. Pages showing the same file and page share it.
+ */
+data class CachedBackground(val path: String, val pageNumber: Int, val renderWidth: Int) {
     val id: String = keyOf(path, pageNumber)
 
     // The file as it was before rendering; taken first, so a change during the render counts.
     private val fileStamp = stampOf(path)
 
-    val bitmap: Bitmap? = loadBackgroundBitmap(path, pageNumber, scale)
+    val bitmap: Bitmap? = loadBackgroundBitmap(path, pageNumber, renderWidth)
 
     // LRU stamp for the background pool's own eviction line; bumped when set or read.
     var lastAccessSeq: Long = 0L
@@ -62,8 +66,9 @@ data class CachedBackground(val path: String, val pageNumber: Int, val scale: Fl
      */
     fun failedAndFileChanged(): Boolean = bitmap == null && stampOf(path) != fileStamp
 
-    fun matches(filePath: String, pageNum: Int, targetScale: Float): Boolean {
-        return path == filePath && pageNumber == pageNum && scale >= targetScale && // Consider valid if our scale is larger
+    /** Whether this is [filePath]'s page [pageNum], rendered at least [minRenderWidth] pixels wide. */
+    fun matches(filePath: String, pageNum: Int, minRenderWidth: Int): Boolean {
+        return path == filePath && pageNumber == pageNum && renderWidth >= minRenderWidth &&
             !failedAndFileChanged()
     }
 
@@ -432,7 +437,7 @@ class PageDataManager @Inject constructor(
                 id = bg.id,
                 name = File(bg.path).name,
                 pageNumber = bg.pageNumber,
-                scale = bg.scale,
+                renderWidth = bg.renderWidth,
                 bytes = bg.bitmapBytes(),
                 resident = bg.bitmap != null,
                 lastAccessSeq = bg.lastAccessSeq,
@@ -668,7 +673,7 @@ class PageDataManager @Inject constructor(
         }
         // Cached before this returns, so a caller that awaited the load (requestPageLoadJoin) finds
         // it, and ensureBackgroundLoaded does not render it a second time.
-        renderBackground(pageId, background, pageNumber, 1f)
+        renderBackground(pageId, background, pageNumber, backgroundRenderWidth(pageDataFromDb.sheet, 1f))
     }
 
     private suspend fun loadPageFromDb(coroutineScope: CoroutineScope, pageId: String) {
@@ -1135,18 +1140,18 @@ class PageDataManager @Inject constructor(
     }
 
     /**
-     * Renders page [pageNumber] of [path] (-1 for an image) at [scale] as the background of
+     * Renders page [pageNumber] of [path] (-1 for an image) [renderWidth] pixels wide as the background of
      * [pageId], and caches it (see [renderAndLink]). Caller must hold no lock.
      *
      * If the page follows its background file, the file is watched before it is read, so that a
      * change during the render, or right after it, is reported and drops what was rendered. A file
      * missing then can't be watched; if it is there for the render, it is watched after it.
      */
-    fun renderBackground(pageId: String, path: String, pageNumber: Int, scale: Float): Bitmap? {
+    fun renderBackground(pageId: String, path: String, pageNumber: Int, renderWidth: Int): Bitmap? {
         val follows = synchronized(lock) { entries[pageId]?.followsBackgroundFile == true }
         // Blocking I/O, so outside the lock; only a lookup once the file is watched.
         val watched = follows && backgroundFileWatcher.watch(pageId, path)
-        val bitmap = renderAndLink(pageId, path, pageNumber, scale)
+        val bitmap = renderAndLink(pageId, path, pageNumber, renderWidth)
         if (follows && !watched && bitmap != null) backgroundFileWatcher.watch(pageId, path)
         return bitmap
     }
@@ -1159,11 +1164,11 @@ class PageDataManager @Inject constructor(
      * last render is returned uncached, and the page is marked as showing [path], for the next
      * change of it to find.
      */
-    private fun renderAndLink(pageId: String, path: String, pageNumber: Int, scale: Float): Bitmap? {
+    private fun renderAndLink(pageId: String, path: String, pageNumber: Int, renderWidth: Int): Bitmap? {
         var renders = 0
         while (true) {
             val fileChanges = synchronized(lock) { backgroundFileChanges }
-            val background = CachedBackground(path, pageNumber, scale)
+            val background = CachedBackground(path, pageNumber, renderWidth)
             log.d("Rendered background: $background")
             if (linkBackground(pageId, background, fileChanges)) return background.bitmap
             if (++renders == MAX_BACKGROUND_RENDERS) {
@@ -1181,20 +1186,20 @@ class PageDataManager @Inject constructor(
     private fun linkBackground(pageId: String, background: CachedBackground, fileChanges: Long): Boolean {
         synchronized(lock) {
             if (fileChanges != backgroundFileChanges) return false
-            // Merge/upgrade the shared pool: keep the higher-scale (higher-quality) bitmap, and never
+            // Merge/upgrade the shared pool: keep the wider (higher-quality) bitmap, and never
             // a failed render over a bitmap. A failed render is cached too, so a file that can't be
             // rendered isn't tried on every draw, only once it changes (see
             // [CachedBackground.failedAndFileChanged]).
             val existing = backgroundCache[background.id]
             if (existing == null || existing.bitmap == null ||
-                background.scale > existing.scale && background.bitmap != null
+                background.renderWidth > existing.renderWidth && background.bitmap != null
             ) {
                 background.lastAccessSeq = ++bgAccessSeq
                 backgroundCache[background.id] = background
-                log.d("Cached background set: id=${background.id} scale=${background.scale}")
+                log.d("Cached background set: id=${background.id} width=${background.renderWidth}")
             } else {
                 existing.lastAccessSeq = ++bgAccessSeq
-                log.d("Cached background exists with equal/higher scale; reusing id=${existing.id} scale=${existing.scale}")
+                log.d("Cached background exists as wide or wider; reusing id=${existing.id} width=${existing.renderWidth}")
             }
 
             // Link this page to the background key.
@@ -1219,7 +1224,7 @@ class PageDataManager @Inject constructor(
             val bg = if (key != null) backgroundCache[key] else null
             bg?.let { it.lastAccessSeq = ++bgAccessSeq }
             log.d("Background for page $pageId: $bg")
-            bg ?: CachedBackground("", 0, 1.0f)
+            bg ?: CachedBackground("", 0, 0)
         }
     }
 

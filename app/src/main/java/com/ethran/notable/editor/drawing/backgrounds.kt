@@ -25,6 +25,7 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -244,20 +245,19 @@ private val bgBitmapPaint = Paint().apply {
     isDither = true
 }
 
+/** Draws [imageBitmap] scaled to [width] page pixels wide, from the page's left edge. */
 fun drawBitmapToCanvas(
-    canvas: Canvas, imageBitmap: Bitmap, scroll: Offset, scale: Float, repeat: Boolean
+    canvas: Canvas, imageBitmap: Bitmap, width: Int, scroll: Offset, scale: Float, repeat: Boolean
 ) {
     canvas.drawColor(Color.WHITE)
     val imageWidth = imageBitmap.width
     val imageHeight = imageBitmap.height
 
-
-//    val canvasWidth = canvas.width
     val canvasHeight = canvas.height
-    val widthOnCanvas = min(SCREEN_WIDTH, SCREEN_HEIGHT)
 
-    val scaleFactor = widthOnCanvas.toFloat() / imageWidth
-    val scaledHeight = (imageHeight * scaleFactor).toInt()
+    val scaleFactor = width.toFloat() / imageWidth
+    // At least a pixel, so the repeating tiles advance even for an image thinner than that.
+    val scaledHeight = (imageHeight * scaleFactor).toInt().coerceAtLeast(1)
 
     // TODO: It's working, but its not nice -- do it in better style.
     // Draw the first image, considering the scroll offset
@@ -271,7 +271,7 @@ fun drawBitmapToCanvas(
     val rectOnCanvas = Rect(
         -scroll.x.toInt(),
         topOnCanvas,
-        widthOnCanvas - scroll.x.toInt(),
+        width - scroll.x.toInt(),
         topOnCanvas + ((imageHeight - srcTop.y) * scaleFactor).toInt()
     )
 
@@ -290,7 +290,7 @@ fun drawBitmapToCanvas(
             val dstRect = Rect(
                 -scroll.x.toInt(),
                 currentTop,
-                widthOnCanvas - scroll.x.toInt(),
+                width - scroll.x.toInt(),
                 currentTop + scaledHeight
             )
             canvas.drawBitmap(imageBitmap, srcRect, dstRect, bgBitmapPaint)
@@ -299,14 +299,29 @@ fun drawBitmapToCanvas(
     }
 }
 
+/** How wide a background image is drawn on a page with [sheet], in page pixels. */
+fun backgroundWidth(sheet: SheetSize?): Int = sheet?.width ?: min(SCREEN_WIDTH, SCREEN_HEIGHT)
+
+// Sharper is not worth the memory.
+private const val MAX_BACKGROUND_SCALE = 2f
+
+/**
+ * How many pixels wide to render the background of a page with [sheet], drawn at [scale]: at least
+ * one, as the renderers fail on none, and a failed render is cached.
+ */
+fun backgroundRenderWidth(sheet: SheetSize?, scale: Float): Int =
+    (backgroundWidth(sheet) * scale.coerceAtMost(MAX_BACKGROUND_SCALE)).roundToInt().coerceAtLeast(1)
+
 /**
  * The page's template or background image, as an export or a preview shows it. The canvas is
- * scaled by [scale], so its own width and height are in screen pixels.
+ * scaled by [scale], so its own width and height are in screen pixels. An image is as wide as the
+ * page's [sheet], or on an infinite page as the screen's short side.
  */
 fun drawTemplate(
     canvas: Canvas,
     backgroundType: BackgroundType,
     background: String,
+    sheet: SheetSize?,
     scroll: Offset = Offset.Zero,
     resourceBitmap: Bitmap?,
     scale: Float = 1f,
@@ -334,7 +349,7 @@ fun drawTemplate(
 
         else -> {
             if (resourceBitmap != null) {
-                drawBitmapToCanvas(canvas, resourceBitmap, scroll, scale, repeat)
+                drawBitmapToCanvas(canvas, resourceBitmap, backgroundWidth(sheet), scroll, scale, repeat)
                 if (backgroundType is BackgroundType.CoverImage) {
                     drawTitleBox(canvas)
                 }
@@ -366,7 +381,7 @@ fun drawBg(
         canvas.save()
         canvas.clipRect(scaleRect(it, scale))
     }
-    drawTemplate(canvas, backgroundType, background, scroll, resourceBitmap, scale, repeat)
+    drawTemplate(canvas, backgroundType, background, sheet, scroll, resourceBitmap, scale, repeat)
     if (sheet == null) {
         drawMargin(canvas, scroll, scale)
         if (GlobalAppSettings.current.visualizePdfPagination) {

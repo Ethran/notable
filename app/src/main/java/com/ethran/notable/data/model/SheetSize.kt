@@ -1,6 +1,7 @@
 package com.ethran.notable.data.model
 
 import androidx.room.ColumnInfo
+import kotlin.math.roundToInt
 
 /**
  * The size of a page's sheet, in page pixels: the units strokes and images are stored in. It is
@@ -16,4 +17,25 @@ import androidx.room.ColumnInfo
 data class SheetSize(
     @ColumnInfo(name = "Width") val width: Int,
     @ColumnInfo(name = "Height") val height: Int,
-)
+) {
+    /** Whether this can be a page's sheet: each side at least a pixel and at most [MAX_SIDE]. */
+    val isValid: Boolean
+        get() = width in 1..MAX_SIDE && height in 1..MAX_SIDE
+
+    companion object {
+        /** The longest side a sheet may have, in page pixels; a longer one is corrupt. */
+        const val MAX_SIDE = 20_000
+
+        /**
+         * The sheet for paper [paperWidth] x [paperHeight] (any unit, only the proportions count),
+         * as wide as the screen held the paper's way: its short side for upright paper, its long side
+         * for wide paper.
+         */
+        fun ofPaper(paperWidth: Int, paperHeight: Int, screenWidth: Int, screenHeight: Int): SheetSize {
+            val width =
+                if (paperWidth > paperHeight) maxOf(screenWidth, screenHeight)
+                else minOf(screenWidth, screenHeight)
+            return SheetSize(width, (width.toFloat() * paperHeight / paperWidth).roundToInt())
+        }
+    }
+}

@@ -11,7 +11,6 @@ import androidx.core.net.toUri
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageSaver
-import com.ethran.notable.data.datastore.A4_HEIGHT
 import com.ethran.notable.data.datastore.A4_WIDTH
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.events.AppEvent
@@ -403,44 +402,24 @@ class ExportEngine @Inject constructor(
     private suspend fun writePageToPdfDocument(doc: PdfDocument, pageId: String, pageNumber: Int) {
         ensureNotMainThread("ExportPdf")
         val data = pageContentRenderer.loadPageContent(pageId) ?: return
-        val (_, contentHeightPx) = pageContentRenderer.computeContentDimensions(data)
-
-        val scaleFactor = A4_WIDTH.toFloat() / SCREEN_WIDTH.toFloat()
-        val scaledHeight = (contentHeightPx * scaleFactor).toInt()
-
-        if (GlobalAppSettings.current.paginatePdf) {
-            // drawPage consumes `scroll` in *content* pixels (it offsets strokes/images before
-            // canvas.scale). So the vertical step and the loop bound must be in content pixels too.
-            // One A4 page shows A4_HEIGHT/scaleFactor content px; stepping by A4_HEIGHT (output px)
-            // instead advanced only ~scaleFactor of a page each time, so consecutive pages overlapped.
-            val pageContentHeightPx = A4_HEIGHT / scaleFactor
-            var currentTop = 0f
-            var logicalPageNumber = pageNumber
-            while (currentTop < contentHeightPx) {
-                val pageInfo =
-                    PdfDocument.PageInfo.Builder(A4_WIDTH, A4_HEIGHT, logicalPageNumber).create()
-                val page = doc.startPage(pageInfo)
+        val (_, height) = exportSize(data)
+        val sheet = data.page.sheet
+        // What spans A4's width: the sheet, or on an infinite page the screen.
+        val width = sheet?.width ?: SCREEN_WIDTH
+        val scale = exportScale(width)
+        // A page with a sheet is one PDF page of its sheet.
+        val paginate = sheet == null && GlobalAppSettings.current.paginatePdf
+        pdfExportPages(width, height, paginate)
+            .forEachIndexed { i, part ->
+                val page = doc.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, part.heightPt, pageNumber + i).create())
                 pageContentRenderer.drawPage(
                     canvas = page.canvas,
                     data = data,
-                    scroll = Offset(0f, currentTop),
-                    scaleFactor = scaleFactor,
+                    scroll = Offset(0f, part.topPx),
+                    scaleFactor = scale,
                 )
                 doc.finishPage(page)
-                currentTop += pageContentHeightPx
-                logicalPageNumber++
             }
-        } else {
-            val pageInfo = PdfDocument.PageInfo.Builder(A4_WIDTH, scaledHeight, pageNumber).create()
-            val page = doc.startPage(pageInfo)
-            pageContentRenderer.drawPage(
-                canvas = page.canvas,
-                data = data,
-                scroll = Offset.Zero,
-                scaleFactor = scaleFactor,
-            )
-            doc.finishPage(page)
-        }
     }
 
 

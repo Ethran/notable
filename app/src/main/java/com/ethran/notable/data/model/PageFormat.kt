@@ -3,7 +3,6 @@ package com.ethran.notable.data.model
 import androidx.annotation.StringRes
 import com.ethran.notable.R
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
  * The sheet presets a notebook can be created with, by paper size in PDF points. A preset only
@@ -23,10 +22,8 @@ enum class PageFormat(val width: Int, val height: Int, @StringRes val displayNam
      */
     fun sheetSize(orientation: SheetOrientation, screenWidth: Int, screenHeight: Int): SheetSize? {
         if (this == INFINITE) return null
-        val portrait = orientation == SheetOrientation.PORTRAIT
-        val sheetWidth = if (portrait) minOf(screenWidth, screenHeight) else maxOf(screenWidth, screenHeight)
-        val (across, down) = if (portrait) width to height else height to width
-        return SheetSize(sheetWidth, (sheetWidth.toFloat() * down / across).roundToInt())
+        val (across, down) = if (orientation == SheetOrientation.PORTRAIT) width to height else height to width
+        return SheetSize.ofPaper(across, down, screenWidth, screenHeight)
     }
 
     companion object {
