@@ -2,6 +2,7 @@ package com.ethran.notable.ui.components
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +14,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ethran.notable.R
 import com.ethran.notable.data.datastore.AppSettings
@@ -41,23 +46,59 @@ fun PdfReceiverSettings(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = stringResource(R.string.receive_pdfs_token, token ?: "…"),
-            fontFamily = FontFamily.Monospace,
-            color = MaterialTheme.colors.onSurface
-        )
-        Text(
-            text = stringResource(R.string.receive_pdfs_usb, PdfReceiver.PORT),
+            text = stringResource(R.string.receive_pdfs_how),
             style = MaterialTheme.typography.body2,
             color = MaterialTheme.colors.onSurface
         )
+        // Framed in black, with the token bold: contrast reads on e-ink, gray and color don't.
+        Text(
+            text = withBold(pushCommands(token ?: "…"), token),
+            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.body2,
+            color = MaterialTheme.colors.onSurface,
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, MaterialTheme.colors.onSurface)
+                .padding(8.dp)
+        )
+        Text(
+            text = stringResource(R.string.receive_pdfs_after),
+            style = MaterialTheme.typography.body2,
+            color = MaterialTheme.colors.onSurface
+        )
+        fun copy(label: String, text: String) = context.getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText(label, text))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EInkButton(onClick = {
-                token ?: return@EInkButton
-                context.getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(ClipData.newPlainText("Notable token", token))
-            }) { Text(stringResource(R.string.copy_token)) }
+            EInkButton(onClick = { token?.let { copy("Notable token", it) } }) {
+                Text(stringResource(R.string.copy_token))
+            }
+            EInkButton(onClick = { token?.let { copy("Notable push commands", pushCommands(it)) } }) {
+                Text(stringResource(R.string.copy_commands))
+            }
             EInkButton(onClick = onNewToken) { Text(stringResource(R.string.new_token)) }
         }
     }
     SettingsDivider()
+}
+
+/** [text] with [bold] (if any) in bold wherever it occurs. */
+private fun withBold(text: String, bold: String?): AnnotatedString = buildAnnotatedString {
+    append(text)
+    if (bold.isNullOrEmpty()) return@buildAnnotatedString
+    var at = text.indexOf(bold)
+    while (at >= 0) {
+        addStyle(SpanStyle(fontWeight = FontWeight.Bold), at, at + bold.length)
+        at = text.indexOf(bold, at + bold.length)
+    }
+}
+
+/** What to run on the computer to push `paper.pdf`, with [token] filled in. */
+private fun pushCommands(token: String): String {
+    val port = PdfReceiver.PORT
+    return """
+        adb forward tcp:$port tcp:$port
+        curl -T paper.pdf -H "Expect:" \
+          -H "Authorization: Bearer $token" \
+          "http://localhost:$port/pdf?name=paper.pdf"
+    """.trimIndent()
 }
