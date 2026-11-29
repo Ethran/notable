@@ -16,9 +16,9 @@ import com.ethran.notable.editor.drawing.MARGIN_COLOR
 import com.ethran.notable.testing.A5_SHEET
 import com.ethran.notable.testing.A6_SHEET
 import com.ethran.notable.testing.SheetPageViews
+import com.ethran.notable.testing.moveViewBy
 import com.ethran.notable.testing.onMain
 import com.ethran.notable.testing.pinchAndSettle
-import com.ethran.notable.testing.scrollBy
 import com.ethran.notable.testing.testStroke
 import com.ethran.notable.utils.AppResult
 import kotlinx.coroutines.CoroutineScope
@@ -73,7 +73,7 @@ class SheetViewportTest {
         val sheetWidth = A5_SHEET.width
         val viewWidth = sheetWidth / 2
         val page = open(A5_SHEET, viewWidth, viewHeight = 400)
-        onMain { page.scrollBy(page.currentPageId, Offset(sheetWidth * 2f, 30f)) }
+        onMain { page.moveViewBy(page.currentPageId, Offset(sheetWidth * 2f, 30f)) }
         assertEquals(PageViewport(Offset(sheetWidth - viewWidth / 2f, 30f)), page.viewport.value)
     }
 
@@ -120,7 +120,7 @@ class SheetViewportTest {
     fun aResize_dropsTheZoom_andSavesTheScrollItFits() = runBlocking {
         val sheetWidth = A5_SHEET.width.toFloat()
         val page = open(A5_SHEET, viewWidth = (sheetWidth / 2f).toInt(), viewHeight = 400)
-        onMain { page.scrollBy(page.currentPageId, Offset(sheetWidth * 2f, 60f)) }
+        onMain { page.moveViewBy(page.currentPageId, Offset(sheetWidth * 2f, 60f)) }
         onMain { page.pinchAndSettle(page.currentPageId, 0.75f) }
         assertTrue("the page is zoomed", page.zoom != 1f)
 
@@ -271,7 +271,7 @@ class SheetViewportTest {
         val watcher = CoroutineScope(Dispatchers.Default)
         val area = page.penAreas.stateIn(watcher, SharingStarted.Eagerly, null)
         try {
-            onMain { page.scrollBy(page.currentPageId, -page.scroll) }
+            onMain { page.moveViewBy(page.currentPageId, -page.scroll) }
             assertEquals(PageViewport(), page.viewport.value)
             views.show(page, views.seedPage(null))
             assertEquals(PageViewport(), page.viewport.value)
@@ -313,7 +313,7 @@ class SheetViewportTest {
     /** After a scroll, then a pinch, the screen off the sheet looks as a full redraw at that viewport draws it. */
     private suspend fun assertScrollAndPinchLookAsARedraw(page: PageView, viewWidth: Int, viewHeight: Int) {
         val steps = listOf<suspend () -> Unit>(
-            { page.scrollBy(page.currentPageId, Offset(0f, 4f)) },
+            { page.moveViewBy(page.currentPageId, Offset(0f, 4f)) },
             { page.pinchAndSettle(page.currentPageId, 0.75f, Offset(viewWidth / 2f, viewHeight / 2f)) },
         )
         for (step in steps) {

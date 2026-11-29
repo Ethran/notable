@@ -15,7 +15,7 @@ import com.ethran.notable.editor.utils.loadHQPagePreview
 import com.ethran.notable.editor.utils.saveHQPagePreview
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
-import com.ethran.notable.testing.scrollBy
+import com.ethran.notable.testing.moveViewBy
 import com.ethran.notable.testing.testStroke
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.ui.SnackState
@@ -97,7 +97,7 @@ class PagePreviewStoreTest {
         showAndClose(store, deletedRightAway)
         deletePage(data.appRepository, deletedRightAway, app.filesDir)
         showAndClose(store, sideways) { view ->
-            runBlocking(Dispatchers.Main) { view.scrollBy(sideways, Offset(30f, 0f)) }
+            runBlocking(Dispatchers.Main) { view.moveViewBy(sideways, Offset(30f, 0f)) }
             assertNotEquals("horizontal scroll of $sideways", 0f, view.viewport.value.scroll.x)
         }
         showAndClose(store, untouched)

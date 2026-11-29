@@ -813,7 +813,7 @@ class PageView(
      * shifted and only what it exposes drawn ([shiftTo]). From then on it is shown as a preview:
      * the screen the transform started zooming from, scaled and moved to where the new viewport
      * shows it, on white where it does not reach. Nothing is rendered, so a step costs one bitmap
-     * draw; [settleTransform] renders the page. With simple rendering the page is drawn afresh.
+     * draw; [settleTransform] renders the page.
      */
     @MainThread
     suspend fun previewTransform(pageId: String, samples: List<ScreenTransform>) {
@@ -821,7 +821,6 @@ class PageView(
         waitForDrawingWithSnack()
         val start = viewportStart(pageId) ?: return
         val target = afterSamples(start, samples)
-        if (GlobalAppSettings.current.simpleRendering) return redrawAt(pageId, target)
         if (transformPreview == null && samples.all { it.scaleFactor == 1f }) return shiftTo(pageId, start, target)
 
         val next = commitViewport(pageId, target) ?: return
