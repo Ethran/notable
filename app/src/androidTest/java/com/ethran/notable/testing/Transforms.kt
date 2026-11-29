@@ -9,3 +9,10 @@ suspend fun PageView.pinchAndSettle(pageId: String, factor: Float, pivot: Offset
     previewTransform(pageId, listOf(ScreenTransform(scaleFactor = factor, zoomPivotPx = pivot)))
     settleTransform(pageId, samples = emptyList(), snapPivotPx = null)
 }
+
+/**
+ * Moves [pageId]'s view by [delta] screen pixels, in both axes (its scroll grows by [delta] / zoom),
+ * on the gestures' path: a pan of the content by -[delta].
+ */
+suspend fun PageView.moveViewBy(pageId: String, delta: Offset) =
+    previewTransform(pageId, listOf(ScreenTransform(pan = -delta)))

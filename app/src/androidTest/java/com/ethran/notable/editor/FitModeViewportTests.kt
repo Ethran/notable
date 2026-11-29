@@ -14,6 +14,7 @@ import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.testing.A5_SHEET
 import com.ethran.notable.testing.A6_SHEET
 import com.ethran.notable.testing.SheetPageViews
+import com.ethran.notable.testing.moveViewBy
 import com.ethran.notable.testing.onMain
 import com.ethran.notable.testing.pinchAndSettle
 import kotlinx.coroutines.CoroutineScope
@@ -157,7 +158,7 @@ class FitModeViewportTests {
         val framed = page.viewport.value
         assertEquals(false, page.viewFit.first().isOffFit)
 
-        onMain { page.updateScroll(page.currentPageId, Offset(200f, 0f)) }
+        onMain { page.moveViewBy(page.currentPageId, Offset(200f, 0f)) }
         assertEquals("panned at the fit's zoom", framed.zoom, page.zoom, 0f)
         assertEquals(true, page.viewFit.first().isOffFit)
 
@@ -178,7 +179,7 @@ class FitModeViewportTests {
         val isOffFit = page.viewFit.map { it.isOffFit }.stateIn(watcher, SharingStarted.Eagerly, null)
         try {
             // Panned 100 px sideways off a sheet as wide as the view: off the fit.
-            onMain { page.updateScroll(page.currentPageId, Offset(100f, 0f)) }
+            onMain { page.moveViewBy(page.currentPageId, Offset(100f, 0f)) }
             withTimeout(2_000) { isOffFit.first { it == true } }
 
             // 100 px narrower, the sheet framed there is at the same scroll.

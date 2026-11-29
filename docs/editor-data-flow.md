@@ -116,11 +116,12 @@ editor and the code around it.
   until the first page is shown.
 - A two-finger gesture pans and zooms together, the page point between the fingers staying between
   them. Each input sample is one `ScreenTransform` (pan, then zoom about the fingers' center).
-  `EditorControlTower` queues the samples, in order with other viewport work, for the page the
+  A one-finger scroll is a transform too, of vertical pans, and a swipe scroll (smooth scrolling
+  off) a transform of one step. `EditorControlTower` queues the samples, in order, for the page the
   gesture began on; a single consumer applies them, each kept within the zoom bounds and the
-  sheet's (`fittedToSheet`). Until the fingers pinch (`isPinching`: their distance changed past
-  the pinch slop and by more than they moved together) the gesture only drags, drawn as a scroll
-  (exposed strips only). Once it zooms it is
+  sheet's (`fittedToSheet`). Over an open page cut the pans move the cut instead. Until the
+  fingers pinch (`isPinching`: their distance changed past the pinch slop and by more than they
+  moved together) the view is shifted and only the strips it exposes drawn. Once it zooms it is
   shown as a preview (`PageView.previewTransform`): the screen it started zooming from, scaled to
   the new viewport, nothing rendered; when the fingers rest for a moment, the page is rendered there
   and becomes the preview's source (`refinePreview`). When the fingers lift, a zoom near the fit's

@@ -132,7 +132,7 @@ class PageView(
     var windowedCanvas = Canvas(windowedBitmap)
         private set
 
-    // Spare screen-sized buffer reused by updateScroll and transform previews to avoid
+    // Spare screen-sized buffer reused by scrolls and transform previews to avoid
     // allocating a new bitmap on every step. Ping-ponged with windowedBitmap; recreated
     // when its size or config no longer matches, and dropped on a page switch.
     private var viewportBackBuffer: Bitmap? = null
@@ -732,19 +732,6 @@ class PageView(
         }
     }
 
-    suspend fun simpleUpdateScroll(pageId: String, dragDelta: Offset) {
-        // Just update scroll, for debugging.
-        // It will redraw whole screen, instead of trying to redraw only needed area.
-        log.d("Simple update scroll")
-        waitForDrawingWithSnack()
-
-        val start = viewportStart(pageId) ?: return
-        commitViewport(pageId, start.copy(scroll = start.scroll + dragDelta / start.zoom)) ?: return
-
-        CanvasEventBus.forceUpdate.emit(Unit)
-    }
-
-
     fun alreadyDrawnRectAfterShift(
         movement: IntOffset,
         screenW: Int,
@@ -769,17 +756,6 @@ class PageView(
     /** The zoom the fit in force gives the shown page in this view. */
     private val fitZoom: Float
         get() = fitZoomFor(fitFlow.value, sheet, viewWidth)
-
-    suspend fun updateScroll(pageId: String, dragDelta: Offset) {
-        // before scrolling, make sure that strokes are drawn.
-        waitForDrawingWithSnack()
-
-        val start = viewportStart(pageId) ?: return
-        // drag delta is in screen coordinates,
-        // so we have to scale it back to page coordinates.
-        val deltaInPage = Offset(dragDelta.x / start.zoom, dragDelta.y / start.zoom)
-        shiftTo(pageId, start, start.copy(scroll = start.scroll + deltaInPage))
-    }
 
     /**
      * Moves [pageId]'s view from [start] to [target], at the same zoom, as [commitViewport] fits it:
@@ -832,11 +808,12 @@ class PageView(
         }
 
     /**
-     * Moves [pageId]'s view by a transform's [samples], if it is still shown. Until the transform
-     * zooms, that is a scroll ([shiftTo]). From then on it is shown as a preview: the screen the
-     * transform started zooming from, scaled and moved to where the new viewport shows it, on white
-     * where it does not reach. Nothing is rendered, so a step costs one bitmap draw;
-     * [settleTransform] renders the page. With simple rendering the page is drawn afresh.
+     * Moves [pageId]'s view by a transform's [samples], if it is still shown: the steps of a
+     * one-finger scroll, a two-finger drag or a pinch. Until the transform zooms, the screen is
+     * shifted and only what it exposes drawn ([shiftTo]). From then on it is shown as a preview:
+     * the screen the transform started zooming from, scaled and moved to where the new viewport
+     * shows it, on white where it does not reach. Nothing is rendered, so a step costs one bitmap
+     * draw; [settleTransform] renders the page.
      */
     @MainThread
     suspend fun previewTransform(pageId: String, samples: List<ScreenTransform>) {
@@ -844,7 +821,6 @@ class PageView(
         waitForDrawingWithSnack()
         val start = viewportStart(pageId) ?: return
         val target = afterSamples(start, samples)
-        if (GlobalAppSettings.current.simpleRendering) return redrawAt(pageId, target)
         if (transformPreview == null && samples.all { it.scaleFactor == 1f }) return shiftTo(pageId, start, target)
 
         val next = commitViewport(pageId, target) ?: return
@@ -870,14 +846,14 @@ class PageView(
     /**
      * Renders [pageId] where the preview has taken it, while the fingers rest, and makes that the
      * preview's source: the next steps scale a rendered screen, not the one the zoom started from.
-     * Does nothing without a preview.
+     * Does nothing without a preview. Returns whether it rendered.
      */
     @MainThread
-    suspend fun refinePreview(pageId: String) {
+    suspend fun refinePreview(pageId: String): Boolean {
         checkMainThread("PageView.refinePreview")
         waitForDrawingWithSnack()
-        val preview = transformPreview ?: return
-        val viewport = viewportStart(pageId) ?: return
+        val preview = transformPreview ?: return false
+        val viewport = viewportStart(pageId) ?: return false
         // Rendered into the old source, which then is the screen: a new bitmap, so the refresh
         // that follows is not taken for one of the screen already shown.
         val previewScreen = windowedBitmap
@@ -889,6 +865,7 @@ class PageView(
         Canvas(previewScreen).drawBitmap(windowedBitmap, 0f, 0f, null)
         transformPreview = TransformPreview(previewScreen, viewport)
         log.d("Transform preview rendered at $viewport")
+        return true
     }
 
     /**
@@ -904,8 +881,10 @@ class PageView(
         val start = viewportStart(pageId) ?: return
         val preview = transformPreview
         // A transform that only panned was drawn as it went; its last pans are drawn the same way.
-        if (preview == null && snapPivotPx == null && samples.all { it.scaleFactor == 1f })
-            return previewTransform(pageId, samples)
+        if (preview == null && snapPivotPx == null && samples.all { it.scaleFactor == 1f }) {
+            if (samples.isNotEmpty()) previewTransform(pageId, samples)
+            return
+        }
         // The preview's source is no longer shown: it is the next spare buffer.
         if (preview != null) {
             if (viewportBackBuffer == null) viewportBackBuffer = preview.bitmap

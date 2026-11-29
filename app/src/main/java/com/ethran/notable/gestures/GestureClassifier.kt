@@ -112,9 +112,14 @@ fun isQuickNavSwipe(tracker: PointerTracker, thresholds: GestureThresholds): Boo
     return net.y < -thresholds.multiFingerSwipePx && abs(net.y) > abs(net.x)
 }
 
-/** Hold detection measures against "now" — a stationary finger sends no events. */
-fun isHoldingOneFinger(tracker: PointerTracker, thresholds: GestureThresholds): Boolean {
-    return tracker.elapsedSinceStart() >= HOLD_THRESHOLD_MS &&
+/**
+ * Hold detection measures against "now" — a stationary finger sends no events. Only before the
+ * gesture has a mode: the travel is measured from where the finger landed, so a scroll that comes
+ * back past its start would look held.
+ */
+fun isHoldingOneFinger(tracker: PointerTracker, mode: GestureMode, thresholds: GestureThresholds): Boolean {
+    return mode == GestureMode.Normal &&
+            tracker.elapsedSinceStart() >= HOLD_THRESHOLD_MS &&
             tracker.maxConcurrentPressed == 1 &&
             tracker.totalTravel() < thresholds.tapMovementTolerancePx
 }
