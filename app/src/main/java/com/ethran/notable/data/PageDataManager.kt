@@ -23,8 +23,7 @@ import com.ethran.notable.data.model.BackgroundType.CoverImage
 import com.ethran.notable.data.model.BackgroundType.ImageRepeating
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.canvas.CanvasEventBus
-import com.ethran.notable.editor.drawing.backgroundWidth
-import com.ethran.notable.io.backgroundRenderWidth
+import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.io.loadBackgroundBitmap
 import com.ethran.notable.utils.logCallStack
 import io.shipbook.shipbooksdk.ShipBook
@@ -674,7 +673,7 @@ class PageDataManager @Inject constructor(
         }
         // Cached before this returns, so a caller that awaited the load (requestPageLoadJoin) finds
         // it, and ensureBackgroundLoaded does not render it a second time.
-        renderBackground(pageId, background, pageNumber, backgroundRenderWidth(backgroundWidth(pageDataFromDb.sheet), 1f))
+        renderBackground(pageId, background, pageNumber, backgroundRenderWidth(pageDataFromDb.sheet, 1f))
     }
 
     private suspend fun loadPageFromDb(coroutineScope: CoroutineScope, pageId: String) {

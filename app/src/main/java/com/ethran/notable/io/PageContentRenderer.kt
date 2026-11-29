@@ -12,13 +12,12 @@ import com.ethran.notable.R
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.AppRepository
-import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.db.getBackgroundType
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.BackgroundType.Native
-import com.ethran.notable.editor.drawing.backgroundWidth
+import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawTemplate
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.editor.drawing.StrokeRenderers
@@ -48,11 +47,11 @@ class PageContentRenderer @Inject constructor(
         val data = loadPageContent(pageId) ?: throw IllegalArgumentException("Page with id $pageId not found")
 
         return withContext(Dispatchers.Default) {
-            val (contentWidth, contentHeight) = computeContentDimensions(data)
+            val (pageWidth, pageHeight) = exportSize(data)
             // A thumbnail has its sheet's shape; on an infinite page, it shows the first screen.
-            val shape = if (data.page.sheet != null) contentHeight.toFloat() / contentWidth
+            val heightPerWidth = if (data.page.sheet != null) pageHeight.toFloat() / pageWidth
             else SCREEN_HEIGHT.toFloat() / SCREEN_WIDTH
-            val size = resolveRenderSize(contentWidth, contentHeight, shape, target)
+            val size = resolveRenderSize(pageWidth, pageHeight, heightPerWidth, target)
 
             Log.d("PageContentRenderer", "size: ${size.width}, ${size.height}, ${size.scale}")
             createBitmap(size.width, size.height).also { bitmap ->
@@ -109,7 +108,7 @@ class PageContentRenderer @Inject constructor(
                     } else {
                         loadBackgroundBitmap(
                             data.page.background, pageNumber,
-                            backgroundRenderWidth(backgroundWidth(data.page.sheet), scaleFactor),
+                            backgroundRenderWidth(data.page.sheet, scaleFactor),
                         )
                     }
                 }
@@ -137,35 +136,11 @@ class PageContentRenderer @Inject constructor(
         }
     }
 
-    /**
-     * The (width, height) of [data]'s page to export, in page pixels: its sheet, whatever lies beside
-     * it left out; for an infinite page its content, but at least the screen.
-     */
-    fun computeContentDimensions(data: PageWithData): Pair<Int, Int> {
-        data.page.sheet?.let { return it.width to it.height }
-        if (data.strokes.isEmpty() && data.images.isEmpty()) {
-            return SCREEN_WIDTH to SCREEN_HEIGHT
-        }
-
-        val strokeBottom = data.strokes.maxOfOrNull { it.bottom.toInt() } ?: 0
-        val strokeRight = data.strokes.maxOfOrNull { it.right.toInt() } ?: 0
-        val imageBottom = data.images.maxOfOrNull { it.y + it.height } ?: 0
-        val imageRight = data.images.maxOfOrNull { it.x + it.width } ?: 0
-
-        val rawHeight = maxOf(strokeBottom, imageBottom) +
-                if (GlobalAppSettings.current.visualizePdfPagination) 0 else 50
-        val rawWidth = maxOf(strokeRight, imageRight) + 50
-
-        val height = rawHeight.coerceAtLeast(SCREEN_HEIGHT)
-        val width = rawWidth.coerceAtLeast(SCREEN_WIDTH)
-        return width to height
-    }
-
-    /** The bitmap for [target]: a thumbnail bounded by width or height is [shape] (height / width). */
+    /** The bitmap for [target]: a thumbnail bounded by width or height has [heightPerWidth]. */
     private fun resolveRenderSize(
         contentWidth: Int,
         contentHeight: Int,
-        shape: Float,
+        heightPerWidth: Float,
         target: RenderTarget,
     ): RenderSize {
         return when (target) {
@@ -179,12 +154,12 @@ class PageContentRenderer @Inject constructor(
                 if (target.maxWidthPx != null && target.maxHeightPx == null) {
                     val w = target.maxWidthPx.coerceAtLeast(1)
                     width = w
-                    height = (w * shape).toInt()
+                    height = (w * heightPerWidth).toInt()
                     scale = w.toFloat() / contentWidth.toFloat()
                 } else if (target.maxHeightPx != null && target.maxWidthPx == null) {
                     val h = target.maxHeightPx.coerceAtLeast(1)
                     height = h
-                    width = (h / shape).toInt()
+                    width = (h / heightPerWidth).toInt()
                     scale = h.toFloat() / contentHeight.toFloat()
                 } else if (target.maxWidthPx != null && target.maxHeightPx != null) {
                     val boundedWidth = target.maxWidthPx.coerceAtLeast(1)
@@ -201,7 +176,7 @@ class PageContentRenderer @Inject constructor(
                 } else {
                     val w = com.ethran.notable.editor.utils.THUMBNAIL_WIDTH.coerceAtLeast(1)
                     width = w
-                    height = (w * shape).toInt()
+                    height = (w * heightPerWidth).toInt()
                     scale = w.toFloat() / contentWidth.toFloat()
                 }
 

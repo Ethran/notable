@@ -25,6 +25,7 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -246,8 +247,7 @@ private val bgBitmapPaint = Paint().apply {
 
 /** Draws [imageBitmap] scaled to [width] page pixels wide, from the page's left edge. */
 fun drawBitmapToCanvas(
-    canvas: Canvas, imageBitmap: Bitmap, scroll: Offset, scale: Float, repeat: Boolean,
-    width: Int,
+    canvas: Canvas, imageBitmap: Bitmap, width: Int, scroll: Offset, scale: Float, repeat: Boolean
 ) {
     canvas.drawColor(Color.WHITE)
     val imageWidth = imageBitmap.width
@@ -302,6 +302,16 @@ fun drawBitmapToCanvas(
 /** How wide a background image is drawn on a page with [sheet], in page pixels. */
 fun backgroundWidth(sheet: SheetSize?): Int = sheet?.width ?: min(SCREEN_WIDTH, SCREEN_HEIGHT)
 
+// Sharper is not worth the memory.
+private const val MAX_BACKGROUND_SCALE = 2f
+
+/** How many pixels wide to render a background drawn [drawnWidth] page pixels wide at [scale]. */
+fun backgroundRenderWidth(drawnWidth: Int, scale: Float): Int =
+    (drawnWidth * scale.coerceAtMost(MAX_BACKGROUND_SCALE)).roundToInt()
+
+/** How many pixels wide to render the background of a page with [sheet], drawn at [scale]. */
+fun backgroundRenderWidth(sheet: SheetSize?, scale: Float): Int = backgroundRenderWidth(backgroundWidth(sheet), scale)
+
 /**
  * The page's template or background image, as an export or a preview shows it. The canvas is
  * scaled by [scale], so its own width and height are in screen pixels. An image is as wide as the
@@ -339,7 +349,7 @@ fun drawTemplate(
 
         else -> {
             if (resourceBitmap != null) {
-                drawBitmapToCanvas(canvas, resourceBitmap, scroll, scale, repeat, backgroundWidth(sheet))
+                drawBitmapToCanvas(canvas, resourceBitmap, backgroundWidth(sheet), scroll, scale, repeat)
                 if (backgroundType is BackgroundType.CoverImage) {
                     drawTitleBox(canvas)
                 }

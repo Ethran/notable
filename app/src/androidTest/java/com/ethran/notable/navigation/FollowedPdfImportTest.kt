@@ -4,8 +4,6 @@ import android.content.Context
 import android.graphics.pdf.PdfDocument
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.ethran.notable.SCREEN_HEIGHT
-import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.ImageRepository
@@ -18,6 +16,7 @@ import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.io.ImportEngine
 import com.ethran.notable.io.ThumbnailBackfillQueue
 import com.ethran.notable.navigation.DeepLinkResolver.Target
+import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.TestDatabaseFactory
 import com.ethran.notable.testing.createAppRepositoryForTest
 import com.ethran.notable.testing.waitForCondition
@@ -34,6 +33,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -42,6 +42,9 @@ import java.util.concurrent.atomic.AtomicInteger
 /** Importing a PDF that the notebook follows, from links that may arrive while it is imported. */
 @RunWith(AndroidJUnit4::class)
 class FollowedPdfImportTest {
+
+    @get:Rule
+    val screen = ScreenSizeRule()
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private val dir = File(context.cacheDir, "followed-pdf-import-test")
@@ -135,22 +138,15 @@ class FollowedPdfImportTest {
     @Test(timeout = 30_000)
     fun importedPages_getTheSheetsOfTheirPdfPages() = runBlocking {
         // No activity sets the screen size here, so the test gives one.
-        val screen = SCREEN_WIDTH to SCREEN_HEIGHT
-        SCREEN_WIDTH = 1500
-        SCREEN_HEIGHT = 1000
-        try {
-            // The last page is so wide its sheet would be under half a pixel tall.
-            writePdf(pdf, listOf(200 to 280, 300 to 200, 14400 to 4))
-            resolver.import(link(1))
+        screen.set(1500, 1000)
+        // The last page is so wide its sheet would be under half a pixel tall.
+        writePdf(pdf, listOf(200 to 280, 300 to 200, 14400 to 4))
+        resolver.import(link(1))
 
-            val book = db.notebookDao().getAll().single()
-            val sheets = book.pageIds.map { db.pageDao().getById(it)?.sheet }
-            assertEquals(listOf(SheetSize(1000, 1400), SheetSize(1500, 1000), null), sheets)
-            assertEquals(SheetSize(1000, 1400), book.defaultSheet)
-        } finally {
-            SCREEN_WIDTH = screen.first
-            SCREEN_HEIGHT = screen.second
-        }
+        val book = db.notebookDao().getAll().single()
+        val sheets = book.pageIds.map { db.pageDao().getById(it)?.sheet }
+        assertEquals(listOf(SheetSize(1000, 1400), SheetSize(1500, 1000), null), sheets)
+        assertEquals(SheetSize(1000, 1400), book.defaultSheet)
     }
 
     private fun link(page: Int) = DeepLink.Pdf(pdf.path, page)

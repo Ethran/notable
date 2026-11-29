@@ -11,14 +11,12 @@ import androidx.core.net.toUri
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageSaver
-import com.ethran.notable.data.datastore.A4_HEIGHT
 import com.ethran.notable.data.datastore.A4_WIDTH
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.PageRepository
-import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.di.IoDispatcher
 import com.ethran.notable.ui.components.getFolderList
@@ -39,40 +37,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
-import kotlin.math.roundToInt
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
-
-/**
- * The scale from page pixels to a PDF page's points: a page's sheet spans the PDF page's width, an
- * infinite page the screen's width.
- */
-internal fun pdfExportScale(sheet: SheetSize?): Float = A4_WIDTH.toFloat() / (sheet?.width ?: SCREEN_WIDTH)
-
-/** One PDF page of a page's export: [height] points tall, showing the page from [top] down (page pixels). */
-internal data class PdfExportPart(val height: Int, val top: Float)
-
-/**
- * The PDF pages a page [contentHeight] page pixels tall makes at [scale]: a page with a [sheet] is one
- * PDF page of its sheet. An infinite page is cut into A4 pages if [paginate], else is one tall page.
- */
-internal fun pdfExportPages(
-    sheet: SheetSize?,
-    contentHeight: Int,
-    scale: Float,
-    paginate: Boolean,
-): List<PdfExportPart> {
-    if (sheet != null || !paginate) return listOf(PdfExportPart((contentHeight * scale).roundToInt(), 0f))
-    // An A4 page shows A4_HEIGHT / scale page pixels.
-    val step = A4_HEIGHT / scale
-    return generateSequence(0f) { it + step }
-        .takeWhile { it < contentHeight }
-        .map { PdfExportPart(A4_HEIGHT, it) }
-        .toList()
-}
 
 /* ---------------------------- Public API ---------------------------- */
 
@@ -433,16 +402,18 @@ class ExportEngine @Inject constructor(
     private suspend fun writePageToPdfDocument(doc: PdfDocument, pageId: String, pageNumber: Int) {
         ensureNotMainThread("ExportPdf")
         val data = pageContentRenderer.loadPageContent(pageId) ?: return
-        val (_, contentHeight) = pageContentRenderer.computeContentDimensions(data)
+        val (_, height) = exportSize(data)
         val sheet = data.page.sheet
-        val scale = pdfExportScale(sheet)
-        pdfExportPages(sheet, contentHeight, scale, GlobalAppSettings.current.paginatePdf)
+        val scale = exportScale(sheet?.width ?: SCREEN_WIDTH)
+        // A page with a sheet is one PDF page of its sheet.
+        val paginate = sheet == null && GlobalAppSettings.current.paginatePdf
+        pdfExportPages(height, scale, paginate)
             .forEachIndexed { i, part ->
-                val page = doc.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, part.height, pageNumber + i).create())
+                val page = doc.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, part.heightPt, pageNumber + i).create())
                 pageContentRenderer.drawPage(
                     canvas = page.canvas,
                     data = data,
-                    scroll = Offset(0f, part.top),
+                    scroll = Offset(0f, part.topPx),
                     scaleFactor = scale,
                 )
                 doc.finishPage(page)

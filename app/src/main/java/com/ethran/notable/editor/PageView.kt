@@ -34,6 +34,7 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
 import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
+import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.backgroundWidth
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.drawing.drawBg
@@ -47,7 +48,6 @@ import com.ethran.notable.gestures.MAX_ZOOM
 import com.ethran.notable.gestures.MIN_ZOOM
 import com.ethran.notable.gestures.ZOOM_SENSITIVITY
 import com.ethran.notable.gestures.ZOOM_SNAP_THRESHOLD
-import com.ethran.notable.io.backgroundRenderWidth
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.checkMainThread
@@ -236,17 +236,17 @@ class PageView(
 
     /**
      * The background at [filePath] (page [pageNumber] of a PDF, -1 for an image) for drawing it
-     * [width] page pixels wide at [scale]: the cached one if it is rendered at least that wide.
+     * [drawnWidth] page pixels wide at [scale]: the cached one if it is rendered at least that wide.
      */
-    fun getOrLoadBackground(pageId: String, filePath: String, pageNumber: Int, scale: Float, width: Int): Bitmap? {
+    fun getOrLoadBackground(pageId: String, filePath: String, pageNumber: Int, drawnWidth: Int, scale: Float): Bitmap? {
         val cached = pageDataManager.getBackground(pageId)
-        if (cached.matches(filePath, pageNumber, backgroundRenderWidth(width, scale))) return cached.bitmap
+        if (cached.matches(filePath, pageNumber, backgroundRenderWidth(drawnWidth, scale))) return cached.bitmap
         // Render a little larger than requested so small zoom-in steps reuse this bitmap instead of
         // forcing a re-render (matches() accepts any cached bitmap at least as wide). Multiplicative
         // so the headroom stays proportional as you zoom, and at least 0.1 at small scales.
         val renderScale = (scale * BACKGROUND_ZOOM_HEADROOM).coerceAtLeast(scale + 0.1f)
         val rendered = pageDataManager.renderBackground(
-            pageId, filePath, pageNumber, backgroundRenderWidth(width, renderScale)
+            pageId, filePath, pageNumber, backgroundRenderWidth(drawnWidth, renderScale)
         )
         // If rendering larger failed, the smaller bitmap of the same page beats a blank one.
         val sameSource = cached.path == filePath && cached.pageNumber == pageNumber
@@ -1013,7 +1013,7 @@ class PageView(
                         val resId = R.drawable.iris
                         ImageBitmap.imageResource(context.resources, resId).asAndroidBitmap()
                     } else {
-                        getOrLoadBackground(shown.pageId, bg, pageNumber, scale, backgroundWidth(shown.sheet))
+                        getOrLoadBackground(shown.pageId, bg, pageNumber, backgroundWidth(shown.sheet), scale)
                     }
                 }
 

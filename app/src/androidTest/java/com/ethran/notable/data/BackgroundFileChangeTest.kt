@@ -104,11 +104,11 @@ class BackgroundFileChangeTest {
             onPageShown = {},
         )
         assertTrue(waitForCondition(5000) { pageDataManager.validatePageDataLoaded(pageId) })
-        assertNull(view.getOrLoadBackground(pageId, image.path, -1, 1f, IMAGE_WIDTH))
-        assertNull(view.getOrLoadBackground(pageId, image.path, -1, 1f, IMAGE_WIDTH))
+        assertNull(view.getOrLoadBackground(pageId, image.path, -1, IMAGE_WIDTH, 1f))
+        assertNull(view.getOrLoadBackground(pageId, image.path, -1, IMAGE_WIDTH, 1f))
 
         image.outputStream().use { solid(Color.BLUE).compress(Bitmap.CompressFormat.PNG, 100, it) }
-        val shown = view.getOrLoadBackground(pageId, image.path, -1, 1f, IMAGE_WIDTH)
+        val shown = view.getOrLoadBackground(pageId, image.path, -1, IMAGE_WIDTH, 1f)
         view.disposeOldPage()
         assertNotNull("background drawn once its file is there", shown)
         assertEquals(Color.BLUE, shown!!.center())

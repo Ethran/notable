@@ -13,7 +13,6 @@ import com.ethran.notable.utils.Timing
 import com.ethran.notable.utils.ensureNotMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import java.io.File
-import kotlin.math.roundToInt
 
 
 private val log = ShipBook.getLogger("renderFromFile")
@@ -47,16 +46,9 @@ fun uriToBitmap(context: Context, uri: Uri): Bitmap? {
 }
 
 
-/** How many pixels wide to render a background drawn [drawnWidth] page pixels wide at [scale]. */
-fun backgroundRenderWidth(drawnWidth: Int, scale: Float): Int =
-    (drawnWidth * scale.coerceAtMost(MAX_BACKGROUND_SCALE)).roundToInt()
-
-// Sharper is not worth the memory.
-private const val MAX_BACKGROUND_SCALE = 2f
-
 /**
  * The background at [filePath]: an image as it is, or page [pageNumber] of a PDF rendered
- * [renderWidth] pixels wide (see [backgroundRenderWidth]), oversampled.
+ * [renderWidth] pixels wide (see [com.ethran.notable.editor.drawing.backgroundRenderWidth]), oversampled.
  */
 fun loadBackgroundBitmap(filePath: String, pageNumber: Int, renderWidth: Int): Bitmap? {
     // TODO: it's very slow, needs to be changed for better tool
