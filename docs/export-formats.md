@@ -21,21 +21,34 @@ Overview
     - overwrite: best-effort replacement of existing files (currently **not working** - replaces all the files.)
     - fileName: base name override (extension added automatically)
 
+Page size, for every format (`exportSize`)
+- A page with a sheet exports as exactly its sheet. In PDF and images, what lies beside it (ink
+  in the margins) is left out. A .xopp keeps everything, since its strokes stay editable: ink
+  beside the sheet stays, off the page. A linked notebook's .xopp is written this way on close.
+- An infinite page exports its content, at least the screen held upright. It does not change as
+  the device turns, and its ink is never cut off: wide content makes a wider, smaller-scaled page.
+- PDF and .xopp scale that width to A4's (`exportScale`).
+- .xopp import makes infinite pages, scaling A4's width to this screen's short side. A page from
+  another device or a sheet comes back at this screen's size, not its own.
+
 Currently supported formats
 Core (Maintainer: @Ethran)
 - PDF
     - Book: multi-page; pagination via GlobalAppSettings.current.paginatePdf
     - Page: single page (or paginated)
-    - Scales to A4 width; with pagination each Notable page is split into A4-height PDF pages,
-      without it each Notable page becomes one PDF page as tall as its content
+    - A page with a sheet is one PDF page of the sheet's proportions, paginated or not. An infinite
+      page is split into A4-height PDF pages with pagination, or is one PDF page as tall as its
+      content without it (`pdfExportPages`)
 - PNG
     - Book: <file>-p1.png, <file>-p2.png, …
-    - Page: single PNG
+    - Page: single PNG, the page's size; a thumbnail has its sheet's shape (an infinite page: the
+      screen held upright)
 - JPEG
     - Same as PNG
 - XOPP (Xournal++)
     - Book/Page: gzipped XML via XoppFile.writeToXoppStream
     - Includes tools, colors, pressure-derived widths; images embedded as base64
+    - Each page is A4 wide, as tall as its sheet (or content); every stroke and image is kept
 
 ### Minimal interface for new exporters
 - Keep in mind that the export logic should evolve so ExportEngine provides the data and the format handler does the rest (similar to imports). See TODO in ExportEngine.

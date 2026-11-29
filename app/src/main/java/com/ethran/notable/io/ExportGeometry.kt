@@ -1,10 +1,10 @@
 package com.ethran.notable.io
 
-import com.ethran.notable.SCREEN_HEIGHT
-import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.datastore.A4_HEIGHT
 import com.ethran.notable.data.datastore.A4_WIDTH
 import com.ethran.notable.data.db.PageWithData
+import com.ethran.notable.screenLongSide
+import com.ethran.notable.screenShortSide
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -13,7 +13,8 @@ private const val EXPORT_BORDER = 50
 
 /**
  * The (width, height) of [data]'s page in an export, in page pixels. A page with a sheet is its
- * sheet, whatever lies beside it left out. An infinite page is its content, but at least the screen.
+ * sheet, whatever lies beside it left out. An infinite page is its content, but at least the screen
+ * held upright: it does not change as the device turns, and its ink is never cut off.
  */
 fun exportSize(data: PageWithData): Pair<Int, Int> {
     data.page.sheet?.let { return it.width to it.height }
@@ -26,12 +27,15 @@ fun exportSize(data: PageWithData): Pair<Int, Int> {
         data.strokes.maxOfOrNull { it.bottom.toInt() } ?: 0,
         data.images.maxOfOrNull { it.y + it.height } ?: 0,
     )
-    val width = (contentRight + EXPORT_BORDER).coerceAtLeast(SCREEN_WIDTH)
-    val height = (contentBottom + EXPORT_BORDER).coerceAtLeast(SCREEN_HEIGHT)
+    val width = (contentRight + EXPORT_BORDER).coerceAtLeast(screenShortSide)
+    val height = (contentBottom + EXPORT_BORDER).coerceAtLeast(screenLongSide)
     return width to height
 }
 
-/** The scale from page pixels to points of an A4-wide export of a page [width] page pixels wide. */
+/**
+ * The scale from page pixels to points of an A4-wide export (PDF, .xopp) of a page [width] page
+ * pixels wide ([exportSize]).
+ */
 internal fun exportScale(width: Int): Float = A4_WIDTH.toFloat() / width
 
 /** One PDF page of a page's export: [heightPt] points tall, showing the page from [topPx] (page pixels) down. */

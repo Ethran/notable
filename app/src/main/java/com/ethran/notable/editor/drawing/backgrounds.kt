@@ -19,6 +19,7 @@ import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.scaleRect
+import com.ethran.notable.screenShortSide
 import com.onyx.android.sdk.extension.copy
 import io.shipbook.shipbooksdk.ShipBook
 import kotlin.math.cos
@@ -300,7 +301,7 @@ fun drawBitmapToCanvas(
 }
 
 /** How wide a background image is drawn on a page with [sheet], in page pixels. */
-fun backgroundWidth(sheet: SheetSize?): Int = sheet?.width ?: min(SCREEN_WIDTH, SCREEN_HEIGHT)
+fun backgroundWidth(sheet: SheetSize?): Int = sheet?.width ?: screenShortSide
 
 // Sharper is not worth the memory.
 private const val MAX_BACKGROUND_SCALE = 2f

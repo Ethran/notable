@@ -7,7 +7,6 @@ import android.util.Xml
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.datastore.A4_WIDTH
 import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.data.db.BookRepository
@@ -17,6 +16,7 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokeDao
 import com.ethran.notable.data.db.StrokeRepository
 import com.ethran.notable.data.events.DefaultAppEventBus
+import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.TestDatabaseFactory
 import com.ethran.notable.utils.AppResult
 import kotlinx.coroutines.runBlocking
@@ -24,6 +24,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.xmlpull.v1.XmlPullParser
@@ -37,19 +38,19 @@ import kotlin.math.roundToInt
 @RunWith(AndroidJUnit4::class)
 class XoppImportTest {
 
+    // XoppFile scales the A4 page to the screen's short side.
+    @get:Rule
+    val screen = ScreenSizeRule(TEST_SCREEN_SHORT_SIDE, TEST_SCREEN_SHORT_SIDE * 4 / 3)
+
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private lateinit var db: AppDatabase
     private lateinit var importEngine: ImportEngine
-    private val screenWidth = SCREEN_WIDTH
 
     /** Called on the importing thread before each batch of strokes is written. */
     private var beforeStrokeBatch: () -> Unit = {}
 
     @Before
     fun setUp() {
-        // XoppFile scales the A4 page to SCREEN_WIDTH, read when it is constructed below. Outside
-        // the app it is 0 off an Onyx device, and the device's own width on one.
-        SCREEN_WIDTH = TEST_SCREEN_WIDTH
         db = TestDatabaseFactory.createInMemory(context)
         val pageRepo = PageRepository(db.pageDao())
         val bookRepo = BookRepository(db.notebookDao(), db.pageDao())
@@ -70,7 +71,6 @@ class XoppImportTest {
     @After
     fun tearDown() {
         db.close()
-        SCREEN_WIDTH = screenWidth
     }
 
     /**
@@ -208,10 +208,10 @@ class XoppImportTest {
 
     /**
      * The pages of the gzipped xopp file in [input], each stroke's x, y pairs scaled from the A4
-     * page to the test's screen width.
+     * page to the test screen's short side.
      */
     private fun readPages(input: InputStream): List<XoppPage> {
-        val scale = TEST_SCREEN_WIDTH.toFloat() / A4_WIDTH
+        val scale = TEST_SCREEN_SHORT_SIDE.toFloat() / A4_WIDTH
         val parser = Xml.newPullParser().apply { setInput(GZIPInputStream(input), "UTF-8") }
         val pages = mutableListOf<XoppPage>()
         while (parser.next() != XmlPullParser.END_DOCUMENT) {
@@ -234,4 +234,4 @@ class XoppImportTest {
     }
 }
 
-private const val TEST_SCREEN_WIDTH = 1200
+private const val TEST_SCREEN_SHORT_SIDE = 1200
