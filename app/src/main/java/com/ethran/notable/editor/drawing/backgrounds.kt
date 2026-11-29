@@ -13,6 +13,7 @@ import android.graphics.Shader
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
+import androidx.core.graphics.withClip
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.datastore.GlobalAppSettings
@@ -58,8 +59,10 @@ private val stripPaint = Paint().apply {
 
 // For drawing Hexagons
 private val defaultPaintStroke = defaultPaint.copy().apply { this.style = Paint.Style.STROKE }
+/** The colour of the margin line, and of the line along a sheet's edges. */
+internal const val MARGIN_COLOR = Color.MAGENTA
 private val marginPaint = Paint().apply {
-    this.color = Color.MAGENTA
+    this.color = MARGIN_COLOR
     this.strokeWidth = 2f
 }
 private val paginationLinePaint = Paint().apply {
@@ -395,37 +398,40 @@ fun drawBg(
     }
 }
 
+/** The strips beside, above and below a sheet lying at [sheet] in a view [viewWidth] x [viewHeight]; some may be empty. */
+fun stripsAround(sheet: IntRect, viewWidth: Int, viewHeight: Int): List<Rect> = listOf(
+    Rect(0, 0, sheet.left, viewHeight),
+    Rect(sheet.right, 0, viewWidth, viewHeight),
+    Rect(sheet.left, 0, sheet.right, sheet.top),
+    Rect(sheet.left, sheet.bottom, sheet.right, viewHeight),
+)
+
 /**
  * The view around a sheet lying at [sheet] in a view [viewWidth] x [viewHeight], in [area] (screen
  * pixels, on an unscaled [canvas]): dotted strips beside, above and below it, with a line along its
  * edges. Not page drawing: no page content shows there.
  */
 fun drawStrips(canvas: Canvas, area: Rect, sheet: IntRect, viewWidth: Int, viewHeight: Int) {
-    val strips = listOf(
-        Rect(0, 0, sheet.left, viewHeight),
-        Rect(sheet.right, 0, viewWidth, viewHeight),
-        Rect(sheet.left, 0, sheet.right, sheet.top),
-        Rect(sheet.left, sheet.bottom, sheet.right, viewHeight),
-    )
-    for (strip in strips) {
+    for (strip in stripsAround(sheet, viewWidth, viewHeight)) {
         if (strip.intersect(area)) canvas.drawRect(strip, stripPaint)
     }
-    // The edges that border a strip, where they pass through the area.
-    fun near(at: Int, from: Int, until: Int) = at >= from - 2 && at <= until + 2
-    val top = max(area.top, sheet.top).toFloat()
-    val bottom = min(area.bottom, sheet.bottom).toFloat()
-    if (top < bottom) {
-        for (x in listOf(sheet.left, sheet.right)) {
-            if (x in 1 until viewWidth && near(x, area.left, area.right))
-                canvas.drawLine(x.toFloat(), top, x.toFloat(), bottom, marginPaint)
+    // The edges that border a strip, within the area only: beside the sheet the strip may hold ink,
+    // which a redraw of another area must leave alone. Each is a line two pixels wide on the
+    // strip's side, so drawing the page over the sheet leaves it whole: centred on left - 1 it
+    // covers left - 2 and left - 1; right is exclusive, so centred on right + 1 it covers right and
+    // right + 1. The same for top and bottom.
+    canvas.withClip(area) {
+        val top = max(area.top, sheet.top).toFloat()
+        val bottom = min(area.bottom, sheet.bottom).toFloat()
+        if (top < bottom) {
+            if (sheet.left > 0) drawLine(sheet.left - 1f, top, sheet.left - 1f, bottom, marginPaint)
+            if (sheet.right < viewWidth) drawLine(sheet.right + 1f, top, sheet.right + 1f, bottom, marginPaint)
         }
-    }
-    val left = max(area.left, sheet.left).toFloat()
-    val right = min(area.right, sheet.right).toFloat()
-    if (left < right) {
-        for (y in listOf(sheet.top, sheet.bottom)) {
-            if (y in 1 until viewHeight && near(y, area.top, area.bottom))
-                canvas.drawLine(left, y.toFloat(), right, y.toFloat(), marginPaint)
+        val left = max(area.left, sheet.left).toFloat()
+        val right = min(area.right, sheet.right).toFloat()
+        if (left < right) {
+            if (sheet.top > 0) drawLine(left, sheet.top - 1f, right, sheet.top - 1f, marginPaint)
+            if (sheet.bottom < viewHeight) drawLine(left, sheet.bottom + 1f, right, sheet.bottom + 1f, marginPaint)
         }
     }
 }

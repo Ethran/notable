@@ -36,6 +36,7 @@ import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
 import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawStrips
+import com.ethran.notable.editor.drawing.stripsAround
 import com.ethran.notable.editor.drawing.drawBg
 import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
 import com.ethran.notable.editor.utils.divideStrokesFromCut
@@ -181,11 +182,11 @@ class PageView(
     private val viewSizeFlow = MutableStateFlow(IntSize(viewWidth, viewHeight))
 
     /**
-     * Where the shown page's sheet lies on the screen ([sheetArea]), each time it moves: with the
-     * viewport, or with the page shown, which may be at an equal viewport.
+     * Where the pen writes on the screen ([penArea]), each time it moves: with the viewport, or
+     * with the page shown, which may be at an equal viewport.
      */
-    val sheetAreas: Flow<IntRect> = combine(shownSheetFlow, viewportFlow, viewSizeFlow) { sheet, viewport, size ->
-        sheetAreaFor(sheet, viewport, size.width, size.height)
+    val penAreas: Flow<IntRect> = combine(shownSheetFlow, viewportFlow, viewSizeFlow) { sheet, viewport, size ->
+        penAreaFor(sheetAreaFor(sheet, viewport, size.width, size.height), size.width, size.height)
     }.distinctUntilChanged()
 
     // The fit in force: this device's setting for the view's orientation. It follows the view, not
@@ -632,16 +633,24 @@ class PageView(
         // A disposed view has put its bitmap on the shelf, so it draws nothing more into it.
         val activeCanvas = canvas ?: synchronized(pageLock) { if (disposed) return; windowedCanvas }
         if (canvas == null) {
-            // On the screen the page shows on its sheet only; around it is the view's.
+            // Around the sheet the screen shows strips. The page's background is on its sheet only,
+            // its content too unless writing beside the sheet is on.
             val area = sheetArea
             if (!fillsView(area)) {
-                val onSheet = area.toAndroidRect()
-                if (onSheet.intersect(screenArea)) drawPageArea(activeCanvas, onSheet, ignoredStrokeIds, ignoredImageIds)
+                // The part of screenArea on the sheet (intersect clips the rect), null if none is.
+                val sheetRect = area.toAndroidRect()
+                val onSheet = if (sheetRect.intersect(screenArea)) sheetRect else null
                 activeCanvas.withScale(1f / zoom, 1f / zoom) { drawStrips(this, screenArea, area, viewWidth, viewHeight) }
+                val contentArea = when {
+                    writeBesideSheet -> screenArea
+                    onSheet != null -> onSheet
+                    else -> return
+                }
+                drawPageArea(activeCanvas, contentArea, ignoredStrokeIds, ignoredImageIds, backgroundArea = onSheet)
                 return
             }
         }
-        drawPageArea(activeCanvas, screenArea, ignoredStrokeIds, ignoredImageIds)
+        drawPageArea(activeCanvas, screenArea, ignoredStrokeIds, ignoredImageIds, backgroundArea = screenArea)
     }
 
     /** The sheet of the shown page, or null for an infinite canvas. */
@@ -652,33 +661,60 @@ class PageView(
     val sheetArea: IntRect
         get() = sheetAreaFor(sheet, viewport.value, viewWidth, viewHeight)
 
+    /** Where the pen writes on the screen now: the sheet's area, or the whole view ([writeBesideSheet]). */
+    val penArea: IntRect
+        get() = penAreaFor(sheetArea, viewWidth, viewHeight)
+
+    /** Whether the pen writes, and the page's content shows, on the strips around a sheet too. */
+    private val writeBesideSheet: Boolean
+        get() = GlobalAppSettings.current.writeBesideSheet
+
+    private fun penAreaFor(sheetArea: IntRect, viewWidth: Int, viewHeight: Int) =
+        if (writeBesideSheet) IntRect(0, 0, viewWidth, viewHeight) else sheetArea
+
     private fun fillsView(area: IntRect) = area == IntRect(0, 0, viewWidth, viewHeight)
 
     /** [viewport] framing the shown page's sheet in this view. */
     private fun framed(viewport: PageViewport) = framedOnSheet(viewport, sheet, viewWidth, viewHeight)
 
     /**
-     * The strips around [sheet] shown at [viewport], over the whole of an unscaled [canvas] the
-     * view's size. Their dots are fixed to the screen, so a screen bitmap moved by a scroll or zoom
-     * carries them out of place and they are painted again.
+     * The strips around [sheet] shown at [viewport], over the whole of an unscaled [canvas] the view's
+     * size: strips only, for a preview drawn before the page's content is loaded.
      */
     private fun drawWholeStrips(canvas: Canvas, sheet: SheetSize?, viewport: PageViewport) {
         val area = sheetAreaFor(sheet, viewport, viewWidth, viewHeight)
         if (!fillsView(area)) drawStrips(canvas, Rect(0, 0, viewWidth, viewHeight), area, viewWidth, viewHeight)
     }
 
+    /**
+     * The screen around the sheet drawn again, after the screen bitmap was moved by a scroll or zoom
+     * that carried the strips' screen-fixed dots out of place: the strips, and with writing beside
+     * the sheet on, the content on them.
+     */
+    @MainThread
+    private fun redrawAroundSheet() {
+        checkMainThread("PageView.redrawAroundSheet")
+        val area = sheetArea
+        if (fillsView(area)) return
+        for (strip in stripsAround(area, viewWidth, viewHeight)) {
+            if (!strip.isEmpty) drawAreaScreenCoordinates(strip)
+        }
+    }
+
+    /** Draws the page in [screenArea], its background only in [backgroundArea] (none if null). */
     private fun drawPageArea(
         activeCanvas: Canvas,
         screenArea: Rect,
         ignoredStrokeIds: List<String>,
         ignoredImageIds: List<String>,
+        backgroundArea: Rect?,
     ) {
         val pageArea = toPageCoordinates(screenArea)
-        val pageAreaWithoutScroll = removeScroll(pageArea)
         drawOnCanvasFromPage(
             page = this,
             canvas = activeCanvas,
-            canvasClipBounds = pageAreaWithoutScroll,
+            canvasClipBounds = removeScroll(pageArea),
+            backgroundClipBounds = backgroundArea?.let { removeScroll(toPageCoordinates(it)) },
             pageArea = pageArea,
             ignoredStrokeIds = ignoredStrokeIds,
             ignoredImageIds = ignoredImageIds,
@@ -765,7 +801,7 @@ class PageView(
             width,
             height
         )
-        windowedCanvas.withScale(1f / start.zoom, 1f / start.zoom) { drawWholeStrips(this, sheet, next) }
+        redrawAroundSheet()
 
 //        persistBitmapDebounced()
     }
@@ -929,7 +965,7 @@ class PageView(
             floor(covered.bottom).toInt(),
         )
         redrawOutsideRect(coveredPixels, screenW, screenH)
-        windowedCanvas.withScale(1f / newZoom, 1f / newZoom) { drawWholeStrips(this, sheet, next) }
+        redrawAroundSheet()
 
         log.i(
             "Zoom updated using snapshot scaling. zoom ${start.zoom} -> $newZoom, " +
