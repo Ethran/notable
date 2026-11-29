@@ -103,6 +103,12 @@
     <string name="copy_link">Kopiuj link</string>
     <string name="link_format">Format kopiowanego linku</string>
     <string name="add_page">Dodaj stronę</string>
+    <string name="receive_pdfs">Odbieraj pliki PDF z komputera</string>
+    <string name="receive_pdfs_how">Aby wysłać PDF z komputera, podłącz tablet przez USB i uruchom na komputerze te polecenia (adb jest w Android platform-tools). Token w poleceniu sprawia, że pliki może wysyłać tylko Twój komputer.</string>
+    <string name="receive_pdfs_after">Pierwszy PDF wysłany pod daną nazwą staje się nowym notatnikiem, który śledzi plik. Ponowne wysłanie tej nazwy aktualizuje notatnik i zachowuje to, co napisano. Dodaj &amp;page=3 do adresu, aby przejść do strony 3. Nowy token unieważnia stary; po ponownym podłączeniu uruchom adb forward jeszcze raz.</string>
+    <string name="copy_token">Kopiuj token</string>
+    <string name="copy_commands">Kopiuj polecenia</string>
+    <string name="new_token">Nowy token</string>
     <string name="clean_all_strokes">Wyczyść wszystkie kreski</string>
     <string name="change_background">Zmień tło</string>
     <string name="bug_report">Zgłoś błąd</string>

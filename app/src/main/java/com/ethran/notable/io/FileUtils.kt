@@ -17,6 +17,7 @@ import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
+import com.ethran.notable.data.dbDirPath
 import com.onyx.android.sdk.utils.UriUtils.getDataColumn
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.delay
@@ -41,6 +42,9 @@ fun getLinkedFilesDir(): File {
     }
     return dbDir
 }
+
+/** Where the PDF receiver writes the files pushed to it: `Received` in the database folder. */
+fun getReceivedFilesDir(): File = File(dbDirPath(), "Received")
 
 
 fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): File {
