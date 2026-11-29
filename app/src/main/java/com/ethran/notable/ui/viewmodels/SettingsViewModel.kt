@@ -132,7 +132,10 @@ class SettingsViewModel @Inject constructor(
     val receiverToken: StateFlow<String?> = pdfReceiver.token
 
     fun onNewReceiverToken() {
-        viewModelScope.launch { pdfReceiver.renewToken() }
+        viewModelScope.launch {
+            if (!pdfReceiver.renewToken())
+                snackDispatcher.showOrUpdateSnack(SnackConf(text = "Can't store a new token", duration = 3000))
+        }
     }
 
     fun updateSettings(newSettings: AppSettings) {

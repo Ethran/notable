@@ -45,20 +45,19 @@ class ReceivedPdfTest {
 
     @Test
     fun anyFailure_keepsTheOldFile_andLeavesNoTemporaryFile() {
-        class Case(val expected: WriteResult, val body: ByteArray, val pages: Int = 1, val missingBytes: Int = 0)
+        class Case(val expected: WriteResult, val body: ByteArray, val pages: Int = 1, val length: Int = body.size)
         val cases = listOf(
             Case(WriteResult.NotPdf, "hello world".encodeToByteArray()),
             Case(WriteResult.NotPdf, "%PD".encodeToByteArray()),
-            Case(WriteResult.TooLarge, pdf + ByteArray(100)),
-            Case(WriteResult.Incomplete, pdf, missingBytes = 10),
+            Case(WriteResult.WrongLength, pdf + ByteArray(100), length = pdf.size),
+            Case(WriteResult.WrongLength, pdf, length = pdf.size + 10),
             Case(WriteResult.Unreadable, pdf, pages = 0),
         )
         for (case in cases) {
             val target = File(folder.root, "a.pdf").apply { writeText("old") }
             val result = writeReceivedPdf(
-                case.body.inputStream(), (case.body.size + case.missingBytes).toLong(), target,
+                case.body.inputStream(), case.length.toLong(), target,
                 { case.pages },
-                maxBytes = 50,
             )
             assertEquals(case.expected, result)
             assertEquals("old", target.readText())

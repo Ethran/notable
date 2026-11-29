@@ -1,7 +1,6 @@
 package com.ethran.notable.receiver
 
 import android.content.Context
-import androidx.core.content.edit
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -25,7 +24,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,13 +73,14 @@ class PdfReceiver @Inject constructor(
     /** Pushes go one at a time from finding their notebook to showing it. */
     private val openMutex = Mutex()
 
+    /** Held by [serve] until its server has stopped, so the next one binds the port only then. */
+    private val serveMutex = Mutex()
+
     override fun onStart(owner: LifecycleOwner) {
-        val previous = running
+        running?.cancel()
         running = appScope.launch {
-            // The previous server must have let go of the port before this one binds it.
-            previous?.cancelAndJoin()
             snapshotFlow { GlobalAppSettings.current.receivePdfs }.collectLatest { on ->
-                if (on) serve()
+                if (on) serveMutex.withLock { serve() }
             }
         }
     }
@@ -119,18 +118,23 @@ class PdfReceiver @Inject constructor(
     /** The stored token, made and stored if there is none yet. */
     private suspend fun loadToken(): String = tokenMutex.withLock {
         _token.value ?: withContext(Dispatchers.IO) {
-            prefs.getString(TOKEN_KEY, null) ?: newToken().also { store(it) }
+            // Not stored: it works until the receiver restarts, which makes another.
+            prefs.getString(TOKEN_KEY, null)
+                ?: newToken().also { if (!store(it)) logger.e("Can't store the receiver's token") }
         }.also { _token.value = it }
     }
 
-    /** Replaces the token; computers with the old one are refused from now on. */
-    suspend fun renewToken() = tokenMutex.withLock {
+    /**
+     * Replaces the token, so computers with the old one are refused from now on; false when it
+     * can't be stored, and the old one stays.
+     */
+    suspend fun renewToken(): Boolean = tokenMutex.withLock {
         val token = newToken()
-        withContext(Dispatchers.IO) { store(token) }
-        _token.value = token
+        withContext(Dispatchers.IO) { store(token) }.also { if (it) _token.value = token }
     }
 
-    private fun store(token: String) = prefs.edit(commit = true) { putString(TOKEN_KEY, token) }
+    /** False when the token couldn't be written to disk. */
+    private fun store(token: String): Boolean = prefs.edit().putString(TOKEN_KEY, token).commit()
 
     override val version: String = BuildConfig.VERSION_NAME
 

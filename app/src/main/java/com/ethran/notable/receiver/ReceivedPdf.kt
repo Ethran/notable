@@ -28,28 +28,34 @@ fun isAllowedName(name: String): Boolean =
 
 sealed interface WriteResult {
     data object Written : WriteResult
-    data object NotPdf : WriteResult
-    data object TooLarge : WriteResult
 
-    /** The body ended before its announced length: the sender stopped, or the link broke. */
-    data object Incomplete : WriteResult
+    /** Refused after reading part of the body: the rest may still be coming. */
+    data object NotPdf : WriteResult
+
+    /**
+     * The body ended before its announced length (the sender stopped, or the link broke), or went
+     * on past it, and may still be going: it is not read further.
+     */
+    data object WrongLength : WriteResult
     data object Unreadable : WriteResult
+
+    /** May have happened partway through the body. */
     data class Failed(val error: IOException) : WriteResult
 }
 
 /**
- * Writes [body], [length] bytes long, over [target] so that nothing ever reads half a file: into a
- * temporary file next to it, checked to be complete and a PDF of at least one page
- * ([countPages]), then renamed over [target]. On any failure [target] is left as it was.
+ * Writes [body], announced as [length] bytes, over [target] so that nothing ever reads half a
+ * file: into a temporary file next to it, checked to be exactly [length] bytes and a PDF of at
+ * least one page ([countPages]), then renamed over [target]. On any failure [target] is left as it
+ * was. [length] is the only limit on what is read, so the caller bounds it.
  */
 fun writeReceivedPdf(
     body: InputStream,
     length: Long,
     target: File,
     countPages: (File) -> Int,
-    maxBytes: Long = MAX_PDF_BYTES,
 ): WriteResult {
-    val dir = target.absoluteFile.parentFile
+    val dir = requireNotNull(target.absoluteFile.parentFile) { "No folder for $target" }
     var temp: File? = null
     try {
         dir.mkdirs()
@@ -65,12 +71,12 @@ fun writeReceivedPdf(
                 val read = body.read(buffer)
                 if (read < 0) break
                 total += read
-                if (total > maxBytes) return WriteResult.TooLarge
+                if (total > length) return WriteResult.WrongLength
                 out.write(buffer, 0, read)
             }
             // The server reports a cut-off body as an ordinary end; a PDF reader may still
             // repair it into a few pages.
-            if (total != length) return WriteResult.Incomplete
+            if (total != length) return WriteResult.WrongLength
             out.fd.sync()
         }
         if (countPages(temp) <= 0) return WriteResult.Unreadable

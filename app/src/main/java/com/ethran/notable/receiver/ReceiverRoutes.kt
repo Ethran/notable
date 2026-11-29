@@ -10,6 +10,7 @@ import io.ktor.server.request.contentLength
 import io.ktor.server.request.header
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.request.receiveStream
+import io.ktor.server.response.header
 import io.ktor.server.response.respondText
 import io.ktor.server.routing.get
 import io.ktor.server.routing.put
@@ -19,6 +20,7 @@ import io.ktor.utils.io.discard
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.InputStream
 
@@ -67,9 +69,11 @@ fun Application.pdfReceiver(host: ReceiverHost) {
                 call.respondText("$text\n", status = status)
             }
 
-            // Read before answering, so the client sees the answer and not a reset connection.
+            // Read before answering, so the client sees the answer and not a reset connection. For
+            // a short while only: a sender that stalls, e.g. without the token, gets it at once.
             suspend fun refuse(status: HttpStatusCode, text: String) {
-                call.receiveChannel().discard(MAX_PDF_BYTES)
+                withTimeoutOrNull(REFUSE_DRAIN_MILLIS) { call.receiveChannel().discard(MAX_PDF_BYTES) }
+                    ?: call.response.header(HttpHeaders.Connection, "close")
                 reply(status, text)
             }
 
@@ -93,8 +97,8 @@ fun Application.pdfReceiver(host: ReceiverHost) {
             val written = withContext(Dispatchers.IO) {
                 call.receiveStream().use { body ->
                     writeReceivedPdf(body, length, target, host::countPages).also {
-                        // A body longer than it said may not end, so it is not read to its end.
-                        if (it != WriteResult.Written && it != WriteResult.TooLarge) body.skipRest()
+                        // Refused partway: read the rest, so the client sees the answer.
+                        if (it == WriteResult.NotPdf || it is WriteResult.Failed) body.skipRest()
                     }
                 }
             }
@@ -131,8 +135,8 @@ private suspend fun ReceiverHost.openWritten(link: DeepLink.Pdf): Pushed = try {
 internal fun refusalFor(result: WriteResult): Pair<HttpStatusCode, String>? = when (result) {
     WriteResult.Written -> null
     WriteResult.NotPdf -> HttpStatusCode.UnsupportedMediaType to "Not a PDF"
-    WriteResult.TooLarge -> HttpStatusCode.PayloadTooLarge to "Larger than ${MAX_PDF_BYTES shr 20} MB"
-    WriteResult.Incomplete -> HttpStatusCode.BadRequest to "The upload ended early; the old file is kept"
+    WriteResult.WrongLength ->
+        HttpStatusCode.BadRequest to "The upload isn't as long as its Content-Length; the old file is kept"
     WriteResult.Unreadable -> HttpStatusCode.UnprocessableEntity to "Not a readable PDF; the old one is kept"
     is WriteResult.Failed ->
         HttpStatusCode.InternalServerError to "Writing failed, the old file is kept: ${result.error.message}"
@@ -162,9 +166,12 @@ internal fun responseFor(pushed: Pushed, page: Int?): Pair<HttpStatusCode, Strin
 private fun InputStream.skipRest() {
     val buffer = ByteArray(64 * 1024)
     var total = 0L
-    while (total <= MAX_PDF_BYTES) {
-        val read = read(buffer)
+    while (total < MAX_PDF_BYTES) {
+        val read = read(buffer, 0, minOf(buffer.size.toLong(), MAX_PDF_BYTES - total).toInt())
         if (read < 0) break
         total += read
     }
 }
+
+/** How long a refused request's body is read before the answer goes out anyway. */
+private const val REFUSE_DRAIN_MILLIS = 2_000L
