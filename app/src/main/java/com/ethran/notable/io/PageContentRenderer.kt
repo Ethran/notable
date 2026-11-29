@@ -28,11 +28,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlin.math.min
 
 sealed class RenderTarget {
     object Full : RenderTarget()
-    data class Thumbnail(val maxWidthPx: Int? = null, val maxHeightPx: Int? = null) : RenderTarget()
+    /** The page scaled to [width] pixels wide. */
+    data class Thumbnail(val width: Int) : RenderTarget()
 }
 
 @Singleton
@@ -48,10 +48,16 @@ class PageContentRenderer @Inject constructor(
 
         return withContext(Dispatchers.Default) {
             val (pageWidth, pageHeight) = exportSize(data)
-            // A thumbnail has its sheet's shape; on an infinite page, it shows the first screen.
-            val heightPerWidth = if (data.page.sheet != null) pageHeight.toFloat() / pageWidth
-            else SCREEN_HEIGHT.toFloat() / SCREEN_WIDTH
-            val size = resolveRenderSize(pageWidth, pageHeight, heightPerWidth, target)
+            val size = when (target) {
+                RenderTarget.Full -> RenderSize(pageWidth, pageHeight, 1f)
+                is RenderTarget.Thumbnail -> {
+                    // A thumbnail has its sheet's shape; on an infinite page, it shows the first screen.
+                    val heightPerWidth = if (data.page.sheet != null) pageHeight.toFloat() / pageWidth
+                    else SCREEN_HEIGHT.toFloat() / SCREEN_WIDTH
+                    val height = (target.width * heightPerWidth).toInt().coerceAtLeast(1)
+                    RenderSize(target.width, height, target.width.toFloat() / pageWidth)
+                }
+            }
 
             Log.d("PageContentRenderer", "size: ${size.width}, ${size.height}, ${size.scale}")
             createBitmap(size.width, size.height).also { bitmap ->
@@ -135,55 +141,6 @@ class PageContentRenderer @Inject constructor(
 
             data.images.forEach { drawImage(context, canvas, it, -scroll) }
             data.strokes.forEach { StrokeRenderers.current.drawStroke(canvas, it, -scroll) }
-        }
-    }
-
-    /** The bitmap for [target]: a thumbnail bounded by width or height has [heightPerWidth]. */
-    private fun resolveRenderSize(
-        contentWidth: Int,
-        contentHeight: Int,
-        heightPerWidth: Float,
-        target: RenderTarget,
-    ): RenderSize {
-        return when (target) {
-            RenderTarget.Full -> RenderSize(contentWidth, contentHeight, 1f)
-            is RenderTarget.Thumbnail -> {
-
-                val width: Int
-                val height: Int
-                val scale: Float
-
-                if (target.maxWidthPx != null && target.maxHeightPx == null) {
-                    val w = target.maxWidthPx.coerceAtLeast(1)
-                    width = w
-                    height = (w * heightPerWidth).toInt()
-                    scale = w.toFloat() / contentWidth.toFloat()
-                } else if (target.maxHeightPx != null && target.maxWidthPx == null) {
-                    val h = target.maxHeightPx.coerceAtLeast(1)
-                    height = h
-                    width = (h / heightPerWidth).toInt()
-                    scale = h.toFloat() / contentHeight.toFloat()
-                } else if (target.maxWidthPx != null && target.maxHeightPx != null) {
-                    val boundedWidth = target.maxWidthPx.coerceAtLeast(1)
-                    val boundedHeight = target.maxHeightPx.coerceAtLeast(1)
-                    scale = min(
-                        1f,
-                        min(
-                            boundedWidth.toFloat() / contentWidth.toFloat(),
-                            boundedHeight.toFloat() / contentHeight.toFloat()
-                        )
-                    )
-                    width = (contentWidth * scale).toInt()
-                    height = (contentHeight * scale).toInt()
-                } else {
-                    val w = com.ethran.notable.editor.utils.THUMBNAIL_WIDTH.coerceAtLeast(1)
-                    width = w
-                    height = (w * heightPerWidth).toInt()
-                    scale = w.toFloat() / contentWidth.toFloat()
-                }
-
-                RenderSize(width.coerceAtLeast(1), height.coerceAtLeast(1), scale)
-            }
         }
     }
 }

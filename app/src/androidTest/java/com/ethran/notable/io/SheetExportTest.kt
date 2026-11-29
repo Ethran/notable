@@ -70,7 +70,7 @@ class SheetExportTest {
     fun aThumbnailOfAWideSheet_isTheWholeSheet() = runBlocking {
         val pageId = seedPageWithBlackBackground(wide)
 
-        val bitmap = renderer.renderPageBitmap(pageId, RenderTarget.Thumbnail(maxWidthPx = 180))
+        val bitmap = renderer.renderPageBitmap(pageId, RenderTarget.Thumbnail(width = 180))
 
         assertEquals(180 to 101, bitmap.width to bitmap.height)
         assertEquals(Color.BLACK, bitmap.getPixel(175, 98))
