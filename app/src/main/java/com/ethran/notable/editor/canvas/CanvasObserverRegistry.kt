@@ -269,10 +269,13 @@ class CanvasObserverRegistry(
                             "penMenu=${state.penMenuPresetId}, " +
                             "background=${state.isBackgroundSelectorModalOpen}, " +
                             "quickNav=${state.isQuickNavOpen}, selection=${state.isSelectionActive}, " +
-                            "touchGesture=${state.isTouchGestureActive}, transform=${state.isTransformUnsettled})"
+                            "touchGesture=${state.isTouchGestureActive})"
                     )
                     drawCanvas.rawDrawing.drawingConditionsChanged()
                 }
+        }
+        observerScope.launch(Dispatchers.Main) {
+            CanvasEventBus.pageMoving.collect { drawCanvas.rawDrawing.pageMoving(it) }
         }
     }
 

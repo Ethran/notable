@@ -75,7 +75,7 @@ fun GeneralSettings(
             })
 
         SettingToggleRow(
-            label = stringResource(R.string.continuous_zoom),
+            label = stringResource(R.string.pinch_to_zoom),
             value = settings.continuousZoom,
             onToggle = { isChecked ->
                 onSettingsChange(settings.copy(continuousZoom = isChecked))

@@ -220,6 +220,36 @@ class GestureClassifierTest {
         assertTrue(classify().isEmpty())
     }
 
+    // --- Drag or pinch ------------------------------------------------------------
+
+    /** Fingers 300 px apart drag 600 px down and drift 60 px apart: a drag. */
+    @Test
+    fun `a long two-finger drag whose fingers drift apart does not pinch`() {
+        tracker.down(1, 100f, 100f, T0)
+        tracker.down(2, 400f, 100f, T0 + 10)
+        tracker.moveTo(1, 70f, 700f, T0 + 300)
+        tracker.moveTo(2, 430f, 700f, T0 + 300)
+        assertFalse(isPinching(tracker, thresholds))
+    }
+
+    @Test
+    fun `fingers spreading apart pinch, also with one of them still`() {
+        tracker.down(1, 100f, 100f, T0)
+        tracker.down(2, 300f, 100f, T0 + 10)
+        tracker.moveTo(1, 80f, 100f, T0 + 50)
+        tracker.moveTo(2, 320f, 100f, T0 + 50)
+        assertFalse("40 px apart: within the slop", isPinching(tracker, thresholds))
+        tracker.moveTo(1, 50f, 100f, T0 + 100)
+        tracker.moveTo(2, 350f, 100f, T0 + 100)
+        assertTrue(isPinching(tracker, thresholds))
+
+        val anchored = PointerTracker(now = { T0 })
+        anchored.down(1, 100f, 100f, T0)
+        anchored.down(2, 300f, 100f, T0 + 10)
+        anchored.moveTo(2, 400f, 100f, T0 + 100) // spread 100, center moved 50
+        assertTrue(isPinching(anchored, thresholds))
+    }
+
     // --- Mode-entry predicates ------------------------------------------------------
 
     @Test
@@ -243,9 +273,9 @@ class GestureClassifierTest {
                 pinchZoom = false
             )
         )
-        // Both fingers slide right by 40 px (> 30 px pan-enter): centroid moves.
-        tracker.moveTo(1, 140f, 100f, T0 + 60)
-        tracker.moveTo(2, 240f, 100f, T0 + 60)
+        // Both fingers slide right by 50 px (> 40 px pan-enter): centroid moves.
+        tracker.moveTo(1, 150f, 100f, T0 + 60)
+        tracker.moveTo(2, 250f, 100f, T0 + 60)
         assertTrue(
             shouldEnterTransform(
                 tracker,
@@ -269,7 +299,7 @@ class GestureClassifierTest {
     fun `a pinch enters transform only when pinch zoom is on`() {
         tracker.down(1, 0f, 0f, T0)
         tracker.down(2, 100f, 0f, T0 + 10)
-        tracker.moveTo(2, 108f, 0f, T0 + 80) // ratio 0.08 < 0.1, centroid travel 4 < 30
+        tracker.moveTo(2, 108f, 0f, T0 + 80) // ratio 0.08 < 0.12, centroid travel 4 < 40
         assertFalse(
             shouldEnterTransform(
                 tracker,
@@ -278,7 +308,7 @@ class GestureClassifierTest {
                 pinchZoom = true
             )
         )
-        tracker.moveTo(2, 115f, 0f, T0 + 90) // ratio 0.15 > 0.1 (still centroid travel 7.5 < 30)
+        tracker.moveTo(2, 115f, 0f, T0 + 90) // ratio 0.15 > 0.12 (still centroid travel 7.5 < 40)
         assertTrue(
             shouldEnterTransform(
                 tracker,

@@ -101,7 +101,7 @@ class PointerTrackerTest {
     }
 
     @Test
-    fun `a transform starts its pan and pinch where both fingers were down`() {
+    fun `a transform pans from where both fingers were down, and pinches from its start`() {
         tracker.down(1, 0f, 0f, T0)
         tracker.moveTo(1, 30f, 0f, T0 + 5) // before the second lands: no pinch, no pan
         tracker.down(2, 130f, 0f, T0 + 10)
@@ -109,8 +109,12 @@ class PointerTrackerTest {
         tracker.moveTo(2, 240f, 20f, T0 + 40)
         tracker.startTransformFromPair()
         assertEquals(Offset(60f, 20f), tracker.consumeDragDelta()) // (140, 20) - (80, 0)
-        assertEquals(2f, tracker.consumePinchFactor(), 1e-6f) // 200/100
-        assertEquals(1f, tracker.pinchRatio(), 1e-6f)
+        assertEquals(100f, tracker.liveSpreadChange(), 1e-4f) // 200 - 100, since both were down
+        assertEquals(Offset(60f, 20f).getDistance(), tracker.liveCenterTravel(), 1e-4f)
+        assertEquals(1f, tracker.consumePinchFactor(), 1e-6f) // no jump when a zoom starts
+        tracker.moveTo(2, 440f, 20f, T0 + 60)
+        assertEquals(2f, tracker.consumePinchFactor(), 1e-6f) // 400/200
+        assertEquals(3f, tracker.pinchRatio(), 1e-6f)
     }
 
     @Test

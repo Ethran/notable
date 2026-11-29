@@ -66,7 +66,6 @@ class PointerTracker(
     private var livePair: Pair<Long, Long>? = null
     private var liveStartDistance: Float? = null
     private var liveStartCentroid: Offset? = null
-    private var liveStartIds: Set<Long> = emptySet()
 
     // Reference for incremental drag deltas: centroid of pressed pointers and
     // the id set it was computed from. When the set changes (finger lands,
@@ -278,7 +277,6 @@ class PointerTracker(
         livePair = pressed.keys.first() to pressed.keys.last()
         liveStartDistance = (a.currentPosition - b.currentPosition).getDistance()
         liveStartCentroid = (a.currentPosition + b.currentPosition) / 2f
-        liveStartIds = pressed.keys.toSet()
         lastPinchDistance = null
     }
 
@@ -290,15 +288,30 @@ class PointerTracker(
     }
 
     /**
-     * Starts the pan and pinch deltas of a two-finger transform at where the
-     * live pair was when both fingers were down, so the transform's first step
-     * takes the content to the fingers: what they did before it began counts.
+     * Starts the pan of a two-finger transform at where the live pair was when
+     * both fingers were down, so the transform's first step takes the content
+     * to the fingers: the travel before it began counts. The pinch starts from
+     * now, so a zoom starts without a jump.
      */
     fun startTransformFromPair() {
         val centroid = liveStartCentroid ?: return
         movementRefCentroid = centroid
-        movementRefIds = liveStartIds
-        lastPinchDistance = liveStartDistance
+        movementRefIds = livePair?.let { setOf(it.first, it.second) } ?: emptySet()
+        lastPinchDistance = distance(livePair)
+    }
+
+    /** How far the live pair's distance changed since both were down, in px (signed); 0 without a pair down. */
+    fun liveSpreadChange(): Float {
+        val startDistance = liveStartDistance ?: return 0f
+        val currentDistance = distance(livePair)?.takeIf { isPressedPair(livePair) } ?: return 0f
+        return currentDistance - startDistance
+    }
+
+    /** How far the live pair's center moved since both were down, in px; 0 without a pair down. */
+    fun liveCenterTravel(): Float {
+        val start = liveStartCentroid ?: return 0f
+        val center = livePinchCenter() ?: return 0f
+        return (center - start).getDistance()
     }
 
     /**
@@ -338,6 +351,4 @@ class PointerTracker(
         val positionB = pointers[pair.second]?.currentPosition ?: return null
         return Offset((positionA.x + positionB.x) / 2f, (positionA.y + positionB.y) / 2f)
     }
-
-
 }

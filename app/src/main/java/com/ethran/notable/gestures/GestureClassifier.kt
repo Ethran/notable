@@ -116,6 +116,16 @@ fun isHoldingOneFinger(tracker: PointerTracker, thresholds: GestureThresholds): 
             tracker.totalTravel() < thresholds.tapMovementTolerancePx
 }
 
+/**
+ * Whether the two fingers pinch, not just drag: since both were down, their distance changed past
+ * the pinch slop, and by more than they moved together. A drag's fingers drift apart or together
+ * a little over its whole length; a pinch changes their distance more than it moves them.
+ */
+fun isPinching(tracker: PointerTracker, thresholds: GestureThresholds): Boolean {
+    val spread = abs(tracker.liveSpreadChange())
+    return spread > thresholds.pinchSlopPx && spread > tracker.liveCenterTravel()
+}
+
 /** How much the zoom grows when the fingers' distance grows by [spread] ([ZOOM_RESPONSE]). */
 fun zoomForSpread(spread: Float): Float = spread.pow(ZOOM_RESPONSE)
 

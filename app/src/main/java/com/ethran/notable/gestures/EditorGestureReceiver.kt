@@ -72,8 +72,8 @@ private class Recognizer {
     /** The editor's token for the two-finger transform under way ([GestureActions.beginTransform]). */
     var transformToken: Int = 0
 
-    /** Where the transform last zoomed about; null while it has only panned. */
-    var lastZoomPivot: Offset? = null
+    /** The transform pinched ([isPinching]): until then it only drags, drawn as a scroll; from then on it zooms too, until the fingers lift. */
+    var zooming: Boolean = false
 }
 
 private enum class TrackResult { Completed, Aborted, ConsumedByOther }
@@ -265,10 +265,10 @@ private fun streamActiveMode(recognizer: Recognizer, ctx: GestureContext) {
             val tracker = recognizer.tracker
             val pan = tracker.consumeDragDelta()
             val pivot = tracker.livePinchCenter()
+            // Read every step, so a zoom starts from the step it is recognized at, without a jump.
             val pinch = tracker.consumePinchFactor()
-            val factor = if (ctx.appSettings.continuousZoom && pivot != null) zoomForSpread(pinch) else 1f
-            if (pan == Offset.Zero && factor == 1f) return
-            if (factor != 1f) recognizer.lastZoomPivot = pivot
+            if (ctx.appSettings.continuousZoom && isPinching(tracker, ctx.thresholds)) recognizer.zooming = true
+            val factor = if (recognizer.zooming && pivot != null) zoomForSpread(pinch) else 1f
             ctx.actions.requestTransform(recognizer.transformToken, pan, factor, pivot ?: Offset.Zero)
         }
 
@@ -300,7 +300,7 @@ private fun finishModalGesture(recognizer: Recognizer, ctx: GestureContext): Boo
         GestureMode.Transform -> {
             log.d("Transform (pan/zoom) ended -- settling")
             // The preview is a rescaled screen; draw the page afresh.
-            ctx.actions.settleTransform(recognizer.transformToken, recognizer.lastZoomPivot)
+            ctx.actions.settleTransform(recognizer.transformToken)
             // return screen updates to normal.
             applyGestureMode(recognizer, GestureMode.Normal, ctx)
         }
@@ -430,7 +430,7 @@ private fun cleanupGesture(recognizer: Recognizer, ctx: GestureContext) {
 
         GestureMode.Transform -> {
             log.d("Transform (pan/zoom) abandoned -- settling")
-            ctx.actions.settleTransform(recognizer.transformToken, recognizer.lastZoomPivot)
+            ctx.actions.settleTransform(recognizer.transformToken)
         }
 
         GestureMode.Scroll, GestureMode.Normal -> {}
@@ -458,7 +458,10 @@ private fun applyGestureMode(
             // The pen stays off: the selection cues show, and each scroll or
             // zoom step posts the page without turning the pen off and on.
             if (previous == GestureMode.Normal) ctx.actions.setTouchGestureActive(true)
+            // Here, so a transform's start is tied to entering the mode: its token, and the
+            // deltas measured from where both fingers were down.
             if (new == GestureMode.Transform) {
+                recognizer.zooming = false
                 recognizer.transformToken = ctx.actions.beginTransform()
                 recognizer.tracker.startTransformFromPair()
             }
@@ -473,7 +476,7 @@ private fun applyGestureMode(
             ctx.refreshHandle?.releaseAfterMillis(GESTURE_REFRESH_SETTLE_MS)
             ctx.refreshHandle = null
             // A transform keeps the pen off until it has settled, with its token.
-            ctx.actions.setTouchGestureActive(false)
+            if (previous != GestureMode.Normal) ctx.actions.setTouchGestureActive(false)
         }
     }
     recognizer.mode = new

@@ -13,7 +13,6 @@ import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.state.Operation
 import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.state.SelectionState
-import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.editor.utils.refreshScreen
 import com.ethran.notable.editor.utils.selectImagesAndStrokes
@@ -23,9 +22,8 @@ import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -33,6 +31,9 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Date
 import java.util.UUID
+
+/** How long the fingers rest during a zoom before its preview is rendered properly. */
+private const val PREVIEW_REFINE_DELAY_MS = 250L
 
 class EditorControlTower(
     private val scope: CoroutineScope,
@@ -46,31 +47,38 @@ class EditorControlTower(
     private val logEditorControlTower = ShipBook.getLogger("EditorControlTower")
     private var changePageObserverJob: Job? = null
 
-    /** Transform [token] on [pageId] ended; it zoomed about [zoomPivotPx], or null if it did not. */
-    private data class Settle(val token: Int, val pageId: String, val zoomPivotPx: Offset?)
+    /** Viewport work, kept in the order it was asked for. Each is for the page it was made on. */
+    private sealed interface ViewportCommand {
+        val pageId: String
 
-    /**
-     * Viewport work not yet rendered, for the page the gestures were made on: a one-finger [scroll]
-     * (or a pan over an open page cut), two-finger [samples] of transform [token] in the order made,
-     * and the transforms that ended since ([settles]). Input adds into this; a single consumer
-     * coroutine drains and renders it. StateFlow conflation means a burst of input collapses to one
-     * render pass per frame the renderer can keep up with.
-     */
-    private data class PendingViewportWork(
-        val pageId: String = "",
-        val scroll: Offset = Offset.Zero,
-        val samples: List<ScreenTransform> = emptyList(),
-        val token: Int = 0,
-        val settles: List<Settle> = emptyList(),
-    ) {
-        val isEmpty: Boolean get() = scroll == Offset.Zero && samples.isEmpty() && settles.isEmpty()
+        /** A one-finger scroll (or a pan over an open page cut) by [delta] screen pixels. */
+        data class Scroll(override val pageId: String, val delta: Offset) : ViewportCommand
+
+        /** One input sample of transform [token]. */
+        data class Sample(override val pageId: String, val token: Int, val transform: ScreenTransform) :
+            ViewportCommand
+
+        /** Transform [token] ended; a zoom near the fit or 100% snaps to it about [snapPivotPx] (null: no snap). */
+        data class Settle(override val pageId: String, val token: Int, val snapPivotPx: Offset?) :
+            ViewportCommand
     }
 
-    private val pendingWork = MutableStateFlow(PendingViewportWork())
+    // Viewport commands not yet rendered, in order. Input appends to it and wakes the single
+    // consumer ([startViewportWork]), which drains and renders it: a burst of input that comes
+    // while a render runs is one render pass. Main thread only, as is all gesture input.
+    private val pendingWork = mutableListOf<ViewportCommand>()
+    private val workAdded = Channel<Unit>(Channel.CONFLATED)
     private var viewportWorkJob: Job? = null
+    private var refineJob: Job? = null
 
-    // Transforms begun and not settled yet; the pen stays off while there is one. Main thread only.
-    private val unsettledTransforms = mutableSetOf<Int>()
+    /** A transform not settled yet: the page it began on, and where it last zoomed about. */
+    private class PendingTransform(val pageId: String) {
+        var lastZoomPivotPx: Offset? = null
+    }
+
+    // Transforms begun and not settled yet, by token; the pen stays off while there is one. Main
+    // thread only.
+    private val transforms = mutableMapOf<Int, PendingTransform>()
     private var lastTransformToken = 0
 
     fun registerObservers() {
@@ -99,35 +107,54 @@ class EditorControlTower(
         changePageObserverJob = null
         viewportWorkJob?.cancel()
         viewportWorkJob = null
+        refineJob?.cancel()
+        pendingWork.clear()
         // Nothing will settle them now; the pen must not stay off.
-        unsettledTransforms.clear()
-        viewModel.setTransformUnsettled(false)
+        if (transforms.isNotEmpty()) CanvasEventBus.pageMoving.tryEmit(false)
+        transforms.clear()
     }
 
     override fun requestScroll(delta: Offset) {
         if (delta == Offset.Zero || !page.isTransformationAllowed) return
-        addWork { it.copy(scroll = it.scroll + delta) }
+        val pageId = page.currentPageId
+        // Merged into a scroll just before it, for the same page.
+        val last = pendingWork.lastOrNull()
+        if (last is ViewportCommand.Scroll && last.pageId == pageId)
+            pendingWork[pendingWork.lastIndex] = last.copy(delta = last.delta + delta)
+        else pendingWork += ViewportCommand.Scroll(pageId, delta)
+        workAdded.trySend(Unit)
+    }
+
+    private fun addWork(command: ViewportCommand) {
+        pendingWork += command
+        workAdded.trySend(Unit)
     }
 
     override fun beginTransform(): Int {
         val token = ++lastTransformToken
-        unsettledTransforms += token
-        viewModel.setTransformUnsettled(true)
+        // The pen stays off from now until the last transform has settled (RawDrawingController.pageMoving).
+        if (transforms.isEmpty()) CanvasEventBus.pageMoving.tryEmit(true)
+        transforms[token] = PendingTransform(page.currentPageId)
         return token
     }
 
     override fun requestTransform(token: Int, pan: Offset, scaleFactor: Float, zoomPivotPx: Offset) {
-        if (!page.isTransformationAllowed) return
+        val transform = transforms[token] ?: return
+        // A transform moves only the page it began on: left meanwhile, the rest of it is dropped.
+        if (transform.pageId != page.currentPageId || !page.isTransformationAllowed) return
         // A pan over an open page cut moves the cut, not the view.
         if (isPageCutOpen()) return requestScroll(pan)
         val factor = if (isZoomAllowed()) scaleFactor else 1f
         if (pan == Offset.Zero && factor == 1f) return
-        addWork { it.copy(samples = it.samples + ScreenTransform(pan, factor, zoomPivotPx), token = token) }
+        if (factor != 1f) transform.lastZoomPivotPx = zoomPivotPx
+        val sample = ViewportCommand.Sample(transform.pageId, token, ScreenTransform(pan, factor, zoomPivotPx))
+        addWork(sample)
     }
 
-    override fun settleTransform(token: Int, lastZoomPivotPx: Offset?) {
-        val pageId = page.currentPageId
-        addWork { it.copy(settles = it.settles + Settle(token, pageId, lastZoomPivotPx)) }
+    override fun settleTransform(token: Int) {
+        val transform = transforms[token] ?: return
+        val settle = ViewportCommand.Settle(transform.pageId, token, transform.lastZoomPivotPx)
+        addWork(settle)
     }
 
     private fun isPageCutOpen(): Boolean =
@@ -138,63 +165,108 @@ class EditorControlTower(
     private fun isZoomAllowed(): Boolean =
         !viewModel.selectionState.isNonEmpty() && viewModel.selectionState.firstPageCut == null
 
-    /** Adds work for the shown page. Non-blocking; see [startViewportWork]. */
-    private fun addWork(add: (PendingViewportWork) -> PendingViewportWork) {
-        val pageId = page.currentPageId
-        // Work for another page replaces what is left of the previous page's, except the settles,
-        // which still have to let the pen draw again.
-        pendingWork.update {
-            add(if (it.pageId == pageId) it else PendingViewportWork(pageId, settles = it.settles))
-        }
-    }
-
     /**
-     * Single consumer that drains [pendingWork] and renders it. Draining atomically resets the
-     * accumulator, so any input that arrives while a render is in flight piles onto a fresh one and
-     * is picked up on the next pass. Work for a page no longer shown changes nothing.
+     * Single consumer that drains [pendingWork] and renders it, in order. Draining atomically
+     * empties the queue, so input that arrives while a render is in flight is picked up on the next
+     * pass. Work for a page no longer shown changes nothing.
      */
     private fun startViewportWork() {
         if (viewportWorkJob?.isActive == true) return
         viewportWorkJob = scope.launch(Dispatchers.Main.immediate) {
-            pendingWork.collect {
-                val work = pendingWork.getAndUpdate { PendingViewportWork(it.pageId) }
-                if (work.isEmpty) return@collect
-                val pageId = work.pageId
-                val settles = work.settles.filter { it.pageId == pageId }
-                viewportMutex.withLock {
-                    if (work.scroll != Offset.Zero) {
-                        if (isPageCutOpen()) {
-                            // Dropped if queued on a page left; the cut belongs to that page.
-                            if (pageId == page.currentPageId) onOpenPageCut(work.scroll / page.zoom)
-                        } else {
-                            onPageScroll(pageId, -work.scroll)
-                        }
-                    }
-                    if (settles.isNotEmpty()) {
-                        // Snapped only if it zoomed, and only while zooming is allowed.
-                        val pivot = settles.last().zoomPivotPx?.takeIf { isZoomAllowed() }
-                        page.settleTransform(pageId, work.samples, pivot)
-                    } else if (work.samples.isNotEmpty()) {
-                        page.previewTransform(pageId, work.token, work.samples)
-                    }
-                }
-                CanvasEventBus.refreshUiImmediately.emit(Unit)
-                val settled = work.settles.map { it.token }
-                if (settled.isNotEmpty()) scope.launch(Dispatchers.Main) {
-                    // The settled page is posted with the pen still off, and reaches the panel
-                    // before the pen comes on: a post the pen comes on under is lost, and one that
-                    // lands after turns the pen off under the user's stroke.
-                    delay(DeviceCompat.postSettleMillis())
-                    releaseTransforms(settled)
-                }
+            for (wake in workAdded) {
+                val commands = pendingWork.toList().also { pendingWork.clear() }
+                if (commands.isEmpty()) continue
+                // New input: the fingers are not resting, a pending render would only slow them.
+                refineJob?.cancel()
+                val settled = viewportMutex.withLock { render(commands) }
+                // Once the last transform has settled, the controller posts the page itself.
+                if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
+                (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
             }
         }
     }
 
-    /** The transforms [tokens] have settled: the pen may draw again once none is left. */
-    private fun releaseTransforms(tokens: List<Int>) {
-        if (!unsettledTransforms.removeAll(tokens.toSet()) || unsettledTransforms.isNotEmpty()) return
-        viewModel.setTransformUnsettled(false)
+    /**
+     * Renders the preview of [sample]'s transform once no input has come for
+     * [PREVIEW_REFINE_DELAY_MS]: what the zoom exposed shows while the fingers rest, and nothing
+     * is rendered while they move.
+     */
+    private fun refineWhenResting(sample: ViewportCommand.Sample) {
+        refineJob = scope.launch(Dispatchers.Main.immediate) {
+            delay(PREVIEW_REFINE_DELAY_MS)
+            viewportMutex.withLock { page.refinePreview(sample.pageId) }
+            CanvasEventBus.refreshUiImmediately.emit(Unit)
+        }
+    }
+
+    /**
+     * Renders [commands] in order: adjacent scrolls of a page as one, adjacent samples of a
+     * transform as one step, a transform's last samples together with its settle. Returns the
+     * tokens of the transforms settled.
+     */
+    private suspend fun render(commands: List<ViewportCommand>): List<Int> {
+        val settled = mutableListOf<Int>()
+        var i = 0
+        while (i < commands.size) {
+            when (val command = commands[i]) {
+                is ViewportCommand.Scroll -> {
+                    // Merged when added; only a scroll for another page follows directly.
+                    scrollTo(command.pageId, command.delta)
+                    i++
+                }
+
+                is ViewportCommand.Sample -> {
+                    val samples = mutableListOf<ScreenTransform>()
+                    while (i < commands.size) {
+                        val next = commands[i] as? ViewportCommand.Sample ?: break
+                        if (next.token != command.token) break
+                        // Rechecked now: a selection may have come while it waited.
+                        samples += next.transform.let { if (isZoomAllowed()) it else it.copy(scaleFactor = 1f) }
+                        i++
+                    }
+                    val settle = commands.getOrNull(i) as? ViewportCommand.Settle
+                    if (settle?.token == command.token) {
+                        renderSettle(settle, samples)
+                        settled += settle.token
+                        i++
+                    } else {
+                        page.previewTransform(command.pageId, samples)
+                    }
+                }
+
+                is ViewportCommand.Settle -> {
+                    renderSettle(command, emptyList())
+                    settled += command.token
+                    i++
+                }
+            }
+        }
+        return settled
+    }
+
+    private suspend fun scrollTo(pageId: String, delta: Offset) {
+        if (isPageCutOpen()) {
+            // Dropped if queued on a page left; the cut belongs to that page.
+            if (pageId == page.currentPageId) onOpenPageCut(delta / page.zoom)
+        } else {
+            onPageScroll(pageId, -delta)
+        }
+    }
+
+    // Snapped only if it zoomed, and only while zooming is allowed.
+    private suspend fun renderSettle(command: ViewportCommand.Settle, samples: List<ScreenTransform>) =
+        page.settleTransform(command.pageId, samples, command.snapPivotPx?.takeIf { isZoomAllowed() })
+
+    /**
+     * The transforms [tokens] have settled. Once none is left the page has settled: the controller
+     * posts it and brings the pen back. Returns whether that was the last.
+     */
+    private fun releaseTransforms(tokens: List<Int>): Boolean {
+        if (tokens.isEmpty()) return false
+        tokens.forEach { transforms.remove(it) }
+        if (transforms.isNotEmpty()) return false
+        CanvasEventBus.pageMoving.tryEmit(false)
+        return true
     }
 
     override fun setTouchGestureActive(active: Boolean) =

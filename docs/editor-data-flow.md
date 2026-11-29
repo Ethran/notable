@@ -116,14 +116,20 @@ editor and the code around it.
   until the first page is shown.
 - A two-finger gesture pans and zooms together, the page point between the fingers staying between
   them. Each input sample is one `ScreenTransform` (pan, then zoom about the fingers' center).
-  `EditorControlTower` queues the samples for the page, which a single consumer applies in order,
-  each kept within the zoom bounds and the sheet's (`fittedToSheet`), then shows as a preview: the
-  screen the gesture started from, scaled to the new viewport, nothing rendered
-  (`PageView.previewTransform`). When the fingers lift, a zoom near the fit's or 100% snaps to it,
-  and the page is rendered once at the final viewport (`PageView.settleTransform`). With pinch to
-  zoom off, two fingers only pan. The pen is off from the gesture's start until it
-  has settled and the settled page has reached the panel (`DeviceCompat.postSettleMillis` after
-  its post): each gesture holds it with its own token (`beginTransform`).
+  `EditorControlTower` queues the samples, in order with other viewport work, for the page the
+  gesture began on; a single consumer applies them, each kept within the zoom bounds and the
+  sheet's (`fittedToSheet`). Until the fingers pinch (`isPinching`: their distance changed past
+  the pinch slop and by more than they moved together) the gesture only drags, drawn as a scroll
+  (exposed strips only). Once it zooms it is
+  shown as a preview (`PageView.previewTransform`): the screen it started zooming from, scaled to
+  the new viewport, nothing rendered; when the fingers rest for a moment, the page is rendered there
+  and becomes the preview's source (`refinePreview`). When the fingers lift, a zoom near the fit's
+  or 100% snaps to it, and the page is rendered once at the final viewport
+  (`PageView.settleTransform`). With pinch to zoom off, two fingers only pan. The pen is off from
+  the first gesture's start until the last one has settled (each has its own token,
+  `beginTransform`): the tower sends `CanvasEventBus.pageMoving`, in order, to
+  `RawDrawingController.pageMoving`, which posts the settled page once and brings the pen back
+  `postSettleMillis` after that post.
 - Each committed step records the scroll, both axes, with `PageDataManager.recordPosition`;
   `PageSaver` writes it to `Page.positionX` and `Page.positionY` with the other edits, without
   bumping `updatedAt`. A page shown for the first time in an editor opens at that saved position,

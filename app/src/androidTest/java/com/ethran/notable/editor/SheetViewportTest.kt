@@ -92,7 +92,7 @@ class SheetViewportTest {
         for ((factor, zoom) in listOf(0.75f to 0.75f, 4f / 3f to 1f)) {
             val underFingers = page.scroll + pivot / page.zoom
             val sample = ScreenTransform(scaleFactor = factor, zoomPivotPx = pivot)
-            onMain { page.previewTransform(page.currentPageId, token = 1, listOf(sample)) }
+            onMain { page.previewTransform(page.currentPageId, listOf(sample)) }
             assertEquals(zoom, page.zoom, 0.001f)
             assertEquals("x under the fingers at $zoom", underFingers.x, (page.scroll + pivot / zoom).x, 0.01f)
             assertEquals("y under the fingers at $zoom", underFingers.y, (page.scroll + pivot / zoom).y, 0.01f)

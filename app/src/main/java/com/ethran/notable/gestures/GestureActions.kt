@@ -22,7 +22,7 @@ interface GestureActions {
     /**
      * One input sample of transform [token]: the content moves by [pan] screen pixels, then zooms
      * by [scaleFactor] about [zoomPivotPx] (screen coordinates), the page point there staying there.
-     * Shown as a preview of the screen the transform started from, until it settles.
+     * Shown as a scroll until the transform zooms, then as a preview, until it settles.
      */
     fun requestTransform(token: Int, pan: Offset, scaleFactor: Float, zoomPivotPx: Offset)
 
@@ -41,9 +41,9 @@ interface GestureActions {
     fun selectRectangle(rect: Rect)
 
     /**
-     * Ends transform [token], after the samples requested before: if it zoomed (about
-     * [lastZoomPivotPx], null if it did not), a zoom close to the fit's or to 100% snaps to it; the
-     * page is drawn afresh at its final viewport, and the pen may draw again.
+     * Ends transform [token], after the samples requested before: if it zoomed, a zoom close to the
+     * fit's or to 100% snaps to it; the page is drawn afresh at its final viewport, and the pen may
+     * draw again once that has reached the panel.
      */
-    fun settleTransform(token: Int, lastZoomPivotPx: Offset?)
+    fun settleTransform(token: Int)
 }

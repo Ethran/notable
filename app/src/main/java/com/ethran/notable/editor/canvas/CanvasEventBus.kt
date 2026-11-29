@@ -20,6 +20,12 @@ object CanvasEventBus {
         replay = 1, extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     val reinitSignal = MutableSharedFlow<Unit>()
+
+    /**
+     * A two-finger pan or zoom starts moving the page (true) or has settled (false), in order: the
+     * raw drawing controller keeps the pen off meanwhile and posts the settled page itself.
+     */
+    val pageMoving = MutableSharedFlow<Boolean>(extraBufferCapacity = 16)
     val reloadFromDb = MutableSharedFlow<Unit>()
 
 
