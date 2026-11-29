@@ -12,6 +12,7 @@ import com.ethran.notable.data.db.PageDao
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.StrokeRepository
 import com.ethran.notable.data.events.DefaultAppEventBus
+import com.ethran.notable.data.model.SheetLayout
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.io.ImportEngine
 import com.ethran.notable.io.ThumbnailBackfillQueue
@@ -145,8 +146,9 @@ class FollowedPdfImportTest {
 
         val book = db.notebookDao().getAll().single()
         val sheets = book.pageIds.map { db.pageDao().getById(it)?.sheet }
-        assertEquals(listOf(SheetSize(1000, 1400), SheetSize(1500, 1000), null), sheets)
-        assertEquals(SheetSize(1000, 1400), book.defaultSheet)
+        val paged = SheetLayout.PAGED
+        assertEquals(listOf(SheetSize(1000, 1400, paged), SheetSize(1500, 1000, paged), null), sheets)
+        assertEquals(SheetSize(1000, 1400, paged), book.defaultSheet)
     }
 
     private fun link(page: Int) = DeepLink.Pdf(pdf.path, page)

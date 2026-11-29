@@ -11,6 +11,7 @@ import com.ethran.notable.data.copyBackgroundToDatabase
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.model.BackgroundType
+import com.ethran.notable.data.model.SheetLayout
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.utils.ensureNotMainThread
 import io.shipbook.shipbooksdk.ShipBook
@@ -51,9 +52,9 @@ fun handleFileSaving(
 }
 
 /**
- * The sheet of each page of the PDF at [path], with that page's proportions; empty if the file
- * can't be read. A page whose size can't be read, or whose proportions make no valid sheet (a side
- * rounded to nothing, or too long), gets none, so it is an infinite canvas.
+ * The sheet of each page of the PDF at [path], with that page's proportions, a single page; empty if
+ * the file can't be read. A page whose size can't be read, or whose proportions make no valid sheet
+ * (a side rounded to nothing, or too long), gets none, so it is an infinite canvas.
  */
 @WorkerThread
 fun pdfPageSheets(path: String): List<SheetSize?> {
@@ -61,7 +62,9 @@ fun pdfPageSheets(path: String): List<SheetSize?> {
     return getPdfPageSizes(path).map { size ->
         val (width, height) = size ?: return@map null
         if (width <= 0 || height <= 0) null
-        else SheetSize.ofPaper(width, height, SCREEN_WIDTH, SCREEN_HEIGHT).takeIf { it.isValid }
+        else SheetSize.ofPaper(width, height, SCREEN_WIDTH, SCREEN_HEIGHT)
+            .copy(layout = SheetLayout.PAGED)
+            .takeIf { it.isValid }
     }
 }
 

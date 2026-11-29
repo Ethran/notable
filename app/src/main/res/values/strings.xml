@@ -283,7 +283,7 @@
     <string name="toolbar_fit_mode_fit_to_width">Fit to width</string>
     <string name="toolbar_fit_mode_real">Original size</string>
     <string name="details_notebook_page_format">Page format</string>
-    <string name="details_notebook_sheet">Page: %1$s (%2$d × %3$d px)</string>
+    <string name="details_notebook_sheet">Page: %1$s</string>
     <string name="page_format_infinite">Infinite canvas</string>
     <string name="page_format_a3">A3</string>
     <string name="page_format_a4">A4</string>
@@ -293,5 +293,8 @@
     <string name="page_format_legal">Legal</string>
     <string name="default_page_format">Default page format</string>
     <string name="page_format_tabloid">Tabloid</string>
+    <string name="sheet_layout">Pages</string>
+    <string name="sheet_layout_endless">Continuous page</string>
+    <string name="sheet_layout_paged">Single page</string>
 
 </resources>

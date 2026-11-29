@@ -17,6 +17,7 @@ import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.events.DefaultAppEventBus
 import com.ethran.notable.data.model.BackgroundType
+import com.ethran.notable.data.model.SheetLayout
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.TestDatabaseFactory
@@ -100,15 +101,20 @@ class SheetExportTest {
     }
 
     @Test
-    fun aStrokeBelowTheSheetsHeight_isExported_onTheSheetsItReaches() = runBlocking {
-        val pageId = seedPage(wide)
-        db.strokeDao().create(listOf(testStroke(pageId, x = 100f, y = wide.height * 2 + 300f)))
+    fun aStrokeBelowTheSheetsHeight_isExported_onTheSheetsItReaches_ifEndless() = runBlocking {
+        val endless = seedPage(wide.copy(layout = SheetLayout.ENDLESS))
+        val paged = seedPage(wide)
+        for (pageId in listOf(endless, paged)) {
+            db.strokeDao().create(listOf(testStroke(pageId, x = 100f, y = wide.height * 2 + 300f)))
+        }
 
-        val bitmap = renderer.renderPageBitmap(pageId, RenderTarget.Full)
-
+        val bitmap = renderer.renderPageBitmap(endless, RenderTarget.Full)
         assertEquals(wide.width to wide.height * 3, bitmap.width to bitmap.height)
         val rows = wide.height * 2 + 298..wide.height * 2 + 310
         assertTrue("the stroke is drawn", (98..142).any { x -> rows.any { y -> bitmap.getPixel(x, y) != Color.WHITE } })
+
+        val sheetOnly = renderer.renderPageBitmap(paged, RenderTarget.Full)
+        assertEquals(wide.width to wide.height, sheetOnly.width to sheetOnly.height)
     }
 
     /** An infinite page exports the same whichever way the device is held: as the screen upright. */
@@ -126,11 +132,10 @@ class SheetExportTest {
 
     /**
      * The PDF writer: ink on an infinite page beyond the screen's short side is on the PDF page held
-     * either way, as the page widens to its content; an A4 sheet is one PDF page per sheet its ink
-     * reaches.
+     * either way, as the page widens to its content; an A4 sheet is one PDF page.
      */
     @Test
-    fun thePdfWriter_keepsWideInk_andWritesAnA4SheetAsAPagePerSheet() = runBlocking {
+    fun thePdfWriter_keepsWideInk_andWritesAnA4SheetAsOnePage_anEndlessOneAPagePerSheet() = runBlocking {
         val infinite = seedPage(sheet = null)
         // 1,500 to 1,540 across, 100 to 108 down; with the 50-pixel border the page is 1,590 wide.
         db.strokeDao().create(listOf(testStroke(infinite, x = 1500f, y = 100f)))
@@ -161,12 +166,17 @@ class SheetExportTest {
             assertEquals(1, it.pageCount)
         }
 
-        // Ink on the second sheet: two A4 pages.
-        db.strokeDao().create(listOf(testStroke(a4, x = 100f, y = 1987f + 500f)))
-        writePdf { engine.writePageToPdfDocument(it, a4, 1) }
-        PdfRenderer(ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)).use {
-            assertEquals(2, it.pageCount)
-            it.openPage(1).use { page -> assertEquals(842, page.height) }
+        // Ink on the second sheet: one page if single, two if endless.
+        val endlessA4 = seedPage(SheetSize(1404, 1987, SheetLayout.ENDLESS))
+        for (pageId in listOf(a4, endlessA4)) {
+            db.strokeDao().create(listOf(testStroke(pageId, x = 100f, y = 1987f + 500f)))
+        }
+        for ((pageId, pages) in listOf(a4 to 1, endlessA4 to 2)) {
+            writePdf { engine.writePageToPdfDocument(it, pageId, 1) }
+            PdfRenderer(ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)).use {
+                assertEquals(pages, it.pageCount)
+                it.openPage(pages - 1).use { page -> assertEquals(842, page.height) }
+            }
         }
     }
 

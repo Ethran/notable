@@ -271,7 +271,7 @@
     <string name="toolbar_fit_mode_fit_to_width">Dopasuj do szerokości</string>
     <string name="toolbar_fit_mode_real">Rozmiar oryginalny</string>
     <string name="details_notebook_page_format">Format strony</string>
-    <string name="details_notebook_sheet">Strona: %1$s (%2$d × %3$d px)</string>
+    <string name="details_notebook_sheet">Strona: %1$s</string>
     <string name="page_format_infinite">Nieskończone płótno</string>
     <string name="page_format_a3">A3</string>
     <string name="page_format_a4">A4</string>
@@ -281,5 +281,8 @@
     <string name="page_format_legal">Legal</string>
     <string name="default_page_format">Domyślny format strony</string>
     <string name="page_format_tabloid">Tabloid</string>
+    <string name="sheet_layout">Strony</string>
+    <string name="sheet_layout_endless">Strona ciągła</string>
+    <string name="sheet_layout_paged">Pojedyncza strona</string>
 
 </resources>

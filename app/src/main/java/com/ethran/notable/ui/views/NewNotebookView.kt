@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ethran.notable.R
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.data.model.PageFormat
+import com.ethran.notable.data.model.SheetLayout
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.navigation.NavigationDestination
 import com.ethran.notable.ui.components.BreadCrumb
@@ -99,6 +100,7 @@ fun NewNotebookView(
             onTitleChange = viewModel::setTitle,
             onChangeFolder = { showFolderPicker = true },
             onPageFormatChange = viewModel::setPageFormat,
+            onSheetLayoutChange = viewModel::setSheetLayout,
             backgroundSelector = {
                 BackgroundSelectorContent(
                     initialPageBackgroundType = state.backgroundType,
@@ -121,6 +123,7 @@ private fun NewNotebookContent(
     onTitleChange: (String) -> Unit,
     onChangeFolder: () -> Unit,
     onPageFormatChange: (PageFormat) -> Unit,
+    onSheetLayoutChange: (SheetLayout) -> Unit,
     backgroundSelector: @Composable () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
@@ -185,6 +188,17 @@ private fun NewNotebookContent(
                     value = state.pageFormat,
                     onValueChange = onPageFormatChange,
                 )
+                if (state.pageFormat != PageFormat.INFINITE) {
+                    SelectorRow(
+                        label = stringResource(R.string.sheet_layout),
+                        options = listOf(
+                            SheetLayout.ENDLESS to stringResource(R.string.sheet_layout_endless),
+                            SheetLayout.PAGED to stringResource(R.string.sheet_layout_paged),
+                        ),
+                        value = state.sheetLayout,
+                        onValueChange = onSheetLayoutChange,
+                    )
+                }
 
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -207,6 +221,7 @@ private fun NewNotebookPreview() {
             backgroundType = BackgroundType.Native.key,
             background = "lined",
             pageFormat = PageFormat.A4,
+            sheetLayout = SheetLayout.ENDLESS,
         ),
         breadcrumbFolders = listOf(Folder(title = "Studies")),
         onBack = {},
@@ -214,6 +229,7 @@ private fun NewNotebookPreview() {
         onTitleChange = {},
         onChangeFolder = {},
         onPageFormatChange = {},
+        onSheetLayoutChange = {},
         backgroundSelector = {
             Box(
                 Modifier

@@ -3,6 +3,7 @@ package com.ethran.notable.editor
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
 import com.ethran.notable.data.model.FitMode
+import com.ethran.notable.data.model.SheetLayout
 import com.ethran.notable.data.model.SheetSize
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -22,13 +23,29 @@ class SheetLayoutTest {
     private fun framed(sheet: SheetSize?, scroll: Offset, zoom: Float = 1f): Offset =
         framedOnSheet(PageViewport(scroll, zoom), sheet, viewWidth, viewHeight).scroll
 
+    private fun SheetSize.endless() = copy(layout = SheetLayout.ENDLESS)
+
     @Test
-    fun theSheetsArea_isWhereTheViewportPutsIt_cutToTheView_andHasNoBottom() {
-        assertEquals(IntRect(202, 436, 1202, viewHeight), area(SheetSize(1000, 1000), Offset(-202f, -436f)))
+    fun theSheetsArea_isWhereTheViewportPutsIt_cutToTheView() {
+        // A sheet framed in the middle, then panned so that it starts half way across and down.
+        assertEquals(IntRect(202, 436, 1202, 1436), area(SheetSize(1000, 1000), Offset(-202f, -436f)))
         assertEquals(IntRect(702, 936, viewWidth, viewHeight), area(SheetSize(2480, 3000), Offset(-702f, -936f)))
         // At zoom 0.5, a sheet scrolled to x = 100 shows from 50 screen pixels left of the view.
-        assertEquals(IntRect(0, 0, 1190, viewHeight), area(SheetSize(2480, 2000), Offset(100f, 0f), 0.5f))
-        assertEquals(IntRect(202, 0, 1202, viewHeight), area(SheetSize(1000, 1000), Offset(-202f, 9000f)))
+        assertEquals(IntRect(0, 0, 1190, 1000), area(SheetSize(2480, 2000), Offset(100f, 0f), 0.5f))
+    }
+
+    @Test
+    fun anEndlessSheetsArea_hasNoBottom() {
+        assertEquals(IntRect(202, 436, 1202, viewHeight), area(SheetSize(1000, 1000).endless(), Offset(-202f, -436f)))
+        assertEquals(IntRect(0, 0, 1190, viewHeight), area(SheetSize(2480, 2000).endless(), Offset(100f, 0f), 0.5f))
+        assertEquals(IntRect(202, 0, 1202, viewHeight), area(SheetSize(1000, 1000).endless(), Offset(-202f, 9000f)))
+    }
+
+    @Test
+    fun aSheetFromBeforeLayouts_isPaged() {
+        assertEquals(false, SheetSize(1000, 1000).isEndless)
+        assertEquals(false, SheetSize(1000, 1000, SheetLayout.PAGED).isEndless)
+        assertEquals(true, SheetSize(1000, 1000).endless().isEndless)
     }
 
     @Test
@@ -43,11 +60,18 @@ class SheetLayoutTest {
     }
 
     @Test
-    fun panning_goesPastTheSidesAndTop_byHalfTheViewAtMost_andDownWithoutEnd() {
-        val sheet = SheetSize(2480, 3000)
+    fun panning_onAnEndlessSheet_goesPastTheSidesAndTop_byHalfTheViewAtMost_andDownWithoutEnd() {
+        val sheet = SheetSize(2480, 3000).endless()
         assertEquals(Offset(-702f, -936f), fitted(sheet, Offset(-5000f, -5000f)))
         assertEquals(Offset(2480f - 702f, 5000f), fitted(sheet, Offset(5000f, 5000f)))
         assertEquals("many sheets down", 60_000f, fitted(sheet, Offset(0f, 60_000f)).y, 0f)
+    }
+
+    @Test
+    fun panning_goesPastEachEdge_byHalfTheViewAtMost() {
+        val sheet = SheetSize(2480, 3000)
+        assertEquals(Offset(-702f, -936f), fitted(sheet, Offset(-5000f, -5000f)))
+        assertEquals(Offset(2480f - 702f, 3000f - 936f), fitted(sheet, Offset(5000f, 5000f)))
         assertEquals(Offset(500f, 100f), fitted(sheet, Offset(500f, 100f)))
         // A sheet smaller than the view moves within the same reach, and at zoom 0.5 the view is
         // twice as many page pixels.
@@ -55,9 +79,16 @@ class SheetLayoutTest {
     }
 
     @Test
-    fun framing_centresANarrowSheet_keepsAWideOneWithinItsSides_andStaysBelowItsTop() {
-        assertEquals(Offset(-202f, 0f), framed(SheetSize(1000, 1000), Offset(300f, -40f)))
-        assertEquals(Offset(0f, 5000f), framed(SheetSize(2480, 2000), Offset(-40f, 5000f)))
+    fun framing_anEndlessSheet_centresItAcross_andKeepsItBelowItsTop() {
+        assertEquals(Offset(-202f, 0f), framed(SheetSize(1000, 1000).endless(), Offset(300f, -40f)))
+        assertEquals(Offset(0f, 5000f), framed(SheetSize(2480, 2000).endless(), Offset(-40f, 5000f)))
+        assertEquals(Offset(1076f, 100f), framed(SheetSize(2480, 2000).endless(), Offset(5000f, 100f)))
+    }
+
+    @Test
+    fun framing_centresAShortAxis_andKeepsALongOneWithinTheSheet() {
+        assertEquals(Offset(-202f, -436f), framed(SheetSize(1000, 1000), Offset(300f, -40f)))
+        assertEquals(Offset(0f, 128f), framed(SheetSize(2480, 2000), Offset(-40f, 5000f)))
         assertEquals(Offset(1076f, 100f), framed(SheetSize(2480, 2000), Offset(5000f, 100f)))
         // At zoom 0.5 the view spans 2808 page pixels.
         assertEquals(-904f, framed(SheetSize(1000, 5000), Offset.Zero, 0.5f).x, 0.001f)

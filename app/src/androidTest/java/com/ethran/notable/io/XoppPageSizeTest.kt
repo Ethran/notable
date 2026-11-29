@@ -8,6 +8,7 @@ import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.events.DefaultAppEventBus
+import com.ethran.notable.data.model.SheetLayout
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.TestDatabaseFactory
@@ -52,7 +53,7 @@ class XoppPageSizeTest {
     }
 
     @Test
-    fun aSheetPage_isTheSheetsItsInkReaches_withEveryStrokeKept() = runBlocking {
+    fun aSheetPage_isItsSheet_withEveryStrokeKept() = runBlocking {
         val sheet = SheetSize(1190, 1684) // A4's proportions
         val page = Page(sheet = sheet)
         db.pageDao().create(page)
@@ -61,7 +62,7 @@ class XoppPageSizeTest {
                 testStroke(page.id, x = 100f, y = 100f),
                 testStroke(page.id, x = sheet.width - 20f, y = 200f), // crosses the right edge
                 testStroke(page.id, x = sheet.width + 100f, y = 300f), // beside the sheet
-                testStroke(page.id, x = 100f, y = sheet.height + 100f), // on its second page down
+                testStroke(page.id, x = 100f, y = sheet.height + 100f), // below it
             ),
         )
 
@@ -69,8 +70,21 @@ class XoppPageSizeTest {
 
         val (width, height) = Regex("<page width=\"([\\d.]+)\" height=\"([\\d.]+)\"").find(xml)!!.destructured
         assertEquals(595f, width.toFloat(), 0.01f)
-        assertEquals("two A4 pages tall", 2 * 842f, height.toFloat(), 0.5f)
+        assertEquals(842f, height.toFloat(), 0.5f)
         assertEquals(4, Regex("<stroke ").findAll(xml).count())
+    }
+
+    @Test
+    fun anEndlessSheetPage_isTheSheetsItsInkReaches() = runBlocking {
+        val sheet = SheetSize(1190, 1684, SheetLayout.ENDLESS)
+        val page = Page(sheet = sheet)
+        db.pageDao().create(page)
+        db.strokeDao().create(listOf(testStroke(page.id, x = 100f, y = sheet.height + 100f)))
+
+        val xml = export(page.id)
+
+        val (height) = Regex("<page width=\"[\\d.]+\" height=\"([\\d.]+)\"").find(xml)!!.destructured
+        assertEquals("two A4 pages tall", 2 * 842f, height.toFloat(), 0.5f)
     }
 
     /** Ink beyond the screen's short side widens the page, so it fits A4's width. */
