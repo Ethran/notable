@@ -17,6 +17,7 @@ import com.ethran.notable.testing.A5_SHEET
 import com.ethran.notable.testing.A6_SHEET
 import com.ethran.notable.testing.SheetPageViews
 import com.ethran.notable.testing.onMain
+import com.ethran.notable.testing.pinchAndSettle
 import com.ethran.notable.testing.testStroke
 import com.ethran.notable.utils.AppResult
 import kotlinx.coroutines.CoroutineScope
@@ -76,9 +77,9 @@ class SheetViewportTest {
     }
 
     /**
-     * A pinch reuses the screen bitmap: the reused pixels must land where the new viewport shows
-     * them, and what they leave uncovered must be drawn (an undrawn pixel shows as black). The page
-     * point under the fingers stays under them, on a narrow sheet too, where the scroll is negative.
+     * A pinch's preview scales the screen it started from: what it leaves uncovered must be filled
+     * (an unfilled pixel shows as black). The page point under the fingers stays under them, on a
+     * narrow sheet too, where the scroll is negative.
      */
     @Test(timeout = 60_000)
     fun aPinchOnANarrowSheet_keepsThePointUnderTheFingers_andTheScreenWhole() = runBlocking {
@@ -86,21 +87,16 @@ class SheetViewportTest {
         val viewWidth = (sheetWidth * 2f).toInt()
         val viewHeight = (viewWidth * 0.6f).toInt()
         val page = open(A6_SHEET, viewWidth, viewHeight)
-        val previousSettings = GlobalAppSettings.current
-        GlobalAppSettings.update(previousSettings.copy(continuousZoom = false))
-        try {
-            // Off-centre, as fingers rarely pinch around the middle of the screen.
-            val pivot = Offset(viewWidth * 0.7f, viewHeight * 0.4f)
-            for ((delta, zoom) in listOf(-0.5f to 0.75f, 0.5f to 1f)) {
-                val underFingers = page.scroll + pivot / page.zoom
-                onMain { page.updateZoom(page.currentPageId, delta, pivot) }
-                assertEquals(zoom, page.zoom, 0.001f)
-                assertEquals("x under the fingers at $zoom", underFingers.x, (page.scroll + pivot / zoom).x, 0.01f)
-                assertEquals("y under the fingers at $zoom", underFingers.y, (page.scroll + pivot / zoom).y, 0.01f)
-                assertEveryScreenPixelDrawn(page, "at zoom $zoom")
-            }
-        } finally {
-            GlobalAppSettings.update(previousSettings)
+        // Off-centre, as fingers rarely pinch around the middle of the screen.
+        val pivot = Offset(viewWidth * 0.7f, viewHeight * 0.4f)
+        for ((factor, zoom) in listOf(0.75f to 0.75f, 4f / 3f to 1f)) {
+            val underFingers = page.scroll + pivot / page.zoom
+            val sample = ScreenTransform(scaleFactor = factor, zoomPivotPx = pivot)
+            onMain { page.previewTransform(page.currentPageId, listOf(sample)) }
+            assertEquals(zoom, page.zoom, 0.001f)
+            assertEquals("x under the fingers at $zoom", underFingers.x, (page.scroll + pivot / zoom).x, 0.01f)
+            assertEquals("y under the fingers at $zoom", underFingers.y, (page.scroll + pivot / zoom).y, 0.01f)
+            assertEveryScreenPixelDrawn(page, "at zoom $zoom")
         }
     }
 
@@ -124,7 +120,7 @@ class SheetViewportTest {
         val sheetWidth = A5_SHEET.width.toFloat()
         val page = open(A5_SHEET, viewWidth = (sheetWidth / 2f).toInt(), viewHeight = 400)
         onMain { page.updateScroll(page.currentPageId, Offset(sheetWidth * 2f, 60f)) }
-        onMain { page.simpleUpdateZoom(page.currentPageId, -0.5f) }
+        onMain { page.pinchAndSettle(page.currentPageId, 0.75f) }
         assertTrue("the page is zoomed", page.zoom != 1f)
 
         val newWidth = (sheetWidth * 2f).toInt()
@@ -144,7 +140,7 @@ class SheetViewportTest {
         val firstPageId = page.currentPageId
         val otherPageId = views.seedPage(A6_SHEET)
         views.show(page, otherPageId)
-        onMain { page.simpleUpdateZoom(otherPageId, -0.5f) }
+        onMain { page.pinchAndSettle(otherPageId, 0.75f) }
         assertTrue("the other page is zoomed", page.zoom != 1f)
         views.show(page, firstPageId)
 
@@ -292,9 +288,7 @@ class SheetViewportTest {
     fun theStrips_stayPut_throughAScrollAndAPinch() = runBlocking {
         val viewWidth = A6_SHEET.width * 2
         val page = open(A6_SHEET, viewWidth, 700)
-        withSettings({ it.copy(continuousZoom = false) }) {
-            assertScrollAndPinchLookAsARedraw(page, viewWidth, 700)
-        }
+        assertScrollAndPinchLookAsARedraw(page, viewWidth, 700)
     }
 
     /**
@@ -307,7 +301,7 @@ class SheetViewportTest {
         val pageId = views.seedPage(A6_SHEET)
         // In the strip left of the sheet, which at zoom 1 is half the sheet wide.
         views.data.db.strokeDao().create(listOf(testStroke(pageId, x = -150f, y = 200f)))
-        withSettings({ it.copy(writeBesideSheet = true, continuousZoom = false) }) {
+        withSettings({ it.copy(writeBesideSheet = true) }) {
             val page = views.open(pageId, viewWidth, 700)
             onMain { page.drawAreaScreenCoordinates(Rect(0, 0, viewWidth, 700)) }
             assertTrue("the stroke shows on the strip", inkIn(page, Rect(0, 0, page.sheetArea.left - 3, 700)))
@@ -319,7 +313,7 @@ class SheetViewportTest {
     private suspend fun assertScrollAndPinchLookAsARedraw(page: PageView, viewWidth: Int, viewHeight: Int) {
         val steps = listOf<suspend () -> Unit>(
             { page.updateScroll(page.currentPageId, Offset(0f, 4f)) },
-            { page.updateZoom(page.currentPageId, -0.5f, null) },
+            { page.pinchAndSettle(page.currentPageId, 0.75f, Offset(viewWidth / 2f, viewHeight / 2f)) },
         )
         for (step in steps) {
             onMain { step() }

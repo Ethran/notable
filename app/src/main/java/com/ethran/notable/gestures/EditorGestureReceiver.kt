@@ -68,6 +68,12 @@ private class GestureContext(
 private class Recognizer {
     val tracker = PointerTracker(now = { SystemClock.uptimeMillis() })
     var mode: GestureMode = GestureMode.Normal
+
+    /** The editor's token for the scroll or transform under way ([GestureActions.beginTransform]). */
+    var transformToken: Int = 0
+
+    /** The transform pinched ([isPinching]): until then it only drags, drawn as a scroll; from then on it zooms too, until the fingers lift. */
+    var zooming: Boolean = false
 }
 
 private enum class TrackResult { Completed, Aborted, ConsumedByOther }
@@ -183,8 +189,8 @@ private suspend fun AwaitPointerEventScope.trackGesture(
                 if (change.type != PointerType.Touch) continue
                 sawFinger = true
                 change.consume()
-                recognizer.tracker.update(change)
             }
+            recognizer.tracker.update(event.changes)
             // The gesture lives until all fingers are up. E-ink panels
             // routinely drop one contact of a multi-finger gesture for a
             // few ms, so multi-finger gestures get a grace window in which
@@ -200,10 +206,9 @@ private suspend fun AwaitPointerEventScope.trackGesture(
                 } ?: return TrackResult.Completed
                 for (i in relandEvent.changes.indices) {
                     val change = relandEvent.changes[i]
-                    if (change.type != PointerType.Touch) continue
-                    change.consume()
-                    recognizer.tracker.update(change)
+                    if (change.type == PointerType.Touch) change.consume()
                 }
+                recognizer.tracker.update(relandEvent.changes)
             }
         }
         // events are only sent on change; hold detection re-evaluates against
@@ -225,7 +230,6 @@ private fun applyModeTransitions(recognizer: Recognizer, ctx: GestureContext) {
     }
     if (isHoldingOneFinger(tracker, ctx.thresholds)) {
         applyGestureMode(recognizer, GestureMode.Selection, ctx)
-        ctx.actions.setSelectionGestureActive(true) // pen off, so the screen shows the cues
         ctx.updateSelectionCues(
             tracker.lastPosition()?.toIntOffset(),
             tracker.dragRect()?.toAndroidRect()
@@ -253,16 +257,23 @@ private fun streamActiveMode(recognizer: Recognizer, ctx: GestureContext) {
         }
 
         GestureMode.Transform -> {
-            // Zoom and pan together: scale about the pinch center, then
-            // translate by the centroid delta (the same point for two
-            // fingers), so the content stays under the fingers.
-            if (ctx.appSettings.continuousZoom) {
-                val zoom = recognizer.tracker.consumePinchDelta()
-                if (zoom != 0f)
-                    ctx.actions.onPinchToZoom(zoom, recognizer.tracker.pinchCenter())
+            // Pan by the centroid's move, then zoom about where the centroid
+            // (the pinch center, for two fingers) is now: the page point that
+            // was between the fingers stays between them. One sample, so both
+            // apply to the same viewport.
+            val tracker = recognizer.tracker
+            val pan = tracker.consumeDragDelta()
+            val pivot = tracker.livePinchCenter()
+            // Read every step, so a zoom starts from the step it is recognized at, without a jump.
+            val pinch = tracker.consumePinchFactor()
+            if (ctx.appSettings.continuousZoom && !recognizer.zooming) {
+                if (isPinching(tracker, ctx.thresholds)) recognizer.zooming = true
+                // Each stretch of dragging by the slop restarts the measure: a drag's drift counts
+                // over a short stretch only, and a pinch after a long drag is not held back by it.
+                else if (tracker.liveCenterTravel() > ctx.thresholds.pinchSlopPx) tracker.restartSpreadMeasure()
             }
-            val pan = recognizer.tracker.consumeDragDelta()
-            if (pan != Offset.Zero) ctx.actions.requestScroll(pan)
+            val factor = if (recognizer.zooming && pivot != null) zoomForSpread(pinch) else 1f
+            ctx.actions.requestTransform(recognizer.transformToken, pan, factor, pivot ?: Offset.Zero)
         }
 
         GestureMode.Selection, GestureMode.Normal -> {}
@@ -283,7 +294,6 @@ private fun finishModalGesture(recognizer: Recognizer, ctx: GestureContext): Boo
             )
             ctx.updateSelectionCues(null, null)
             applyGestureMode(recognizer, GestureMode.Normal, ctx)
-            ctx.actions.setSelectionGestureActive(false)
         }
 
         GestureMode.Scroll -> {
@@ -292,11 +302,8 @@ private fun finishModalGesture(recognizer: Recognizer, ctx: GestureContext): Boo
         }
 
         GestureMode.Transform -> {
-            log.d("Transform (pan/zoom) ended -- final redraw")
-            // A zoom leaves the snapshot upscaled; redraw once at the settled
-            // transform. (A pan-only transform redraws harmlessly.)
-            ctx.actions.redrawCanvas()
-            // return screen updates to normal.
+            log.d("Transform (pan/zoom) ended -- settling")
+            // Settles it: the preview is a rescaled screen, the page is drawn afresh.
             applyGestureMode(recognizer, GestureMode.Normal, ctx)
         }
 
@@ -320,7 +327,6 @@ private suspend fun AwaitPointerEventScope.handleGestureEnd(
         mode = recognizer.mode,
         flags = GestureFlags(
             smoothScroll = ctx.appSettings.smoothScroll,
-            continuousZoom = ctx.appSettings.continuousZoom,
         ),
         thresholds = ctx.thresholds,
     )
@@ -376,13 +382,6 @@ private fun dispatchEvent(event: GestureEvent, ctx: GestureContext) {
         is GestureEvent.HoldSelect ->
             resolveGesture(ctx.appSettings.holdAction, ctx, event.rect.toAndroidRect())
 
-        is GestureEvent.PinchZoom -> {
-            log.d("Discrete zoom: ${event.delta}")
-            // Discrete zoom snaps to fixed levels (fit-width / 100%), which are
-            // focal-point independent, so no pinch center is passed.
-            ctx.actions.onPinchToZoom(event.delta, null)
-        }
-
         is GestureEvent.VerticalScroll -> {
             log.d("Discrete scrolling, verticalDrag: ${event.delta}")
             ctx.actions.requestScroll(Offset(0f, event.delta))
@@ -419,26 +418,23 @@ private suspend fun AwaitPointerEventScope.awaitDoubleTap(
 
 /**
  * Last-resort cleanup, run in the gesture's `finally`. Returning the mode to
- * Normal releases the refresh handle (with the settle delay). A gesture
- * abandoned in Selection mode additionally needs its visual cues removed and
- * drawing re-enabled; one abandoned in Transform mode (cancelled mid-pinch,
- * e.g. by losing window focus) needs the redraw [finishModalGesture] would
- * have done, or the upscaled snapshot of the last zoom step stays on screen.
+ * Normal releases the refresh handle (with the settle delay) and lets the pen
+ * draw again. A gesture abandoned in Selection mode additionally needs its
+ * visual cues removed; one abandoned in Transform mode (cancelled mid-pinch,
+ * e.g. by losing window focus) needs the settling [finishModalGesture] would
+ * have done, or the preview stays on screen and the pen off.
  */
 private fun cleanupGesture(recognizer: Recognizer, ctx: GestureContext) {
     when (recognizer.mode) {
         GestureMode.Selection -> {
             ctx.updateSelectionCues(null, null)
-            ctx.actions.setSelectionGestureActive(false)
         }
 
-        GestureMode.Transform -> {
-            log.d("Transform (pan/zoom) abandoned -- final redraw")
-            ctx.actions.redrawCanvas()
-        }
+        GestureMode.Transform -> log.d("Transform (pan/zoom) abandoned -- settling")
 
         GestureMode.Scroll, GestureMode.Normal -> {}
     }
+    // Settles a scroll or a transform.
     applyGestureMode(recognizer, GestureMode.Normal, ctx)
 }
 
@@ -455,10 +451,23 @@ private fun applyGestureMode(
     val previous = recognizer.mode
     if (previous == new) return
     log.d("Entered ${new.name} gesture mode")
+    // The pen stays off while the selection cues show. A scroll or a transform keeps it off with its
+    // token instead, from its start until its last step is drawn and the page posted and settled
+    // (GestureActions.beginTransform): that one post, not a second one for the flag.
+    if (previous.movesPage) ctx.actions.settleTransform(recognizer.transformToken)
+    if (previous == GestureMode.Selection) ctx.actions.setSelectionGestureActive(false)
+    if (new == GestureMode.Selection) ctx.actions.setSelectionGestureActive(true)
+    if (new.movesPage) recognizer.transformToken = ctx.actions.beginTransform()
     when (new) {
         GestureMode.Transform, GestureMode.Scroll, GestureMode.Selection -> {
             if (ctx.refreshHandle == null)
                 ctx.refreshHandle = EpdRefreshArbiter.acquire("gesture")
+            // Here, so a transform's start is tied to entering the mode: its deltas measured
+            // from where both fingers were down.
+            if (new == GestureMode.Transform) {
+                recognizer.zooming = false
+                recognizer.tracker.startTransformFromPair()
+            }
         }
 
         GestureMode.Normal -> {

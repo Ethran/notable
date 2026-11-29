@@ -13,6 +13,7 @@ import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.movedDown
+import com.ethran.notable.testing.pinchAndSettle
 import com.ethran.notable.testing.testImage
 import com.ethran.notable.testing.testStroke
 import com.ethran.notable.testing.waitForCondition
@@ -150,7 +151,7 @@ class PageViewportTest {
             assertEquals("first show of $pageId", 1f, view.zoom)
             onMain { view.updateScroll(pageId, Offset(30f * (i + 1), 200.4f * (i + 1))) }
             if (i % 2 == 0) {
-                onMain { view.simpleUpdateZoom(pageId, -0.5f) }
+                onMain { view.pinchAndSettle(pageId, 0.75f) }
                 assertNotEquals("zoom of $pageId", 1f, view.zoom)
             }
             assertKeptScreensUnchanged()
@@ -212,7 +213,7 @@ class PageViewportTest {
         // Holding the drawing lock keeps the zoom step waiting until the page has changed.
         val step = try {
             CanvasEventBus.drawingInProgress.lock()
-            val step = viewScope.launch(Dispatchers.Main) { view.simpleUpdateZoom(first, -0.5f) }
+            val step = viewScope.launch(Dispatchers.Main) { view.pinchAndSettle(first, 0.75f) }
             assertTrue("the step waits for drawing", waitForCondition(5000) {
                 snack.activeSnacks.value.any { it.text?.startsWith("Waiting for drawing") == true }
             })
@@ -273,7 +274,7 @@ class PageViewportTest {
 
         assertFalse(view.isTransformationAllowed)
         onMain { view.updateScroll(pageId, Offset(0f, 500f)) }
-        onMain { view.simpleUpdateZoom(pageId, -0.5f) }
+        onMain { view.pinchAndSettle(pageId, 0.75f) }
         mayRead.complete(Unit)
         assertTrue(waitForCondition(5000) { view.isTransformationAllowed })
 

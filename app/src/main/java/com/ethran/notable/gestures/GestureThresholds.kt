@@ -12,17 +12,13 @@ const val DOUBLE_TAP_TIMEOUT_MS = 170L
 const val DOUBLE_TAP_MIN_MS = 20L
 
 // Pinch thresholds are distance *ratios*, also density-independent.
-const val PINCH_ZOOM_THRESHOLD = 0.5f
-const val PINCH_ZOOM_THRESHOLD_CONTINUOUS = 0.25f
-const val ZOOM_SNAP_THRESHOLD = 0.02f
+// How much the fingers' distance has to change for a pinch: to enter the
+// two-finger transform on a pinch, and so it is not taken for a two-finger tap.
+const val PINCH_ZOOM_THRESHOLD = 0.12f
 
-// Fraction of the per-frame pinch growth applied to the zoom. 1.0 tracks the
-// fingers exactly; lower zooms more gently. Tune to taste.
-const val ZOOM_SENSITIVITY = 0.4f
-
-// Bounds the zoom level is clamped to.
-const val MIN_ZOOM = 0.1f
-const val MAX_ZOOM = 10.0f
+// The zoom grows as the fingers' spread to this power: 1 tracks the fingers
+// exactly, lower zooms more gently, the point between them still staying there.
+const val ZOOM_RESPONSE = 0.6f
 
 // Simultaneous finger contacts for the QuickNav swipe-up.
 const val QUICK_NAV_FINGER_COUNT = 3
@@ -45,6 +41,10 @@ const val GESTURE_REFRESH_SETTLE_MS = 500L
 private val TAP_MOVEMENT_TOLERANCE = 15.dp
 private val TWO_FINGER_TAP_MOVEMENT_TOLERANCE = 20.dp
 
+// How far the fingers' distance has to change before a two-finger drag also
+// zooms; it has to change more than the fingers moved together, too.
+private val PINCH_SLOP = 40.dp
+
 // Pointer deltas below this are contact noise (phantom palm touches,
 // re-landed fingers): they neither veto nor contribute to a swipe direction.
 private val SWIPE_NOISE_FLOOR = 10.dp
@@ -61,7 +61,7 @@ private val MULTI_FINGER_SWIPE_THRESHOLD = 100.dp
 // How far two fingers must translate together before a pan engages. No
 // stationary hold first, so panning feels immediate; a pure pinch keeps the
 // centroid still and never trips this.
-private val PAN_ENTER_THRESHOLD = 30.dp
+private val PAN_ENTER_THRESHOLD = 40.dp
 
 /**
  * Distance thresholds resolved to px for the current [Density]. Built once
@@ -82,6 +82,9 @@ class GestureThresholds(density: Density) {
 
     /** Min directional travel for a multi-finger (3+) swipe, QuickNav included. */
     val multiFingerSwipePx: Float = with(density) { MULTI_FINGER_SWIPE_THRESHOLD.toPx() }
+
+    /** Change of the fingers' distance before a two-finger drag also zooms. */
+    val pinchSlopPx: Float = with(density) { PINCH_SLOP.toPx() }
 
     /** Net two-finger translation before a pan engages. */
     val panEnterPx: Float = with(density) { PAN_ENTER_THRESHOLD.toPx() }

@@ -16,7 +16,7 @@
     <string name="hexagon_grid">Hexagon grid</string>
     <string name="enable_scribble_to_erase">Enable scribble-to-erase (scribble out your mistakes to erase them)</string>
     <string name="enable_smooth_scrolling">Enable smooth scrolling</string>
-    <string name="continuous_zoom">Continuous Zoom</string>
+    <string name="pinch_to_zoom">Pinch to zoom</string>
     <string name="continuous_stroke_slider">Continuous Stroke Slider</string>
     <string name="paginate_pdf">Paginate PDF</string>
     <string name="preview_pdf_pagination">Preview PDF Pagination</string>

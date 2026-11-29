@@ -10,8 +10,23 @@ import androidx.compose.ui.geometry.Offset
  * against a fake and never reaches into editor internals directly.
  */
 interface GestureActions {
+    /** Moves the content by [delta] screen pixels, as a finger dragging it (one-finger scroll). */
     fun requestScroll(delta: Offset)
-    fun onPinchToZoom(delta: Float, center: Offset?)
+
+    /**
+     * Starts a two-finger pan and zoom, or a one-finger scroll. Returns its token, for
+     * [requestTransform] and [settleTransform]. The pen stays off until it has settled: its last
+     * step drawn, the page posted and that post settled on the panel.
+     */
+    fun beginTransform(): Int
+
+    /**
+     * One input sample of transform [token]: the content moves by [pan] screen pixels, then zooms
+     * by [scaleFactor] about [zoomPivotPx] (screen coordinates), the page point there staying there.
+     * Shown as a scroll until the transform zooms, then as a preview, until it settles.
+     */
+    fun requestTransform(token: Int, pan: Offset, scaleFactor: Float, zoomPivotPx: Offset)
+
     fun goToNextPage()
     fun goToPreviousPage()
     fun toggleTool()
@@ -26,6 +41,10 @@ interface GestureActions {
     /** Select the page content inside [rect] (screen coordinates). */
     fun selectRectangle(rect: Rect)
 
-    /** Full canvas redraw, used after a two-finger transform gesture settles. */
-    fun redrawCanvas()
+    /**
+     * Ends transform [token], after the samples requested before: if it zoomed, a zoom close to the
+     * fit's or to 100% snaps to it; the page is drawn afresh at its final viewport, and the pen may
+     * draw again once that has reached the panel.
+     */
+    fun settleTransform(token: Int)
 }

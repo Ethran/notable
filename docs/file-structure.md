@@ -49,6 +49,7 @@ com.ethran.notable/
     - OpenPage.kt — Snapshot of the page a PageView shows.
     - PageLeases.kt — Leases on the pages the views show; keeps them held in PageDataManager.
     - PageViewport.kt — Scroll and zoom of a page.
+    - ScreenTransform.kt — One pan and zoom sample of a two-finger gesture, applied to a viewport; the zoom bounds and snapping to the fit or 100%.
 
 - io/ — File and bitmap I/O
     - ImportEngine.kt / ExportEngine.kt — Import (.xopp, PDF) and export (PDF, PNG, JPEG, .xopp); see `docs/import-formats.md`, `docs/export-formats.md`.

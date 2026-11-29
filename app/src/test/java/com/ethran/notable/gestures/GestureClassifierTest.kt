@@ -17,7 +17,7 @@ class GestureClassifierTest {
     // tap tolerance 20, swipe 160, multi-finger swipe 100, smooth-scroll
     // entry 100, swipe noise floor 10.
     private val thresholds = GestureThresholds(Density(1f))
-    private val noFlags = GestureFlags(smoothScroll = false, continuousZoom = false)
+    private val noFlags = GestureFlags(smoothScroll = false)
 
     private fun classify(
         mode: GestureMode = GestureMode.Normal,
@@ -203,46 +203,69 @@ class GestureClassifierTest {
     fun `smooth scroll setting suppresses the discrete scroll event`() {
         tracker.down(1, 100f, 100f, T0)
         tracker.up(1, 105f, 350f, T0 + 180)
-        val flags = GestureFlags(smoothScroll = true, continuousZoom = false)
+        val flags = GestureFlags(smoothScroll = true)
         assertTrue(classify(flags = flags).isEmpty())
     }
 
-    // --- Discrete zoom ------------------------------------------------------------
+    // --- Pinch is not a tap ---------------------------------------------------------
 
+    /** 60 to 70 px in 100 ms: under the two-finger tap's travel and time, over the pinch threshold. */
     @Test
-    fun `pinch past the ratio threshold is a discrete zoom`() {
+    fun `a short quick pinch is not a two-finger tap`() {
         tracker.down(1, 0f, 0f, T0)
-        tracker.down(2, 100f, 0f, T0 + 10)
-        tracker.moveTo(2, 200f, 0f, T0 + 150)
-        tracker.up(2, 200f, 0f, T0 + 180)
-        tracker.up(1, 0f, 0f, T0 + 182)
-        assertEquals(listOf(GestureEvent.PinchZoom(1f)), classify())
+        tracker.down(2, 60f, 0f, T0 + 10)
+        tracker.moveTo(2, 70f, 0f, T0 + 80)
+        tracker.up(2, 70f, 0f, T0 + 100)
+        tracker.up(1, 0f, 0f, T0 + 102)
+        assertTrue(classify().isEmpty())
+    }
+
+    // --- Drag or pinch ------------------------------------------------------------
+
+    /** Fingers 300 px apart drag 600 px down and drift 60 px apart: a drag. */
+    @Test
+    fun `a long two-finger drag whose fingers drift apart does not pinch`() {
+        tracker.down(1, 100f, 100f, T0)
+        tracker.down(2, 400f, 100f, T0 + 10)
+        tracker.moveTo(1, 70f, 700f, T0 + 300)
+        tracker.moveTo(2, 430f, 700f, T0 + 300)
+        assertFalse(isPinching(tracker, thresholds))
+    }
+
+    /** As the receiver drives it: each stretch of dragging by the slop restarts the measure. */
+    @Test
+    fun `a pinch after a long two-finger drag pinches`() {
+        tracker.down(1, 100f, 100f, T0)
+        tracker.down(2, 400f, 100f, T0 + 10)
+        for (step in 1..20) {
+            val y = 100f + step * 20f // 400 px down, drifting 1 px apart per step
+            tracker.moveTo(1, 100f - step * 0.5f, y, T0 + 10 + step * 30L)
+            tracker.moveTo(2, 400f + step * 0.5f, y, T0 + 10 + step * 30L)
+            assertFalse("step $step drags", isPinching(tracker, thresholds))
+            if (tracker.liveCenterTravel() > thresholds.pinchSlopPx) tracker.restartSpreadMeasure()
+        }
+        // Then the fingers spread 80 px, staying where they are.
+        tracker.moveTo(1, 50f, 500f, T0 + 700)
+        tracker.moveTo(2, 450f, 500f, T0 + 700)
+        assertTrue(isPinching(tracker, thresholds))
     }
 
     @Test
-    fun `continuous zoom setting suppresses the discrete zoom event`() {
-        tracker.down(1, 0f, 0f, T0)
-        tracker.down(2, 100f, 0f, T0 + 10)
-        tracker.moveTo(2, 200f, 0f, T0 + 150)
-        val flags = GestureFlags(smoothScroll = false, continuousZoom = true)
-        assertTrue(classify(flags = flags).isEmpty())
-    }
+    fun `fingers spreading apart pinch, also with one of them still`() {
+        tracker.down(1, 100f, 100f, T0)
+        tracker.down(2, 300f, 100f, T0 + 10)
+        tracker.moveTo(1, 80f, 100f, T0 + 50)
+        tracker.moveTo(2, 320f, 100f, T0 + 50)
+        assertFalse("40 px apart: within the slop", isPinching(tracker, thresholds))
+        tracker.moveTo(1, 50f, 100f, T0 + 100)
+        tracker.moveTo(2, 350f, 100f, T0 + 100)
+        assertTrue(isPinching(tracker, thresholds))
 
-    @Test
-    fun `spreading fingers moving sideways co-fire zoom and swipe in dispatch order`() {
-        tracker.down(1, 0f, 0f, T0)
-        tracker.down(2, 100f, 0f, T0 + 10)
-        tracker.moveTo(1, 300f, 10f, T0 + 150)
-        tracker.moveTo(2, 700f, 5f, T0 + 150)
-        tracker.up(1, 300f, 10f, T0 + 180)
-        tracker.up(2, 700f, 5f, T0 + 182)
-        val events = classify()
-        assertEquals(2, events.size)
-        assertTrue(events[0] is GestureEvent.PinchZoom)
-        assertEquals(
-            GestureEvent.Swipe(fingers = 2, direction = GestureEvent.Direction.Right),
-            events[1]
-        )
+        val anchored = PointerTracker(now = { T0 })
+        anchored.down(1, 100f, 100f, T0)
+        anchored.down(2, 300f, 100f, T0 + 10)
+        anchored.moveTo(2, 400f, 100f, T0 + 100) // spread 100, center moved 50
+        assertTrue(isPinching(anchored, thresholds))
     }
 
     // --- Mode-entry predicates ------------------------------------------------------
@@ -265,18 +288,18 @@ class GestureClassifierTest {
                 tracker,
                 GestureMode.Normal,
                 thresholds,
-                continuousZoom = false
+                pinchZoom = false
             )
         )
-        // Both fingers slide right by 40 px (> 30 px pan-enter): centroid moves.
-        tracker.moveTo(1, 140f, 100f, T0 + 60)
-        tracker.moveTo(2, 240f, 100f, T0 + 60)
+        // Both fingers slide right by 50 px (> 40 px pan-enter): centroid moves.
+        tracker.moveTo(1, 150f, 100f, T0 + 60)
+        tracker.moveTo(2, 250f, 100f, T0 + 60)
         assertTrue(
             shouldEnterTransform(
                 tracker,
                 GestureMode.Normal,
                 thresholds,
-                continuousZoom = false
+                pinchZoom = false
             )
         )
         // Not while already in another mode.
@@ -285,41 +308,40 @@ class GestureClassifierTest {
                 tracker,
                 GestureMode.Scroll,
                 thresholds,
-                continuousZoom = false
+                pinchZoom = false
             )
         )
     }
 
     @Test
-    fun `a pinch enters transform only when continuous zoom is on`() {
+    fun `a pinch enters transform only when pinch zoom is on`() {
         tracker.down(1, 0f, 0f, T0)
         tracker.down(2, 100f, 0f, T0 + 10)
-        tracker.moveTo(2, 120f, 0f, T0 + 80) // ratio 0.2 < 0.25, centroid travel 10 < 30
+        tracker.moveTo(2, 108f, 0f, T0 + 80) // ratio 0.08 < 0.12, centroid travel 4 < 40
         assertFalse(
             shouldEnterTransform(
                 tracker,
                 GestureMode.Normal,
                 thresholds,
-                continuousZoom = true
+                pinchZoom = true
             )
         )
-        tracker.moveTo(2, 130f, 0f, T0 + 90) // ratio 0.3 > 0.25 (still centroid travel 15 < 30)
+        tracker.moveTo(2, 115f, 0f, T0 + 90) // ratio 0.15 > 0.12 (still centroid travel 7.5 < 40)
         assertTrue(
             shouldEnterTransform(
                 tracker,
                 GestureMode.Normal,
                 thresholds,
-                continuousZoom = true
+                pinchZoom = true
             )
         )
-        // With continuous zoom off, the same pinch does not engage: it's left
-        // for the discrete snap-zoom at gesture end.
+        // With pinch zoom off, the same pinch does nothing.
         assertFalse(
             shouldEnterTransform(
                 tracker,
                 GestureMode.Normal,
                 thresholds,
-                continuousZoom = false
+                pinchZoom = false
             )
         )
     }

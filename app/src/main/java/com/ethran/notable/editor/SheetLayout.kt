@@ -4,8 +4,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
-import com.ethran.notable.gestures.MAX_ZOOM
-import com.ethran.notable.gestures.MIN_ZOOM
 import kotlin.math.ceil
 import kotlin.math.floor
 

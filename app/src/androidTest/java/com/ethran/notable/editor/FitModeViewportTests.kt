@@ -15,6 +15,7 @@ import com.ethran.notable.testing.A5_SHEET
 import com.ethran.notable.testing.A6_SHEET
 import com.ethran.notable.testing.SheetPageViews
 import com.ethran.notable.testing.onMain
+import com.ethran.notable.testing.pinchAndSettle
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -139,7 +140,7 @@ class FitModeViewportTests {
         val page = open(A5_SHEET, viewWidth, (viewWidth * 1.4f).toInt())
         assertEquals(false, page.viewFit.first().isOffFit)
 
-        onMain { page.simpleUpdateZoom(page.currentPageId, -0.5f) }
+        onMain { page.pinchAndSettle(page.currentPageId, 0.75f) }
         assertEquals(true, page.viewFit.first().isOffFit)
 
         onMain { page.resetView(page.currentPageId) }
@@ -197,14 +198,13 @@ class FitModeViewportTests {
     @Test(timeout = 60_000)
     fun theReset_followsAFitChangeThatKeepsTheViewport() = runBlocking<Unit> {
         useFits(portrait = FitMode.REAL)
-        GlobalAppSettings.update(GlobalAppSettings.current.copy(continuousZoom = false))
-        // Fitted to the width, this sheet is drawn at 900 / 1200 = 0.75, where a pinch out snaps.
+        // Fitted to the width, this sheet is drawn at 900 / 1200 = 0.75.
         val page = open(SheetSize(1200, 1600), viewWidth = 900, viewHeight = 1200)
         val watcher = CoroutineScope(Dispatchers.Default)
         val isOffFit = page.viewFit.map { it.isOffFit }.stateIn(watcher, SharingStarted.Eagerly, null)
         try {
             // About the origin, so the view stays framed: at 0.75 it spans the sheet exactly.
-            onMain { page.updateZoom(page.currentPageId, -0.5f, Offset.Zero) }
+            onMain { page.pinchAndSettle(page.currentPageId, 0.75f) }
             assertEquals(PageViewport(zoom = 0.75f), page.viewport.value)
             withTimeout(2_000) { isOffFit.first { it == true } }
 
@@ -225,13 +225,15 @@ class FitModeViewportTests {
     @Test(timeout = 60_000)
     fun theReset_followsAPageSwitchThatKeepsTheViewport() = runBlocking<Unit> {
         useFits(portrait = FitMode.FIT_TO_WIDTH)
-        GlobalAppSettings.update(GlobalAppSettings.current.copy(continuousZoom = false))
-        // Fitted at 900 / 1200 = 0.75; a pinch in about the origin snaps it to 1 at (0, 0).
+        // Fitted at 900 / 1200 = 0.75; a pinch in about the origin, settled, snaps it to 1 at (0, 0).
         val page = open(SheetSize(1200, 1600), viewWidth = 900, viewHeight = 1200)
         val watcher = CoroutineScope(Dispatchers.Default)
         val isOffFit = page.viewFit.map { it.isOffFit }.stateIn(watcher, SharingStarted.Eagerly, null)
         try {
-            onMain { page.updateZoom(page.currentPageId, 0.5f, Offset.Zero) }
+            onMain {
+                // Settled as a pinch ends: 0.975 snaps to 1.
+                page.settleTransform(page.currentPageId, listOf(ScreenTransform(scaleFactor = 1.3f)), Offset.Zero)
+            }
             assertEquals(PageViewport(), page.viewport.value)
             withTimeout(2_000) { isOffFit.first { it == true } }
 

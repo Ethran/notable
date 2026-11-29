@@ -1,25 +1,28 @@
 package com.ethran.notable.gestures
 
 import kotlin.math.abs
+import kotlin.math.pow
 
 /**
  * Recognizer phase of the gesture in progress. Owned by the receiver;
  * transitions carry EPD refresh-mode side effects and are applied in one
  * place (`applyGestureMode`).
  */
-enum class GestureMode {
+enum class GestureMode(
+    /** The page moves: the pen stays off from the start until it has settled. */
+    val movesPage: Boolean = false,
+) {
     Selection,
-    Scroll,
+    Scroll(movesPage = true),
 
     /** Two fingers panning and pinch-zooming together — one continuous transform. */
-    Transform,
+    Transform(movesPage = true),
     Normal,
 }
 
 /** The settings that affect *recognition* (not which action a gesture maps to). */
 data class GestureFlags(
     val smoothScroll: Boolean,
-    val continuousZoom: Boolean,
 )
 
 /**
@@ -41,11 +44,6 @@ fun classifyGesture(
         if (isOneFingerTap(tracker, thresholds)) events += GestureEvent.Tap(fingers = 1)
     } else if (fingers == 2) {
         if (isTwoFingerTap(tracker, mode, thresholds)) events += GestureEvent.Tap(fingers = 2)
-
-        val pinchRatio = tracker.pinchRatio()
-        if (!flags.continuousZoom && abs(pinchRatio) > PINCH_ZOOM_THRESHOLD) {
-            events += GestureEvent.PinchZoom(pinchRatio)
-        }
     }
 
     if (mode == GestureMode.Normal) {
@@ -93,6 +91,8 @@ fun isTwoFingerTap(
 ): Boolean {
     if (tracker.maxConcurrentPressed == 1) return false
     if (mode != GestureMode.Normal) return false
+    // A short, quick pinch can be within the tap's travel and time; it is not a tap.
+    if (abs(tracker.pinchRatio()) > PINCH_ZOOM_THRESHOLD) return false
     val duration = tracker.inputDuration()
     return tracker.totalTravel() < thresholds.twoFingerTapMovementTolerancePx &&
             duration < TWO_FINGER_TOUCH_TAP_MAX_TIME &&
@@ -120,21 +120,33 @@ fun isHoldingOneFinger(tracker: PointerTracker, thresholds: GestureThresholds): 
 }
 
 /**
+ * Whether the two fingers pinch, not just drag: since both were down, their distance changed past
+ * the pinch slop, and by more than they moved together. A drag's fingers drift apart or together
+ * a little over its whole length; a pinch changes their distance more than it moves them.
+ */
+fun isPinching(tracker: PointerTracker, thresholds: GestureThresholds): Boolean {
+    val spread = abs(tracker.liveSpreadChange())
+    return spread > thresholds.pinchSlopPx && spread > tracker.liveCenterTravel()
+}
+
+/** How much the zoom grows when the fingers' distance grows by [spread] ([ZOOM_RESPONSE]). */
+fun zoomForSpread(spread: Float): Float = spread.pow(ZOOM_RESPONSE)
+
+/**
  * Two-finger transform (pan + pinch-zoom as one gesture). Enters on a pan
- * ([GestureThresholds.panEnterPx]) or, with continuous zoom on, on a pinch
- * ([PINCH_ZOOM_THRESHOLD_CONTINUOUS]). With continuous zoom off a pure pinch
- * stays in Normal, so the discrete snap-zoom fires at gesture end instead.
+ * ([GestureThresholds.panEnterPx]) or, with [pinchZoom] on, on a pinch
+ * ([PINCH_ZOOM_THRESHOLD]). With it off a pinch does nothing.
  */
 fun shouldEnterTransform(
     tracker: PointerTracker,
     mode: GestureMode,
     thresholds: GestureThresholds,
-    continuousZoom: Boolean,
+    pinchZoom: Boolean,
 ): Boolean {
     if (mode != GestureMode.Normal) return false
     if (tracker.maxConcurrentPressed != 2 || tracker.pressedCount() != 2) return false
     val panning = tracker.centroidTravel() > thresholds.panEnterPx
-    val pinching = continuousZoom && abs(tracker.pinchRatio()) > PINCH_ZOOM_THRESHOLD_CONTINUOUS
+    val pinching = pinchZoom && abs(tracker.pinchRatio()) > PINCH_ZOOM_THRESHOLD
     return panning || pinching
 }
 

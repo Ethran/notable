@@ -189,6 +189,16 @@ class RawDrawingControllerTest {
             controller.drawingConditionsChanged()
         }
 
+        /** A pan or zoom moves the page. */
+        var moving = false
+            private set
+
+        fun pageMoving(moving: Boolean) {
+            this.moving = moving
+            if (!moving) pending += null
+            controller.pageMoving(moving)
+        }
+
         fun showPage(area: ScreenArea?) {
             pending += area
             controller.showPage(area)
@@ -238,6 +248,7 @@ class RawDrawingControllerTest {
             assertEquals("$step: record matches the device", device.input, controller.enabled)
             assertTrue("$step: enabled without the pen style", !device.input || device.armed)
             if (preview != null) assertFalse("$step: pen on over a preview", device.input)
+            if (moving) assertFalse("$step: pen on while the page moves", device.input)
         }
 
         fun assertConverged(step: String) {
@@ -273,7 +284,7 @@ class RawDrawingControllerTest {
             var conditionsChangePending = false
             val trace = mutableListOf<String>()
             repeat(60) {
-                val op = when (random.nextInt(36)) {
+                val op = when (random.nextInt(38)) {
                     in 0..5 -> {
                         h.wanted = !h.wanted
                         conditionsChangePending = true
@@ -311,6 +322,11 @@ class RawDrawingControllerTest {
                     }
                     20 -> { h.endPreview(); "endPreview(${h.scrub})" }
                     21 -> { h.endPreview(h.scrub - 1); "late endPreview(${h.scrub - 1})" }
+                    36, 37 -> {
+                        // A pan or zoom starts, or settles (each event is ordered, sent once).
+                        h.pageMoving(!h.moving)
+                        "pageMoving(${h.moving})"
+                    }
                     else -> {
                         val ms = random.nextLong(0, 800)
                         h.timer.advanceBy(ms)
@@ -326,6 +342,7 @@ class RawDrawingControllerTest {
             }
             // Scrubbing ends (whichever way), the surface works and is there, the collector catches up.
             h.previewOwner?.let { h.endPreview(it) }
+            if (h.moving) h.pageMoving(false)
             h.surfaceValid = true
             if (!h.device.created) h.rebuildSession()
             if (conditionsChangePending) h.drawingConditionsChanged()
@@ -382,6 +399,43 @@ class RawDrawingControllerTest {
         h.drawingConditionsChanged()
         assertTrue("the page is shown first", h.writes.last().wholePage)
         assertTrue("and the pen is back with no wait", h.device.input)
+    }
+
+    /** The pen is off while a pan or zoom moves the page; the settled page reaches the panel before it comes back. */
+    @Test
+    fun aSettledPageIsPostedOnceAndThePenComesBackWhenItHasSettled() {
+        val h = Harness()
+        h.rebuildSession()
+        h.pageMoving(true)
+        assertFalse("off while the page moves", h.device.input)
+        h.timer.advanceBy(1_000)
+        h.showPage(null) // a step of the gesture
+        assertFalse(h.device.input)
+        val writes = h.writes.size
+        h.pageMoving(false)
+        assertEquals("the settled page, posted once", writes + 1, h.writes.size)
+        assertTrue(h.writes.last().wholePage)
+        h.timer.advanceBy(SETTLE - 1)
+        assertFalse("off while the post settles", h.device.input)
+        h.timer.advanceBy(1)
+        assertTrue(h.device.input)
+        assertEquals("no other post", writes + 1, h.writes.size)
+    }
+
+    /** Settled under a popup: posted then; the popup closing brings the pen back at once. */
+    @Test
+    fun aPageSettledUnderAPopupIsPostedThenAndThePopupsCloseIsNotDelayed() {
+        val h = Harness()
+        h.rebuildSession()
+        h.pageMoving(true)
+        h.wanted = false // a popup opens
+        h.drawingConditionsChanged()
+        h.pageMoving(false)
+        assertTrue("the settled page is posted", h.writes.last().wholePage)
+        h.timer.advanceBy(1_000)
+        h.wanted = true // and closes
+        h.drawingConditionsChanged()
+        assertTrue(h.device.input)
     }
 
     @Test
