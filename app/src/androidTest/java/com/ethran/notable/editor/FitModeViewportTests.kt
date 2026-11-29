@@ -86,9 +86,9 @@ class FitModeViewportTests {
         assertEquals(PageViewport(zoom = fitted(viewWidth, A5_SHEET)), page.viewport.value)
         assertEquals(FitMode.FIT_TO_WIDTH, page.viewFit.first().fit)
 
-        // At its own size the sheet is smaller than the view both ways, so it is centred both ways.
+        // At its own size the sheet is centred across, and starts at the top.
         choose(page, FitMode.REAL)
-        val centred = Offset(-(viewWidth - A5_SHEET.width) / 2f, -(viewHeight - A5_SHEET.height) / 2f)
+        val centred = Offset(-(viewWidth - A5_SHEET.width) / 2f, 0f)
         assertEquals(PageViewport(centred), page.viewport.value)
         assertEquals(FitMode.REAL, page.viewFit.first().fit)
     }

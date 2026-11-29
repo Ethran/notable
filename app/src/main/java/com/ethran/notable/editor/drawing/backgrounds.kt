@@ -339,7 +339,8 @@ fun drawTemplate(
 
 /**
  * The background as the editor shows it: [drawTemplate], then what only the editor draws. A page
- * without a [sheet] gets the margin and, if enabled, the breaks of a paginated PDF export.
+ * without a [sheet] gets the margin and, if enabled, the breaks of a paginated PDF export; a sheet,
+ * a page break every sheet height.
  */
 fun drawBg(
     canvas: Canvas,
@@ -358,7 +359,9 @@ fun drawBg(
         canvas.clipRect(scaleRect(it, scale))
     }
     drawTemplate(canvas, backgroundType, background, sheet, scroll, resourceBitmap, scale, repeat)
-    if (sheet == null) {
+    if (sheet != null) {
+        drawPageBreaks(canvas, scroll, scale, sheet.width.toFloat(), sheet.height.toFloat())
+    } else {
         drawMargin(canvas, scroll, scale)
         if (GlobalAppSettings.current.visualizePdfPagination) {
             // The pages of a paginated export: A4, as wide as the screen's short side.
@@ -430,8 +433,8 @@ private fun drawPageBreaks(
     pageHeight: Float,
 ) {
     if (pageHeight <= 0f) return
-    // The first break below the top of the view, counted from 1.
-    var pageNum = floor(scroll.y / pageHeight).toInt() + 1
+    // The first break below the top of the view, counted from 1; none at the page's top.
+    var pageNum = (floor(scroll.y / pageHeight).toInt() + 1).coerceAtLeast(1)
     var yPos = pageNum * pageHeight - scroll.y
     while (yPos < canvas.height / scale) {
         canvas.drawLine(-scroll.x, yPos, pageWidth - scroll.x, yPos, paginationLinePaint)

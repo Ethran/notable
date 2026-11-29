@@ -12,8 +12,9 @@ import kotlin.math.floor
  * Panning and zooming may take the view past the sheet's edges until half of it shows the view
  * around the sheet, on either axis ([fittedToSheet]). Opening a page, a resize and a reset frame the
  * sheet instead ([framedOnSheet]): centred along an axis where it is shorter than the view, within
- * its edges where it is longer. A page without a sheet (null) is an infinite canvas: it only never
- * goes left of or above its origin.
+ * its edges where it is longer. A sheet has no bottom edge: down, it only never goes above its top.
+ * A page without a sheet (null) is an infinite canvas: it only never goes left of or above its
+ * origin.
  */
 
 /**
@@ -27,8 +28,7 @@ fun sheetAreaFor(sheet: SheetSize?, viewport: PageViewport, viewWidth: Int, view
     val left = startOnView(-scroll.x * zoom)
     val top = startOnView(-scroll.y * zoom)
     val right = endOnView((sheet.width - scroll.x) * zoom, viewWidth)
-    val bottom = endOnView((sheet.height - scroll.y) * zoom, viewHeight)
-    return IntRect(left, top, right.coerceAtLeast(left), bottom.coerceAtLeast(top))
+    return IntRect(left, top, right.coerceAtLeast(left), viewHeight.coerceAtLeast(top))
 }
 
 // Less than half a pixel inside the view is float rounding of a framed sheet, not a strip.
@@ -40,15 +40,14 @@ private fun endOnView(at: Float, view: Int): Int = if (at > view - 0.5f) view el
  * with [sheet]: no more than half the view past any of the sheet's edges.
  */
 fun fittedToSheet(viewport: PageViewport, sheet: SheetSize?, viewWidth: Int, viewHeight: Int): PageViewport {
-    fun fit(sheetLength: Int?, viewLength: Int, scroll: Float): Float {
-        if (sheetLength == null) return scroll.coerceAtLeast(0f)
-        val half = viewLength / viewport.zoom / 2
-        return scroll.coerceIn(-half, sheetLength - half)
-    }
+    val (scroll, zoom) = viewport
+    if (sheet == null) return viewport.copy(scroll = Offset(scroll.x.coerceAtLeast(0f), scroll.y.coerceAtLeast(0f)))
+    val halfAcross = viewWidth / zoom / 2
+    val halfDown = viewHeight / zoom / 2
     return viewport.copy(
         scroll = Offset(
-            fit(sheet?.width, viewWidth, viewport.scroll.x),
-            fit(sheet?.height, viewHeight, viewport.scroll.y),
+            scroll.x.coerceIn(-halfAcross, sheet.width - halfAcross),
+            scroll.y.coerceAtLeast(-halfDown),
         ),
     )
 }
@@ -59,17 +58,12 @@ fun fittedToSheet(viewport: PageViewport, sheet: SheetSize?, viewWidth: Int, vie
  * longer.
  */
 fun framedOnSheet(viewport: PageViewport, sheet: SheetSize?, viewWidth: Int, viewHeight: Int): PageViewport {
-    fun frame(sheetLength: Int?, viewLength: Int, scroll: Float): Float {
-        if (sheetLength == null) return scroll.coerceAtLeast(0f)
-        val slack = sheetLength - viewLength / viewport.zoom
-        return if (slack < 0f) slack / 2f else scroll.coerceIn(0f, slack)
+    val (scroll, zoom) = viewport
+    val x = if (sheet == null) scroll.x.coerceAtLeast(0f) else {
+        val slack = sheet.width - viewWidth / zoom
+        if (slack < 0f) slack / 2f else scroll.x.coerceIn(0f, slack)
     }
-    return viewport.copy(
-        scroll = Offset(
-            frame(sheet?.width, viewWidth, viewport.scroll.x),
-            frame(sheet?.height, viewHeight, viewport.scroll.y),
-        ),
-    )
+    return viewport.copy(scroll = Offset(x, scroll.y.coerceAtLeast(0f)))
 }
 
 /** A page's viewport when a view [viewWidth] x [viewHeight] left it. */
