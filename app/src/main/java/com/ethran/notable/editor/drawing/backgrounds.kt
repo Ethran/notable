@@ -306,14 +306,11 @@ fun backgroundWidth(sheet: SheetSize?): Int = sheet?.width ?: min(SCREEN_WIDTH, 
 private const val MAX_BACKGROUND_SCALE = 2f
 
 /**
- * How many pixels wide to render a background drawn [drawnWidth] page pixels wide at [scale]: at
- * least one, as the renderers fail on none, and a failed render is cached.
+ * How many pixels wide to render the background of a page with [sheet], drawn at [scale]: at least
+ * one, as the renderers fail on none, and a failed render is cached.
  */
-fun backgroundRenderWidth(drawnWidth: Int, scale: Float): Int =
-    (drawnWidth * scale.coerceAtMost(MAX_BACKGROUND_SCALE)).roundToInt().coerceAtLeast(1)
-
-/** How many pixels wide to render the background of a page with [sheet], drawn at [scale]. */
-fun backgroundRenderWidth(sheet: SheetSize?, scale: Float): Int = backgroundRenderWidth(backgroundWidth(sheet), scale)
+fun backgroundRenderWidth(sheet: SheetSize?, scale: Float): Int =
+    (backgroundWidth(sheet) * scale.coerceAtMost(MAX_BACKGROUND_SCALE)).roundToInt().coerceAtLeast(1)
 
 /**
  * The page's template or background image, as an export or a preview shows it. The canvas is

@@ -66,9 +66,9 @@ data class CachedBackground(val path: String, val pageNumber: Int, val renderWid
      */
     fun failedAndFileChanged(): Boolean = bitmap == null && stampOf(path) != fileStamp
 
-    /** Whether this is [filePath]'s page [pageNum], rendered at least [width] pixels wide. */
-    fun matches(filePath: String, pageNum: Int, width: Int): Boolean {
-        return path == filePath && pageNumber == pageNum && renderWidth >= width &&
+    /** Whether this is [filePath]'s page [pageNum], rendered at least [minRenderWidth] pixels wide. */
+    fun matches(filePath: String, pageNum: Int, minRenderWidth: Int): Boolean {
+        return path == filePath && pageNumber == pageNum && renderWidth >= minRenderWidth &&
             !failedAndFileChanged()
     }
 

@@ -17,7 +17,6 @@ private const val EXPORT_BORDER = 50
  */
 fun exportSize(data: PageWithData): Pair<Int, Int> {
     data.page.sheet?.let { return it.width to it.height }
-    if (data.strokes.isEmpty() && data.images.isEmpty()) return SCREEN_WIDTH to SCREEN_HEIGHT
 
     val contentRight = maxOf(
         data.strokes.maxOfOrNull { it.right.toInt() } ?: 0,
