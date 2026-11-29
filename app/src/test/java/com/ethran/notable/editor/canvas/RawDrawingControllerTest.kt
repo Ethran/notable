@@ -620,6 +620,41 @@ class RawDrawingControllerTest {
     // --- The side-button eraser's marker ghost ---
 
     @Test
+    fun aSideButtonEraseGetsOneGcRefreshWhenItsSettleEnds_beforeThePenIsBack() {
+        val h = Harness()
+        h.rebuildSession()
+        h.commitErase(box, areaErase = false, sideButton = true)
+        h.timer.advanceBy(149)
+        assertTrue("not before the settle ends", h.ghostRefreshes.isEmpty())
+        h.timer.advanceBy(1)
+        assertEquals(listOf(box), h.ghostRefreshes)
+        h.timer.advanceUntilIdle()
+        assertEquals("only once", 1, h.ghostRefreshes.size)
+        assertTrue(h.device.input)
+    }
+
+    @Test
+    fun aSessionRebuiltDuringTheSettleKeepsTheGcRefresh() {
+        val h = Harness()
+        h.rebuildSession()
+        h.commitErase(box, areaErase = false, sideButton = true)
+        h.timer.advanceBy(50)
+        h.rebuildSession() // the toolbar moved
+        h.timer.advanceUntilIdle()
+        assertEquals(listOf(box), h.ghostRefreshes)
+    }
+
+    @Test
+    fun aClosedSessionDropsTheGcRefresh() {
+        val h = Harness()
+        h.rebuildSession()
+        h.commitErase(box, areaErase = false, sideButton = true)
+        h.closeSession()
+        h.timer.advanceUntilIdle()
+        assertTrue(h.ghostRefreshes.isEmpty())
+    }
+
+    @Test
     fun aToolbarEraseGetsNoGcRefresh() {
         val h = Harness()
         h.rebuildSession()

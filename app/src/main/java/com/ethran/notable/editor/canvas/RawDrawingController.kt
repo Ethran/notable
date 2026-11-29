@@ -132,6 +132,8 @@ class RawDrawingController<P : Any>(
         sessionOpen = false
         enabled = false
         newSurface()
+        // A rebuild keeps it: the marker's trace stays on the panel until the GC.
+        markerGhost = null
         steps += "session closed"
         applyState("session closed")
     }
@@ -365,7 +367,6 @@ class RawDrawingController<P : Any>(
     private fun newSurface() {
         preview?.shown = false
         firmwareInk = null
-        markerGhost = null
         failures = 0
         markPage(Stale.Whole)
     }
