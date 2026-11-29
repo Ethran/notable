@@ -10,8 +10,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.toColorInt
 import androidx.core.net.toUri
 import com.ethran.notable.BuildConfig
-import com.ethran.notable.SCREEN_HEIGHT
-import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.datastore.A4_WIDTH
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.Image
@@ -24,6 +22,7 @@ import com.ethran.notable.data.ensureImagesFolder
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.editor.utils.Pen
+import com.ethran.notable.screenShortSide
 import com.ethran.notable.utils.ensureNotMainThread
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.Log
@@ -150,17 +149,22 @@ class XoppFile @Inject constructor(
     private val appEventBus: AppEventBus,
 ) {
     private val log = ShipBook.getLogger("XoppFile")
-    private val scaleFactor = A4_WIDTH.toFloat() / SCREEN_WIDTH
 
     /**
-     * Holds mutable buffers that are allocated once per import operation and reused across
-     * every stroke on every page. This eliminates the per-stroke heap churn that would
-     * otherwise cause repeated GC cycles when importing notebooks with many strokes.
+     * The state of one import: its scale, and mutable buffers that are allocated once per import
+     * operation and reused across every stroke on every page. This eliminates the per-stroke heap
+     * churn that would otherwise cause repeated GC cycles when importing notebooks with many strokes.
      *
      * Kept local to importBook (not a class field) so concurrent imports each get their own
      * independent state with no risk of data races.
      */
     private class ParseState {
+        /**
+         * Points per page pixel: A4's width spans the screen's short side, as on a blank infinite
+         * page's export. Pages come back infinite, rescaled to this screen.
+         */
+        val scale = A4_WIDTH.toFloat() / screenShortSide
+
         /**
          * Reusable float storage for stroke point coordinates.
          * Grows to fit the largest stroke seen so far, then stays at that size.
@@ -225,16 +229,19 @@ class XoppFile @Inject constructor(
     private suspend fun writePage(pageId: String, writer: BufferedWriter) =
         withContext(Dispatchers.IO) {
             val pageWithData = pageRepo.getWithDataById(pageId) ?: return@withContext
+            // The page is the export's page ([exportSize]). Unlike a PDF, a .xopp keeps everything:
+            // its strokes stay editable, so ink beside a sheet stays too, off the page. A linked
+            // notebook's .xopp is written this way on every close.
             val strokes = pageWithData.strokes
             val images = pageWithData.images
-            val strokeHeight =
-                if (strokes.isEmpty()) 0 else strokes.maxOf(Stroke::bottom).toInt() + 50
-            val height = strokeHeight.coerceAtLeast(SCREEN_HEIGHT) * scaleFactor
+            val (widthPx, heightPx) = exportSize(pageWithData)
+            val scale = exportScale(widthPx)
+            val heightPt = heightPx * scale
 
             writer.write("<page width=\"")
             writer.write(A4_WIDTH.toString())
             writer.write("\" height=\"")
-            writer.write(height.toString())
+            writer.write(heightPt.toString())
             writer.write("\">\n")
             writer.write("<background type=\"solid\" color=\"#ffffffff\" style=\"plain\"/>\n")
             writer.write("<layer>\n")
@@ -247,7 +254,7 @@ class XoppFile @Inject constructor(
                 writer.write("\" color=\"")
                 writer.write(escapeXml(getColorName(Color(stroke.color))))
                 writer.write("\" width=\"")
-                writer.write((stroke.size * scaleFactor).toString())
+                writer.write((stroke.size * scale).toString())
 
                 if ((stroke.pen == Pen.FOUNTAIN) || (stroke.pen == Pen.BRUSH) || (stroke.pen == Pen.PENCIL) ||
                     (stroke.pen == Pen.CHARCOAL) || (stroke.pen == Pen.CALLIGRAPHY)
@@ -265,19 +272,19 @@ class XoppFile @Inject constructor(
                 var firstPoint = true
                 stroke.points.forEach { point ->
                     if (!firstPoint) writer.write(" ")
-                    writer.write((point.x * scaleFactor).toString())
+                    writer.write((point.x * scale).toString())
                     writer.write(" ")
-                    writer.write((point.y * scaleFactor).toString())
+                    writer.write((point.y * scale).toString())
                     firstPoint = false
                 }
                 writer.write("</stroke>\n")
             }
 
             for (image in images) {
-                val left = image.x * scaleFactor
-                val top = image.y * scaleFactor
-                val right = (image.x + image.width) * scaleFactor
-                val bottom = (image.y + image.height) * scaleFactor
+                val left = image.x * scale
+                val top = image.y * scale
+                val right = (image.x + image.width) * scale
+                val bottom = (image.y + image.height) * scale
 
                 val uri = image.uri
                 if (uri.isNullOrBlank()) {
@@ -496,7 +503,7 @@ class XoppFile @Inject constructor(
                         }
                     }
 
-                    "image" -> parseImageStreaming(parser, page)?.let { images.add(it) }
+                    "image" -> parseImageStreaming(parser, page, state)?.let { images.add(it) }
                 }
             }
             eventType = parser.next()
@@ -528,7 +535,7 @@ class XoppFile @Inject constructor(
         // Parse width attribute (strokeWidth [pressure0 pressure1 …]) into reusable buffer.
         val (newWidthsBuf, widthCount) = extractFloatsInto(widthString, state.widthsBuffer)
         state.widthsBuffer = newWidthsBuf
-        val strokeSize = if (widthCount > 0) state.widthsBuffer[0] / scaleFactor else 1.0f
+        val strokeSize = if (widthCount > 0) state.widthsBuffer[0] / state.scale else 1.0f
 
         // The text of <stroke>: almost always one TEXT event, which the parser already made a String.
         var text = ""
@@ -554,8 +561,8 @@ class XoppFile @Inject constructor(
         val boundingBox = RectF()
 
         for (i in 0 until pointsCount) {
-            val x = state.coordsBuffer[i * 2] / scaleFactor
-            val y = state.coordsBuffer[i * 2 + 1] / scaleFactor
+            val x = state.coordsBuffer[i * 2] / state.scale
+            val y = state.coordsBuffer[i * 2 + 1] / state.scale
 
             // Width attribute layout: index 0 = stroke width, indices 1..N = per-point pressure.
             // Stored normalized to [0, 1] (the stroke is created with MAX_PRESSURE_NORMALIZED).
@@ -602,16 +609,16 @@ class XoppFile @Inject constructor(
     // Image parsing
     // -----------------------------------------------------------------------------------------
 
-    private fun parseImageStreaming(parser: XmlPullParser, page: Page): Image? {
+    private fun parseImageStreaming(parser: XmlPullParser, page: Page, state: ParseState): Image? {
         val left =
-            parser.getAttributeValue(null, "left")?.toFloatOrNull()?.div(scaleFactor) ?: return null
+            parser.getAttributeValue(null, "left")?.toFloatOrNull()?.div(state.scale) ?: return null
         val top =
-            parser.getAttributeValue(null, "top")?.toFloatOrNull()?.div(scaleFactor) ?: return null
+            parser.getAttributeValue(null, "top")?.toFloatOrNull()?.div(state.scale) ?: return null
         val right =
-            parser.getAttributeValue(null, "right")?.toFloatOrNull()?.div(scaleFactor)
+            parser.getAttributeValue(null, "right")?.toFloatOrNull()?.div(state.scale)
                 ?: return null
         val bottom =
-            parser.getAttributeValue(null, "bottom")?.toFloatOrNull()?.div(scaleFactor)
+            parser.getAttributeValue(null, "bottom")?.toFloatOrNull()?.div(state.scale)
                 ?: return null
 
         val outputDir = ensureImagesFolder()

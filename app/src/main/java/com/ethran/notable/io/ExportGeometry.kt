@@ -1,10 +1,10 @@
 package com.ethran.notable.io
 
-import com.ethran.notable.SCREEN_HEIGHT
-import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.datastore.A4_HEIGHT
 import com.ethran.notable.data.datastore.A4_WIDTH
 import com.ethran.notable.data.db.PageWithData
+import com.ethran.notable.screenLongSide
+import com.ethran.notable.screenShortSide
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
@@ -13,39 +13,50 @@ private const val EXPORT_BORDER = 50
 
 /**
  * The (width, height) of [data]'s page in an export, in page pixels. A page with a sheet is its
- * sheet, whatever lies beside it left out. An infinite page is its content, but at least the screen.
+ * sheet, whatever lies beside it left out. An infinite page is its content, but at least the screen
+ * held upright: it does not change as the device turns, and its ink is never cut off.
  */
 fun exportSize(data: PageWithData): Pair<Int, Int> {
     data.page.sheet?.let { return it.width to it.height }
-
     val contentRight = maxOf(
-        data.strokes.maxOfOrNull { it.right.toInt() } ?: 0,
+        data.strokes.maxOfOrNull { ceil(it.right).toInt() } ?: 0,
         data.images.maxOfOrNull { it.x + it.width } ?: 0,
     )
-    val contentBottom = maxOf(
-        data.strokes.maxOfOrNull { it.bottom.toInt() } ?: 0,
-        data.images.maxOfOrNull { it.y + it.height } ?: 0,
-    )
-    val width = (contentRight + EXPORT_BORDER).coerceAtLeast(SCREEN_WIDTH)
-    val height = (contentBottom + EXPORT_BORDER).coerceAtLeast(SCREEN_HEIGHT)
+    val width = (contentRight + EXPORT_BORDER).coerceAtLeast(screenShortSide)
+    val height = (contentBottom(data) + EXPORT_BORDER).coerceAtLeast(screenLongSide)
     return width to height
 }
 
-/** The scale from page pixels to points of an A4-wide export of a page [width] page pixels wide. */
+/** How far down [data]'s strokes and images reach, in page pixels, rounded up so no fraction is cut. */
+internal fun contentBottom(data: PageWithData): Int = maxOf(
+    data.strokes.maxOfOrNull { ceil(it.bottom).toInt() } ?: 0,
+    data.images.maxOfOrNull { it.y + it.height } ?: 0,
+)
+
+/**
+ * The scale from page pixels to points of an A4-wide export (PDF, .xopp) of a page [width] page
+ * pixels wide ([exportSize]).
+ */
 internal fun exportScale(width: Int): Float = A4_WIDTH.toFloat() / width
 
 /** One PDF page of a page's export: [heightPt] points tall, showing the page from [topPx] (page pixels) down. */
 internal data class PdfExportPart(val heightPt: Int, val topPx: Float)
 
 /**
- * The PDF pages of a page [height] page pixels tall, [width] of them spanning A4's width: A4 pages
- * if [paginate], else one page of its whole height, at least a point (a PDF page can't be shorter).
+ * A page [width] x [height] page pixels as one A4-wide PDF page: its height scaled, at least a point
+ * (a PDF page can't be shorter).
  */
-internal fun pdfExportPages(width: Int, height: Int, paginate: Boolean): List<PdfExportPart> {
-    val scale = exportScale(width)
-    if (!paginate) return listOf(PdfExportPart((height * scale).roundToInt().coerceAtLeast(1), 0f))
-    // An A4 page shows this many page pixels. The border below the content starts no page of its own.
-    val step = A4_HEIGHT / scale
-    val pages = ceil((height - EXPORT_BORDER) / step).toInt().coerceAtLeast(1)
+internal fun onePdfPage(width: Int, height: Int): PdfExportPart =
+    PdfExportPart((height * exportScale(width)).roundToInt().coerceAtLeast(1), 0f)
+
+/**
+ * The A4 pages holding a page's content down to [contentBottom], the page [width] page pixels
+ * spanning A4's width; at least one. Only the content counts: neither the border below it nor a
+ * screen taller than A4 starts a blank page.
+ */
+internal fun a4PdfPages(width: Int, contentBottom: Int): List<PdfExportPart> {
+    // An A4 page shows this many page pixels.
+    val step = A4_HEIGHT / exportScale(width)
+    val pages = ceil(contentBottom / step).toInt().coerceAtLeast(1)
     return List(pages) { PdfExportPart(A4_HEIGHT, it * step) }
 }

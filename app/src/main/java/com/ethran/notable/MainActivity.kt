@@ -64,6 +64,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import kotlin.math.max
+import kotlin.math.min
 
 
 private const val TAG = "MainActivity"
@@ -73,6 +75,10 @@ const val PACKAGE_NAME = "com.ethran.notable"
 // TODO: Check if migrating to LocalConfiguration in Compose is good idea
 var SCREEN_WIDTH = EpdController.getEpdHeight().toInt()
 var SCREEN_HEIGHT = EpdController.getEpdWidth().toInt()
+
+/** The screen's short and long sides: its size held upright, whichever way the device is held. */
+val screenShortSide: Int get() = min(SCREEN_WIDTH, SCREEN_HEIGHT)
+val screenLongSide: Int get() = max(SCREEN_WIDTH, SCREEN_HEIGHT)
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {

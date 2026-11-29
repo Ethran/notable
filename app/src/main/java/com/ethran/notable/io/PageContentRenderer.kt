@@ -9,8 +9,6 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.res.imageResource
 import androidx.core.graphics.createBitmap
 import com.ethran.notable.R
-import com.ethran.notable.SCREEN_HEIGHT
-import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.PageWithData
@@ -21,6 +19,8 @@ import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawTemplate
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.editor.drawing.StrokeRenderers
+import com.ethran.notable.screenLongSide
+import com.ethran.notable.screenShortSide
 import com.ethran.notable.utils.ensureNotMainThread
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.Log
@@ -51,9 +51,9 @@ class PageContentRenderer @Inject constructor(
             val size = when (target) {
                 RenderTarget.Full -> RenderSize(pageWidth, pageHeight, 1f)
                 is RenderTarget.Thumbnail -> {
-                    // A thumbnail has its sheet's shape; on an infinite page, it shows the first screen.
+                    // A thumbnail has its sheet's shape; on an infinite page, it shows the first screen, held upright.
                     val heightPerWidth = if (data.page.sheet != null) pageHeight.toFloat() / pageWidth
-                    else SCREEN_HEIGHT.toFloat() / SCREEN_WIDTH
+                    else screenLongSide.toFloat() / screenShortSide
                     val height = (target.width * heightPerWidth).toInt().coerceAtLeast(1)
                     RenderSize(target.width, height, target.width.toFloat() / pageWidth)
                 }

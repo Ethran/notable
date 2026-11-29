@@ -6,9 +6,9 @@ import android.graphics.Bitmap
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
 import android.os.Environment
+import androidx.annotation.VisibleForTesting
 import androidx.compose.ui.geometry.Offset
 import androidx.core.net.toUri
-import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.datastore.A4_WIDTH
@@ -399,27 +399,25 @@ class ExportEngine @Inject constructor(
 
     /* -------------------- Shared Drawing & PDF Helpers -------------------- */
 
-    private suspend fun writePageToPdfDocument(doc: PdfDocument, pageId: String, pageNumber: Int) {
+    @VisibleForTesting
+    internal suspend fun writePageToPdfDocument(doc: PdfDocument, pageId: String, pageNumber: Int) {
         ensureNotMainThread("ExportPdf")
         val data = pageContentRenderer.loadPageContent(pageId) ?: return
-        val (_, height) = exportSize(data)
-        val sheet = data.page.sheet
-        // What spans A4's width: the sheet, or on an infinite page the screen.
-        val width = sheet?.width ?: SCREEN_WIDTH
+        val (width, height) = exportSize(data)
         val scale = exportScale(width)
-        // A page with a sheet is one PDF page of its sheet.
-        val paginate = sheet == null && GlobalAppSettings.current.paginatePdf
-        pdfExportPages(width, height, paginate)
-            .forEachIndexed { i, part ->
-                val page = doc.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, part.heightPt, pageNumber + i).create())
-                pageContentRenderer.drawPage(
-                    canvas = page.canvas,
-                    data = data,
-                    scroll = Offset(0f, part.topPx),
-                    scaleFactor = scale,
-                )
-                doc.finishPage(page)
-            }
+        // A page with a sheet is one PDF page of its sheet; an infinite page is cut into A4 pages if set.
+        val parts = if (data.page.sheet == null && GlobalAppSettings.current.paginatePdf) a4PdfPages(width, contentBottom(data))
+        else listOf(onePdfPage(width, height))
+        parts.forEachIndexed { i, part ->
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, part.heightPt, pageNumber + i).create())
+            pageContentRenderer.drawPage(
+                canvas = page.canvas,
+                data = data,
+                scroll = Offset(0f, part.topPx),
+                scaleFactor = scale,
+            )
+            doc.finishPage(page)
+        }
     }
 
 
