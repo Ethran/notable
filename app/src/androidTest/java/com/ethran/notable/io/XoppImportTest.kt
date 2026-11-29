@@ -38,9 +38,9 @@ import kotlin.math.roundToInt
 @RunWith(AndroidJUnit4::class)
 class XoppImportTest {
 
-    // XoppFile scales the A4 page to the screen's short side.
+    // XoppFile scales the A4 page to the screen's short side. Held sideways, so that isn't SCREEN_WIDTH.
     @get:Rule
-    val screen = ScreenSizeRule(TEST_SCREEN_SHORT_SIDE, TEST_SCREEN_SHORT_SIDE * 4 / 3)
+    val screen = ScreenSizeRule(TEST_SCREEN_SHORT_SIDE * 4 / 3, TEST_SCREEN_SHORT_SIDE)
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private lateinit var db: AppDatabase
