@@ -6,40 +6,47 @@ import org.junit.Test
 
 class PageFormatTest {
 
-    // A Note Air 4C screen, held either way: the sheet does not depend on how it is held.
-    private val screens = listOf(1860 to 2480, 2480 to 1860)
+    // A Note Air 5C's xdpi.
+    private val noteAir = 304.8f
 
     @Test
-    fun `a portrait sheet is as wide as the screen's short side`() {
-        for ((width, height) in screens) {
-            assertEquals(SheetSize(1860, 2632), PageFormat.A4.sheetSize(SheetOrientation.PORTRAIT, width, height))
-        }
+    fun `a preset is its paper at real size, upright`() {
+        assertEquals(SheetSize(2519, 3564), PageFormat.A4.sheetSize(noteAir))
+        assertEquals(SheetSize(1778, 2519), PageFormat.A5.sheetSize(noteAir))
+        assertEquals(SheetSize(3564, 5042), PageFormat.A3.sheetSize(noteAir))
+        assertEquals(SheetSize(1262, 1778), PageFormat.A6.sheetSize(noteAir))
+        assertEquals(SheetSize(2591, 3353), PageFormat.LETTER.sheetSize(noteAir))
     }
 
     @Test
-    fun `a landscape sheet is as wide as the screen's long side`() {
-        for ((width, height) in screens) {
-            assertEquals(SheetSize(2480, 1752), PageFormat.A4.sheetSize(SheetOrientation.LANDSCAPE, width, height))
-        }
+    fun `the A sizes halve one into the next`() {
+        val a4 = PageFormat.A4.sheetSize(noteAir)!!
+        val a5 = PageFormat.A5.sheetSize(noteAir)!!
+        assertEquals(a4.width, a5.height)
+        assertEquals(a4.height / 2f, a5.width.toFloat(), 5f)
+    }
+
+    @Test
+    fun `a denser screen makes the same paper of more pixels`() {
+        assertEquals(SheetSize(1868, 2643), PageFormat.A4.sheetSize(226f))
     }
 
     @Test
     fun `an infinite page has no sheet`() {
-        assertNull(PageFormat.INFINITE.sheetSize(SheetOrientation.PORTRAIT, 1860, 2480))
+        assertNull(PageFormat.INFINITE.sheetSize(noteAir))
     }
 
     @Test
-    fun `every preset is recognised from the sheet it makes, in both orientations`() {
+    fun `every preset is recognised from the sheet it makes on the same screen`() {
         for (format in PageFormat.entries.filter { it != PageFormat.INFINITE }) {
-            for (orientation in SheetOrientation.entries) {
-                val sheet = format.sheetSize(orientation, 1404, 1872)!!
-                assertEquals("$format $orientation", format, PageFormat.matching(sheet))
-            }
+            assertEquals("$format", format, PageFormat.matching(format.sheetSize(noteAir)!!, noteAir))
         }
     }
 
     @Test
-    fun `a sheet of no preset's proportions matches none`() {
-        assertNull(PageFormat.matching(SheetSize(1000, 1000)))
+    fun `a sheet not at a preset's real size matches none`() {
+        assertNull("made on another screen", PageFormat.matching(PageFormat.A4.sheetSize(226f)!!, noteAir))
+        assertNull("of A4's proportions, smaller", PageFormat.matching(SheetSize(1860, 2632), noteAir))
+        assertNull(PageFormat.matching(SheetSize(1000, 1000), noteAir))
     }
 }

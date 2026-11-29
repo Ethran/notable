@@ -2,7 +2,6 @@ package com.ethran.notable.io
 
 import com.ethran.notable.data.datastore.A4_HEIGHT
 import com.ethran.notable.data.model.PageFormat
-import com.ethran.notable.data.model.SheetOrientation
 import com.ethran.notable.data.model.SheetSize
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -10,9 +9,9 @@ import org.junit.Test
 class PdfExportPagesTest {
 
     @Test
-    fun `an A4 sheet is one A4 page, though rounding makes it a hair taller than one`() {
-        // 1404 x 1987: an A4 page at that width holds 1986.84 page pixels.
-        val sheet = PageFormat.A4.sheetSize(SheetOrientation.PORTRAIT, 1404, 1872)!!
+    fun `an A4 sheet is one A4 page, though rounding makes it a hair off one`() {
+        // 2519 x 3564: 841.8 points tall at A4 width, rounded to 842.
+        val sheet = PageFormat.A4.sheetSize(xdpi = 304.8f)!!
         assertEquals(PdfExportPart(A4_HEIGHT, 0f), onePdfPage(sheet.width, sheet.height))
     }
 
