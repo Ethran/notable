@@ -19,7 +19,6 @@
     <string name="pinch_to_zoom">Pinch to zoom</string>
     <string name="continuous_stroke_slider">Continuous Stroke Slider</string>
     <string name="paginate_pdf">Paginate PDF</string>
-    <string name="preview_pdf_pagination">Preview PDF Pagination</string>
     <string name="write_beside_sheet">Write beside the page</string>
     <string name="uiScale">UI Scale</string>
     <string name="app_new_version">It seems a new version of Notable is available on GitHub!</string>
