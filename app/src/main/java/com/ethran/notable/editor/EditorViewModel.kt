@@ -119,8 +119,10 @@ data class ToolbarUiState(
     val isResumed: Boolean = true,
     /** Mirror of [CanvasEventBus.hasWindowFocus]. */
     val hasWindowFocus: Boolean = true,
-    /** A finger is holding/dragging a selection rectangle on the canvas. */
-    val isSelectionGestureActive: Boolean = false,
+    /** A finger gesture is on the canvas: a selection rectangle held, a scroll, a pan or zoom. */
+    val isTouchGestureActive: Boolean = false,
+    /** A two-finger pan or zoom has not settled yet: its preview shows, the page is not drawn. */
+    val isTransformUnsettled: Boolean = false,
 ) {
     /** The active preset's setting — what the drawing pipeline draws with. The fallback
      * only triggers if the active preset was deleted mid-session. */
@@ -138,7 +140,7 @@ data class ToolbarUiState(
      */
     val isDrawing: Boolean
         get() = isResumed && hasWindowFocus &&
-                !isSelectionGestureActive && !isSelectionActive &&
+                !isTouchGestureActive && !isTransformUnsettled && !isSelectionActive &&
                 !(isMenuOpen || isEraserMenuOpen || isFitModeMenuOpen || isBackgroundSelectorModalOpen) &&
                 penMenuPresetId == null &&
                 !isQuickNavOpen
@@ -613,8 +615,12 @@ class EditorViewModel @Inject constructor(
     // Drawing State
     // --------------------------------------------------------
 
-    fun setSelectionGestureActive(active: Boolean) {
-        _toolbarState.update { it.copy(isSelectionGestureActive = active) }
+    fun setTouchGestureActive(active: Boolean) {
+        _toolbarState.update { it.copy(isTouchGestureActive = active) }
+    }
+
+    fun setTransformUnsettled(unsettled: Boolean) {
+        _toolbarState.update { it.copy(isTransformUnsettled = unsettled) }
     }
 
     // --------------------------------------------------------

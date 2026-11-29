@@ -1,5 +1,6 @@
 package com.ethran.notable.gestures
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Density
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -210,13 +211,24 @@ class GestureClassifierTest {
     // --- Discrete zoom ------------------------------------------------------------
 
     @Test
-    fun `pinch past the ratio threshold is a discrete zoom`() {
+    fun `a pinch past the ratio threshold zooms with the fingers' spread, about where they ended`() {
         tracker.down(1, 0f, 0f, T0)
         tracker.down(2, 100f, 0f, T0 + 10)
         tracker.moveTo(2, 200f, 0f, T0 + 150)
         tracker.up(2, 200f, 0f, T0 + 180)
         tracker.up(1, 0f, 0f, T0 + 182)
-        assertEquals(listOf(GestureEvent.PinchZoom(1f)), classify())
+        assertEquals(listOf(GestureEvent.PinchZoom(zoomForSpread(2f), Offset(100f, 0f))), classify())
+    }
+
+    /** 60 to 70 px in 100 ms: under the two-finger tap's travel and time, over the pinch threshold. */
+    @Test
+    fun `a short quick pinch is a zoom, not also a two-finger tap`() {
+        tracker.down(1, 0f, 0f, T0)
+        tracker.down(2, 60f, 0f, T0 + 10)
+        tracker.moveTo(2, 70f, 0f, T0 + 80)
+        tracker.up(2, 70f, 0f, T0 + 100)
+        tracker.up(1, 0f, 0f, T0 + 102)
+        assertEquals(listOf(GestureEvent.PinchZoom(zoomForSpread(70f / 60f), Offset(35f, 0f))), classify())
     }
 
     @Test
@@ -294,7 +306,7 @@ class GestureClassifierTest {
     fun `a pinch enters transform only when continuous zoom is on`() {
         tracker.down(1, 0f, 0f, T0)
         tracker.down(2, 100f, 0f, T0 + 10)
-        tracker.moveTo(2, 120f, 0f, T0 + 80) // ratio 0.2 < 0.25, centroid travel 10 < 30
+        tracker.moveTo(2, 108f, 0f, T0 + 80) // ratio 0.08 < 0.1, centroid travel 4 < 30
         assertFalse(
             shouldEnterTransform(
                 tracker,
@@ -303,7 +315,7 @@ class GestureClassifierTest {
                 continuousZoom = true
             )
         )
-        tracker.moveTo(2, 130f, 0f, T0 + 90) // ratio 0.3 > 0.25 (still centroid travel 15 < 30)
+        tracker.moveTo(2, 115f, 0f, T0 + 90) // ratio 0.15 > 0.1 (still centroid travel 7.5 < 30)
         assertTrue(
             shouldEnterTransform(
                 tracker,
@@ -313,7 +325,7 @@ class GestureClassifierTest {
             )
         )
         // With continuous zoom off, the same pinch does not engage: it's left
-        // for the discrete snap-zoom at gesture end.
+        // for the zoom at gesture end.
         assertFalse(
             shouldEnterTransform(
                 tracker,

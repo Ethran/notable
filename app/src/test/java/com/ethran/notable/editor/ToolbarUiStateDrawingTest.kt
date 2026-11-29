@@ -19,7 +19,8 @@ class ToolbarUiStateDrawingTest {
         "background selector open" to { it.copy(isBackgroundSelectorModalOpen = true) },
         "QuickNav open" to { it.copy(isQuickNavOpen = true) },
         "selection active" to { it.copy(isSelectionActive = true) },
-        "selection gesture in progress" to { it.copy(isSelectionGestureActive = true) },
+        "a touch gesture in progress" to { it.copy(isTouchGestureActive = true) },
+        "a pan or zoom not settled" to { it.copy(isTransformUnsettled = true) },
         "window not focused" to { it.copy(hasWindowFocus = false) },
         "activity paused" to { it.copy(isResumed = false) },
     )

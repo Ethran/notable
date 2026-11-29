@@ -114,13 +114,23 @@ editor and the code around it.
   thread, where page swaps run too, so nothing changes the viewport in between. A step for a page
   no longer shown is dropped instead of being applied to the new page. Scroll and zoom are ignored
   until the first page is shown.
-- Each committed step records the vertical scroll with `PageDataManager.recordScroll(pageId, y)`;
-  `PageSaver` writes it to `Page.positionY` with the other edits, without bumping `updatedAt`. A
-  page shown for the first time in an editor opens at that saved scroll, unzoomed. The position is
-  device-local. Sync still uploads `positionY` as the legacy `scroll` key, which app versions
-  before sheets require, but a download ignores it and keeps the local position, so each device
-  keeps its own (see [webdav-sync-technical.md](webdav-sync-technical.md) 4.3). `Page.positionX` is
-  stored but not written yet, and never uploaded.
+- A two-finger gesture pans and zooms together, the page point between the fingers staying between
+  them. Each input sample is one `ScreenTransform` (pan, then zoom about the fingers' center).
+  `EditorControlTower` queues the samples for the page, which a single consumer applies in order,
+  each kept within the zoom bounds and the sheet's (`fittedToSheet`), then shows as a preview: the
+  screen the gesture started from, scaled to the new viewport, nothing rendered
+  (`PageView.previewTransform`). When the fingers lift, a zoom near the fit's or 100% snaps to it,
+  and the page is rendered once at the final viewport (`PageView.settleTransform`). With zoom while
+  pinching off, the pinch is applied only then. The pen is off from the gesture's start until it
+  has settled and the settled page has reached the panel (`DeviceCompat.postSettleMillis` after
+  its post): each gesture holds it with its own token (`beginTransform`).
+- Each committed step records the scroll, both axes, with `PageDataManager.recordPosition`;
+  `PageSaver` writes it to `Page.positionX` and `Page.positionY` with the other edits, without
+  bumping `updatedAt`. A page shown for the first time in an editor opens at that saved position,
+  at its fit. The position is device-local. Sync still uploads `positionY` as the legacy `scroll`
+  key, which app versions before sheets require, but a download ignores it and keeps the local
+  position, so each device keeps its own (see [webdav-sync-technical.md](webdav-sync-technical.md)
+  4.3). `positionX` is never uploaded.
 - `PageDataManager.contentHeight(pageId)` measures the bottom of the page's strokes and images.
   `PageView` keeps it in a `StateFlow` for the scroll indicator and recomputes it after loading and
   after each edit.

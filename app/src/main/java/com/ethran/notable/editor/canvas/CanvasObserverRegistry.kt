@@ -269,7 +269,7 @@ class CanvasObserverRegistry(
                             "penMenu=${state.penMenuPresetId}, " +
                             "background=${state.isBackgroundSelectorModalOpen}, " +
                             "quickNav=${state.isQuickNavOpen}, selection=${state.isSelectionActive}, " +
-                            "selectionGesture=${state.isSelectionGestureActive})"
+                            "touchGesture=${state.isTouchGestureActive}, transform=${state.isTransformUnsettled})"
                     )
                     drawCanvas.rawDrawing.drawingConditionsChanged()
                 }

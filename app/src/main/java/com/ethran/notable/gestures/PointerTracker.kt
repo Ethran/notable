@@ -53,9 +53,20 @@ class PointerTracker(
         private set
 
     // The two pointers pinch math is computed from, fixed when the second
-    // finger lands so both distances always use the same finger pair. Kept
-    // even after a finger lifts: discrete zoom is evaluated at gesture end.
+    // finger lands so both distances always use the same finger pair, and
+    // their distance then: a finger that moved before the other landed made no
+    // pinch. Kept even after a finger lifts: a zoom on release is evaluated at
+    // gesture end, from the last positions the pair had.
     private var pinchPair: Pair<Long, Long>? = null
+    private var pinchStartDistance: Float? = null
+
+    // The pair live zoom follows: the first one, until it loses a contact,
+    // then the next two fingers pressed together. Its reference distance
+    // restarts with each pair, so a new pair makes no jump.
+    private var livePair: Pair<Long, Long>? = null
+    private var liveStartDistance: Float? = null
+    private var liveStartCentroid: Offset? = null
+    private var liveStartIds: Set<Long> = emptySet()
 
     // Reference for incremental drag deltas: centroid of pressed pointers and
     // the id set it was computed from. When the set changes (finger lands,
@@ -87,9 +98,10 @@ class PointerTracker(
             pointers[id] = PointerTrack(position, position)
             val pressedNow = pressedCount()
             if (pressedNow > maxConcurrentPressed) maxConcurrentPressed = pressedNow
+            if (pressedNow == 2 && !isPressedPair(livePair)) startLivePair()
             if (pinchPair == null && pressedNow == 2) {
-                val ids = pointers.filterValues { it.pressed }.keys.toList()
-                pinchPair = ids[0] to ids[1]
+                pinchPair = livePair
+                pinchStartDistance = liveStartDistance
             }
         } else {
             track.currentPosition = position
@@ -257,41 +269,76 @@ class PointerTracker(
         return delta
     }
 
-    private fun pinchDistance(position: (PointerTrack) -> Offset): Float? {
-        val (a, b) = pinchPair ?: return null
-        val trackA = pointers[a] ?: return null
-        val trackB = pointers[b] ?: return null
-        return (position(trackA) - position(trackB)).getDistance()
+    private fun isPressedPair(pair: Pair<Long, Long>?): Boolean =
+        pair != null && pointers[pair.first]?.pressed == true && pointers[pair.second]?.pressed == true
+
+    private fun startLivePair() {
+        val pressed = pointers.filterValues { it.pressed }
+        val (a, b) = pressed.values.toList()
+        livePair = pressed.keys.first() to pressed.keys.last()
+        liveStartDistance = (a.currentPosition - b.currentPosition).getDistance()
+        liveStartCentroid = (a.currentPosition + b.currentPosition) / 2f
+        liveStartIds = pressed.keys.toSet()
+        lastPinchDistance = null
     }
 
-    /** Pinch growth ratio since the gesture start (0 = unchanged). */
-    fun pinchRatio(): Float {
-        val currentDistance = pinchDistance { it.currentPosition } ?: return 0f
-        val initialDistance = pinchDistance { it.downPosition } ?: return 0f
-
-        if (initialDistance == 0f) return 0f
-        return currentDistance / initialDistance - 1f
+    private fun distance(pair: Pair<Long, Long>?): Float? {
+        val (a, b) = pair ?: return null
+        val trackA = pointers[a] ?: return null
+        val trackB = pointers[b] ?: return null
+        return (trackA.currentPosition - trackB.currentPosition).getDistance()
     }
 
     /**
-     * Consumes and returns the incremental zoom delta since the previous
-     * call, advancing the pinch-distance reference. Not a pure getter — call
-     * once per frame.
+     * Starts the pan and pinch deltas of a two-finger transform at where the
+     * live pair was when both fingers were down, so the transform's first step
+     * takes the content to the fingers: what they did before it began counts.
      */
-    fun consumePinchDelta(): Float {
-        val currentDistance = pinchDistance { it.currentPosition } ?: return 0f
+    fun startTransformFromPair() {
+        val centroid = liveStartCentroid ?: return
+        movementRefCentroid = centroid
+        movementRefIds = liveStartIds
+        lastPinchDistance = liveStartDistance
+    }
+
+    /**
+     * Pinch growth ratio over the gesture (0 = unchanged): the first pair's
+     * last distance over its distance when both were down.
+     */
+    fun pinchRatio(): Float {
+        val currentDistance = distance(pinchPair) ?: return 0f
+        val startDistance = pinchStartDistance ?: return 0f
+        if (startDistance == 0f) return 0f
+        return currentDistance / startDistance - 1f
+    }
+
+    /**
+     * Consumes and returns how much the live pair's distance grew since the
+     * previous call, as a factor (1 = unchanged), advancing the reference.
+     * The first call of a pair only sets it, unless [startTransformFromPair]
+     * did. Not a pure getter — call once per frame.
+     */
+    fun consumePinchFactor(): Float {
+        if (!isPressedPair(livePair)) {
+            lastPinchDistance = null
+            return 1f
+        }
+        val currentDistance = distance(livePair) ?: return 1f
         val lastDistance = lastPinchDistance
         lastPinchDistance = currentDistance
-
-        if (lastDistance == null || lastDistance == 0f) return 0f
-        return currentDistance / lastDistance - 1f
+        if (lastDistance == null || lastDistance == 0f) return 1f
+        return currentDistance / lastDistance
     }
 
-    /** Current focal point (center) of the pinch gesture in screen coordinates. */
-    fun pinchCenter(): Offset? {
-        val (a, b) = pinchPair ?: return null
-        val positionA = pointers[a]?.currentPosition ?: return null
-        val positionB = pointers[b]?.currentPosition ?: return null
+    /** Where the live pair's fingers are centred, in screen coordinates; null without a pair down. */
+    fun livePinchCenter(): Offset? = livePair?.takeIf { isPressedPair(it) }?.let { center(it) }
+
+    private fun center(pair: Pair<Long, Long>): Offset? {
+        val positionA = pointers[pair.first]?.currentPosition ?: return null
+        val positionB = pointers[pair.second]?.currentPosition ?: return null
         return Offset((positionA.x + positionB.x) / 2f, (positionA.y + positionB.y) / 2f)
     }
+
+    /** Where the first pair's fingers are centred (last), in screen coordinates. */
+    fun pinchCenter(): Offset? = pinchPair?.let { center(it) }
 }

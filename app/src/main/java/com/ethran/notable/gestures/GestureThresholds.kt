@@ -12,17 +12,15 @@ const val DOUBLE_TAP_TIMEOUT_MS = 170L
 const val DOUBLE_TAP_MIN_MS = 20L
 
 // Pinch thresholds are distance *ratios*, also density-independent.
-const val PINCH_ZOOM_THRESHOLD = 0.5f
-const val PINCH_ZOOM_THRESHOLD_CONTINUOUS = 0.25f
-const val ZOOM_SNAP_THRESHOLD = 0.02f
+// How much the fingers' distance has to change for a pinch: applied when the
+// gesture ends (continuous zoom off), or to start zooming live (on).
+const val PINCH_ZOOM_THRESHOLD = 0.15f
+const val PINCH_ZOOM_THRESHOLD_CONTINUOUS = 0.1f
 
-// Fraction of the per-frame pinch growth applied to the zoom. 1.0 tracks the
-// fingers exactly; lower zooms more gently. Tune to taste.
-const val ZOOM_SENSITIVITY = 0.4f
+// The zoom grows as the fingers' spread to this power: 1 tracks the fingers
+// exactly, lower zooms more gently, the point between them still staying there.
+const val ZOOM_RESPONSE = 0.7f
 
-// Bounds the zoom level is clamped to.
-const val MIN_ZOOM = 0.1f
-const val MAX_ZOOM = 10.0f
 
 // Simultaneous finger contacts for the QuickNav swipe-up.
 const val QUICK_NAV_FINGER_COUNT = 3

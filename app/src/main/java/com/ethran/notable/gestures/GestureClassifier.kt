@@ -1,6 +1,7 @@
 package com.ethran.notable.gestures
 
 import kotlin.math.abs
+import kotlin.math.pow
 
 /**
  * Recognizer phase of the gesture in progress. Owned by the receiver;
@@ -40,12 +41,10 @@ fun classifyGesture(
     if (fingers == 1) {
         if (isOneFingerTap(tracker, thresholds)) events += GestureEvent.Tap(fingers = 1)
     } else if (fingers == 2) {
-        if (isTwoFingerTap(tracker, mode, thresholds)) events += GestureEvent.Tap(fingers = 2)
-
-        val pinchRatio = tracker.pinchRatio()
-        if (!flags.continuousZoom && abs(pinchRatio) > PINCH_ZOOM_THRESHOLD) {
-            events += GestureEvent.PinchZoom(pinchRatio)
-        }
+        // A short, quick pinch can look like a tap too; a pinch is not a tap.
+        val pinch = if (flags.continuousZoom) null else deferredPinchZoom(tracker)
+        if (pinch != null) events += pinch
+        else if (isTwoFingerTap(tracker, mode, thresholds)) events += GestureEvent.Tap(fingers = 2)
     }
 
     if (mode == GestureMode.Normal) {
@@ -120,10 +119,24 @@ fun isHoldingOneFinger(tracker: PointerTracker, thresholds: GestureThresholds): 
 }
 
 /**
+ * The zoom a two-finger gesture made, to apply once it ends (continuous zoom
+ * off), or null if the fingers' distance changed too little to be a pinch.
+ */
+fun deferredPinchZoom(tracker: PointerTracker): GestureEvent.PinchZoom? {
+    if (tracker.maxConcurrentPressed != 2) return null
+    val ratio = tracker.pinchRatio()
+    val center = tracker.pinchCenter() ?: return null
+    return if (abs(ratio) > PINCH_ZOOM_THRESHOLD) GestureEvent.PinchZoom(zoomForSpread(1f + ratio), center) else null
+}
+
+/** How much the zoom grows when the fingers' distance grows by [spread] ([ZOOM_RESPONSE]). */
+fun zoomForSpread(spread: Float): Float = spread.pow(ZOOM_RESPONSE)
+
+/**
  * Two-finger transform (pan + pinch-zoom as one gesture). Enters on a pan
  * ([GestureThresholds.panEnterPx]) or, with continuous zoom on, on a pinch
  * ([PINCH_ZOOM_THRESHOLD_CONTINUOUS]). With continuous zoom off a pure pinch
- * stays in Normal, so the discrete snap-zoom fires at gesture end instead.
+ * stays in Normal and zooms once it ends ([deferredPinchZoom]).
  */
 fun shouldEnterTransform(
     tracker: PointerTracker,

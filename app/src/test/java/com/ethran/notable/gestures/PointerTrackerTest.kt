@@ -91,14 +91,41 @@ class PointerTrackerTest {
     }
 
     @Test
-    fun `consume pinch delta is incremental`() {
+    fun `consume pinch factor is incremental`() {
         tracker.down(1, 0f, 0f, T0)
         tracker.down(2, 100f, 0f, T0 + 10)
-        assertEquals(0f, tracker.consumePinchDelta(), 1e-6f) // establishes reference
+        assertEquals(1f, tracker.consumePinchFactor(), 1e-6f) // establishes reference
         tracker.moveTo(2, 150f, 0f, T0 + 30)
-        assertEquals(0.5f, tracker.consumePinchDelta(), 1e-6f)
+        assertEquals(1.5f, tracker.consumePinchFactor(), 1e-6f)
         tracker.moveTo(2, 300f, 0f, T0 + 50)
-        assertEquals(1f, tracker.consumePinchDelta(), 1e-6f) // 300/150 - 1
+        assertEquals(2f, tracker.consumePinchFactor(), 1e-6f) // 300/150
+    }
+
+    @Test
+    fun `a transform starts its pan and pinch where both fingers were down`() {
+        tracker.down(1, 0f, 0f, T0)
+        tracker.moveTo(1, 30f, 0f, T0 + 5) // before the second lands: no pinch, no pan
+        tracker.down(2, 130f, 0f, T0 + 10)
+        tracker.moveTo(1, 40f, 20f, T0 + 40)
+        tracker.moveTo(2, 240f, 20f, T0 + 40)
+        tracker.startTransformFromPair()
+        assertEquals(Offset(60f, 20f), tracker.consumeDragDelta()) // (140, 20) - (80, 0)
+        assertEquals(2f, tracker.consumePinchFactor(), 1e-6f) // 200/100
+        assertEquals(1f, tracker.pinchRatio(), 1e-6f)
+    }
+
+    @Test
+    fun `a re-landed finger makes a new live pair, without a jump`() {
+        tracker.down(1, 0f, 0f, T0)
+        tracker.down(2, 100f, 0f, T0 + 10)
+        tracker.consumePinchFactor()
+        tracker.up(2, 100f, 0f, T0 + 30)
+        assertEquals(1f, tracker.consumePinchFactor(), 1e-6f) // no pair down
+        tracker.down(3, 300f, 0f, T0 + 35)
+        assertEquals(1f, tracker.consumePinchFactor(), 1e-6f) // a new reference
+        tracker.moveTo(3, 600f, 0f, T0 + 50)
+        assertEquals(2f, tracker.consumePinchFactor(), 1e-6f)
+        assertEquals(Offset(300f, 0f), requireNotNull(tracker.livePinchCenter()))
     }
 
     // --- Drag deltas ------------------------------------------------------
