@@ -130,7 +130,8 @@ class PdfReceiver @Inject constructor(
      */
     suspend fun renewToken(): Boolean = tokenMutex.withLock {
         val token = newToken()
-        withContext(Dispatchers.IO) { store(token) }.also { if (it) _token.value = token }
+        // Published in the same block as the commit: a cancelled return can't separate them.
+        withContext(Dispatchers.IO) { store(token).also { if (it) _token.value = token } }
     }
 
     /** False when the token couldn't be written to disk. */
