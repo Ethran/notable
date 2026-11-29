@@ -43,10 +43,10 @@ internal data class PdfExportPart(val heightPt: Int, val topPx: Float)
 
 /**
  * The PDF pages that a page [height] page pixels tall makes at [scale]: A4 pages if [paginate], else
- * one page of its whole height.
+ * one page of its whole height, at least a point (a PDF page can't be shorter).
  */
 internal fun pdfExportPages(height: Int, scale: Float, paginate: Boolean): List<PdfExportPart> {
-    if (!paginate) return listOf(PdfExportPart((height * scale).roundToInt(), 0f))
+    if (!paginate) return listOf(PdfExportPart((height * scale).roundToInt().coerceAtLeast(1), 0f))
     // An A4 page shows A4_HEIGHT / scale page pixels.
     val step = A4_HEIGHT / scale
     return generateSequence(0f) { it + step }

@@ -42,8 +42,10 @@ class BackgroundRenderWidthTest {
                 views.data.db.pageDao().create(page)
                 views.open(page.id, 500, 400)
                 val background = views.data.pageDataManager.getBackground(page.id)
-                assertNotNull(background.bitmap)
-                assertTrue("rendered ${background.renderWidth} wide", background.renderWidth >= 700)
+                val bitmap = background.bitmap
+                assertNotNull(bitmap)
+                assertTrue("asked for ${background.renderWidth} wide", background.renderWidth >= 700)
+                assertTrue("rendered ${bitmap!!.width} wide", bitmap.width >= 700)
             }
         } finally {
             pdf.delete()

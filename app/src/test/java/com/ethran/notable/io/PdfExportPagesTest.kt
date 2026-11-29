@@ -35,6 +35,16 @@ class PdfExportPagesTest {
     }
 
     @Test
+    fun `a sheet thinner than a point once scaled is a page a point tall`() {
+        // A valid sheet from a 1800 x 1 point PDF page: 1 * 595 / 1800 rounds to 0.
+        val strip = SheetSize(1800, 1)
+        assertEquals(
+            listOf(PdfExportPart(1, 0f)),
+            pdfExportPages(strip.height, exportScale(strip.width), paginate = false),
+        )
+    }
+
+    @Test
     fun `an infinite page is cut into A4 pages, or kept whole`() {
         // At scale 0.5 an A4 page shows 1684 page pixels.
         assertEquals(
