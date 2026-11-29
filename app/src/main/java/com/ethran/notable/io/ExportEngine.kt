@@ -404,10 +404,12 @@ class ExportEngine @Inject constructor(
         val data = pageContentRenderer.loadPageContent(pageId) ?: return
         val (_, height) = exportSize(data)
         val sheet = data.page.sheet
-        val scale = exportScale(sheet?.width ?: SCREEN_WIDTH)
+        // What spans A4's width: the sheet, or on an infinite page the screen.
+        val width = sheet?.width ?: SCREEN_WIDTH
+        val scale = exportScale(width)
         // A page with a sheet is one PDF page of its sheet.
         val paginate = sheet == null && GlobalAppSettings.current.paginatePdf
-        pdfExportPages(height, scale, paginate)
+        pdfExportPages(width, height, paginate)
             .forEachIndexed { i, part ->
                 val page = doc.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, part.heightPt, pageNumber + i).create())
                 pageContentRenderer.drawPage(
