@@ -13,29 +13,30 @@ class PdfExportPagesTest {
     fun `an A4 sheet is one A4 page, though rounding makes it a hair taller than one`() {
         // 1404 x 1987: an A4 page at that width holds 1986.84 page pixels.
         val sheet = PageFormat.A4.sheetSize(SheetOrientation.PORTRAIT, 1404, 1872)!!
-        assertEquals(listOf(PdfExportPart(A4_HEIGHT, 0f)), pdfExportPages(sheet.width, sheet.height, paginate = false))
+        assertEquals(PdfExportPart(A4_HEIGHT, 0f), onePdfPage(sheet.width, sheet.height))
     }
 
     @Test
     fun `a sheet of other proportions is one page of its own height`() {
         val slide = SheetSize(1800, 1012)
-        assertEquals(listOf(PdfExportPart(335, 0f)), pdfExportPages(slide.width, slide.height, paginate = false))
+        assertEquals(PdfExportPart(335, 0f), onePdfPage(slide.width, slide.height))
     }
 
     @Test
-    fun `an infinite page is cut into A4 pages, or kept whole`() {
+    fun `an infinite page is cut into the A4 pages its content needs`() {
         // 1190 wide spans A4 at scale 0.5, so an A4 page shows 1684 page pixels.
         assertEquals(
             listOf(PdfExportPart(A4_HEIGHT, 0f), PdfExportPart(A4_HEIGHT, 1684f), PdfExportPart(A4_HEIGHT, 3368f)),
-            pdfExportPages(1190, 4000, paginate = true),
+            a4PdfPages(1190, contentBottom = 4000),
         )
-        assertEquals(listOf(PdfExportPart(2000, 0f)), pdfExportPages(1190, 4000, paginate = false))
+        assertEquals(1, a4PdfPages(1190, contentBottom = 1684).size)
+        assertEquals(2, a4PdfPages(1190, contentBottom = 1685).size)
     }
 
+    /** A screen taller than A4 (a Palma, 824 x 1648) doesn't add a blank page to a short page. */
     @Test
-    fun `the border below the content starts no page of its own`() {
-        // Content that ends at the first page break, and the 50-pixel border below it.
-        assertEquals(1, pdfExportPages(1190, 1684 + 50, paginate = true).size)
-        assertEquals(2, pdfExportPages(1190, 1684 + 51, paginate = true).size)
+    fun `a short page is one A4 page, also from a tall screen`() {
+        assertEquals(1, a4PdfPages(824, contentBottom = 100).size)
+        assertEquals(1, a4PdfPages(824, contentBottom = 0).size)
     }
 }

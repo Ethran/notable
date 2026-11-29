@@ -405,19 +405,19 @@ class ExportEngine @Inject constructor(
         val data = pageContentRenderer.loadPageContent(pageId) ?: return
         val (width, height) = exportSize(data)
         val scale = exportScale(width)
-        // A page with a sheet is one PDF page of its sheet.
-        val paginate = data.page.sheet == null && GlobalAppSettings.current.paginatePdf
-        pdfExportPages(width, height, paginate)
-            .forEachIndexed { i, part ->
-                val page = doc.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, part.heightPt, pageNumber + i).create())
-                pageContentRenderer.drawPage(
-                    canvas = page.canvas,
-                    data = data,
-                    scroll = Offset(0f, part.topPx),
-                    scaleFactor = scale,
-                )
-                doc.finishPage(page)
-            }
+        // A page with a sheet is one PDF page of its sheet; an infinite page is cut into A4 pages if set.
+        val parts = if (data.page.sheet == null && GlobalAppSettings.current.paginatePdf) a4PdfPages(width, contentBottom(data))
+        else listOf(onePdfPage(width, height))
+        parts.forEachIndexed { i, part ->
+            val page = doc.startPage(PdfDocument.PageInfo.Builder(A4_WIDTH, part.heightPt, pageNumber + i).create())
+            pageContentRenderer.drawPage(
+                canvas = page.canvas,
+                data = data,
+                scroll = Offset(0f, part.topPx),
+                scaleFactor = scale,
+            )
+            doc.finishPage(page)
+        }
     }
 
 

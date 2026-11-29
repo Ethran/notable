@@ -18,19 +18,20 @@ private const val EXPORT_BORDER = 50
  */
 fun exportSize(data: PageWithData): Pair<Int, Int> {
     data.page.sheet?.let { return it.width to it.height }
-
     val contentRight = maxOf(
         data.strokes.maxOfOrNull { it.right.toInt() } ?: 0,
         data.images.maxOfOrNull { it.x + it.width } ?: 0,
     )
-    val contentBottom = maxOf(
-        data.strokes.maxOfOrNull { it.bottom.toInt() } ?: 0,
-        data.images.maxOfOrNull { it.y + it.height } ?: 0,
-    )
     val width = (contentRight + EXPORT_BORDER).coerceAtLeast(screenShortSide)
-    val height = (contentBottom + EXPORT_BORDER).coerceAtLeast(screenLongSide)
+    val height = (contentBottom(data) + EXPORT_BORDER).coerceAtLeast(screenLongSide)
     return width to height
 }
+
+/** How far down [data]'s strokes and images reach, in page pixels. */
+internal fun contentBottom(data: PageWithData): Int = maxOf(
+    data.strokes.maxOfOrNull { it.bottom.toInt() } ?: 0,
+    data.images.maxOfOrNull { it.y + it.height } ?: 0,
+)
 
 /**
  * The scale from page pixels to points of an A4-wide export (PDF, .xopp) of a page [width] page
@@ -42,14 +43,20 @@ internal fun exportScale(width: Int): Float = A4_WIDTH.toFloat() / width
 internal data class PdfExportPart(val heightPt: Int, val topPx: Float)
 
 /**
- * The PDF pages of a page [height] page pixels tall, [width] of them spanning A4's width: A4 pages
- * if [paginate], else one page of its whole height, at least a point (a PDF page can't be shorter).
+ * A page [width] x [height] page pixels as one A4-wide PDF page: its height scaled, at least a point
+ * (a PDF page can't be shorter).
  */
-internal fun pdfExportPages(width: Int, height: Int, paginate: Boolean): List<PdfExportPart> {
-    val scale = exportScale(width)
-    if (!paginate) return listOf(PdfExportPart((height * scale).roundToInt().coerceAtLeast(1), 0f))
-    // An A4 page shows this many page pixels. The border below the content starts no page of its own.
-    val step = A4_HEIGHT / scale
-    val pages = ceil((height - EXPORT_BORDER) / step).toInt().coerceAtLeast(1)
+internal fun onePdfPage(width: Int, height: Int): PdfExportPart =
+    PdfExportPart((height * exportScale(width)).roundToInt().coerceAtLeast(1), 0f)
+
+/**
+ * The A4 pages holding a page's content down to [contentBottom], the page [width] page pixels
+ * spanning A4's width; at least one. Only the content counts: neither the border below it nor a
+ * screen taller than A4 starts a blank page.
+ */
+internal fun a4PdfPages(width: Int, contentBottom: Int): List<PdfExportPart> {
+    // An A4 page shows this many page pixels.
+    val step = A4_HEIGHT / exportScale(width)
+    val pages = ceil(contentBottom / step).toInt().coerceAtLeast(1)
     return List(pages) { PdfExportPart(A4_HEIGHT, it * step) }
 }

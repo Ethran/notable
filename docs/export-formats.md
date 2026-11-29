@@ -28,21 +28,21 @@ Page size, for every format (`exportSize`)
 - An infinite page exports its content, at least the screen held upright. It does not change as
   the device turns, and its ink is never cut off: wide content makes a wider, smaller-scaled page.
 - PDF and .xopp scale that width to A4's (`exportScale`).
-- .xopp import makes infinite pages, scaling A4's width to this screen's short side. A page from
-  another device or a sheet comes back at this screen's size, not its own.
+- .xopp import makes infinite pages, scaling A4's width to this screen's short side. A page that
+  was wider than that when exported (a sheet held sideways, wide ink, another device's page) comes
+  back narrowed to this screen, not at its own size.
 
 Currently supported formats
 Core (Maintainer: @Ethran)
 - PDF
     - Book: multi-page; pagination via GlobalAppSettings.current.paginatePdf
     - Page: single page (or paginated)
-    - A page with a sheet is one PDF page of the sheet's proportions, paginated or not. An infinite
-      page is split into A4-height PDF pages with pagination, or is one PDF page as tall as its
-      content without it (`pdfExportPages`)
+    - A page with a sheet is one PDF page of the sheet's proportions, paginated or not
+      (`onePdfPage`). An infinite page is cut into the A4 pages its content needs with pagination
+      (`a4PdfPages`), or is one PDF page of its export size without it
 - PNG
     - Book: <file>-p1.png, <file>-p2.png, …
-    - Page: single PNG, the page's size; a thumbnail has its sheet's shape (an infinite page: the
-      screen held upright)
+    - Page: single PNG, the page's export size
 - JPEG
     - Same as PNG
 - XOPP (Xournal++)
