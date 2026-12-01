@@ -13,6 +13,7 @@ import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.OpenGLRenderer
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
+import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.onSurfaceChanged
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
@@ -108,6 +109,7 @@ class DrawCanvas(
         timer = ScopeMainTimer(coroutineScope),
         postSettleMillis = DeviceCompat::postSettleMillis,
         eraseSettleMillis = DeviceCompat::eraseSettleMillis,
+        holdFastRefresh = { EpdRefreshArbiter.acquire("rectify")::release },
     )
 
     private val observers = CanvasObserverRegistry(

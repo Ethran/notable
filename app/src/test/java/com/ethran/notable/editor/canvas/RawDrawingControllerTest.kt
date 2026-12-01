@@ -123,6 +123,10 @@ class RawDrawingControllerTest {
         val device = FakePenDevice()
         var wanted = true
 
+        /** Live holds on the panel's animation mode, and how many were ever taken. */
+        var fastHolds = 0
+        var fastHoldsTaken = 0
+
         /** Whether the surface takes posts. */
         var surfaceValid = true
 
@@ -151,6 +155,7 @@ class RawDrawingControllerTest {
                 } else {
                     assertEquals("a preview not asked for", this.preview, preview)
                 }
+                assertEquals("page or preview written in animation mode", 0, fastHolds)
                 if (!force) assertFalse("plain post under the firmware render", device.render)
                 if (force) assertFalse("forced push with input on", device.input)
                 if (preview == null && !force && device.input && wanted) refreshOffAt = timer.now
@@ -160,6 +165,17 @@ class RawDrawingControllerTest {
             timer = timer,
             postSettleMillis = { SETTLE },
             eraseSettleMillis = { if (it) 500L else 150L },
+            holdFastRefresh = {
+                fastHolds++
+                fastHoldsTaken++
+                var released = false
+                val release: () -> Unit = {
+                    assertFalse("released twice", released)
+                    released = true
+                    fastHolds--
+                }
+                release
+            },
             checkThread = {},
             log = {},
         )
@@ -640,6 +656,66 @@ class RawDrawingControllerTest {
         h.strokeDrawn(box)
         assertEquals(box, h.writes.last().area)
         assertTrue(h.pending.isEmpty())
+    }
+
+    // --- Overlay (the rectify band) and the panel's animation mode ---
+
+    @Test
+    fun anOverlayHoldsAnimationModeUntilItEnds() {
+        val h = Harness()
+        h.rebuildSession()
+        assertTrue(h.controller.beginOverlay())
+        assertTrue(h.controller.beginOverlay()) // already under way
+        assertEquals("held once", 1, h.fastHoldsTaken)
+        assertTrue("input stays on", h.device.input)
+        assertFalse(h.device.render)
+        assertTrue(h.controller.pushOverlay { h.fastHolds == 1 })
+        h.controller.endOverlay()
+        h.controller.endOverlay() // a late pen-up
+        assertEquals(0, h.fastHolds)
+        h.assertInvariants("after the overlay")
+    }
+
+    @Test
+    fun handwritingDoesNotHoldAnimationMode() {
+        val h = Harness()
+        h.rebuildSession()
+        h.strokeDrawn(box)
+        assertEquals(0, h.fastHoldsTaken)
+    }
+
+    @Test
+    fun noOverlayStartsWithThePenOff() {
+        val h = Harness()
+        h.wanted = false
+        h.rebuildSession()
+        assertFalse(h.controller.beginOverlay())
+        assertEquals(0, h.fastHoldsTaken)
+    }
+
+    /** The harness also fails if any of these writes the page before animation mode is left. */
+    @Test
+    fun whateverTurnsThePenOffLeavesAnimationMode() {
+        val endings = mapOf<String, Harness.() -> Unit>(
+            "popup" to { wanted = false; drawingConditionsChanged() },
+            "refresh" to { showPage(box) },
+            "erase" to { commitErase(box, areaErase = false) },
+            "page moving" to { pageMoving(true) },
+            "preview" to { showPreview("p1") },
+            "rebuild" to { rebuildSession() },
+            "close" to { closeSession() },
+        )
+        endings.forEach { (name, end) ->
+            val h = Harness()
+            h.rebuildSession()
+            h.controller.beginOverlay()
+            h.end()
+            assertEquals("$name: animation mode left", 0, h.fastHolds)
+            assertFalse("$name: overlay over", h.controller.overlayActive)
+            assertFalse("$name: late push refused", h.controller.pushOverlay { true })
+            h.controller.endOverlay() // the pen-up arrives late
+            h.assertInvariants(name)
+        }
     }
 
     // --- QuickNav previews ---
