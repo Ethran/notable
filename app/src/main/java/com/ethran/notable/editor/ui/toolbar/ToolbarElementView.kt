@@ -344,23 +344,8 @@ private fun EraserSubmenu(
         title = stringResource(R.string.toolbar_eraser),
         onDismiss = { onAction(ToolbarAction.ToggleEraserMenu(false)) },
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max)
-                .border(1.dp, Color.Black),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            spec.erasers.forEach { eraser ->
-                ToolbarButton(
-                    iconId = eraserIcon(eraser),
-                    isSelected = uiState.eraser == eraser,
-                    onSelect = {
-                        onAction(ToolbarAction.ChangeEraser(eraser))
-                    },
-                    modifier = Modifier.height(BUTTON_SIZE.dp)
-                )
-            }
+        SubmenuIconRow(spec.erasers, uiState.eraser, ::eraserIcon) {
+            onAction(ToolbarAction.ChangeEraser(it))
         }
 
         Row(
@@ -413,21 +398,34 @@ private fun LassoSubmenu(
         title = stringResource(R.string.toolbar_element_select),
         onDismiss = { onAction(ToolbarAction.ToggleLassoMenu(false)) },
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max)
-                .border(1.dp, Color.Black),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            spec.modes.forEach { mode ->
-                ToolbarButton(
-                    iconId = lassoIcon(mode),
-                    isSelected = uiState.lassoMode == mode,
-                    onSelect = { onAction(ToolbarAction.ChangeLassoMode(mode)) },
-                    modifier = Modifier.height(BUTTON_SIZE.dp)
-                )
-            }
+        SubmenuIconRow(spec.modes, uiState.lassoMode, ::lassoIcon) {
+            onAction(ToolbarAction.ChangeLassoMode(it))
+        }
+    }
+}
+
+/** A submenu's row of icon buttons, one per option, the one in force selected. */
+@Composable
+private fun <T> SubmenuIconRow(
+    options: List<T>,
+    selected: T,
+    icon: (T) -> Int,
+    onSelect: (T) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Max)
+            .border(1.dp, Color.Black),
+        horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+        options.forEach { option ->
+            ToolbarButton(
+                iconId = icon(option),
+                isSelected = option == selected,
+                onSelect = { onSelect(option) },
+                modifier = Modifier.height(BUTTON_SIZE.dp)
+            )
         }
     }
 }
