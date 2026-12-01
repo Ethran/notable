@@ -16,17 +16,13 @@ internal fun snapBand(
     b: Point2D,
     thresholds: RectifyThresholdsPx,
 ): Point2D {
-    if (!thresholds.snapEnabled) return b
+    val guide = snapGuide(a, b, thresholds) ?: return b
 
     val dx = b.x - a.x
     val dy = b.y - a.y
     val length = sqrt(dx * dx + dy * dy)
-    // No direction to snap, and normalising it would divide by zero.
-    if (length <= 0f) return b
-
     val angle = atan2(dy, dx)
-    val deviation = nearestAxisDeviation(angle, degreesToRadians(thresholds.snapStepDeg))
-    if (abs(deviation) > degreesToRadians(thresholds.snapToleranceDeg)) return b
+    val deviation = wrapToPi(degreesToRadians(guide) - angle)
 
     val corrected = angle + deviation * thresholds.snapStrength
     return Point2D(
@@ -38,10 +34,21 @@ internal fun snapBand(
     )
 }
 
-/** The signed pull from [angle] toward the nearest multiple of [stepRad]. */
-private fun nearestAxisDeviation(angle: Float, stepRad: Float): Float {
-    if (stepRad <= 0f) return 0f
-    return wrapToPi((angle / stepRad).roundToInt() * stepRad - angle)
+/** The axis guide the line from [a] to [b] snaps to, in degrees in 0..359; null: none is near. */
+internal fun snapGuide(a: Point2D, b: Point2D, thresholds: RectifyThresholdsPx): Int? {
+    val step = thresholds.snapStepDeg
+    if (!thresholds.snapEnabled || step <= 0) return null
+
+    val dx = b.x - a.x
+    val dy = b.y - a.y
+    // No direction to snap, and normalising it would divide by zero.
+    if (dx == 0f && dy == 0f) return null
+
+    val angle = atan2(dy, dx)
+    val guide = (angle / degreesToRadians(step)).roundToInt() * step
+    val deviation = wrapToPi(degreesToRadians(guide) - angle)
+    if (abs(deviation) > degreesToRadians(thresholds.snapToleranceDeg)) return null
+    return guide.mod(360)
 }
 
 /** Wraps [angle] into (-pi, pi], so a miss from 350° to 10° measures 20° rather than 340°. */
