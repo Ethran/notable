@@ -217,7 +217,7 @@ Import replaces `toolbarLayout` **and** `toolbarPens` wholesale, behind a confir
 | :-- | :-- | :-- |
 | A static tool (button/action) | one `ToolbarElements.all` entry + a `ToolbarElementId` | `ToolbarContent`, `ToolbarElementView` |
 | A new pen type | a `Pen` value + a `StrokeStyleRegistry` entry + its `ToolbarElements.penIcon` and `ToolbarPen.BASE_TYPES` entries | `ToolbarContent`, `ToolbarElementView` |
-| A new shape | a `Shape` value + its icon and label in `ToolbarElementView` + its gesture in `OnyxInputHandler.beginShapeGesture` (see `canvas/shape`); the picker lists it by itself | `ToolbarContent` |
+| A new shape | a `Shape` value + its icon (`ToolbarElements.shapeIcon`) and label (`ToolbarElementView`) + its geometry in `canvas/shape` and its preview in `OnyxInputHandler`; the picker lists it by itself | `ToolbarContent` |
 | A text tool (future) | `Mode.Text` + a `TextElement` spec + its submenu | the render loop |
 
 A unit test asserts **every `ToolbarElementId` resolves** and **every stroke-producing `Pen`

@@ -326,6 +326,7 @@ class EditorViewModel @Inject constructor(
         _toolbarState.update {
             it.copy(
                 mode = settings?.mode ?: Mode.Draw,
+                shape = settings?.shape ?: it.shape,
                 pen = preset?.pen ?: Pen.BALLPEN,
                 penPresetId = preset?.id ?: it.penPresetId,
                 eraser = settings?.eraser ?: Eraser.PEN,
@@ -738,6 +739,7 @@ class EditorViewModel @Inject constructor(
             EditorSettingCacheManager.EditorSettings(
                 isToolbarOpen = currentState.isToolbarOpen,
                 mode = currentState.mode,
+                shape = currentState.shape,
                 penPresetId = currentState.penPresetId,
                 eraser = currentState.eraser,
             )

@@ -13,7 +13,10 @@ enum class Mode {
  */
 enum class Shape {
     /** Pen down is the centre, the distance to the pen the radius. */
-    CIRCLE
+    CIRCLE,
+
+    /** Pen down is one corner, the pen the opposite one. */
+    RECTANGLE
 }
 
 /**

@@ -34,7 +34,8 @@ object ToolbarElements {
 
         ShapeElement(
             id = ToolbarElementId.SHAPE,
-            icon = IconRef.Drawable(R.drawable.circle),
+            // While a shape is being drawn the button shows that shape's icon instead.
+            icon = IconRef.Drawable(R.drawable.shapes),
             contentDescription = "shape",
             submenu = ShapePickerSpec(shapes = Shape.entries),
         ),
@@ -138,6 +139,13 @@ object ToolbarElements {
         }
     )
 
+    fun shapeIcon(shape: Shape): IconRef.Drawable = IconRef.Drawable(
+        when (shape) {
+            Shape.CIRCLE -> R.drawable.circle
+            Shape.RECTANGLE -> R.drawable.rectangle
+        }
+    )
+
     /** Builds the toolbar element for a pen preset. The StrokeMenu options come from the
      * preset itself — which colors/sizes appear is per-pen, edited in toolbar settings. */
     fun penElement(preset: ToolbarPen): PenElement = PenElement(
@@ -171,10 +179,11 @@ object ToolbarElements {
     }
 
     /**
-     * Collapsed-toolbar icon: the mode tool if one is selected (shape, eraser or select),
-     * otherwise the active pen preset's icon.
+     * Collapsed-toolbar icon: the shape being drawn, the mode tool if one is selected (eraser or
+     * select), otherwise the active pen preset's icon.
      */
     fun presentlyUsedToolIcon(state: ToolbarUiState, pens: List<ToolbarPen>): IconRef {
+        if (state.mode == Mode.Shape) return shapeIcon(state.shape)
         all.values.firstOrNull { it.isSelected(state) }?.icon?.let { return it }
         val pen = pens.find { it.id == state.penPresetId }?.pen
         // No preset matches only if the active one was deleted (or the transient DASHED

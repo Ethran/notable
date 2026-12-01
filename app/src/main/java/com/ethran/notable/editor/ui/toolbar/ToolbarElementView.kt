@@ -56,6 +56,7 @@ import com.ethran.notable.editor.ui.toolbar.model.PenElement
 import com.ethran.notable.editor.ui.toolbar.model.ShapeElement
 import com.ethran.notable.editor.ui.toolbar.model.ShapePickerSpec
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarElement
+import com.ethran.notable.editor.ui.toolbar.model.ToolbarElements
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.ui.components.OnOffSwitch
 import com.ethran.notable.ui.components.ScaledPopup
@@ -218,7 +219,10 @@ private fun eraserIcon(eraser: Eraser): Int =
         Eraser.SELECT -> R.drawable.eraser_select
     }
 
-/** The shape button: a popup listing the shapes; picking one draws it. */
+/**
+ * The shape button: a popup listing the shapes; picking one draws it. It shows the shape in use,
+ * or the general shapes icon while another tool is.
+ */
 @Composable
 private fun ShapeElementView(
     element: ShapeElement,
@@ -230,7 +234,7 @@ private fun ShapeElementView(
         ToolbarButton(
             isSelected = isSelected,
             onSelect = { onAction(ToolbarAction.ToggleShapeMenu(!uiState.isShapeMenuOpen)) },
-            iconId = if (isSelected) shapeIcon(uiState.shape)
+            iconId = if (isSelected) ToolbarElements.shapeIcon(uiState.shape).resId
             else (element.icon as? IconRef.Drawable)?.resId,
             vectorIcon = (element.icon as? IconRef.Vector)?.imageVector,
             contentDescription = element.contentDescription,
@@ -246,14 +250,10 @@ private fun ShapeElementView(
     }
 }
 
-private fun shapeIcon(shape: Shape): Int =
-    when (shape) {
-        Shape.CIRCLE -> R.drawable.circle
-    }
-
 private fun shapeLabel(shape: Shape): Int =
     when (shape) {
         Shape.CIRCLE -> R.string.toolbar_shape_circle
+        Shape.RECTANGLE -> R.string.toolbar_shape_rectangle
     }
 
 /** The shape popup: one button per shape, the one being drawn highlighted. */
@@ -276,7 +276,7 @@ private fun ShapeSubmenu(
         ) {
             spec.shapes.forEach { shape ->
                 ToolbarButton(
-                    iconId = shapeIcon(shape),
+                    iconId = ToolbarElements.shapeIcon(shape).resId,
                     isSelected = uiState.mode == Mode.Shape && uiState.shape == shape,
                     onSelect = { onAction(ToolbarAction.ChooseShape(shape)) },
                     contentDescription = stringResource(shapeLabel(shape)),
