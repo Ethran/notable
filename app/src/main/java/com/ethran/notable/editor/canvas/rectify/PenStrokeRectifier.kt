@@ -4,7 +4,7 @@ import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.rawInputMaxPressure
 
 /**
- * Turns a pen gesture that pauses into a straight line, without help from the SDK or a panel: the
+ * Turns a roughly straight pen gesture that pauses into a straight line, without help from the SDK or a panel: the
  * firmware's wobbly live track is replaced by a band from the pen-down point to the pen, and
  * [onPenUp] hands back a [RectifyCommit] for the adapter to draw.
  *
@@ -16,6 +16,8 @@ class PenStrokeRectifier(
     private val renderer: RectifyRenderer,
     private val thresholds: RectifyThresholdsPx,
     private val surfaceSize: () -> Pair<Int, Int> = { 0 to 0 },
+    /** Told how straight the path was at each dwell, and whether that was straight enough. */
+    private val onDwell: (PathStraightness, Boolean) -> Unit = { _, _ -> },
 ) {
     /** True between entering rectify and pen-up. */
     var isActive: Boolean = false
@@ -26,6 +28,9 @@ class PenStrokeRectifier(
 
     /** The pen's previous move, the reference the next dwell is measured from. */
     private var previousMove: Point2D? = null
+
+    /** The way the pen came from A, which tells a line from writing. */
+    private val path = StrokePath(thresholds.pathSpacingPx)
 
     /** When the pen first came to rest; null while it is still travelling. */
     private var dwellStartedAt: Long? = null
@@ -65,6 +70,7 @@ class PenStrokeRectifier(
     ) {
         gesturePageId = pageId
         pointA = a
+        path.reset(a)
         pressureMean = 0f
         pressureSamples = 0
         bandPaint = rectifyBandPaint(pen, color, strokeWidthPx, strokeWidth)
@@ -78,7 +84,7 @@ class PenStrokeRectifier(
 
     /**
      * The pen moved to [b]. While rectifying this widens the band toward the pen, throttled;
-     * otherwise it measures the dwell. [canRectify] keeps the dedicated line tool on its own gesture.
+     * otherwise it measures the dwell. [canRectify] is false in the modes whose pen draws no stroke.
      */
     fun onMove(b: Point2D, canRectify: Boolean) {
         // Folded for every move, so the travel before the dwell counts too.
@@ -98,6 +104,8 @@ class PenStrokeRectifier(
             return
         }
 
+        // The rest is part of the path too: small letters fit inside the dwell threshold.
+        path.add(b)
         val previous = previousMove
         val a = pointA
         // The line's length so far is A to the pen, not A to the previous sample: measuring it
@@ -114,8 +122,16 @@ class PenStrokeRectifier(
                 // breaks the dwell rather than re-timing it.
                 return
             }
-            if (canRectify && now() - started > thresholds.triggerTimeMs) enterRectifyMode(a, b)
-            return
+            if (!canRectify || now() - started <= thresholds.triggerTimeMs) return
+            val straightness = path.straightnessTo(b)
+            val straight = straightness.isStraight(thresholds)
+            onDwell(straightness, straight)
+            if (straight) {
+                enterRectifyMode(a, b)
+                return
+            }
+            // Writing. The dwell starts over below rather than closing the gesture: a hook at
+            // pen-down followed by a long straight line is still a line.
         }
 
         previousMove = b

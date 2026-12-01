@@ -21,6 +21,20 @@ data class RectifyThresholds(
     val distanceABThresholdMm: Float = 1.8f,
     /** Movement below this counts as "not moving". Stays above the digitizer's rest jitter. */
     val distanceThresholdMm: Float = 1.5f,
+    /**
+     * Straightness: how far the path may stray from the A–B line, as a share of A–B, held between
+     * [straightDeviationMinMm] and [straightDeviationMaxMm]. A more crooked path is writing.
+     */
+    val straightDeviationRatio: Float = 0.08f,
+    /** A short line is allowed this much whatever its share, for the hand's own wobble. */
+    val straightDeviationMinMm: Float = 0.8f,
+    /** A long line is allowed no more than this. */
+    val straightDeviationMaxMm: Float = 4f,
+    /** Straightness: how long the path may be, as a multiple of A–B, plus [straightLengthSlackMm]. */
+    val straightLengthRatio: Float = 1.2f,
+    val straightLengthSlackMm: Float = 0.5f,
+    /** Spacing of the points the path is judged by. Stays above the digitizer's jitter. */
+    val pathSpacingMm: Float = 0.5f,
     /** Minimum gap between panel pushes; each push is one EPD transaction. */
     val bandMinIntervalMs: Long = 120,
     /**
@@ -45,6 +59,12 @@ data class RectifyThresholds(
         triggerTimeMs = triggerTimeMs,
         distanceABThresholdPx = distanceABThresholdMm * pxPerMm,
         distanceThresholdPx = distanceThresholdMm * pxPerMm,
+        straightDeviationRatio = straightDeviationRatio,
+        straightDeviationMinPx = straightDeviationMinMm * pxPerMm,
+        straightDeviationMaxPx = straightDeviationMaxMm * pxPerMm,
+        straightLengthRatio = straightLengthRatio,
+        straightLengthSlackPx = straightLengthSlackMm * pxPerMm,
+        pathSpacingPx = pathSpacingMm * pxPerMm,
         bandMinIntervalMs = bandMinIntervalMs,
         bandMinMovePx = bandMinMoveMm * pxPerMm,
         bandPaddingPx = (bandPaddingMm * pxPerMm).roundToInt(),
@@ -63,6 +83,12 @@ data class RectifyThresholdsPx(
     val triggerTimeMs: Long,
     val distanceABThresholdPx: Float,
     val distanceThresholdPx: Float,
+    val straightDeviationRatio: Float,
+    val straightDeviationMinPx: Float,
+    val straightDeviationMaxPx: Float,
+    val straightLengthRatio: Float,
+    val straightLengthSlackPx: Float,
+    val pathSpacingPx: Float,
     val bandMinIntervalMs: Long,
     val bandMinMovePx: Float,
     val bandPaddingPx: Int,

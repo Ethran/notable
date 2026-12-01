@@ -137,7 +137,7 @@ class PenStrokeRectifierTest {
             advance(50)
             r.moveWithoutRectify(405f, 405f)
         }
-        assertFalse("the line tool must keep its own gesture", r.isActive)
+        assertFalse("a mode that draws no stroke must not rectify", r.isActive)
     }
 
     @Test
