@@ -146,7 +146,7 @@ class OnyxInputHandler(
                     line
                 )
             }
-            drawCanvas.refreshUi(dirty)
+            dirty?.let { rawDrawing.strokeDrawn(it.toScreenArea()) }
         }
     }
 
@@ -454,6 +454,10 @@ class OnyxInputHandler(
                                 )
                             )
                         }
+                        // Unlike Mode.Draw, this must reach the panel now: the panel shows the
+                        // firmware's freehand track, not the straight line just committed to the
+                        // page bitmap. The controller allows no page post under the pen, so this
+                        // one still turns it off until the post settles.
                         drawCanvas.refreshUi(dirtyRect)
                     }
 
