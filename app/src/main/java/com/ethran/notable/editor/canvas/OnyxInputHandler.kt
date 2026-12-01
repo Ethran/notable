@@ -11,6 +11,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toRect
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
+import com.ethran.notable.editor.state.Shape
+import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
@@ -39,6 +41,13 @@ import com.ethran.notable.editor.canvas.rectify.toPageStrokePoint
 import com.ethran.notable.editor.canvas.rectify.rectifyBandStroke
 import com.ethran.notable.editor.canvas.rectify.toRect
 import com.ethran.notable.editor.canvas.rectify.toRectBounds
+import com.ethran.notable.editor.canvas.shape.Circle
+import com.ethran.notable.editor.canvas.shape.CircleCommit
+import com.ethran.notable.editor.canvas.shape.CircleGesture
+import com.ethran.notable.editor.canvas.shape.CircleRenderer
+import com.ethran.notable.editor.canvas.shape.CircleThresholds
+import com.ethran.notable.editor.canvas.shape.circlePreviewStroke
+import com.ethran.notable.editor.canvas.shape.circleStrokePoints
 import com.ethran.notable.editor.drawing.onyx.OnyxStrokeRenderer
 import com.ethran.notable.editor.utils.rawInputMaxPressure
 import com.ethran.notable.ui.convertDpToPixel
@@ -52,11 +61,13 @@ import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.time.Duration.Companion.milliseconds
 
 class OnyxInputHandler(
     private val drawCanvas: DrawCanvas,
@@ -141,12 +152,7 @@ class OnyxInputHandler(
                 scroll = viewport.scroll,
                 zoom = viewport.zoom,
             )
-            // The surface is screen space, so the page transform is applied by hand as PageView sets it up.
-            canvas.save()
-            canvas.scale(viewport.zoom, viewport.zoom)
-            canvas.translate(-viewport.scroll.x, -viewport.scroll.y)
-            OnyxStrokeRenderer.drawStroke(canvas, stroke, Offset.Zero)
-            canvas.restore()
+            drawPageStroke(canvas, stroke)
         }
 
         override fun wipeBand() {
@@ -160,6 +166,143 @@ class OnyxInputHandler(
             set(value) {
                 if (value) rawDrawing.endOverlay() else rawDrawing.beginOverlay()
             }
+    }
+
+    /** Draws [stroke], in page coordinates, on the surface's screen-space [canvas]. */
+    private fun drawPageStroke(canvas: Canvas, stroke: Stroke) {
+        val viewport = page.viewport.value
+        // The surface is screen space, so the page transform is applied by hand as PageView sets it up.
+        canvas.save()
+        canvas.scale(viewport.zoom, viewport.zoom)
+        canvas.translate(-viewport.scroll.x, -viewport.scroll.y)
+        OnyxStrokeRenderer.drawStroke(canvas, stroke, Offset.Zero)
+        canvas.restore()
+    }
+
+    private val circleThresholds =
+        CircleThresholds().resolve(pixelsPerMillimetre(drawCanvas.context))
+
+    /** The circle tool's gesture: its centre, its radius and when to show them. */
+    private val circleGesture = CircleGesture(
+        now = { System.currentTimeMillis() },
+        renderer = OnyxCircleRenderer(),
+        thresholds = circleThresholds,
+    )
+
+    /** The pen went down in Shape mode: its points draw no freehand stroke. */
+    private var shapeGesture = false
+
+    /** Gives the firmware its render back once a circle's last push has settled. */
+    private var circleOverlayEnd: Job? = null
+
+    private inner class OnyxCircleRenderer : CircleRenderer {
+
+        // With the pen off no overlay starts: nothing is previewed, the circle is still drawn.
+        override fun begin() {
+            rawDrawing.beginOverlay()
+        }
+
+        override fun draw(circle: Circle, dirty: RectBounds) {
+            drawCanvas.drawOverFirmware(dirty.toRect()) { canvas ->
+                canvas.save()
+                // A circle, unlike the pen, can reach past the sheet or under the toolbar.
+                val area = page.penArea
+                canvas.clipRect(area.left, area.top, area.right, area.bottom)
+                if (circle.radiusPx >= circleThresholds.minRadiusPx) drawCircle(canvas, circle)
+                drawCenterMark(canvas, circle.center)
+                canvas.restore()
+            }
+        }
+
+        private fun drawCircle(canvas: Canvas, circle: Circle) {
+            val spec = circle.spec
+            if (spec.stamped) {
+                val viewport = page.viewport.value
+                drawPageStroke(canvas, circlePreviewStroke(circle, viewport.scroll, viewport.zoom))
+                return
+            }
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                strokeWidth = spec.strokeWidthPx
+                color = spec.color
+                style = Paint.Style.STROKE
+                if (spec.darken) blendMode = BlendMode.DARKEN
+            }
+            canvas.drawCircle(circle.center.x, circle.center.y, circle.radiusPx, paint)
+        }
+
+        private fun drawCenterMark(canvas: Canvas, center: Point2D) {
+            val arm = circleThresholds.centerMarkPx
+            canvas.drawLine(center.x - arm, center.y, center.x + arm, center.y, centerMarkPaint)
+            canvas.drawLine(center.x, center.y - arm, center.x, center.y + arm, centerMarkPaint)
+        }
+    }
+
+    private val centerMarkPaint = Paint().apply {
+        color = Color.BLACK
+        strokeWidth = 2f
+    }
+
+    /**
+     * Draws the circle into the page, then shows the page over everything the gesture touched, out
+     * of animation mode: that wipes the centre mark and replaces the preview. The firmware's render
+     * comes back only once that push has settled; coming back under it would lose it, and until
+     * then the next circle needs no firmware ink anyway.
+     */
+    private fun commitCircle(commit: CircleCommit) {
+        coroutineScope.launch(Dispatchers.Main.immediate) {
+            var drawn = false
+            CanvasEventBus.drawingInProgress.withLock {
+                val circle = commit.circle ?: return@withLock
+                val viewport = page.viewport.value
+                drawn = handleDraw(
+                    drawCanvas.page,
+                    commit.pageId,
+                    history,
+                    circle.spec.strokeWidth,
+                    circle.spec.color,
+                    circle.spec.pen,
+                    circleStrokePoints(circle, viewport.scroll, viewport.zoom),
+                )
+            }
+            // While the lock was awaited the next circle may have started: the overlay is its own.
+            val overlayIsOurs = !circleGesture.isActive
+            if (overlayIsOurs) rawDrawing.leaveFastRefresh()
+            val area = commit.dirty.toRect()
+            val pushed = drawCanvas.drawOverFirmware(area) { /* blit only */ }
+            if (pushed == null) {
+                // The pen went off during the gesture, or the push failed.
+                drawCanvas.refreshUi(area)
+                return@launch
+            }
+            if (drawn) rawDrawing.strokeDrawn(pushed.toScreenArea())
+            if (overlayIsOurs) circleOverlayEnd = coroutineScope.launch {
+                delay(DeviceCompat.postSettleMillis().milliseconds)
+                rawDrawing.endOverlay()
+            }
+        }
+    }
+
+    /** The pen went down: in Shape mode a shape starts. Whatever an earlier gesture left, ends. */
+    private fun beginShapeGesture(at: TouchPoint?) {
+        circleOverlayEnd?.cancel()
+        circleOverlayEnd = null
+        // Its pen-up was lost (the pen was turned off under it).
+        circleGesture.abandon()?.let { drawCanvas.refreshUi(it.toRect()) }
+        shapeGesture = toolbarState.mode == Mode.Shape
+        if (!shapeGesture) {
+            rawDrawing.endOverlay()
+            return
+        }
+        when (toolbarState.shape) {
+            Shape.CIRCLE -> circleGesture.onPenDown(
+                at = at?.toPoint2D(),
+                pageId = page.currentPageId,
+                pen = toolbarState.pen,
+                strokeWidthPx = toolbarState.activePenSetting.strokeSize * page.zoom,
+                strokeWidth = toolbarState.activePenSetting.strokeSize,
+                color = toolbarState.activePenSetting.color,
+            )
+        }
     }
 
     /**
@@ -219,6 +362,7 @@ class OnyxInputHandler(
             // A gesture whose pen-up was lost (the pen was turned off under it) ends here.
             rectifier.abandon()
             penDownPageId = page.currentPageId
+            beginShapeGesture(p1)
             log.d("PEN DOWN EVENT: A = (${p1?.x}, ${p1?.y}), bool $p0")
             // A is copied into the engine as a Point2D: the SDK recycles the TouchPoint it hands
             // over, and pen-up reads A later still.
@@ -236,6 +380,7 @@ class OnyxInputHandler(
         // Called on pen up event
         override fun onEndRawDrawing(p0: Boolean, p1: TouchPoint?) {
             log.d("PEN UP EVENT: B = (${p1?.x}, ${p1?.y}), bool $p0")
+            circleGesture.onPenUp()?.let { commitCircle(it) }
             // The engine restores the firmware's live drawing and disarms the dwell detector, in a
             // gesture. Only the commit, which needs the page and the history, happens here.
             val commit = rectifier.onPenUp(p1?.toPoint2D())
@@ -252,6 +397,10 @@ class OnyxInputHandler(
 //            log.d("PEN DOWN MOVE: = (${p0?.x}, ${p0?.y}), ${toolbarState.mode}")
 
             if (p0 == null) return;
+            if (shapeGesture) {
+                circleGesture.onMove(p0.toPoint2D())
+                return
+            }
             // Dwell detection, band bounds and the push throttle all live in the engine.
             rectifier.onMove(p0.toPoint2D(), canRectify = toolbarState.mode == Mode.Draw)
         }
@@ -367,6 +516,8 @@ class OnyxInputHandler(
     }
 
     private fun onRawDrawingList(plist: TouchPointList) {
+        // The shape is committed at pen-up, from the moves; these are the same points.
+        if (shapeGesture) return
         if (rectifyMode) {
             // onEndRawDrawing runs first, so this is unreachable in theory. Commit rather than let
             // the raw wobble through.
@@ -383,6 +534,7 @@ class OnyxInputHandler(
         val pageId = takeGesturePageId()
 
         when (toolbarState.mode) {
+            Mode.Shape -> log.i("Stroke dropped: Shape mode was entered while it was drawn")
             Mode.Erase -> onRawErasingList(plist, pageId)
             Mode.Select -> {
                 // On the main thread, as drawing is: selecting draws into the page's screen bitmap.
@@ -406,7 +558,7 @@ class OnyxInputHandler(
                 }
             }
 
-            Mode.Draw, Mode.Shape -> {
+            Mode.Draw -> {
                 coroutineScope.launch(Dispatchers.Main.immediate) {
                     var dropped = false
                     CanvasEventBus.drawingInProgress.withLock {

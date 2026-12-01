@@ -677,6 +677,22 @@ class RawDrawingControllerTest {
     }
 
     @Test
+    fun anOverlayCanGoOnOutOfAnimationMode() {
+        val h = Harness()
+        h.rebuildSession()
+        h.controller.beginOverlay()
+        h.controller.leaveFastRefresh()
+        assertEquals(0, h.fastHolds)
+        assertFalse("the render stays off", h.device.render)
+        assertTrue("the last push is allowed", h.controller.pushOverlay { true })
+        h.controller.beginOverlay() // the next circle, before this one's push has settled
+        assertEquals(1, h.fastHolds)
+        h.controller.endOverlay()
+        assertEquals(0, h.fastHolds)
+        h.assertInvariants("after both")
+    }
+
+    @Test
     fun handwritingDoesNotHoldAnimationMode() {
         val h = Harness()
         h.rebuildSession()

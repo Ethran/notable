@@ -34,9 +34,9 @@ object ToolbarElements {
 
         ShapeElement(
             id = ToolbarElementId.SHAPE,
-            icon = IconRef.Drawable(R.drawable.line),
+            icon = IconRef.Drawable(R.drawable.circle),
             contentDescription = "shape",
-            shapes = listOf(Shape.SQUARE),
+            submenu = ShapePickerSpec(shapes = Shape.entries),
         ),
         ModeElement(
             id = ToolbarElementId.ERASER,
@@ -171,8 +171,8 @@ object ToolbarElements {
     }
 
     /**
-     * Collapsed-toolbar icon: the mode tool if one is selected (eraser or select), otherwise
-     * the active pen preset's icon. The shape button is inert, so it never wins here.
+     * Collapsed-toolbar icon: the mode tool if one is selected (shape, eraser or select),
+     * otherwise the active pen preset's icon.
      */
     fun presentlyUsedToolIcon(state: ToolbarUiState, pens: List<ToolbarPen>): IconRef {
         all.values.firstOrNull { it.isSelected(state) }?.icon?.let { return it }

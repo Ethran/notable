@@ -66,11 +66,12 @@ class RawDrawingController<P : Any>(
     var enabled = false
         private set
 
-    /** Releases the fast refresh of the overlay under way ([beginOverlay]); null: no overlay. */
-    private var releaseFastRefresh: (() -> Unit)? = null
+    /** The app draws over the firmware layer ([beginOverlay]): input is on, the firmware render off. */
+    var overlayActive = false
+        private set
 
-    /** The app draws over the firmware layer: input is on, the firmware render off. */
-    val overlayActive get() = releaseFastRefresh != null
+    /** Releases the fast refresh the overlay holds; null: none held. */
+    private var releaseFastRefresh: (() -> Unit)? = null
 
     // --- What the surface should show, and what is still to write ---
 
@@ -244,8 +245,9 @@ class RawDrawingController<P : Any>(
         if (!enabled) return false
         if (!overlayActive) {
             pen.setRenderEnabled(false)
-            releaseFastRefresh = holdFastRefresh()
+            overlayActive = true
         }
+        if (releaseFastRefresh == null) releaseFastRefresh = holdFastRefresh()
         return true
     }
 
@@ -253,6 +255,13 @@ class RawDrawingController<P : Any>(
     fun pushOverlay(post: () -> Boolean): Boolean {
         checkThread()
         return overlayActive && post()
+    }
+
+    /** The overlay goes on out of animation mode: what it pushes next is shown in full quality. */
+    fun leaveFastRefresh() {
+        checkThread()
+        releaseFastRefresh?.invoke()
+        releaseFastRefresh = null
     }
 
     /** The gesture ended: the firmware renders again, unless the pen went off meanwhile. */
@@ -268,8 +277,8 @@ class RawDrawingController<P : Any>(
      * write ends it, so that write is not shown in animation quality.
      */
     private fun dropOverlay() {
-        releaseFastRefresh?.invoke()
-        releaseFastRefresh = null
+        leaveFastRefresh()
+        overlayActive = false
     }
 
     // --- Every write and every pen switch ---

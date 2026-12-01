@@ -265,7 +265,8 @@ class CanvasObserverRegistry(
                     log.d(
                         "Update is drawing: ${state.isDrawing} (resumed=${state.isResumed}, " +
                             "focus=${state.hasWindowFocus}, menu=${state.isMenuOpen}, " +
-                            "eraserMenu=${state.isEraserMenuOpen}, fitMenu=${state.isFitModeMenuOpen}, " +
+                            "eraserMenu=${state.isEraserMenuOpen}, shapeMenu=${state.isShapeMenuOpen}, " +
+                            "fitMenu=${state.isFitModeMenuOpen}, " +
                             "penMenu=${state.penMenuPresetId}, " +
                             "background=${state.isBackgroundSelectorModalOpen}, " +
                             "quickNav=${state.isQuickNavOpen}, selection=${state.isSelectionActive}, " +

@@ -42,6 +42,9 @@ also leave strokes without live ink.
   through, and `endOverlay()` turns rendering back on at pen-up. Anything that turns
   the pen off ends the overlay. The overlay holds animation mode (`EpdRefreshArbiter`)
   and releases it before any page write that ends it.
+- **Circle tool.** Uses the same overlay from pen-down. At pen-up it leaves animation mode
+  (`leaveFastRefresh()`), pushes the page once in full quality, and ends the overlay only
+  after the post settle.
 - **QuickNav.** A preview owns the surface for its scrub. Page redraws wait and
   the pen stays off. Ending the owning scrub requests a full page redraw.
 - **Write failure.** The requested content stays pending. The idle canvas can
