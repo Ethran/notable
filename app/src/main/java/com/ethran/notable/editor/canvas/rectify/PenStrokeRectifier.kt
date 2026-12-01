@@ -32,6 +32,10 @@ class PenStrokeRectifier(
     /** The way the pen came from A, which tells a line from writing. */
     private val path = StrokePath(thresholds.pathSpacingPx)
 
+    /** The guides the line has been pulled off too often to snap to for now. */
+    private val snapCooldown =
+        SnapCooldown(now, thresholds.snapCooldownMs, thresholds.snapEscapesToMute)
+
     /** When the pen first came to rest; null while it is still travelling. */
     private var dwellStartedAt: Long? = null
 
@@ -78,6 +82,7 @@ class PenStrokeRectifier(
         gesturePageId = pageId
         pointA = a
         path.reset(a)
+        snapCooldown.reset()
         pressureMean = 0f
         pressureSamples = 0
         bandPaint = rectifyBandPaint(pen, color, strokeWidthPx, strokeWidth)
@@ -105,6 +110,8 @@ class PenStrokeRectifier(
                 return
             }
             lastMove = b
+            // Every move, pushed or not, and before anything asks where the line snaps.
+            snapCooldown.onPenMove(snapGuide(a, b, thresholds))
             if (shouldPushBand(a, b)) {
                 lastBandDrawTime = now()
                 drawBand(a, b)
@@ -258,8 +265,13 @@ class PenStrokeRectifier(
         return thresholds.push.isDue(moved, now() - lastBandDrawTime)
     }
 
-    /** [b] rotated onto an axis guide when one is near, as the panel shows it. */
-    private fun snappedEnd(a: Point2D, b: Point2D): Point2D = snapBand(a, b, thresholds)
+    /** The axis guide the line to [b] is drawn on; null when none is near or it is muted. */
+    private fun activeGuide(a: Point2D, b: Point2D): Int? =
+        snapGuide(a, b, thresholds)?.takeUnless(snapCooldown::isMuted)
+
+    /** [b] rotated onto an axis guide when one is active, as the panel shows it. */
+    private fun snappedEnd(a: Point2D, b: Point2D): Point2D =
+        if (activeGuide(a, b) == null) b else snapBand(a, b, thresholds)
 
     private fun drawBand(a: Point2D, b: Point2D) {
         val spec = (bandPaint ?: return).copy(pressure = pressureMean)
@@ -270,6 +282,7 @@ class PenStrokeRectifier(
         if (renderer.drawBand(a, end, spec, dirty)) {
             shownArea = area
             lastBandDrawnAt = end
+            snapCooldown.onShown(activeGuide(a, b))
             shownAt = now()
         }
     }

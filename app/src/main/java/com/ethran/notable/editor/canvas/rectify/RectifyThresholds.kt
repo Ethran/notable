@@ -46,6 +46,10 @@ data class RectifyThresholds(
     val snapToleranceDeg: Int = 5,
     /** How much of the miss is closed up inside the tolerance; 1 lands exactly on the guide. */
     val snapStrength: Float = 1f,
+    /** How often the line must be pulled off one guide before that guide stops snapping. */
+    val snapEscapesToMute: Int = 2,
+    /** How long a guide pulled off that often stops snapping. */
+    val snapCooldownMs: Long = 5_000,
 ) {
 
     /** Distances as screen pixels at [pxPerMm]. Only the padding rounds — it is added to an Int rect. */
@@ -65,6 +69,8 @@ data class RectifyThresholds(
         snapStepDeg = snapStepDeg,
         snapToleranceDeg = snapToleranceDeg,
         snapStrength = snapStrength,
+        snapEscapesToMute = snapEscapesToMute,
+        snapCooldownMs = snapCooldownMs,
     )
 }
 
@@ -88,4 +94,6 @@ data class RectifyThresholdsPx(
     val snapStepDeg: Int,
     val snapToleranceDeg: Int,
     val snapStrength: Float,
+    val snapEscapesToMute: Int,
+    val snapCooldownMs: Long,
 )

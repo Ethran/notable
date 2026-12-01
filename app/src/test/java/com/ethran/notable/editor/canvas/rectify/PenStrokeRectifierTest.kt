@@ -1105,10 +1105,9 @@ class PenStrokeRectifierTest {
     }
 
     @Test
-    fun `snapping needs no gesture state, so it holds across every push`() {
-        // With the guides reduced to the fixed screen axes there is nothing to carry between moves,
-        // so every push of one gesture is judged the same way: 30 degrees stays unsnapped however far
-        // the pen runs on, and a move into tolerance of 45 snaps there.
+    fun `a line that snapped nowhere snaps once an axis is near`() {
+        // 30 degrees stays unsnapped, and a move into tolerance of 45 snaps there. What a gesture
+        // does carry between moves, the rejected guides, is in SnapCooldownTest.
         val (r, panel) = snappingRectifier()
         r.penDown(100f, 100f)
         advance(10); r.move(400f, 273f)   // 30 degrees, no guide in range
