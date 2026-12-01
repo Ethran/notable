@@ -24,11 +24,17 @@ interface RectifyRenderer {
     fun clearFirmwareLayer(area: RectBounds)
 
     /**
-     * Pushes the band from [a] to [b] over [dirty], returning the area actually pushed so the
-     * engine can widen the next push from it, or null when nothing reached the panel — which the
-     * engine reads as "this gesture cannot rectify".
+     * Pushes the band from [a] to [b] over [dirty], which also covers the band shown before.
+     * Returns false when nothing reached the panel: a gesture whose first band did not cannot
+     * rectify.
      */
-    fun drawBand(a: Point2D, b: Point2D, spec: BandPaintSpec, dirty: RectBounds): RectBounds?
+    fun drawBand(a: Point2D, b: Point2D, spec: BandPaintSpec, dirty: RectBounds): Boolean
+
+    /**
+     * The pen lifted and the committed line is on the panel, pushed [sincePushMs] ago. The
+     * firmware's render comes back once that push has settled: coming back under it would lose it.
+     */
+    fun finishBand(sincePushMs: Long)
 
     /**
      * Wipes the band the adapter last pushed, restoring the page bitmap underneath. Does nothing
@@ -40,8 +46,8 @@ interface RectifyRenderer {
      * The firmware's live-drawing *render*, which stays separate from its input.
      *
      * Turned off for the gesture so the firmware stops drawing its own wobbly line over the band.
-     * Input stays on: the heavier toggle would drop the rest of the gesture. Restored on pen-up and
-     * on abandon.
+     * Input stays on: the heavier toggle would drop the rest of the gesture. Restored by
+     * [finishBand], and on abandon.
      */
     var rawDrawingRenderEnabled: Boolean
 }
