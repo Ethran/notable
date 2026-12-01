@@ -93,12 +93,22 @@ class OnyxInputHandler(
     /** The owner of raw drawing on this surface ([DrawCanvas] builds it from [pen]). */
     private val rawDrawing get() = drawCanvas.rawDrawing
 
-    /** The rectify gesture's whole rule — dwell, band bounds, push throttle, commit point. */
+    private val pxPerMm = pixelsPerMillimetre(drawCanvas.context)
+
+    /** The rectify gesture's whole rule — dwell, straightness, band bounds, push throttle, commit point. */
     private val rectifier = PenStrokeRectifier(
         now = { System.currentTimeMillis() },
         renderer = OnyxRectifyRenderer(),
-        thresholds = RectifyThresholds().resolve(pixelsPerMillimetre(drawCanvas.context)),
+        thresholds = RectifyThresholds().resolve(pxPerMm),
         surfaceSize = { page.viewWidth to page.viewHeight },
+        // In millimetres, the unit RectifyThresholds is tuned in.
+        onDwell = { path, straight ->
+            log.d(
+                "Rectify dwell: straight=$straight, A-B %.1f mm, path %.1f mm, deviation %.2f mm".format(
+                    path.chordPx / pxPerMm, path.lengthPx / pxPerMm, path.deviationPx / pxPerMm,
+                )
+            )
+        },
     )
 
     /** True while the pen's gesture is being rectified into a straight line. */
@@ -180,7 +190,7 @@ class OnyxInputHandler(
     }
 
     private val shapeThresholds =
-        ShapeThresholds().resolve(pixelsPerMillimetre(drawCanvas.context))
+        ShapeThresholds().resolve(pxPerMm)
 
     /** The Shape tool's gesture: the shape being dragged and when to show it. */
     private val shapeGesture = ShapeGesture(
