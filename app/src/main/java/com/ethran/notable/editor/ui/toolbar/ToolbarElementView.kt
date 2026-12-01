@@ -230,6 +230,7 @@ private fun eraserIcon(eraser: Eraser): Int =
     when (eraser) {
         Eraser.PEN -> R.drawable.eraser
         Eraser.SELECT -> R.drawable.eraser_select
+        Eraser.TRIM -> R.drawable.eraser_trim
     }
 
 /** The sheet-fit button: back to the fit, or, once there, a popup listing every [FitMode]. */

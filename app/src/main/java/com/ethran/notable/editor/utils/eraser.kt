@@ -13,9 +13,13 @@ import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Operation
 import io.shipbook.shipbooksdk.Log
+import java.util.Date
+import java.util.UUID
 
 enum class Eraser(val _name: String) {
-    PEN("PEN"), SELECT("SELECT"),
+    PEN("PEN"), SELECT("SELECT"), TRIM("TRIM");
+
+    val isLasso get() = this != PEN
 }
 
 const val SCRIBBLE_TO_ERASE_GRACE_PERIOD_MS = 150L
@@ -180,6 +184,8 @@ fun handleScribbleToErase(
 fun handleErase(
     page: PageView, history: History, points: List<SimplePointF>, eraser: Eraser
 ): Rect? {
+    if (eraser == Eraser.TRIM) return handleTrim(page, history, points)
+
     val paint = Paint().apply {
         this.strokeWidth = ERASER_SWATH_WIDTH
         this.style = Paint.Style.STROKE
@@ -212,6 +218,54 @@ fun handleErase(
     val effectedArea = page.toScreenCoordinates(strokeBounds(deletedStrokes))
     page.drawAreaScreenCoordinates(screenArea = effectedArea)
     return effectedArea
+}
+
+
+// Removes only the ink inside the lasso; what is left of a stroke becomes new strokes.
+private fun handleTrim(page: PageView, history: History, lasso: List<SimplePointF>): Rect? {
+    if (lasso.size < 3) return null
+    val lassoBounds = calculateBoundingBox(lasso) { Pair(it.x, it.y) }
+    val trimmed = mutableListOf<Stroke>()
+    val pieces = mutableListOf<Stroke>()
+
+    for (stroke in page.strokes) {
+        if (!RectF.intersects(strokeBounds(stroke), lassoBounds)) continue
+        val cumulative = stroke.points.cumulativeDistances()
+        val spans = splitByLasso(stroke.points, lasso, cumulative)
+        if (spans.none { it.inside }) continue
+        trimmed += stroke
+        spans.filterNot { it.inside }.mapTo(pieces) {
+            strokePiece(stroke, stroke.points.slicePath(it.from, it.to, cumulative))
+        }
+    }
+    if (trimmed.isEmpty()) return null
+
+    page.removeStrokes(trimmed.map { it.id })
+    val undo = mutableListOf<Operation>()
+    if (pieces.isNotEmpty()) {
+        page.addStrokes(pieces)
+        undo += Operation.DeleteStroke(pieces.map { it.id })
+    }
+    undo += Operation.AddStroke(trimmed)
+    history.addOperationsToHistory(page.currentPageId, undo)
+
+    val effectedArea = page.toScreenCoordinates(strokeBounds(trimmed))
+    page.drawAreaScreenCoordinates(screenArea = effectedArea)
+    return effectedArea
+}
+
+private fun strokePiece(stroke: Stroke, points: List<StrokePoint>): Stroke {
+    val box = calculateBoundingBox(points) { Pair(it.x, it.y) }
+    box.inset(-stroke.size, -stroke.size)
+    return stroke.copy(
+        id = UUID.randomUUID().toString(),
+        points = points,
+        top = box.top,
+        bottom = box.bottom,
+        left = box.left,
+        right = box.right,
+        updatedAt = Date(),
+    )
 }
 
 
