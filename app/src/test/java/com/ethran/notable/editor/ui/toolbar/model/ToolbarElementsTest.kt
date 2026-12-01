@@ -109,11 +109,16 @@ class ToolbarElementsTest {
     }
 
     @Test
-    fun `shape button is inert and never selected in any mode`() {
+    fun `shape button is selected in shape mode only, and its icon wins there`() {
         val shape = ToolbarElements.of(ToolbarElementId.SHAPE)
         Mode.entries.forEach { mode ->
-            assertFalse("$mode must not select the shape button", shape.isSelected(ToolbarUiState(mode = mode)))
+            assertEquals("$mode", mode == Mode.Shape, shape.isSelected(ToolbarUiState(mode = mode)))
         }
+        assertEquals(
+            shape.icon,
+            ToolbarElements.presentlyUsedToolIcon(ToolbarUiState(mode = Mode.Shape), pens),
+        )
+        assertFalse(ToolbarUiState(mode = Mode.Shape, penPresetId = "ball").isPenSelected("ball"))
     }
 
     @Test

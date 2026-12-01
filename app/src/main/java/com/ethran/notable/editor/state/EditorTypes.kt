@@ -8,11 +8,12 @@ enum class Mode {
 }
 
 /**
- * Placeholder for the Shape tool. Nothing draws yet; straight lines come from the pen-dwell
- * rectify gesture in Draw mode, so LINE is not listed here.
+ * Shapes the Shape tool ([Mode.Shape]) draws. Straight lines come from the pen-dwell rectify
+ * gesture in Draw mode, so LINE is not listed here.
  */
 enum class Shape {
-    SQUARE
+    /** Pen down is the centre, the distance to the pen the radius. */
+    CIRCLE
 }
 
 /**
