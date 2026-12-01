@@ -50,11 +50,13 @@ import com.ethran.notable.editor.ui.toolbar.model.EraserSubmenuSpec
 import com.ethran.notable.editor.ui.toolbar.model.FitModeElement
 import com.ethran.notable.editor.ui.toolbar.model.FitModeSubmenuSpec
 import com.ethran.notable.editor.ui.toolbar.model.IconRef
+import com.ethran.notable.editor.ui.toolbar.model.LassoSubmenuSpec
 import com.ethran.notable.editor.ui.toolbar.model.ModeElement
 import com.ethran.notable.editor.ui.toolbar.model.PenElement
 import com.ethran.notable.editor.ui.toolbar.model.ShapeElement
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarElement
 import com.ethran.notable.editor.utils.Eraser
+import com.ethran.notable.editor.utils.LassoMode
 import com.ethran.notable.ui.components.OnOffSwitch
 import com.ethran.notable.ui.components.ScaledPopup
 import com.ethran.notable.ui.noRippleClickable
@@ -197,10 +199,12 @@ private fun ModeElementView(
     val isSelected = element.isSelected(uiState)
     val submenu = element.submenu
 
-    // The eraser button reflects the active eraser type, not its static spec icon.
-    val iconId =
-        if (submenu is EraserSubmenuSpec) eraserIcon(uiState.eraser)
-        else (element.icon as? IconRef.Drawable)?.resId
+    // The eraser and lasso buttons reflect the active type, not their static spec icon.
+    val iconId = when (submenu) {
+        is EraserSubmenuSpec -> eraserIcon(uiState.eraser)
+        is LassoSubmenuSpec -> lassoIcon(uiState.lassoMode)
+        else -> (element.icon as? IconRef.Drawable)?.resId
+    }
 
     Box {
         ToolbarButton(
@@ -208,6 +212,8 @@ private fun ModeElementView(
             onSelect = {
                 if (isSelected && submenu is EraserSubmenuSpec)
                     onAction(ToolbarAction.ToggleEraserMenu(!uiState.isEraserMenuOpen))
+                else if (isSelected && submenu is LassoSubmenuSpec)
+                    onAction(ToolbarAction.ToggleLassoMenu(!uiState.isLassoMenuOpen))
                 else if (!isSelected)
                     onAction(ToolbarAction.ChangeMode(element.mode))
             },
@@ -223,8 +229,22 @@ private fun ModeElementView(
                 onAction = onAction,
             )
         }
+
+        if (submenu is LassoSubmenuSpec && uiState.isLassoMenuOpen) {
+            LassoSubmenu(
+                spec = submenu,
+                uiState = uiState,
+                onAction = onAction,
+            )
+        }
     }
 }
+
+private fun lassoIcon(mode: LassoMode): Int =
+    when (mode) {
+        LassoMode.TOUCH -> R.drawable.lasso
+        LassoMode.INSIDE -> R.drawable.lasso_inside
+    }
 
 private fun eraserIcon(eraser: Eraser): Int =
     when (eraser) {
@@ -378,6 +398,36 @@ private fun EraserSubmenu(
                     )
                 }
             )
+        }
+    }
+}
+
+/** The lasso popup: which strokes the lasso selects. */
+@Composable
+private fun LassoSubmenu(
+    spec: LassoSubmenuSpec,
+    uiState: ToolbarUiState,
+    onAction: (ToolbarAction) -> Unit,
+) {
+    ToolbarSubmenuPopup(
+        title = stringResource(R.string.toolbar_element_select),
+        onDismiss = { onAction(ToolbarAction.ToggleLassoMenu(false)) },
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max)
+                .border(1.dp, Color.Black),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            spec.modes.forEach { mode ->
+                ToolbarButton(
+                    iconId = lassoIcon(mode),
+                    isSelected = uiState.lassoMode == mode,
+                    onSelect = { onAction(ToolbarAction.ChangeLassoMode(mode)) },
+                    modifier = Modifier.height(BUTTON_SIZE.dp)
+                )
+            }
         }
     }
 }
