@@ -32,6 +32,8 @@ enum class SelectPointPosition {
 
 private val log = ShipBook.getLogger("Select")
 
+private const val LASSO_SELECT_THRESHOLD = 0.5f
+
 fun selectStrokesFromPath(strokes: List<Stroke>, path: Path): List<Stroke> {
     val bounds = RectF()
     path.computeBounds(bounds, true)
@@ -50,6 +52,15 @@ fun selectStrokesFromPath(strokes: List<Stroke>, path: Path): List<Stroke> {
                 (point.y - bounds.top).toInt()
             )
         }
+    }
+}
+
+/** Strokes with at least [LASSO_SELECT_THRESHOLD] of their length inside [lasso]. */
+fun selectStrokesInLasso(strokes: List<Stroke>, lasso: List<SimplePointF>): List<Stroke> {
+    val bounds = calculateBoundingBox(lasso) { Pair(it.x, it.y) }
+    return strokes.filter {
+        RectF.intersects(strokeBounds(it), bounds) &&
+                insideFraction(splitByLasso(it.points, lasso)) >= LASSO_SELECT_THRESHOLD
     }
 }
 
@@ -244,7 +255,7 @@ fun handleSelect(
         selectionPath.close()
 
         // get the selected strokes and images
-        val selectedStrokes = selectStrokesFromPath(page.strokes, selectionPath)
+        val selectedStrokes = selectStrokesInLasso(page.strokes, points)
         val selectedImages = selectImagesFromPath(page.images, selectionPath)
 
         if (selectedStrokes.isEmpty() && selectedImages.isEmpty()) return
