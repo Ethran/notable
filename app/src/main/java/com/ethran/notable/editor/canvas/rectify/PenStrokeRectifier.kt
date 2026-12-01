@@ -238,9 +238,9 @@ class PenStrokeRectifier(
     /** True once the pen has moved enough since the last push, and enough time has passed. */
     private fun shouldPushBand(a: Point2D, b: Point2D): Boolean {
         val reference = lastBandDrawnAt ?: a
-        val moved = bandRect == null ||
-            snappedEnd(a, b).distanceTo(reference) > thresholds.bandMinMovePx
-        return moved && now() - lastBandDrawTime > thresholds.bandMinIntervalMs
+        val moved = if (bandRect == null) Float.POSITIVE_INFINITY
+        else snappedEnd(a, b).distanceTo(reference)
+        return thresholds.push.isDue(moved, now() - lastBandDrawTime)
     }
 
     /** [b] rotated onto an axis guide when one is near, as the panel shows it. */

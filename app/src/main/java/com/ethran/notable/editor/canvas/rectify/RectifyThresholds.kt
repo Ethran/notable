@@ -35,14 +35,8 @@ data class RectifyThresholds(
     val straightLengthSlackMm: Float = 0.5f,
     /** Spacing of the points the path is judged by. Stays above the digitizer's jitter. */
     val pathSpacingMm: Float = 0.5f,
-    /** Minimum gap between panel pushes; each push is one EPD transaction. */
-    val bandMinIntervalMs: Long = 120,
-    /**
-     * Movement since the last push that makes another one worth it. Kept above the dwell threshold:
-     * drift can accumulate to it even while every individual move reads as at rest, and a push every
-     * [bandMinIntervalMs] during a held stroke is what hangs the panel.
-     */
-    val bandMinMoveMm: Float = 2.5f,
+    /** When the band, following the pen, is pushed again. */
+    val push: PushThrottle = PushThrottle(),
     /** Slack around the band, on top of half the stroke, so a round cap is not clipped. */
     val bandPaddingMm: Float = 0.35f,
     val snapEnabled: Boolean = true,
@@ -65,8 +59,7 @@ data class RectifyThresholds(
         straightLengthRatio = straightLengthRatio,
         straightLengthSlackPx = straightLengthSlackMm * pxPerMm,
         pathSpacingPx = pathSpacingMm * pxPerMm,
-        bandMinIntervalMs = bandMinIntervalMs,
-        bandMinMovePx = bandMinMoveMm * pxPerMm,
+        push = push.resolve(pxPerMm),
         bandPaddingPx = (bandPaddingMm * pxPerMm).roundToInt(),
         snapEnabled = snapEnabled,
         snapStepDeg = snapStepDeg,
@@ -89,8 +82,7 @@ data class RectifyThresholdsPx(
     val straightLengthRatio: Float,
     val straightLengthSlackPx: Float,
     val pathSpacingPx: Float,
-    val bandMinIntervalMs: Long,
-    val bandMinMovePx: Float,
+    val push: PushThrottlePx,
     val bandPaddingPx: Int,
     val snapEnabled: Boolean,
     val snapStepDeg: Int,

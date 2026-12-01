@@ -12,7 +12,7 @@ internal const val SCREEN_W = 1000
 internal const val SCREEN_H = 800
 
 /** Time the band throttle needs between pushes, so a second move really reaches the panel. */
-internal val PUSHER_GAP: Long = RectifyThresholds().bandMinIntervalMs + 1
+internal const val PUSHER_GAP = 121L
 
 internal fun PenStrokeRectifier.penDown(
     x: Float = 100f,

@@ -20,8 +20,11 @@ class PenStrokeRectifierTest {
     private val thresholds = RectifyThresholds(
         triggerTimeMs = 600,
         distanceThresholdMm = 20f,
-        bandMinIntervalMs = 120,
-        bandMinMoveMm = 18f,
+        // One speed, so these tests count pushes; PushThrottleTest covers the second.
+        push = PushThrottle(
+            moveMm = 18f, intervalMs = PUSHER_GAP - 1,
+            fineMoveMm = 18f, fineIntervalMs = PUSHER_GAP - 1,
+        ),
         bandPaddingMm = 4f,
         // Snapping tests build their own engine with it on.
         snapEnabled = false,
@@ -425,7 +428,7 @@ class PenStrokeRectifierTest {
 
     /**
      * Once the push interval is armed, the band is pushed at most once per
-     * [RectifyThresholdsPx.bandMinIntervalMs], because each push is one EPD transaction and pushing
+     * [PushThrottlePx.intervalMs], because each push is one EPD transaction and pushing
      * every move point hangs the panel.
      *
      * Each step is measured from the moment the previous push happened, so no step depends on where
@@ -451,7 +454,7 @@ class PenStrokeRectifierTest {
         r.move(650f, 250f)
         assertEquals("pushing every move point hangs the panel", 2, renderer.bands.size)
 
-        clock.now = pushedAt + thresholds.bandMinIntervalMs + 1
+        clock.now = pushedAt + thresholds.push.intervalMs + 1
         r.move(700f, 300f)
         assertEquals("once past the interval it pushes", 3, renderer.bands.size)
 
@@ -461,7 +464,7 @@ class PenStrokeRectifierTest {
         r.move(750f, 350f)
         assertEquals("the interval arms again on every push", 3, renderer.bands.size)
 
-        clock.now = thirdPushAt + thresholds.bandMinIntervalMs + 1
+        clock.now = thirdPushAt + thresholds.push.intervalMs + 1
         r.move(800f, 400f)
         assertEquals("a fourth push once past that interval", 4, renderer.bands.size)
     }
@@ -472,11 +475,11 @@ class PenStrokeRectifierTest {
         val pushedAt = pushTime
 
         // Enough time, but the pen barely moved from where the band was last drawn.
-        clock.now = pushedAt + thresholds.bandMinIntervalMs + 1
+        clock.now = pushedAt + thresholds.push.intervalMs + 1
         r.move(410f, 410f)
         assertEquals("a nudge is not worth an EPD transaction", 1, renderer.bands.size)
 
-        clock.now = pushedAt + 2 * thresholds.bandMinIntervalMs + 2
+        clock.now = pushedAt + 2 * thresholds.push.intervalMs + 2
         r.move(600f, 200f)
         assertEquals("a real move pushes", 2, renderer.bands.size)
     }
@@ -486,7 +489,7 @@ class PenStrokeRectifierTest {
         val r = rectifyOnFirstQualifyingMove()
         val firstDirty = renderer.bands.last().dirty
 
-        clock.now = pushTime + thresholds.bandMinIntervalMs + 1
+        clock.now = pushTime + thresholds.push.intervalMs + 1
         r.move(900f, 700f)
         val secondDirty = renderer.bands.last().dirty
 
