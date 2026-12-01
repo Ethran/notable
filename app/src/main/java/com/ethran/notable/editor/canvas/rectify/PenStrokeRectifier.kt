@@ -41,11 +41,18 @@ class PenStrokeRectifier(
     /** Where B was at the last push, reference for the move threshold. */
     private var lastBandDrawnAt: Point2D? = null
 
-    /** When the band last reached the panel, reference for the interval throttle. */
+    /** When a move last pushed the band, reference for the interval throttle. */
     private var lastBandDrawTime = 0L
 
-    /** The screen area the band covers so far, widened by each push. */
-    private var bandRect: RectBounds? = null
+    /** When the band last reached the panel, whatever pushed it. */
+    private var shownAt = 0L
+
+    /**
+     * The area of the band on the panel now, which the next push wipes. Null: none is. It is the
+     * line's own area, not the area the adapter pushed: widening that by the adapter's margin on
+     * every push grew it without end.
+     */
+    private var shownArea: RectBounds? = null
 
     private var gesturePageId: String = ""
 
@@ -75,10 +82,11 @@ class PenStrokeRectifier(
         pressureSamples = 0
         bandPaint = rectifyBandPaint(pen, color, strokeWidthPx, strokeWidth)
         a?.pressure?.let { foldPressure(it) }
-        bandRect = null
+        shownArea = null
         lastMove = null
         lastBandDrawnAt = null
         lastBandDrawTime = 0L
+        shownAt = 0L
         clearDwellDetection()
     }
 
@@ -140,7 +148,8 @@ class PenStrokeRectifier(
 
     /**
      * The pen lifted at [upPoint]. Returns what to commit, or null when the gesture was not
-     * rectifying and should be drawn freehand. Restores the firmware's live drawing either way.
+     * rectifying and should be drawn freehand. The committed line is on the panel by then: the
+     * throttle may have held its last moves back. The firmware's live drawing comes back after it.
      */
     fun onPenUp(upPoint: Point2D?): RectifyCommit? {
         if (!isActive) {
@@ -148,12 +157,18 @@ class PenStrokeRectifier(
             return null
         }
         isActive = false
-        renderer.rawDrawingRenderEnabled = true
-
-        val a = pointA ?: return null
+        val a = pointA ?: run {
+            renderer.rawDrawingRenderEnabled = true
+            return null
+        }
         val raw = lastMove ?: upPoint ?: a
-        val b = snapBand(a, raw, thresholds)
-        val dirty = bandRect
+        val b = snappedEnd(a, raw)
+        if (lastBandDrawnAt?.distanceTo(b) != 0f) drawBand(a, raw)
+        renderer.finishBand(sincePushMs = now() - shownAt)
+
+        // The line's own area too, in case its push was refused.
+        val line = bandPaint?.let { bandBounds(a, b, it.strokeWidthPx) }
+        val dirty = listOfNotNull(shownArea, line).reduceOrNull(RectBounds::union)
         val pressure = pressureMean
         clearGestureState()
         return RectifyCommit(
@@ -178,7 +193,7 @@ class PenStrokeRectifier(
         // Wiped first: the adapter refuses a push once the firmware renders again.
         renderer.wipeBand()
         renderer.rawDrawingRenderEnabled = true
-        bandRect = null
+        shownArea = null
     }
 
     /**
@@ -196,7 +211,7 @@ class PenStrokeRectifier(
         dwellStartedAt = null
         lastMove = null
         lastBandDrawnAt = null
-        bandRect = null
+        shownArea = null
         pointA = null
         bandPaint = null
         pressureMean = 0f
@@ -229,7 +244,7 @@ class PenStrokeRectifier(
         drawBand(a, b)
         // Nothing reached the panel, so there is no band to commit. Give up rather than let the
         // raw wobble through as a line.
-        if (bandRect == null) {
+        if (shownArea == null) {
             isActive = false
             renderer.rawDrawingRenderEnabled = true
         }
@@ -238,7 +253,7 @@ class PenStrokeRectifier(
     /** True once the pen has moved enough since the last push, and enough time has passed. */
     private fun shouldPushBand(a: Point2D, b: Point2D): Boolean {
         val reference = lastBandDrawnAt ?: a
-        val moved = if (bandRect == null) Float.POSITIVE_INFINITY
+        val moved = if (shownArea == null) Float.POSITIVE_INFINITY
         else snappedEnd(a, b).distanceTo(reference)
         return thresholds.push.isDue(moved, now() - lastBandDrawTime)
     }
@@ -249,35 +264,26 @@ class PenStrokeRectifier(
     private fun drawBand(a: Point2D, b: Point2D) {
         val spec = (bandPaint ?: return).copy(pressure = pressureMean)
         val end = snappedEnd(a, b)
-        val dirty = bandBounds(bandRect, a, end, spec.strokeWidthPx)
-        val pushed = renderer.drawBand(a, end, spec, dirty)
-        if (pushed != null) {
-            bandRect = pushed
+        val area = bandBounds(a, end, spec.strokeWidthPx) ?: return
+        // The band shown before is in the area, so one push wipes it; what came before that is gone.
+        val dirty = shownArea?.union(area) ?: area
+        if (renderer.drawBand(a, end, spec, dirty)) {
+            shownArea = area
             lastBandDrawnAt = end
+            shownAt = now()
         }
     }
 
-    /**
-     * The screen area a band from [a] to [b] covers, unioned with [previous] so one push wipes an
-     * earlier band rather than leaving it behind, and clipped to the screen — a band off-screen
-     * gives an empty rect, which the adapter refuses to push.
-     */
-    private fun bandBounds(
-        previous: RectBounds?,
-        a: Point2D,
-        b: Point2D,
-        strokeWidth: Float,
-    ): RectBounds {
+    /** The screen area a band from [a] to [b] covers; null when none of it is on the screen. */
+    private fun bandBounds(a: Point2D, b: Point2D, strokeWidth: Float): RectBounds? {
         val padding = (strokeWidth / 2f).toInt() + thresholds.bandPaddingPx
-        val next = RectBounds(
+        val band = RectBounds(
             minOf(a.x, b.x).toInt() - padding,
             minOf(a.y, b.y).toInt() - padding,
             maxOf(a.x, b.x).toInt() + padding,
             maxOf(a.y, b.y).toInt() + padding,
         )
-        val rect = (previous ?: RectBounds.EMPTY).union(next)
-        val sorted = rect.sorted()
         val (width, height) = surfaceSize()
-        return sorted.intersect(RectBounds.ofSize(width, height)) ?: RectBounds.EMPTY
+        return band.intersect(RectBounds.ofSize(width, height))
     }
 }

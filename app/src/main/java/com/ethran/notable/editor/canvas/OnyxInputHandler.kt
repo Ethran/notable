@@ -40,7 +40,6 @@ import com.ethran.notable.editor.canvas.rectify.RectifyThresholds
 import com.ethran.notable.editor.canvas.rectify.toPageStrokePoint
 import com.ethran.notable.editor.canvas.rectify.rectifyBandStroke
 import com.ethran.notable.editor.canvas.rectify.toRect
-import com.ethran.notable.editor.canvas.rectify.toRectBounds
 import com.ethran.notable.editor.canvas.shape.DragShape
 import com.ethran.notable.editor.canvas.shape.ShapeCommit
 import com.ethran.notable.editor.canvas.shape.ShapeGesture
@@ -115,8 +114,8 @@ class OnyxInputHandler(
     private val rectifyMode get() = rectifier.isActive
 
     /**
-     * Pushes over the firmware layer, draws the band as described by the paint spec, and reports the
-     * pushed area; the blit that wipes the previous band happens inside `drawOverFirmware`.
+     * Pushes over the firmware layer and draws the band as described by the paint spec; the blit
+     * that wipes the previous band happens inside `drawOverFirmware`.
      */
     private inner class OnyxRectifyRenderer : RectifyRenderer {
 
@@ -129,7 +128,7 @@ class OnyxInputHandler(
             b: Point2D,
             spec: BandPaintSpec,
             dirty: RectBounds,
-        ): RectBounds? {
+        ): Boolean {
             val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 strokeWidth = spec.strokeWidthPx
                 color = spec.color
@@ -139,12 +138,16 @@ class OnyxInputHandler(
                 // To have translucent highlighter during rectify
                 if (spec.darken) blendMode = BlendMode.DARKEN
             }
-            return drawCanvas
-                .drawOverFirmware(dirty.toRect()) { canvas ->
-                    if (spec.stamped) drawStampedBand(canvas, a, b, spec)
-                    else canvas.drawLine(a.x, a.y, b.x, b.y, paint)
-                }
-                ?.toRectBounds()
+            val pushed = drawCanvas.drawOverFirmware(dirty.toRect()) { canvas ->
+                if (spec.stamped) drawStampedBand(canvas, a, b, spec)
+                else canvas.drawLine(a.x, a.y, b.x, b.y, paint)
+            }
+            return pushed != null
+        }
+
+        override fun finishBand(sincePushMs: Long) {
+            // A forced push of a stroke's size, like a stroke erase's.
+            endOverlayAfter(DeviceCompat.eraseSettleMillis(areaErase = false) - sincePushMs)
         }
 
         /** Stamps the band through the pen's own wrapper, via the dry renderer, so panel and page match. */
@@ -202,8 +205,22 @@ class OnyxInputHandler(
     /** The pen went down in Shape mode: its points draw no freehand stroke. */
     private var penDrawsShape = false
 
-    /** Gives the firmware its render back once a shape's last push has settled. */
-    private var shapeOverlayEnd: Job? = null
+    /** Gives the firmware its render back once the last push of a line or shape has settled. */
+    private var overlayEnd: Job? = null
+
+    /** Ends the overlay in [millis]; the next pen-down ends it sooner. */
+    private fun endOverlayAfter(millis: Long) {
+        overlayEnd?.cancel()
+        overlayEnd = null
+        if (millis <= 0) {
+            rawDrawing.endOverlay()
+            return
+        }
+        overlayEnd = coroutineScope.launch {
+            delay(millis.milliseconds)
+            rawDrawing.endOverlay()
+        }
+    }
 
     private inner class OnyxShapeRenderer : ShapeRenderer {
 
@@ -290,17 +307,14 @@ class OnyxInputHandler(
                 return@launch
             }
             if (drawn) rawDrawing.strokeDrawn(pushed.toScreenArea())
-            if (overlayIsOurs) shapeOverlayEnd = coroutineScope.launch {
-                delay(DeviceCompat.postSettleMillis().milliseconds)
-                rawDrawing.endOverlay()
-            }
+            if (overlayIsOurs) endOverlayAfter(DeviceCompat.postSettleMillis())
         }
     }
 
     /** The pen went down: in Shape mode a shape starts. Whatever an earlier gesture left, ends. */
     private fun beginShapeGesture(at: TouchPoint?) {
-        shapeOverlayEnd?.cancel()
-        shapeOverlayEnd = null
+        overlayEnd?.cancel()
+        overlayEnd = null
         // Its pen-up was lost (the pen was turned off under it).
         shapeGesture.abandon()?.let { drawCanvas.refreshUi(it.toRect()) }
         penDrawsShape = toolbarState.mode == Mode.Shape
@@ -395,8 +409,9 @@ class OnyxInputHandler(
         override fun onEndRawDrawing(p0: Boolean, p1: TouchPoint?) {
             log.d("PEN UP EVENT: B = (${p1?.x}, ${p1?.y}), bool $p0")
             shapeGesture.onPenUp()?.let { commitShape(it) }
-            // The engine restores the firmware's live drawing and disarms the dwell detector, in a
-            // gesture. Only the commit, which needs the page and the history, happens here.
+            // The engine shows the committed line, has the firmware's live drawing restored and
+            // disarms the dwell detector. Only the commit, which needs the page and the history,
+            // happens here.
             val commit = rectifier.onPenUp(p1?.toPoint2D())
             if (commit != null) {
                 // The gesture is spent either way, so the page id is taken now.

@@ -7,14 +7,14 @@ package com.ethran.notable.editor.canvas.rectify
  * the first band, or the band is painted straight back out. So every call is appended to [calls] in
  * one shared log.
  *
- * @param pushArea what [drawBand] reports as pushed; null makes every push fail, which is how the
- *   "this gesture cannot rectify" path is exercised.
+ * @param pushes whether [drawBand] reaches the panel; false is how the "this gesture cannot rectify"
+ *   path is exercised.
  */
 class FakeRectifyRenderer(
-    var pushArea: RectBounds? = RectBounds(0, 0, 500, 500),
+    var pushes: Boolean = true,
 ) : RectifyRenderer {
 
-    /** Every call in order: [ClearFirmwareLayer], [DrawBand] or [WipeBand]. */
+    /** Every call in order: [ClearFirmwareLayer], [DrawBand], [FinishBand] or [WipeBand]. */
     val calls: MutableList<Call> = mutableListOf()
 
     override var rawDrawingRenderEnabled: Boolean = true
@@ -41,6 +41,8 @@ class FakeRectifyRenderer(
         val dirty: RectBounds,
     ) : Call
 
+    data class FinishBand(val sincePushMs: Long) : Call
+
     data object WipeBand : Call
 
     override fun clearFirmwareLayer(area: RectBounds) {
@@ -52,9 +54,14 @@ class FakeRectifyRenderer(
         b: Point2D,
         spec: BandPaintSpec,
         dirty: RectBounds,
-    ): RectBounds? {
+    ): Boolean {
         calls.add(DrawBand(a, b, spec, dirty))
-        return pushArea
+        return pushes
+    }
+
+    override fun finishBand(sincePushMs: Long) {
+        calls.add(FinishBand(sincePushMs))
+        rawDrawingRenderEnabled = true
     }
 
     override fun wipeBand() {

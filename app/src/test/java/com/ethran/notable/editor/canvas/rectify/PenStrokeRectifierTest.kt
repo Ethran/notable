@@ -291,7 +291,7 @@ class PenStrokeRectifierTest {
 
     @Test
     fun `a first push that reaches no panel does not rectify and wipes nothing`() {
-        renderer.pushArea = null
+        renderer.pushes = false
         val r = rectifying()
         assertFalse("nothing can be drawn, so the gesture must not rectify", r.isActive)
         assertTrue("the firmware's drawing must be handed back", renderer.rawDrawingRenderEnabled)
@@ -1130,13 +1130,142 @@ class PenStrokeRectifierTest {
         r.holdAtRest(Point2D(302f, 302f))
 
         // A is 100,100 and B ends at 302,302 (holdAtRest's resting point), with padding 5 + 4 = 9.
-        // The lower-left is the origin rather than 91,91 because the first band is unioned into the
-        // empty-at-origin rect, exactly as production seeds it from `Rect()`; drawOverFirmware
-        // insets the zone anyway, and the band is a line drawn between A and B, so the extra
-        // covered area is only pushed, never painted.
         assertEquals(
-            RectBounds(0, 0, 311, 311),
+            "the line's own area, not one reaching to the screen's origin",
+            RectBounds(91, 91, 311, 311),
             renderer.bands.last().dirty,
+        )
+    }
+
+    /** Padding of the bands below: half the default 6 px stroke, plus 4. */
+    private fun areaOf(a: Point2D, b: Point2D) = RectBounds(
+        minOf(a.x, b.x).toInt() - 7, minOf(a.y, b.y).toInt() - 7,
+        maxOf(a.x, b.x).toInt() + 7, maxOf(a.y, b.y).toInt() + 7,
+    )
+
+    @Test
+    fun `each push covers the last band and this one and nothing more`() {
+        val r = rectifyOnFirstQualifyingMove()
+        // Out, back, across and far off again: only the two bands of a push may count, or the area
+        // grows with the number of pushes.
+        listOf(700f to 600f, 420f to 410f, 300f to 700f, 900f to 150f, 430f to 400f).forEach { (x, y) ->
+            advance(PUSHER_GAP)
+            r.move(x, y)
+        }
+        assertEquals("every move must have been pushed", 6, renderer.bands.size)
+        renderer.bands.zipWithNext().forEach { (before, now) ->
+            assertEquals(areaOf(before.a, before.b).union(areaOf(now.a, now.b)), now.dirty)
+        }
+    }
+
+    @Test
+    fun `a small line moved for long stays a small push`() {
+        val r = rectifyOnFirstQualifyingMove()
+        repeat(100) {
+            advance(PUSHER_GAP)
+            r.move(if (it % 2 == 0) 430f else 405f, 405f)
+        }
+        assertEquals("every move must have been pushed", 101, renderer.bands.size)
+        assertEquals(RectBounds(93, 93, 437, 412), renderer.bands.last().dirty)
+    }
+
+    @Test
+    fun `a refused push leaves the band before it to be wiped by the next`() {
+        val r = rectifyOnFirstQualifyingMove()
+        val shown = renderer.bands.last()
+        renderer.pushes = false
+        advance(PUSHER_GAP)
+        r.move(700f, 200f)
+        renderer.pushes = true
+        advance(PUSHER_GAP)
+        r.move(200f, 300f)
+        val now = renderer.bands.last()
+        assertEquals(areaOf(shown.a, shown.b).union(areaOf(now.a, now.b)), now.dirty)
+    }
+
+    // --- The committed line is the one on the panel -------------------------
+
+    /** A rectified gesture whose last move, to 700,300, the throttle kept off the panel. */
+    private fun withAnUnshownMove(): PenStrokeRectifier {
+        val r = rectifyOnFirstQualifyingMove()
+        advance(PUSHER_GAP)
+        r.move(600f, 200f)
+        advance(1)
+        r.move(700f, 300f)
+        assertEquals("the last move must be throttled", Point2D(600f, 200f), renderer.bands.last().b)
+        return r
+    }
+
+    @Test
+    fun `a move the throttle held back is shown at pen up`() {
+        val r = withAnUnshownMove()
+        val commit = r.penUp(701f, 301f)!!
+        assertEquals(Point2D(700f, 300f), commit.b)
+        assertEquals("the panel shows what is committed", commit.b, renderer.bands.last().b)
+        assertEquals("from the same start", commit.a, renderer.bands.last().a)
+        assertTrue(
+            "the band shown before is wiped",
+            renderer.bands.last().dirty.union(areaOf(commit.a, Point2D(600f, 200f))) ==
+                renderer.bands.last().dirty,
+        )
+    }
+
+    @Test
+    fun `a snapped line is shown snapped at pen up`() {
+        val (r, panel) = snappingRectifier()
+        r.penDown(100f, 100f)
+        advance(10); r.move(250f, 250f)
+        r.holdAtRest(Point2D(251f, 251f))
+        advance(PUSHER_GAP)
+        r.move(400f, 400f)
+        advance(1)
+        r.move(500f, 505f) // throttled, and inside tolerance of 45
+
+        val commit = r.penUp(501f, 506f)!!
+        assertEquals(commit.b, panel.bands.last().b)
+        assertEquals(45.0, lineAngle(commit.a, commit.b), 0.01)
+    }
+
+    @Test
+    fun `a line already shown is not pushed again at pen up`() {
+        val r = rectifyOnFirstQualifyingMove()
+        advance(PUSHER_GAP)
+        r.move(600f, 200f)
+        val pushes = renderer.bands.size
+        val commit = r.penUp(600f, 200f)!!
+        assertEquals(pushes, renderer.bands.size)
+        assertEquals(commit.b, renderer.bands.last().b)
+    }
+
+    @Test
+    fun `the firmware gets its render back only after the last push`() {
+        val r = withAnUnshownMove()
+        r.penUp(701f, 301f)
+        assertEquals(
+            "a push after the firmware renders again is refused",
+            FakeRectifyRenderer.FinishBand(sincePushMs = 0),
+            renderer.calls.last(),
+        )
+        assertTrue(renderer.calls[renderer.calls.size - 2] is FakeRectifyRenderer.DrawBand)
+    }
+
+    @Test
+    fun `the settle runs from the push that showed the line`() {
+        // The entering push counts too, though it does not arm the throttle.
+        val r = rectifyOnFirstQualifyingMove()
+        advance(90)
+        r.penUp(405f, 405f)
+        assertEquals(FakeRectifyRenderer.FinishBand(sincePushMs = 90), renderer.calls.last())
+    }
+
+    @Test
+    fun `the commit covers its line even when the last push is refused`() {
+        val r = withAnUnshownMove()
+        renderer.pushes = false
+        val commit = r.penUp(701f, 301f)!!
+        assertEquals(
+            areaOf(commit.a, Point2D(600f, 200f)).union(areaOf(commit.a, commit.b)),
+            commit.dirty,
         )
     }
 

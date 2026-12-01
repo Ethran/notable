@@ -39,7 +39,9 @@ also leave strokes without live ink.
   an area erase or scribble-to-erase.
 - **Rectify band.** While a pen gesture is rectified the app draws the band itself:
   `beginOverlay()` turns firmware rendering off and leaves input on, the band is forced
-  through, and `endOverlay()` turns rendering back on at pen-up. Anything that turns
+  through, and at pen-up the committed line is pushed if it is not the one shown.
+  `endOverlay()` turns rendering back on once the last push has settled (150 ms, the
+  stroke erase's settle), or at the next pen-down. Anything that turns
   the pen off ends the overlay. The overlay holds animation mode (`EpdRefreshArbiter`)
   and releases it before any page write that ends it.
 - **Shape tool.** Uses the same overlay from pen-down. At pen-up it leaves animation mode
