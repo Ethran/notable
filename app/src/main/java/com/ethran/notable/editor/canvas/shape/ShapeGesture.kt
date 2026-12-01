@@ -2,6 +2,8 @@ package com.ethran.notable.editor.canvas.shape
 
 import com.ethran.notable.editor.canvas.rectify.BandPaintSpec
 import com.ethran.notable.editor.canvas.rectify.Point2D
+import com.ethran.notable.editor.canvas.rectify.PushThrottle
+import com.ethran.notable.editor.canvas.rectify.PushThrottlePx
 import com.ethran.notable.editor.canvas.rectify.RectBounds
 import com.ethran.notable.editor.canvas.rectify.foldBandPressure
 import com.ethran.notable.editor.state.Shape
@@ -64,10 +66,8 @@ interface ShapeRenderer {
 data class ShapeThresholds(
     /** A shape smaller than this ([DragShape.smallestPx]) is not drawn. */
     val minSizeMm: Float = 1f,
-    /** Change of the outline that makes another push worth it; each is one EPD transaction. */
-    val minChangeMm: Float = 1f,
-    /** Minimum gap between pushes. */
-    val minIntervalMs: Long = 80,
+    /** When the outline, following the pen, is pushed again; moved is [DragShape.changeFrom]. */
+    val push: PushThrottle = PushThrottle(),
     /** Half the length of the start mark's arms. */
     val markMm: Float = 1.5f,
     /** Slack around the shape, on top of its stroke. */
@@ -75,8 +75,7 @@ data class ShapeThresholds(
 ) {
     fun resolve(pxPerMm: Float) = ShapeThresholdsPx(
         minSizePx = minSizeMm * pxPerMm,
-        minChangePx = minChangeMm * pxPerMm,
-        minIntervalMs = minIntervalMs,
+        push = push.resolve(pxPerMm),
         markPx = markMm * pxPerMm,
         paddingPx = (paddingMm * pxPerMm).roundToInt(),
     )
@@ -85,8 +84,7 @@ data class ShapeThresholds(
 /** [ShapeThresholds] in screen pixels. */
 data class ShapeThresholdsPx(
     val minSizePx: Float,
-    val minChangePx: Float,
-    val minIntervalMs: Long,
+    val push: PushThrottlePx,
     val markPx: Float,
     val paddingPx: Int,
 )
@@ -143,8 +141,8 @@ class ShapeGesture(
         val next = before.copy(b = to, spec = before.spec.copy(pressure = pressure))
         current = next
         touched = touched.union(bounds(next))
-        val changed = shown?.let { next.changeFrom(it) >= thresholds.minChangePx } ?: true
-        if (changed && now() - shownAt >= thresholds.minIntervalMs) show(next)
+        val changed = shown?.let { next.changeFrom(it) } ?: Float.POSITIVE_INFINITY
+        if (thresholds.push.isDue(changed, now() - shownAt)) show(next)
     }
 
     /** The pen lifted. Returns what to commit; null if no gesture was under way. */

@@ -45,7 +45,7 @@ class ShapeGestureTest {
 
     /** A move late enough after the last push to be shown. */
     private fun move(x: Float, y: Float = 100f) {
-        clock += thresholds.minIntervalMs
+        clock += thresholds.push.intervalMs
         gesture.onMove(Point2D(x, y))
     }
 
@@ -77,14 +77,29 @@ class ShapeGestureTest {
         Shape.entries.forEach {
             shown.clear()
             down(it)
-            clock += thresholds.minIntervalMs - 1
+            clock += thresholds.push.intervalMs - 1
             gesture.onMove(Point2D(200f, 160f))
             assertEquals("$it: too soon", 1, shown.size)
             clock += 1
             gesture.onMove(Point2D(200f, 160f))
             assertEquals(2, shown.size)
-            repeat(20) { move(200.5f, 160f) }
+            repeat(20) { move(200.1f, 160f) }
             assertEquals("$it: a resting pen pushes nothing", 2, shown.size)
+            gesture.onPenUp()
+        }
+    }
+
+    @Test
+    fun aFineAdjustmentIsShownToo() {
+        Shape.entries.forEach {
+            down(it)
+            move(200f, 160f)
+            shown.clear()
+            move(200.4f, 160f)
+            assertEquals("$it: too soon for so small a move", 0, shown.size)
+            clock += thresholds.push.fineIntervalMs
+            gesture.onMove(Point2D(200.4f, 160f))
+            assertEquals("$it", Point2D(200.4f, 160f), shown.single().shape.b)
             gesture.onPenUp()
         }
     }
