@@ -1,9 +1,12 @@
 package com.ethran.notable.editor.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -13,98 +16,126 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.ui.convertDpToPixel
+import com.ethran.notable.gestures.GestureActions
 import kotlin.math.max
 
-/**
- * Vertical scroll indicator (right side).
- * Shows the part of the sheet on the screen, or, on a page without one, the vertical scroll of
- * [PageView.viewport] against [PageView.contentHeight].
- */
+private val THIN = 5.dp
+private val WIDE = 24.dp
+
+/** Vertical scroll indicator (right side). */
 @Composable
-fun ScrollIndicator(viewModel: EditorViewModel, page: PageView) {
-    val toolbarState by viewModel.toolbarState.collectAsStateWithLifecycle()
-    val viewport by page.viewport.collectAsStateWithLifecycle()
-    val contentHeight by page.contentHeight.collectAsStateWithLifecycle()
-    BoxWithConstraints(
-        modifier = Modifier
-            .width(5.dp)
-            .fillMaxHeight()
-    ) {
-        val viewportHeightPx = convertDpToPixel(this.maxHeight, LocalContext.current).toInt()
-        val scrollY = viewport.scroll.y
+fun ScrollIndicator(viewModel: EditorViewModel, page: PageView, actions: GestureActions) {
+    Row(Modifier.fillMaxSize()) {
+        Spacer(Modifier.weight(1f))
+        IndicatorTrack(vertical = true, viewModel, page, actions)
+    }
+}
 
-        // Without a sheet, an approximation: contentHeight is the total content height (page
-        // coordinates), and scrollY + viewportHeightPx keeps the indicator showing near the bottom.
-        val bar = barAlong(
-            page.sheet?.height, max(contentHeight, scrollY.toInt() + viewportHeightPx).toFloat(),
-            viewportHeightPx, scrollY, viewport.zoom,
-        ) ?: return@BoxWithConstraints
-        val indicatorSizeDp = (bar.endInclusive - bar.start) * this.maxHeight.value
-        val indicatorPositionDp = bar.start * this.maxHeight.value
-
-        if (!toolbarState.isToolbarOpen) return@BoxWithConstraints
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .offset(
-                    y = indicatorPositionDp.dp
-                )
-                .background(Color.Black)
-                .height(indicatorSizeDp.dp)
-        )
+/** Horizontal scroll indicator, on the edge opposite the toolbar. */
+@Composable
+fun HorizontalScrollIndicator(viewModel: EditorViewModel, page: PageView, actions: GestureActions) {
+    val atBottom = GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top
+    Column(Modifier.fillMaxSize()) {
+        if (atBottom) Spacer(Modifier.weight(1f))
+        IndicatorTrack(vertical = false, viewModel, page, actions)
     }
 }
 
 /**
- * Horizontal scroll indicator, on the edge opposite the toolbar.
- * Shows the part of the sheet on the screen, or, on a page without one, the horizontal scroll of
- * [PageView.viewport].
+ * Shows the part of the sheet on the screen, or, on a page without one, the scroll of
+ * [PageView.viewport] (vertically against [PageView.contentHeight], horizontally against
+ * [PageView.viewWidth]). While [EditorViewModel.scrollIndicatorsActive] it is wide, and dragging
+ * or tapping it scrolls.
  */
 @Composable
-fun HorizontalScrollIndicator(viewModel: EditorViewModel, page: PageView) {
+private fun IndicatorTrack(
+    vertical: Boolean,
+    viewModel: EditorViewModel,
+    page: PageView,
+    actions: GestureActions,
+) {
     val toolbarState by viewModel.toolbarState.collectAsStateWithLifecycle()
+    val active by viewModel.scrollIndicatorsActive.collectAsStateWithLifecycle()
     val viewport by page.viewport.collectAsStateWithLifecycle()
-    val atBottom = GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top
-    Column(Modifier.fillMaxSize()) {
-        if (atBottom) Spacer(Modifier.weight(1f))
-        BoxWithConstraints(
-            modifier = Modifier
-                .height(5.dp)
-                .fillMaxWidth()
-        ) {
-            val viewportWidthPx = convertDpToPixel(this.maxWidth, LocalContext.current).toInt()
-            val scrollX = viewport.scroll.x
+    val contentHeight by page.contentHeight.collectAsStateWithLifecycle()
+    if (!active && !toolbarState.isToolbarOpen) return
 
-            // Without a sheet, an approximation: page.viewWidth is the total content width (page
-            // coordinates), and scrollX + viewportWidthPx keeps the indicator showing near the edge.
-            val bar = barAlong(
-                page.sheet?.width, max(page.viewWidth, scrollX.toInt() + viewportWidthPx).toFloat(),
-                viewportWidthPx, scrollX, viewport.zoom,
-            ) ?: return@BoxWithConstraints
-            val indicatorSizeDp = (bar.endInclusive - bar.start) * this.maxWidth.value
-            val indicatorPositionDp = bar.start * this.maxWidth.value
+    val thickness = if (active) WIDE else THIN
+    BoxWithConstraints(
+        if (vertical) Modifier.width(thickness).fillMaxHeight()
+        else Modifier.height(thickness).fillMaxWidth()
+    ) {
+        val trackDp = if (vertical) maxHeight else maxWidth
+        val trackPx = with(LocalDensity.current) { trackDp.toPx() }
+        val scroll = if (vertical) viewport.scroll.y else viewport.scroll.x
+        val content = if (vertical) contentHeight else page.viewWidth
+        // Without a sheet, an approximation: scroll + trackPx keeps the bar showing near the end.
+        val total = max(content, scroll.toInt() + trackPx.toInt()).toFloat()
+        val sheetLength = page.sheet?.let { if (vertical) it.height else it.width }
+        val bar = barAlong(sheetLength, total, trackPx.toInt(), scroll, viewport.zoom)
+            ?: return@BoxWithConstraints
 
-            if (!toolbarState.isToolbarOpen) return@BoxWithConstraints
+        // Screen pixels the content moves per pixel the bar moves.
+        val panPerTrackPx by rememberUpdatedState(-(sheetLength?.toFloat() ?: total) * viewport.zoom / trackPx)
+        val currentBar by rememberUpdatedState(bar)
+        fun along(d: Float) = if (vertical) Offset(0f, d) else Offset(d, 0f)
 
+        val input = if (!active) Modifier else Modifier
+            .background(Color.LightGray)
+            .pointerInput(vertical) {
+                detectTapGestures { p ->
+                    val length = (if (vertical) size.height else size.width).toFloat()
+                    val at = (if (vertical) p.y else p.x) / length
+                    if (at in currentBar) return@detectTapGestures
+                    val center = (currentBar.start + currentBar.endInclusive) / 2
+                    actions.requestScroll(along((at - center) * length * panPerTrackPx))
+                }
+            }
+            .pointerInput(vertical) {
+                var token: Int? = null
+                fun settle() {
+                    token?.let(actions::settleTransform)
+                    token = null
+                    viewModel.setScrollIndicatorHeld(false)
+                }
+                try {
+                    detectDragGestures(
+                        onDragStart = {
+                            viewModel.setScrollIndicatorHeld(true)
+                            token = actions.beginTransform()
+                        },
+                        onDragEnd = ::settle,
+                        onDragCancel = ::settle,
+                    ) { change, drag ->
+                        change.consume()
+                        val t = token ?: return@detectDragGestures
+                        val d = if (vertical) drag.y else drag.x
+                        actions.requestTransform(t, along(d * panPerTrackPx), 1f, Offset.Zero)
+                    }
+                } finally {
+                    if (token != null) settle()
+                }
+            }
+
+        Box(Modifier.fillMaxSize().then(input)) {
+            val start = trackDp * bar.start
+            val size = trackDp * (bar.endInclusive - bar.start)
             Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .offset(
-                        x = indicatorPositionDp.dp
-                    )
+                (if (vertical) Modifier.fillMaxWidth().offset(y = start).height(size)
+                else Modifier.fillMaxHeight().offset(x = start).width(size))
                     .background(Color.Black)
-                    .width(indicatorSizeDp.dp)
             )
         }
     }
