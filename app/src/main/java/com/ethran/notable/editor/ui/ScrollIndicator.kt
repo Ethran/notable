@@ -1,6 +1,7 @@
 package com.ethran.notable.editor.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -95,7 +96,8 @@ private fun IndicatorTrack(
         fun along(d: Float) = if (vertical) Offset(0f, d) else Offset(d, 0f)
 
         val input = if (!active) Modifier else Modifier
-            .background(Color.LightGray)
+            .background(Color.White)
+            .border(1.dp, Color.Black)
             .pointerInput(vertical) {
                 detectTapGestures { p ->
                     val length = (if (vertical) size.height else size.width).toFloat()
