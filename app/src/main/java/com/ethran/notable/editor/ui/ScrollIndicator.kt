@@ -28,6 +28,8 @@ import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.utils.EpdRefreshArbiter
+import com.ethran.notable.gestures.GESTURE_REFRESH_SETTLE_MS
 import com.ethran.notable.gestures.GestureActions
 import kotlin.math.max
 
@@ -105,15 +107,19 @@ private fun IndicatorTrack(
             }
             .pointerInput(vertical) {
                 var token: Int? = null
+                var refreshHandle: EpdRefreshArbiter.Handle? = null
                 fun settle() {
                     token?.let(actions::settleTransform)
                     token = null
+                    refreshHandle?.releaseAfterMillis(GESTURE_REFRESH_SETTLE_MS)
+                    refreshHandle = null
                     viewModel.setScrollIndicatorHeld(false)
                 }
                 try {
                     detectDragGestures(
                         onDragStart = {
                             viewModel.setScrollIndicatorHeld(true)
+                            refreshHandle = EpdRefreshArbiter.acquire("scroll-indicator")
                             token = actions.beginTransform()
                         },
                         onDragEnd = ::settle,
