@@ -927,7 +927,7 @@ class EditorViewModel @Inject constructor(
         // Canonical values live in the default pen presets (ToolbarPen.DEFAULT_PENS) —
         // one source of truth. These are fallbacks only; persisted user presets win.
         val DEFAULT_PEN_SETTINGS = ToolbarPen.defaultPenSettings
-        const val SCROLL_INDICATORS_TIMEOUT_MS = 2000L
+        const val SCROLL_INDICATORS_TIMEOUT_MS = 1000L
     }
 
 
