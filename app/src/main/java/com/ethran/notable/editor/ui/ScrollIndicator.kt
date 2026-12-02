@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ethran.notable.data.datastore.AppSettings
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.ui.convertDpToPixel
@@ -65,7 +67,7 @@ fun ScrollIndicator(viewModel: EditorViewModel, page: PageView) {
 }
 
 /**
- * Horizontal scroll indicator (bottom).
+ * Horizontal scroll indicator, on the edge opposite the toolbar.
  * Shows the part of the sheet on the screen, or, on a page without one, the horizontal scroll of
  * [PageView.viewport].
  */
@@ -73,8 +75,9 @@ fun ScrollIndicator(viewModel: EditorViewModel, page: PageView) {
 fun HorizontalScrollIndicator(viewModel: EditorViewModel, page: PageView) {
     val toolbarState by viewModel.toolbarState.collectAsStateWithLifecycle()
     val viewport by page.viewport.collectAsStateWithLifecycle()
+    val atBottom = GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top
     Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.weight(1f))
+        if (atBottom) Spacer(Modifier.weight(1f))
         BoxWithConstraints(
             modifier = Modifier
                 .height(5.dp)
