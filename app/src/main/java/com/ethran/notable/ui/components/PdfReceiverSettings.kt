@@ -32,17 +32,17 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.ethran.notable.R
 import com.ethran.notable.data.datastore.AppSettings
-import com.ethran.notable.receiver.DirectCredentials
+import com.ethran.notable.receiver.DEFAULT_DIRECT_ADDRESS
+import com.ethran.notable.receiver.DirectFailure
 import com.ethran.notable.receiver.DirectGroup
 import com.ethran.notable.receiver.DirectState
-import com.ethran.notable.receiver.PdfReceiver
+import com.ethran.notable.receiver.directPushCommands
+import com.ethran.notable.receiver.usbPushCommands
+import com.ethran.notable.ui.viewmodels.ReceiverUiState
 
-/** What the settings show about the Wi-Fi Direct network. */
-data class DirectSettingsState(
-    val state: DirectState = DirectState.Off,
-    val credentials: DirectCredentials? = null,
-    /** The addresses the receiver listens on. */
-    val listeningOn: Set<String> = emptySet(),
+data class ReceiverSettingsCallbacks(
+    val onNewToken: () -> Unit = {},
+    val onNewDirectPassword: () -> Unit = {},
 )
 
 /** The switch for the PDF receiver and, while it is on, its token and how to reach it. */
@@ -50,11 +50,10 @@ data class DirectSettingsState(
 fun PdfReceiverSettings(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
-    token: String?,
-    onNewToken: () -> Unit,
-    direct: DirectSettingsState = DirectSettingsState(),
-    onNewDirectPassword: () -> Unit = {},
+    receiver: ReceiverUiState,
+    callbacks: ReceiverSettingsCallbacks,
 ) {
+    val token = receiver.token
     SettingToggleRow(
         label = stringResource(R.string.receive_pdfs),
         value = settings.receivePdfs,
@@ -75,7 +74,7 @@ fun PdfReceiverSettings(
         )
         // Framed in black, with the token bold: contrast reads on e-ink, gray and color don't.
         Text(
-            text = withBold(pushCommands(token ?: "…"), token),
+            text = withBold(usbPushCommands(token ?: "…"), token),
             fontFamily = FontFamily.Monospace,
             style = MaterialTheme.typography.body2,
             color = MaterialTheme.colors.onSurface,
@@ -94,13 +93,13 @@ fun PdfReceiverSettings(
             EInkButton(onClick = { token?.let { copy("Notable token", it) } }) {
                 Text(stringResource(R.string.copy_token))
             }
-            EInkButton(onClick = { token?.let { copy("Notable push commands", pushCommands(it)) } }) {
+            EInkButton(onClick = { token?.let { copy("Notable push commands", usbPushCommands(it)) } }) {
                 Text(stringResource(R.string.copy_commands))
             }
-            EInkButton(onClick = onNewToken) { Text(stringResource(R.string.new_token)) }
+            EInkButton(onClick = callbacks.onNewToken) { Text(stringResource(R.string.new_token)) }
         }
     }
-    DirectSettings(settings, onSettingsChange, token, direct, onNewDirectPassword)
+    DirectSettings(settings, onSettingsChange, receiver, callbacks.onNewDirectPassword)
     SettingsDivider()
 }
 
@@ -109,8 +108,7 @@ fun PdfReceiverSettings(
 private fun DirectSettings(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
-    token: String?,
-    direct: DirectSettingsState,
+    receiver: ReceiverUiState,
     onNewPassword: () -> Unit,
 ) {
     if (!DirectGroup.isSupported) {
@@ -150,8 +148,9 @@ private fun DirectSettings(
     )
     if (!settings.receiveOverDirect) return
 
-    val state = direct.state
-    val name = direct.credentials?.name.orEmpty()
+    val state = receiver.direct
+    val credentials = receiver.directCredentials
+    val name = credentials?.name.orEmpty()
     // Hidden until asked for: the password lets anyone who sees it join.
     var shown by remember { mutableStateOf(false) }
     Column(
@@ -165,10 +164,9 @@ private fun DirectSettings(
                 DirectState.Off, DirectState.Starting -> stringResource(R.string.direct_starting)
                 DirectState.NeedsPermission -> stringResource(R.string.direct_needs_permission)
                 DirectState.WifiOff -> stringResource(R.string.direct_wifi_off)
-                is DirectState.Up ->
-                    if (state.address in direct.listeningOn) stringResource(R.string.direct_up, name, state.address)
-                    else stringResource(R.string.direct_network_up, name)
-                is DirectState.Failed -> state.reason
+                is DirectState.Up -> stringResource(R.string.direct_network_up, name)
+                is DirectState.Receiving -> stringResource(R.string.direct_up, name, state.address)
+                is DirectState.Failed -> failureText(state.failure)
             },
             style = MaterialTheme.typography.body2,
             fontWeight = FontWeight.Bold,
@@ -187,10 +185,14 @@ private fun DirectSettings(
         if (!shown) {
             EInkButton(onClick = { shown = true }) { Text(stringResource(R.string.show_network_details)) }
         } else {
-            val address = (state as? DirectState.Up)?.address ?: DEFAULT_DIRECT_ADDRESS
-            val commands = directCommands(direct.credentials, token ?: "…", address)
+            val address = when (state) {
+                is DirectState.Up -> state.address
+                is DirectState.Receiving -> state.address
+                else -> DEFAULT_DIRECT_ADDRESS
+            }
+            val commands = directPushCommands(credentials, receiver.token ?: "…", address)
             Text(
-                text = withBold(commands, direct.credentials?.passphrase),
+                text = withBold(commands, credentials?.passphrase),
                 fontFamily = FontFamily.Monospace,
                 style = MaterialTheme.typography.body2,
                 color = MaterialTheme.colors.onSurface,
@@ -223,29 +225,13 @@ private fun copySecret(context: Context, label: String, text: String) {
     context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
 }
 
-// What Android gives the group owner; the status shows the live one once the network is up.
-private const val DEFAULT_DIRECT_ADDRESS = "192.168.49.1"
-
-/** What to run on a Linux computer to join the network and push `paper.pdf`. */
-private fun directCommands(credentials: DirectCredentials?, token: String, address: String): String {
-    // Not runnable until the network has a name and password.
-    if (credentials == null) return "…"
-    val port = PdfReceiver.PORT
-    val d = '$'
-    // Inputs checked first; then an existing notable-direct profile is updated in place, or one is
-    // made. Nothing is deleted, and each step runs only if the one before worked.
-    return """
-        : "${d}{IFACE:?set IFACE=<your second Wi-Fi interface>}" && ip link show "${d}IFACE" >/dev/null && \
-        S=(802-11-wireless.ssid ${credentials.name} wifi-sec.key-mgmt wpa-psk \
-          wifi-sec.psk ${credentials.passphrase} ipv4.never-default yes ipv6.method disabled \
-          connection.zone block connection.permissions "user:${d}USER") && \
-        { nmcli con modify notable-direct connection.interface-name "${d}IFACE" "${d}{S[@]}" 2>/dev/null || \
-          nmcli con add type wifi ifname "${d}IFACE" con-name notable-direct "${d}{S[@]}"; } && \
-        nmcli con up notable-direct && \
-        curl -q --noproxy '*' --interface "if!${d}IFACE" -T paper.pdf -H "Expect:" \
-          -H "Authorization: Bearer $token" \
-          "http://$address:$port/pdf?name=paper.pdf"
-    """.trimIndent()
+/** Why Wi-Fi Direct doesn't work, in the user's language. */
+@Composable
+private fun failureText(failure: DirectFailure): String = when (failure) {
+    DirectFailure.NoDirect -> stringResource(R.string.direct_failed_no_direct)
+    DirectFailure.ForeignGroup -> stringResource(R.string.direct_failed_foreign_group)
+    is DirectFailure.CannotStart -> stringResource(R.string.direct_failed_start, failure.error.name.lowercase())
+    DirectFailure.CannotListen -> stringResource(R.string.direct_failed_listen)
 }
 
 /** [text] with [bold] (if any) in bold wherever it occurs. */
@@ -257,15 +243,4 @@ private fun withBold(text: String, bold: String?): AnnotatedString = buildAnnota
         addStyle(SpanStyle(fontWeight = FontWeight.Bold), at, at + bold.length)
         at = text.indexOf(bold, at + bold.length)
     }
-}
-
-/** What to run on the computer to push `paper.pdf`, with [token] filled in. */
-private fun pushCommands(token: String): String {
-    val port = PdfReceiver.PORT
-    return """
-        adb forward tcp:$port tcp:$port && \
-        curl -q --noproxy '*' -T paper.pdf -H "Expect:" \
-          -H "Authorization: Bearer $token" \
-          "http://localhost:$port/pdf?name=paper.pdf"
-    """.trimIndent()
 }

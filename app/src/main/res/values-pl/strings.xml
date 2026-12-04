@@ -117,6 +117,10 @@
     <string name="direct_wifi_off">Włącz Wi-Fi, aby uruchomić sieć Wi-Fi Notable.</string>
     <string name="direct_network_up">Sieć %1$s działa; uruchamianie odbioru…</string>
     <string name="direct_up">Sieć %1$s działa; odbiór na %2$s.</string>
+    <string name="direct_failed_no_direct">Ten tablet nie ma Wi-Fi Direct.</string>
+    <string name="direct_failed_foreign_group">Aktywne jest inne połączenie Wi-Fi Direct; sieć Notable uruchomi się, gdy się zakończy.</string>
+    <string name="direct_failed_start">Nie można uruchomić sieci Wi-Fi Notable (%1$s); ponowna próba wkrótce.</string>
+    <string name="direct_failed_listen">Sieć Wi-Fi Notable działa, ale Notable nie może na niej odbierać.</string>
     <string name="direct_how">Gdy Notable jest otwarty, tablet uruchamia własną sieć Wi-Fi i utrzymuje ją po przełączeniu na inną aplikację, aż do uśpienia tabletu. Połącz się z nią z komputera i wysyłaj pliki PDF jak przez USB, na adres poniżej. W Linuksie uruchom te polecenia raz. Aby komputer nie stracił internetu, najpierw dodaj mu drugi interfejs Wi-Fi dla tej sieci (sudo iw dev wlan0 interface add wlan0b type managed, po każdym uruchomieniu).</string>
     <string name="direct_trust">Każdy, kto zna hasło sieci, może do niej dołączyć, a z tokenem także wysyłać pliki PDF. Aplikacje na tablecie, które przyjmują połączenia, są osiągalne także z tej sieci. Nie akceptuj zaproszeń Wi-Fi Direct od nieznanych urządzeń.</string>
     <string name="show_network_details">Pokaż hasło i polecenia</string>
