@@ -282,5 +282,6 @@
     <string name="page_orientation">Orientacja</string>
     <string name="page_orientation_portrait">Pionowa</string>
     <string name="page_orientation_landscape">Pozioma</string>
+    <string name="select_below">Zaznacz poniżej</string>
 
 </resources>
