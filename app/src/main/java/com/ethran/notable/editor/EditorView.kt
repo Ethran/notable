@@ -17,6 +17,7 @@ import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.ui.EditorSurface
 import com.ethran.notable.editor.ui.ScrollHandleIndicators
 import com.ethran.notable.editor.ui.ScrollIndicators
+import com.ethran.notable.editor.ui.SelectBelowButton
 import com.ethran.notable.editor.ui.SelectedBitmap
 import com.ethran.notable.editor.ui.toolbar.PositionedToolbar
 import com.ethran.notable.gestures.EditorGestureReceiver
@@ -211,6 +212,11 @@ fun EditorView(
             SelectedBitmap(
                 context = context, controlTower = editorControlTower
             )
+            toolbarState.selectBelowPrompt?.let {
+                SelectBelowButton(
+                    it.stroke, toolbarState.isToolbarOpen, editorControlTower::answerSelectBelow
+                )
+            }
             PositionedToolbar(viewModel = viewModel)
             when (GlobalAppSettings.current.scrollIndicatorStyle) {
                 AppSettings.ScrollIndicatorStyle.Strip -> ScrollIndicators(
