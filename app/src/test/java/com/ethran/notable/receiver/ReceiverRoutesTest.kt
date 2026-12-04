@@ -106,6 +106,18 @@ class ReceiverRoutesTest {
     }
 
     @Test
+    fun aPeerOutsideTheNetwork_isRefusedBeforeAnyRoute() {
+        val host = FakeHost()
+        testApplication {
+            application { pdfReceiver(host, Pushes()) { false } }
+            assertEquals(HttpStatusCode.Forbidden, client.get("/").status)
+            assertEquals(HttpStatusCode.Forbidden, push("name=a.pdf").status)
+        }
+        assertTrue(received().isEmpty())
+        assertTrue(host.found.isEmpty())
+    }
+
+    @Test
     fun aRepeatedNameOrPage_isRefused() {
         val host = FakeHost()
         receiver(host) {
@@ -115,6 +127,23 @@ class ReceiverRoutesTest {
         assertTrue(received().isEmpty())
         assertTrue(host.found.isEmpty())
         assertTrue(host.redrawn.isEmpty())
+    }
+
+    @Test
+    fun isInSubnet_matchesOnlyNumericAddressesInTheNetwork() {
+        val group = java.net.InetAddress.getByName("192.168.49.1")
+        assertTrue(isInSubnet("192.168.49.117", group, 24))
+        assertTrue(isInSubnet("::ffff:192.168.49.117", group, 24))
+        assertFalse(isInSubnet("172.27.192.85", group, 24))
+        assertFalse(isInSubnet("192.168.50.1", group, 24))
+        assertFalse(isInSubnet("fe80::1", group, 24))
+        assertFalse(isInSubnet("localhost", group, 24))
+        assertFalse(isInSubnet("", group, 24))
+        assertFalse(isInSubnet("172.27.192.85", group, 0))
+        assertFalse(isInSubnet("192.168.49.117", group, 33))
+        val loopback = java.net.InetAddress.getByName("127.0.0.1")
+        assertTrue(isInSubnet("127.0.0.1", loopback, 8))
+        assertFalse(isInSubnet("192.168.49.117", loopback, 8))
     }
 
     @Test

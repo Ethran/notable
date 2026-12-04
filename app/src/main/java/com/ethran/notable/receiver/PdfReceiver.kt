@@ -19,6 +19,7 @@ import com.ethran.notable.navigation.NavRequests
 import com.ethran.notable.utils.IfCurrent
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.ktor.server.cio.CIO
+import io.ktor.server.engine.connector
 import io.ktor.server.engine.embeddedServer
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
@@ -26,15 +27,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.InetAddress
+import java.net.NetworkInterface
+import java.net.SocketException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -45,9 +53,10 @@ import javax.inject.Singleton
  * Receives PDFs pushed from a computer over HTTP ([pdfReceiver] has the endpoints), so that a
  * script can replace a PDF a notebook observes and turn to a page in one request, with an answer.
  *
- * It runs while the setting is on and Notable is in the foreground, and listens on 127.0.0.1 only:
- * a computer reaches it over USB with `adb forward tcp:8765 tcp:8765`. Any app on the tablet can
- * connect to 127.0.0.1 as well, so every write needs the token.
+ * It runs while the setting is on and Notable is in the foreground, and listens on 127.0.0.1: a
+ * computer reaches it over USB with `adb forward tcp:8765 tcp:8765`. Any app on the tablet can
+ * connect to 127.0.0.1 as well, so every write needs the token. With Wi-Fi Direct on
+ * (experimental), it also listens on the address of Notable's own Wi-Fi network ([DirectGroup]).
  */
 @Singleton
 class PdfReceiver @Inject constructor(
@@ -59,6 +68,7 @@ class PdfReceiver @Inject constructor(
     private val pageDataManager: dagger.Lazy<PageDataManager>,
     private val navRequests: NavRequests,
     private val appEventBus: AppEventBus,
+    val direct: DirectGroup,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : DefaultLifecycleObserver, ReceiverHost {
     private val logger = ShipBook.getLogger("PdfReceiver")
@@ -74,17 +84,48 @@ class PdfReceiver @Inject constructor(
     // apps with storage access, and copies made by sync tools, could read it.
     private val prefs by lazy { context.getSharedPreferences("pdf_receiver", Context.MODE_PRIVATE) }
 
-    /** Held by [serve] until its server has stopped, so the next one binds the port only then. */
-    private val serveMutex = Mutex()
+    private val _listeningOn = MutableStateFlow<Set<String>>(emptySet())
+
+    /** The addresses a listener is up on, so that the settings show when a network is ready. */
+    val listeningOn: StateFlow<Set<String>> = _listeningOn.asStateFlow()
+
+    /** Which listeners the settings ask for. */
+    private data class Wanted(val usb: Boolean, val direct: Boolean)
+
+    // Null until the settings are loaded: their defaults have Wi-Fi Direct off, which would remove
+    // the group, and the computer would have to join it again.
+    private fun wanted(): Wanted? = if (!GlobalAppSettings.loaded) null else GlobalAppSettings.current.let {
+        Wanted(usb = it.receivePdfs, direct = it.receivePdfs && it.receiveOverDirect && DirectGroup.isSupported)
+    }
 
     /** Every server's: a push's steps after its rename may outlast the server it came to. */
     private val pushes = Pushes()
 
     override fun onStart(owner: LifecycleOwner) {
-        running?.cancel()
+        val previous = running
         running = appScope.launch {
-            snapshotFlow { GlobalAppSettings.current.receivePdfs }.collectLatest { on ->
-                if (on) serveMutex.withLock { serve() }
+            // The listeners of the last start stop first, so that no upload is running while
+            // leftovers are deleted below.
+            // Not cancellable: a stop and a start right after would otherwise skip the wait.
+            withContext(NonCancellable) { previous?.cancelAndJoin() }
+            snapshotFlow { wanted() }.collectLatest { wanted ->
+                if (wanted == null) return@collectLatest
+                // On every start: it also finds a group that outlived Notable, or removes it.
+                direct.setEnabled(wanted.direct)
+                if (!wanted.usb) return@collectLatest
+                // Here, before any listener: a listener restarting would delete uploads in flight.
+                try {
+                    withContext(Dispatchers.IO) {
+                        receiveDir.mkdirs()
+                        deleteLeftoverParts(receiveDir)
+                    }
+                } catch (e: SecurityException) {
+                    logger.e("Can't prepare the folder for received PDFs", e)
+                }
+                coroutineScope {
+                    launch { serve(USB_HOST) { peer -> isInSubnet(peer, LOOPBACK, 8) } }
+                    if (wanted.direct) launch { serveDirect() }
+                }
             }
         }
     }
@@ -93,29 +134,66 @@ class PdfReceiver @Inject constructor(
         running?.cancel()
     }
 
-    /** Serves until cancelled. */
-    private suspend fun serve() {
+    /** Serves on our Wi-Fi Direct group's address while the group is up. */
+    private suspend fun serveDirect() {
+        direct.address.collectLatest { address ->
+            if (address == null) return@collectLatest
+            // Retried: Android reports the group formed shortly before its address can be bound,
+            // or read from its interface. No listener while the subnet is unknown, rather than a
+            // guess at who is in it.
+            while (true) {
+                val prefix = withContext(Dispatchers.IO) { prefixLength(address) }
+                if (prefix != null) serve(address.hostAddress!!, quiet = true) { peer ->
+                    isInSubnet(peer, address, prefix)
+                }
+                delay(DIRECT_RETRY_MILLIS)
+            }
+        }
+    }
+
+    /**
+     * Serves on [host] until cancelled, answering only peers that [isAllowedPeer] accepts. Returns
+     * only when it couldn't start, which it reports unless [quiet] (the caller retries).
+     */
+    private suspend fun serve(
+        host: String,
+        quiet: Boolean = false,
+        isAllowedPeer: (String) -> Boolean,
+    ) {
         loadToken()
         val server = try {
             // Not cancellable: a server started while this was cancelled would be lost, and keep
             // the port. Cancellation is seen by awaitCancellation below, which stops it.
             withContext(NonCancellable + Dispatchers.IO) {
-                receiveDir.mkdirs()
-                deleteLeftoverParts(receiveDir)
-                embeddedServer(CIO, port = PORT, host = "127.0.0.1") { pdfReceiver(this@PdfReceiver, pushes) }
+                // reuseAddress: connections of a computer that left the Wi-Fi Direct group without
+                // closing them (it went to sleep) stay in CLOSING until the tablet restarts, and
+                // would keep the next listener on that address from binding.
+                embeddedServer(
+                    CIO,
+                    configure = {
+                        connector { this.host = host; port = PORT }
+                        reuseAddress = true
+                    }
+                ) { pdfReceiver(this@PdfReceiver, pushes, isAllowedPeer) }
                     .start(wait = false)
             }
         } catch (e: Exception) {
-            logger.e("Can't start the PDF receiver", e)
+            if (quiet) {
+                logger.d("Can't start the PDF receiver on $host yet: ${e.message}")
+                return
+            }
+            logger.e("Can't start the PDF receiver on $host", e)
             appEventBus.tryEmit(AppEvent.ActionHint("Can't receive PDFs: ${e.message}", 5000))
             return
         }
-        logger.i("Receiving PDFs on port $PORT")
+        logger.i("Receiving PDFs on $host:$PORT")
+        _listeningOn.update { it + host }
         try {
             awaitCancellation()
         } finally {
+            _listeningOn.update { it - host }
             withContext(NonCancellable + Dispatchers.IO) { server.stop(100, 1000) }
-            logger.i("Stopped receiving PDFs")
+            logger.i("Stopped receiving PDFs on $host")
         }
     }
 
@@ -183,6 +261,22 @@ class PdfReceiver @Inject constructor(
 
     companion object {
         const val PORT = 8765
+        private const val USB_HOST = "127.0.0.1"
+        private const val DIRECT_RETRY_MILLIS = 500L
+        private val LOOPBACK: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+
+        /**
+         * The subnet size of the network [address] is on, so that only its members are answered:
+         * Android accepts packets for [address] on its other networks too. Null while the
+         * address isn't on an interface.
+         */
+        private fun prefixLength(address: InetAddress): Int? = try {
+            NetworkInterface.getByInetAddress(address)?.interfaceAddresses
+                ?.firstOrNull { it.address == address }?.networkPrefixLength?.toInt()
+        } catch (e: SocketException) {
+            null
+        }
+
         private const val TOKEN_KEY = "token"
 
         private fun newToken(): String {

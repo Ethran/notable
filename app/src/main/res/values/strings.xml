@@ -98,6 +98,17 @@
     <string name="copy_token">Copy token</string>
     <string name="copy_commands">Copy commands</string>
     <string name="new_token">New token</string>
+    <string name="receive_over_direct">Also over Wi-Fi Direct, without USB (experimental)</string>
+    <string name="direct_needs_android_13">Receiving over Wi-Fi Direct needs Android 13 or newer.</string>
+    <string name="direct_starting">Starting Notable\'s Wi-Fi network…</string>
+    <string name="direct_needs_permission">Allow Notable to find nearby devices to use Wi-Fi Direct (in Android settings, if it doesn\'t ask).</string>
+    <string name="direct_wifi_off">Turn Wi-Fi on to start Notable\'s Wi-Fi network.</string>
+    <string name="direct_network_up">Network %1$s is up; starting to receive…</string>
+    <string name="direct_up">Network %1$s is up; receiving on %2$s.</string>
+    <string name="direct_how">While Notable is open, the tablet runs its own Wi-Fi network, and keeps it when you switch to another app, until the tablet sleeps. Join it from the computer and send PDFs as over USB, at the address below. On Linux, run these once. To keep the computer\'s internet, give it a second Wi-Fi interface for this network first (sudo iw dev wlan0 interface add wlan0b type managed, after each boot).</string>
+    <string name="direct_trust">Anyone who knows the network password can join it, and with the token also send PDFs. Apps on the tablet that accept connections can be reached from this network too. Don\'t accept Wi-Fi Direct invitations from devices you don\'t know.</string>
+    <string name="show_network_details">Show password and commands</string>
+    <string name="new_network_password">New network password</string>
     <string name="clean_all_strokes">Clean all strokes</string>
     <string name="change_background">Change Background</string>
     <string name="bug_report">Bug Report</string>

@@ -25,13 +25,17 @@ import com.ethran.notable.sync.WebDavClientFactoryPort
 import com.ethran.notable.receiver.PdfReceiver
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
+import com.ethran.notable.ui.components.DirectSettingsState
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.isLatestVersion
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -130,6 +134,22 @@ class SettingsViewModel @Inject constructor(
     }
 
     val receiverToken: StateFlow<String?> = pdfReceiver.token
+    val direct: StateFlow<DirectSettingsState> = combine(
+        pdfReceiver.direct.state, pdfReceiver.direct.credentials, pdfReceiver.listeningOn,
+        ::DirectSettingsState
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DirectSettingsState())
+
+    init {
+        // Only read: they are made when Wi-Fi Direct is first turned on.
+        viewModelScope.launch { pdfReceiver.direct.loadCredentials() }
+    }
+
+    fun onNewDirectPassword() {
+        viewModelScope.launch {
+            if (!pdfReceiver.direct.renewCredentials())
+                snackDispatcher.showOrUpdateSnack(SnackConf(text = "Can't store a new password", duration = 3000))
+        }
+    }
 
     fun onNewReceiverToken() {
         viewModelScope.launch {
