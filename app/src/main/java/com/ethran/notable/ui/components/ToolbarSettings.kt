@@ -267,7 +267,11 @@ fun ToolbarSettings(
                     id = ToolbarPen.newId(),
                     pen = pen,
                     color = if (pen == Pen.MARKER) AndroidColor.LTGRAY else AndroidColor.BLACK,
-                    size = if (pen == Pen.MARKER) 40f else 5f,
+                    size = when (pen) {
+                        Pen.MARKER -> 40f
+                        Pen.FOUNTAIN_ROUNDED -> 6f
+                        else -> 5f
+                    },
                 )
                 commit(
                     layout.copy(scrollable = layout.scrollable + preset.layoutEntry),
@@ -934,6 +938,7 @@ private fun penNameRes(pen: Pen): Int = when (pen) {
     Pen.CHARCOAL -> R.string.pen_name_charcoal
     Pen.BRUSH -> R.string.pen_name_brush
     Pen.FOUNTAIN -> R.string.pen_name_fountain
+    Pen.FOUNTAIN_ROUNDED -> R.string.pen_name_fountain_rounded
     Pen.MARKER -> R.string.pen_name_marker
     Pen.CALLIGRAPHY -> R.string.pen_name_calligraphy
     Pen.DASHED -> R.string.pen_name_ballpen // not placeable; unreachable in practice

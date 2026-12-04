@@ -115,7 +115,8 @@ fun selectImagesAndStrokes(
         StrokeRenderers.current.drawStroke(
             selectedCanvas,
             it,
-            -pageBounds.takeTopLeftCornel().toOffset()
+            -pageBounds.takeTopLeftCornel().toOffset(),
+            viewport.zoom,
         )
     }
     val startOffset = IntOffset(pageBounds.left, pageBounds.top) - viewport.scroll.toIntOffset()

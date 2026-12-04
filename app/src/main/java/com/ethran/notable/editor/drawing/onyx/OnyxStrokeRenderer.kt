@@ -77,7 +77,7 @@ object OnyxStrokeRenderer : StrokeRenderer {
             .setScreenMatrix(Matrix())
     }
 
-    override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset) {
+    override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset, renderScale: Float) {
         val style = StrokeStyleRegistry.forPen(stroke.pen)
         if (style == null) {
             strokeDrawingLogger.e("No stroke style for pen: ${stroke.pen}")
@@ -105,13 +105,15 @@ object OnyxStrokeRenderer : StrokeRenderer {
                     OnyxStrokeStyle.BallPen ->
                         drawBallPenStroke(canvas, paint, stroke.size, stroke.points)
 
-                    OnyxStrokeStyle.Fountain -> {
+                    is OnyxStrokeStyle.Fountain -> {
                         NeoFountainPenV2Wrapper.drawStroke(
                             /* canvas = */ canvas,
                             /* paint = */ paint,
                             /* points = */ strokeToTouchPoints(stroke),
                             /* strokeWidth = */ stroke.size,
                             /* maxTouchPressure = */ stroke.maxPressure.toFloat(),
+                            rounded = onyx == OnyxStrokeStyle.Fountain.Rounded,
+                            renderScale = renderScale,
                         )
                     }
 

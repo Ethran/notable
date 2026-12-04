@@ -132,7 +132,7 @@ object ToolbarElements {
             Pen.CHARCOAL -> R.drawable.sponge      // charcoal V2 — sponge icon
             Pen.BRUSH -> R.drawable.brush
             Pen.MARKER -> R.drawable.marker
-            Pen.FOUNTAIN -> R.drawable.fountain
+            Pen.FOUNTAIN, Pen.FOUNTAIN_ROUNDED -> R.drawable.fountain
             Pen.CALLIGRAPHY -> R.drawable.calligraphy
             Pen.DASHED -> R.drawable.line_dashed
         }

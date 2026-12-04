@@ -39,8 +39,11 @@ data class ToolbarPen(
 
     fun effectiveColorOptions(): List<Int> = colorOptions ?: DEFAULT_COLOR_OPTIONS
 
-    fun effectiveSizeOptions(): List<Float> =
-        sizeOptions ?: if (pen == Pen.MARKER) DEFAULT_MARKER_SIZES else DEFAULT_STROKE_SIZES
+    fun effectiveSizeOptions(): List<Float> = sizeOptions ?: when (pen) {
+        Pen.MARKER -> DEFAULT_MARKER_SIZES
+        Pen.FOUNTAIN_ROUNDED -> DEFAULT_ROUNDED_FOUNTAIN_SIZES
+        else -> DEFAULT_STROKE_SIZES
+    }
 
     companion object {
         const val LAYOUT_PREFIX = "PEN:"
@@ -62,9 +65,10 @@ data class ToolbarPen(
 
         val DEFAULT_STROKE_SIZES = listOf(3f, 5f, 10f, 20f)
         val DEFAULT_MARKER_SIZES = listOf(25f, 40f, 60f, 80f)
+        private val DEFAULT_ROUNDED_FOUNTAIN_SIZES = listOf(3f, 6f, 10f, 20f)
 
         /** Everything the settings editor offers for inclusion in [sizeOptions]. */
-        val SIZE_CANDIDATES = listOf(1f, 2f, 3f, 5f, 8f, 10f, 15f, 20f, 25f, 30f, 40f, 60f, 80f)
+        val SIZE_CANDIDATES = listOf(1f, 2f, 3f, 5f, 6f, 8f, 10f, 15f, 20f, 25f, 30f, 40f, 60f, 80f)
 
         fun newId(): String = UUID.randomUUID().toString().take(8)
 
@@ -73,7 +77,7 @@ data class ToolbarPen(
          * (classic)"), kept for the historical default preset; new work should prefer
          * Pen.CHARCOAL (V2). */
         val BASE_TYPES = listOf(
-            Pen.BALLPEN, Pen.FOUNTAIN, Pen.BRUSH, Pen.MARKER,
+            Pen.BALLPEN, Pen.FOUNTAIN, Pen.FOUNTAIN_ROUNDED, Pen.BRUSH, Pen.MARKER,
             Pen.CHARCOAL, Pen.PENCIL, Pen.CALLIGRAPHY,
         )
 

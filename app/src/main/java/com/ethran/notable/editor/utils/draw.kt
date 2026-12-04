@@ -33,8 +33,8 @@ fun handleDraw(
     try {
         val boundingBox = calculateBoundingBox(touchPoints) { Pair(it.x, it.y) }
 
-        //move rectangle
-        boundingBox.inset(-strokeSize, -strokeSize)
+        val padding = pen.boundsPadding(strokeSize)
+        boundingBox.inset(-padding, -padding)
 
         val stroke = Stroke(
             size = strokeSize,
