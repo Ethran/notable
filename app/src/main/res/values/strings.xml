@@ -343,5 +343,6 @@
     <string name="notebook_type_pdf" translatable="false">PDF</string>
     <string name="notebook_type_observed_pdf">Observed PDF (deprecated)</string>
     <string name="notebook_type_received_pdf">Received PDF</string>
+    <string name="select_below">Select below</string>
 
 </resources>

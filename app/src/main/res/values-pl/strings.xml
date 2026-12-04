@@ -331,5 +331,6 @@
     <string name="pdf_link_received_how">Notable zaktualizuje ten notatnik, gdy wyślesz nową wersję PDF.</string>
     <string name="notebook_type_observed_pdf">Obserwowany PDF (przestarzałe)</string>
     <string name="notebook_type_received_pdf">Odebrany PDF</string>
+    <string name="select_below">Zaznacz poniżej</string>
 
 </resources>
