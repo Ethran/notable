@@ -1,11 +1,18 @@
 package com.ethran.notable.editor.drawing
 
 import com.ethran.notable.editor.utils.Pen
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class StrokeStyleRegistryTest {
+
+    @Test
+    fun `the rounded fountain pen leaves existing fountain strokes on the outline renderer`() {
+        assertEquals(OnyxStrokeStyle.Fountain.Outline, StrokeStyleRegistry.forPen(Pen.FOUNTAIN)?.onyx)
+        assertEquals(OnyxStrokeStyle.Fountain.Rounded, StrokeStyleRegistry.forPen(Pen.FOUNTAIN_ROUNDED)?.onyx)
+    }
 
     @Test
     fun `every stroke-producing pen has a style`() {

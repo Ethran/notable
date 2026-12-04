@@ -22,6 +22,7 @@ import com.ethran.notable.data.ensureImagesFolder
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.editor.utils.Pen
+import com.ethran.notable.editor.utils.boundsPadding
 import com.ethran.notable.screenShortSide
 import com.ethran.notable.utils.ensureNotMainThread
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -256,7 +257,8 @@ class XoppFile @Inject constructor(
                 writer.write("\" width=\"")
                 writer.write((stroke.size * scale).toString())
 
-                if ((stroke.pen == Pen.FOUNTAIN) || (stroke.pen == Pen.BRUSH) || (stroke.pen == Pen.PENCIL) ||
+                if ((stroke.pen == Pen.FOUNTAIN) || (stroke.pen == Pen.FOUNTAIN_ROUNDED) ||
+                    (stroke.pen == Pen.BRUSH) || (stroke.pen == Pen.PENCIL) ||
                     (stroke.pen == Pen.CHARCOAL) || (stroke.pen == Pen.CALLIGRAPHY)
                 ) {
                     stroke.points.forEach { point ->
@@ -584,11 +586,13 @@ class XoppFile @Inject constructor(
             }
         }
 
-        boundingBox.inset(-strokeSize, -strokeSize)
+        val pen = Pen.fromString(toolName)
+        val padding = pen.boundsPadding(strokeSize)
+        boundingBox.inset(-padding, -padding)
 
         return Stroke(
             size = strokeSize,
-            pen = Pen.fromString(toolName),
+            pen = pen,
             pageId = page.id,
             top = boundingBox.top,
             bottom = boundingBox.bottom,

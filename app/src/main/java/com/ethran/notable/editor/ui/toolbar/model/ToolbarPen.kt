@@ -73,7 +73,7 @@ data class ToolbarPen(
          * (classic)"), kept for the historical default preset; new work should prefer
          * Pen.CHARCOAL (V2). */
         val BASE_TYPES = listOf(
-            Pen.BALLPEN, Pen.FOUNTAIN, Pen.BRUSH, Pen.MARKER,
+            Pen.BALLPEN, Pen.FOUNTAIN_ROUNDED, Pen.BRUSH, Pen.MARKER,
             Pen.CHARCOAL, Pen.PENCIL, Pen.CALLIGRAPHY,
         )
 
@@ -90,7 +90,7 @@ data class ToolbarPen(
             ToolbarPen("green", Pen.BALLPEN, AndroidColor.GREEN, 5f),
             ToolbarPen("pencil", Pen.PENCIL, AndroidColor.BLACK, 5f),
             ToolbarPen("brush", Pen.BRUSH, AndroidColor.BLACK, 5f),
-            ToolbarPen("fountain", Pen.FOUNTAIN, AndroidColor.BLACK, 5f),
+            ToolbarPen("fountain", Pen.FOUNTAIN_ROUNDED, AndroidColor.BLACK, 5f),
             ToolbarPen("marker", Pen.MARKER, AndroidColor.LTGRAY, 40f),
         )
 

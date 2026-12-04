@@ -42,7 +42,8 @@ enum class Pen(val penName: String) {
     DASHED("DASHED"),
     // Added pens:
     CHARCOAL("CHARCOAL"),      // charcoal V2 texture — labelled "Charcoal"
-    CALLIGRAPHY("CALLIGRAPHY");// NeoSquarePen, fixed +45° nib
+    CALLIGRAPHY("CALLIGRAPHY"), // NeoSquarePen, fixed +45° nib
+    FOUNTAIN_ROUNDED("FOUNTAIN_ROUNDED");
 
 
     companion object {
@@ -61,12 +62,16 @@ fun penToStroke(pen: Pen): Int {
         Pen.PENCIL -> StrokeStyle.CHARCOAL
         Pen.BRUSH -> StrokeStyle.NEO_BRUSH
         Pen.MARKER -> StrokeStyle.MARKER
-        Pen.FOUNTAIN -> StrokeStyle.FOUNTAIN
+        Pen.FOUNTAIN, Pen.FOUNTAIN_ROUNDED -> StrokeStyle.FOUNTAIN
         Pen.DASHED -> StrokeStyle.DASH
         Pen.CHARCOAL -> StrokeStyle.CHARCOAL_V2
         Pen.CALLIGRAPHY -> StrokeStyle.SQUARE_PEN
     }
 }
+
+// The SDK adds 3 to the rounded nib width. Allow another pixel for antialiasing.
+internal fun Pen.boundsPadding(size: Float): Float =
+    if (this == Pen.FOUNTAIN_ROUNDED) maxOf(size, (size + 3f) / 2f + 1f) else size
 
 
 @Serializable

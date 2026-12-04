@@ -11,7 +11,7 @@ import io.shipbook.shipbooksdk.ShipBook
 private val logger = ShipBook.getLogger("NeoFountainPenV2Wrapper")
 
 
-private data class FountainKey(val width: Float)
+private data class FountainKey(val width: Float, val rounded: Boolean, val renderScale: Float)
 
 object NeoFountainPenV2Wrapper {
 
@@ -21,35 +21,38 @@ object NeoFountainPenV2Wrapper {
         points: List<TouchPoint>,
         strokeWidth: Float,
         maxTouchPressure: Float,
+        rounded: Boolean,
+        renderScale: Float,
     ) {
         if (points.size < 2) {
             logger.e("Drawing strokes failed: Not enough points")
             return
         }
 
-        // Fountain V2 produces closed (filled) paths. The pressure must be in [0, 1];
-        // maxTouchPressure is the denominator of the incoming values (1 for the normalized
-        // strokes the pipeline produces — see Stroke.maxPressure). Divide on a copy so we
-        // never mutate the caller's points.
+        // Fountain V2 requires normalized pressure. Copy before normalizing legacy points.
         val renderPoints = if (maxTouchPressure == 1f || maxTouchPressure <= 0f) points
         else points.map { p -> TouchPoint(p).apply { pressure /= maxTouchPressure } }
 
-        // Mirror the official demo (BrushScribbleShape) via FountainShapes.createNeoPenV2 so
-        // config matches the firmware's live rendering. fastMode=false yields PenPathResult
-        // (smooth vector path); true would give discrete dab stamps and look faceted on redraw.
+        val scale = if (rounded) renderScale else 1f
+        if (rounded) {
+            paint.isAntiAlias = true
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeJoin = Paint.Join.ROUND
+        }
+
         val rendered = NeoPenPool.pool.use(
-            key = FountainKey(strokeWidth),
+            key = FountainKey(strokeWidth, rounded, scale),
             create = {
                 FountainShapes.createNeoPenV2(
-                    strokeWidth,                                  // width
-                    NeoFountainPenWrapper.MIN_FOUNTAIN_PEN_WIDTH, // minWidth
-                    1.0f,                                         // displayScaleX
-                    1.0f,                                         // displayScaleY
-                    1.0f,                                         // scalePrecision
-                    1.0f,                                         // createScale
-                    null,                                         // pressureSensitivity -> default 0.3
-                    false,                                        // fastMode -> false = smooth PenPathResult
-                    null,                                         // smoothLevel -> default 0.6
+                    width = strokeWidth,
+                    minWidth = NeoFountainPenWrapper.MIN_FOUNTAIN_PEN_WIDTH,
+                    displayScaleX = 1f / scale,
+                    displayScaleY = 1f / scale,
+                    scalePrecision = scale,
+                    createScale = 1f,
+                    pressureSensitivity = null,
+                    fastMode = rounded,
+                    smoothLevel = if (rounded) 0.2f else null,
                 )
             },
         ) { neoPen ->

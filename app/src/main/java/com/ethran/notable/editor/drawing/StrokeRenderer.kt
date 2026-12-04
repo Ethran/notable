@@ -11,7 +11,8 @@ import com.ethran.notable.editor.drawing.onyx.OnyxStrokeRenderer
  * the implementation.
  */
 interface StrokeRenderer {
-    fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset)
+    /** [renderScale] is the scale already applied to the canvas (pixels per page unit). */
+    fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset, renderScale: Float = 1f)
 }
 
 object StrokeRenderers {

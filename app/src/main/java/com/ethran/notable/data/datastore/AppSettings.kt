@@ -6,6 +6,7 @@ import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.PageFormat
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarLayout
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
+import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.navigation.LinkFormat
 import kotlinx.serialization.Serializable
 
@@ -30,7 +31,7 @@ object GlobalAppSettings {
      */
     fun update(settings: AppSettings) {
         Snapshot.withMutableSnapshot {
-            _current.value = settings
+            _current.value = settings.withCurrentFountainPresets()
         }
     }
 }
@@ -98,6 +99,13 @@ data class AppSettings(
 
     enum class Position {
         Top, Bottom, // Left,Right,
+    }
+
+    internal fun withCurrentFountainPresets(): AppSettings {
+        if (toolbarPens.none { it.pen == Pen.FOUNTAIN }) return this
+        return copy(toolbarPens = toolbarPens.map {
+            if (it.pen == Pen.FOUNTAIN) it.copy(pen = Pen.FOUNTAIN_ROUNDED) else it
+        })
     }
 
     /** This device's fit for sheets in a [landscape] or an upright view. */

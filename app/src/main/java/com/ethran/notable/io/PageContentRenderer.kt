@@ -140,7 +140,7 @@ class PageContentRenderer @Inject constructor(
             )
 
             data.images.forEach { drawImage(context, canvas, it, -scroll) }
-            data.strokes.forEach { StrokeRenderers.current.drawStroke(canvas, it, -scroll) }
+            data.strokes.forEach { StrokeRenderers.current.drawStroke(canvas, it, -scroll, scaleFactor) }
         }
     }
 }

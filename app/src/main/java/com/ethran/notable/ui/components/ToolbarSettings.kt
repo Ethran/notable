@@ -933,7 +933,7 @@ private fun penNameRes(pen: Pen): Int = when (pen) {
     Pen.PENCIL -> R.string.pen_name_pencil // charcoal V1, shown as "Pencil"
     Pen.CHARCOAL -> R.string.pen_name_charcoal
     Pen.BRUSH -> R.string.pen_name_brush
-    Pen.FOUNTAIN -> R.string.pen_name_fountain
+    Pen.FOUNTAIN, Pen.FOUNTAIN_ROUNDED -> R.string.pen_name_fountain
     Pen.MARKER -> R.string.pen_name_marker
     Pen.CALLIGRAPHY -> R.string.pen_name_calligraphy
     Pen.DASHED -> R.string.pen_name_ballpen // not placeable; unreachable in practice

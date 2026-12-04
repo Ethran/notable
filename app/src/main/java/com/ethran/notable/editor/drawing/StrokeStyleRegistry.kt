@@ -13,7 +13,7 @@ sealed interface OnyxStrokeStyle {
     data object BallPen : OnyxStrokeStyle
 
     /** NeoFountainPenV2Wrapper — pressure-sensitive width. */
-    data object Fountain : OnyxStrokeStyle
+    enum class Fountain : OnyxStrokeStyle { Outline, Rounded }
 
     /** NeoBrushPenWrapper. */
     data object Brush : OnyxStrokeStyle
@@ -54,7 +54,8 @@ object StrokeStyleRegistry {
         Pen.REDBALLPEN to StrokeStyle(OnyxStrokeStyle.BallPen),
         Pen.GREENBALLPEN to StrokeStyle(OnyxStrokeStyle.BallPen),
         Pen.BLUEBALLPEN to StrokeStyle(OnyxStrokeStyle.BallPen),
-        Pen.FOUNTAIN to StrokeStyle(OnyxStrokeStyle.Fountain),
+        Pen.FOUNTAIN to StrokeStyle(OnyxStrokeStyle.Fountain.Outline),
+        Pen.FOUNTAIN_ROUNDED to StrokeStyle(OnyxStrokeStyle.Fountain.Rounded),
         Pen.BRUSH to StrokeStyle(OnyxStrokeStyle.Brush),
         Pen.MARKER to StrokeStyle(OnyxStrokeStyle.Marker),
         Pen.PENCIL to StrokeStyle(OnyxStrokeStyle.Charcoal(tiltEnabled = true)),

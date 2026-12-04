@@ -14,7 +14,7 @@ import com.ethran.notable.editor.utils.Pen
  */
 object AppStrokeRenderer : StrokeRenderer {
 
-    override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset) {
+    override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset, renderScale: Float) {
         val paint = Paint().apply {
             color = stroke.color
             strokeWidth = stroke.size
