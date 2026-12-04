@@ -64,8 +64,8 @@ val strokeStyle = Stroke(
 private val TOOLTIP_GAP = 8.dp
 
 /**
- * Lays [content] out centred above [box] (screen pixels), kept on the part of the screen the
- * toolbar does not cover.
+ * Lays [content] out centred above [box] (screen pixels), or below it without room above, kept on
+ * the part of the screen the toolbar does not cover. Over the box only if neither fits.
  */
 @Composable
 private fun PlaceAround(box: IntRect, isToolbarOpen: Boolean, content: @Composable () -> Unit) {
@@ -76,7 +76,10 @@ private fun PlaceAround(box: IntRect, isToolbarOpen: Boolean, content: @Composab
         val top = if (toolbarAtTop) bar else 0
         val bottom = constraints.maxHeight - if (toolbarAtTop) 0 else bar
         val x = box.center.x - tip.width / 2
-        val y = box.top - TOOLTIP_GAP.roundToPx() - tip.height
+        val gap = TOOLTIP_GAP.roundToPx()
+        val above = box.top - gap - tip.height
+        val below = box.bottom + gap
+        val y = if (above < top && below + tip.height <= bottom) below else above
         layout(constraints.maxWidth, constraints.maxHeight) {
             tip.place(
                 x.coerceIn(0, max(0, constraints.maxWidth - tip.width)),
