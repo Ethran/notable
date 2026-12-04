@@ -3,6 +3,7 @@ package com.ethran.notable.data.datastore
 import com.ethran.notable.data.db.Kv
 import com.ethran.notable.data.db.KvRepository
 import com.ethran.notable.editor.state.Mode
+import com.ethran.notable.editor.state.Shape
 import com.ethran.notable.editor.utils.Eraser
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +34,9 @@ class EditorSettingCacheManager
         val isToolbarOpen: Boolean,
         val penPresetId: String,
         val eraser: Eraser? = Eraser.PEN,
-        val mode: Mode
+        val mode: Mode,
+        /** Null in settings saved before there was a choice of shape. */
+        val shape: Shape? = null
     )
 
     private val scope = CoroutineScope(Dispatchers.IO)

@@ -1,0 +1,16 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <!-- The circle, its arc behind the square left out. -->
+    <path
+        android:pathData="M34.08,38 A26,26 0 1 1 58,61.92"
+        android:strokeWidth="4"
+        android:strokeColor="#000000" />
+    <!-- The square in front. -->
+    <path
+        android:pathData="M10,38 H58 V86 H10 Z"
+        android:strokeWidth="4"
+        android:strokeColor="#000000" />
+</vector>

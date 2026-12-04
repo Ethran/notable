@@ -22,7 +22,8 @@ private const val RECOVERY_ATTEMPTS = 5
  * draws. Events only record what is wanted and call [applyState]. Apart from opening and closing
  * the session, only [applyState] writes the surface or switches the pen, so these rules hold
  * whatever the order of events:
- * - The pen is on or off as a whole (input and firmware render together) and no page write runs
+ * - The pen is on or off as a whole (input and firmware render together; only an overlay,
+ *   [beginOverlay], turns the render off alone for the rest of a gesture) and no page write runs
  *   under it. A write while the pen is on turns it off; it comes back [postSettleMillis] after
  *   the last post. With the pen already off (a popup closing), it comes back right after the post.
  * - While the page moves ([pageMoving], a scroll, pan or zoom) the pen is off. Once it settles,
@@ -41,6 +42,8 @@ private const val RECOVERY_ATTEMPTS = 5
  * @param configurePen eraser channel and pen style; run after every [PenDevice.resetPenDefaults].
  * @param postToSurface draws an area (null: all) of the page or a preview and posts it; returns
  *   whether it was posted. Forced: the post reaches the panel while raw drawing owns the screen.
+ * @param holdFastRefresh turns the panel's animation mode on and returns what releases it; held for
+ *   as long as an overlay lasts.
  */
 @MainThread
 class RawDrawingController<P : Any>(
@@ -51,6 +54,7 @@ class RawDrawingController<P : Any>(
     private val timer: MainTimer,
     private val postSettleMillis: () -> Long,
     private val eraseSettleMillis: (areaErase: Boolean) -> Long,
+    private val holdFastRefresh: () -> (() -> Unit),
     private val checkThread: () -> Unit = { checkMainThread("RawDrawingController") },
     private val log: (String) -> Unit = { rawDrawingLog.d(it) },
 ) {
@@ -61,6 +65,13 @@ class RawDrawingController<P : Any>(
     /** The pen draws: input and render on (what the SDK was last told). */
     var enabled = false
         private set
+
+    /** The app draws over the firmware layer ([beginOverlay]): input is on, the firmware render off. */
+    var overlayActive = false
+        private set
+
+    /** Releases the fast refresh the overlay holds; null: none held. */
+    private var releaseFastRefresh: (() -> Unit)? = null
 
     // --- What the surface should show, and what is still to write ---
 
@@ -223,6 +234,53 @@ class RawDrawingController<P : Any>(
         }
     }
 
+    /**
+     * The app draws over the firmware layer for the rest of the pen gesture under way: the firmware
+     * render goes off and input stays on ([exitRawDrawing] would drop the rest of the gesture). The
+     * panel stays in animation mode meanwhile, so the pushes keep up with the pen.
+     * Returns false, doing nothing, if the pen is off. Anything that turns the pen off ends it.
+     */
+    fun beginOverlay(): Boolean {
+        checkThread()
+        if (!enabled) return false
+        if (!overlayActive) {
+            pen.setRenderEnabled(false)
+            overlayActive = true
+        }
+        if (releaseFastRefresh == null) releaseFastRefresh = holdFastRefresh()
+        return true
+    }
+
+    /** Runs [post], a forced push, if the app still draws over the firmware layer; else false. */
+    fun pushOverlay(post: () -> Boolean): Boolean {
+        checkThread()
+        return overlayActive && post()
+    }
+
+    /** The overlay goes on out of animation mode: what it pushes next is shown in full quality. */
+    fun leaveFastRefresh() {
+        checkThread()
+        releaseFastRefresh?.invoke()
+        releaseFastRefresh = null
+    }
+
+    /** The gesture ended: the firmware renders again, unless the pen went off meanwhile. */
+    fun endOverlay() {
+        checkThread()
+        if (!overlayActive) return
+        dropOverlay()
+        pen.setRenderEnabled(true)
+    }
+
+    /**
+     * The overlay, if any, is over and the panel leaves animation mode. Run before whatever page
+     * write ends it, so that write is not shown in animation quality.
+     */
+    private fun dropOverlay() {
+        leaveFastRefresh()
+        overlayActive = false
+    }
+
     // --- Every write and every pen switch ---
 
     /**
@@ -263,6 +321,7 @@ class RawDrawingController<P : Any>(
         // Exiting raw drawing clears the strokes only the firmware shows, so the push covers them.
         val area = erase.area?.let { erased -> firmwareInk?.union(erased) ?: erased }
         pen.setInputEnabled(false)
+        dropOverlay()
         val pushed = write(area, null, force = true)
         if (!pushed) markPage(Stale.of(area))
         exitRawDrawing()
@@ -274,6 +333,7 @@ class RawDrawingController<P : Any>(
     /** Freezes the render, shows the whole page, then exits raw drawing: no stroke blinks. */
     private fun turnPenOff() {
         pen.setRenderEnabled(false)
+        dropOverlay()
         if (preview == null) {
             markPage(Stale.Whole)
             writePage()
@@ -335,6 +395,7 @@ class RawDrawingController<P : Any>(
 
     /** A new surface (or none) shows nothing yet: the whole page, or the preview, is to write. */
     private fun newSurface() {
+        dropOverlay()
         preview?.shown = false
         firmwareInk = null
         failures = 0
