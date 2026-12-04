@@ -3,6 +3,7 @@ package com.ethran.notable.editor
 import android.content.Context
 import android.net.Uri
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Offset
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -172,6 +173,7 @@ sealed class ToolbarAction {
     object Undo : ToolbarAction()
     object Redo : ToolbarAction()
     object Paste : ToolbarAction()
+    object ClearClipboard : ToolbarAction()
     object ResetView : ToolbarAction()
     data class ChangeFit(val fit: FitMode) : ToolbarAction()
     object ClearAllStrokes : ToolbarAction()
@@ -201,6 +203,8 @@ sealed class CanvasCommand {
     object Undo : CanvasCommand()
     object Redo : CanvasCommand()
     object Paste : CanvasCommand()
+    /** Paste centred on [centre], in page coordinates. */
+    data class PasteAt(val centre: Offset) : CanvasCommand()
     object ResetView : CanvasCommand()
     /** Store [mode] as the fit for the current orientation and move the page to the viewport it asks for. */
     data class ChangeFit(val fit: FitMode) : CanvasCommand()
@@ -458,6 +462,7 @@ class EditorViewModel @Inject constructor(
             ToolbarAction.Undo -> sendCanvasCommand(CanvasCommand.Undo)
             ToolbarAction.Redo -> sendCanvasCommand(CanvasCommand.Redo)
             ToolbarAction.Paste -> sendCanvasCommand(CanvasCommand.Paste)
+            ToolbarAction.ClearClipboard -> ClipboardStore.set(null)
             ToolbarAction.ResetView -> sendCanvasCommand(CanvasCommand.ResetView)
             is ToolbarAction.ChangeFit -> sendCanvasCommand(CanvasCommand.ChangeFit(action.fit))
             ToolbarAction.ClearAllStrokes -> sendCanvasCommand(CanvasCommand.ClearAllStrokes)
@@ -927,6 +932,8 @@ class EditorViewModel @Inject constructor(
         log.v("sendUiEvent: $event")
         viewModelScope.launch { uiEventChannel.send(event) }
     }
+
+    fun pasteAt(centre: Offset) = sendCanvasCommand(CanvasCommand.PasteAt(centre))
 
     private fun sendCanvasCommand(command: CanvasCommand) {
         log.v("sendCanvasCommand: $command")

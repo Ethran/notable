@@ -16,6 +16,7 @@ import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.editor.utils.refreshScreen
 import com.ethran.notable.editor.utils.selectImagesAndStrokes
 import com.ethran.notable.editor.utils.selectContentInRectangle
+import com.ethran.notable.editor.utils.selectionBounds
 import com.ethran.notable.gestures.GestureActions
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
@@ -403,17 +404,21 @@ class EditorControlTower(
     }
 
 
-    fun pasteFromClipboard() {
+    /** Pastes where it was copied on screen, or centred on [centre] (page coordinates). */
+    fun pasteFromClipboard(centre: Offset? = null) {
         // finish ongoing movement
         applySelectionDisplace()
 
         val (strokes, images) = clipboardStore.get() ?: return
 
         val now = Date()
-        val scrollPos = page.scroll
+        val shift = centre?.let {
+            val bounds = selectionBounds(images, strokes)
+            it - Offset(bounds.exactCenterX(), bounds.exactCenterY())
+        } ?: page.scroll
 
         val pastedStrokes = strokes.map {
-            offsetStroke(it, offset = scrollPos).copy(
+            offsetStroke(it, offset = shift).copy(
                 // change the pasted strokes' ids - it's a copy
                 id = UUID
                     .randomUUID()
@@ -430,8 +435,8 @@ class EditorControlTower(
                 id = UUID
                     .randomUUID()
                     .toString(),
-                x = it.x + scrollPos.x.toInt(),
-                y = it.y + scrollPos.y.toInt(),
+                x = it.x + shift.x.toInt(),
+                y = it.y + shift.y.toInt(),
                 createdAt = now,
                 // set the pageId to the current page
                 pageId = this.page.currentPageId

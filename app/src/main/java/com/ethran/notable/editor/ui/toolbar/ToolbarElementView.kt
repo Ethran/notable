@@ -106,14 +106,16 @@ fun ToolbarElementView(
 
         is FitModeElement -> FitModeElementView(element, uiState, onAction)
 
-        is ActionElement ->
+        is ActionElement -> {
+            val (icon, action) = element.variant(uiState) ?: (element.icon to element.action)
             ToolbarButton(
                 isSelected = element.isSelected(uiState),
-                onSelect = { onAction(element.action) },
-                iconId = (element.icon as? IconRef.Drawable)?.resId,
-                vectorIcon = (element.icon as? IconRef.Vector)?.imageVector,
+                onSelect = { onAction(action) },
+                iconId = (icon as? IconRef.Drawable)?.resId,
+                vectorIcon = (icon as? IconRef.Vector)?.imageVector,
                 contentDescription = element.contentDescription,
             )
+        }
 
         is CustomElement -> when (element.kind) {
             CustomKind.IMAGE_PICKER ->
