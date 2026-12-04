@@ -37,6 +37,9 @@ import kotlin.math.max
 private val THIN = 5.dp
 private val WIDE = 24.dp
 
+/** The shortest the bar gets while wide, so a long page still leaves something to drag. */
+private val MIN_BAR = 72.dp
+
 /** Vertical scroll indicator (right side). */
 @Composable
 fun ScrollIndicator(viewModel: EditorViewModel, page: PageView, actions: GestureActions) {
@@ -87,11 +90,21 @@ private fun IndicatorTrack(
         // Without a sheet, an approximation: scroll + trackPx keeps the bar showing near the end.
         val total = max(content, scroll.toInt() + trackPx.toInt()).toFloat()
         val sheetLength = page.sheet?.let { if (vertical) it.height else it.width }
-        val bar = barAlong(sheetLength, total, trackPx.toInt(), scroll, viewport.zoom)
+        val trueBar = barAlong(sheetLength, total, trackPx.toInt(), scroll, viewport.zoom)
             ?: return@BoxWithConstraints
+        val minBar = if (active) with(LocalDensity.current) { MIN_BAR.toPx() } / trackPx else 0f
+        val trueSize = trueBar.endInclusive - trueBar.start
+        // Too short, it is drawn at minBar, its start spread over the rest of the track; the
+        // page then moves [stretch] times farther per length the bar moves.
+        val short = trueSize < minBar && minBar < 1f
+        val stretch = if (short) (1f - trueSize) / (1f - minBar) else 1f
+        val bar = if (!short) trueBar
+        else (trueBar.start / stretch).let { it..it + minBar }
 
         // Screen pixels the content moves per pixel the bar moves.
-        val panPerTrackPx by rememberUpdatedState(-(sheetLength?.toFloat() ?: total) * viewport.zoom / trackPx)
+        val panPerTrackPx by rememberUpdatedState(
+            -(sheetLength?.toFloat() ?: total) * viewport.zoom / trackPx * stretch
+        )
         val currentBar by rememberUpdatedState(bar)
         fun along(d: Float) = if (vertical) Offset(0f, d) else Offset(d, 0f)
 
