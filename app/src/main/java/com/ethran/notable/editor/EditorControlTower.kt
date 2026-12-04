@@ -9,6 +9,7 @@ import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.state.Operation
 import com.ethran.notable.editor.utils.refreshScreen
+import com.ethran.notable.editor.utils.selectBelow
 import com.ethran.notable.editor.utils.selectContentInRectangle
 import com.ethran.notable.gestures.GestureActions
 import io.shipbook.shipbooksdk.ShipBook
@@ -339,6 +340,23 @@ class EditorControlTower(
         )
 
         viewModel.selectionState.reset()
+    }
+
+    /** The "Select below" button was tapped ([select]) or dismissed; it goes away either way. */
+    fun answerSelectBelow(select: Boolean) {
+        val line = viewModel.toolbarState.value.selectBelowPrompt?.line
+        if (!select || line == null) {
+            viewModel.showSelectBelowPrompt(null)
+            return
+        }
+        scope.launch(Dispatchers.Main.immediate) {
+            CanvasEventBus.drawingInProgress.withLock {
+                if (!selectBelow(page, selection, line)) {
+                    logEditorControlTower.i("Select below: nothing below the line")
+                }
+            }
+            viewModel.showSelectBelowPrompt(null)
+        }
     }
 
     override val isPageReady: Boolean
