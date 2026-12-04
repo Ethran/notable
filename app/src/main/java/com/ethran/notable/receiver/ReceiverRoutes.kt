@@ -79,6 +79,9 @@ fun Application.pdfReceiver(host: ReceiverHost) {
 
             if (!host.isAuthorized(call.request.header(HttpHeaders.Authorization)))
                 return@put refuse(HttpStatusCode.Unauthorized, "Wrong or missing token")
+            // Each at most once: two names or pages would leave a doubt about what was meant.
+            if (listOf("name", "page").any { (call.request.queryParameters.getAll(it)?.size ?: 0) > 1 })
+                return@put refuse(HttpStatusCode.BadRequest, "Give name and page at most once")
             val name = call.request.queryParameters["name"]
             if (name == null || !isAllowedName(name))
                 return@put refuse(HttpStatusCode.BadRequest, "Give name=<file name>.pdf, without a path")
