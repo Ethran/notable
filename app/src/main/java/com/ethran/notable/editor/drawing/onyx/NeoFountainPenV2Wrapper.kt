@@ -40,20 +40,19 @@ object NeoFountainPenV2Wrapper {
             paint.strokeJoin = Paint.Join.ROUND
         }
 
-        // Rounded ink uses BOOX's variable-width segments. Notable stores widths at unit scale.
         val rendered = NeoPenPool.pool.use(
             key = FountainKey(strokeWidth, rounded, scale),
             create = {
                 FountainShapes.createNeoPenV2(
-                    strokeWidth,                                  // width
-                    NeoFountainPenWrapper.MIN_FOUNTAIN_PEN_WIDTH, // minWidth
-                    1f / scale,                                   // displayScaleX
-                    1f / scale,                                   // displayScaleY
-                    scale,                                        // scalePrecision
-                    1.0f,                                         // createScale
-                    null,                                         // pressureSensitivity -> default 0.3
-                    rounded,                                      // fastMode
-                    if (rounded) 0.2f else null,                   // smoothLevel
+                    width = strokeWidth,
+                    minWidth = NeoFountainPenWrapper.MIN_FOUNTAIN_PEN_WIDTH,
+                    displayScaleX = 1f / scale,
+                    displayScaleY = 1f / scale,
+                    scalePrecision = scale,
+                    createScale = 1f,
+                    pressureSensitivity = null,
+                    fastMode = rounded,
+                    smoothLevel = if (rounded) 0.2f else null,
                 )
             },
         ) { neoPen ->

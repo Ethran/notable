@@ -141,8 +141,9 @@ class KvProxy @Inject constructor(
     }
 
     suspend fun setAppSettings(value: AppSettings) {
-        setKv(APP_SETTINGS_KEY, value, AppSettings.serializer())
-        GlobalAppSettings.update(value)
+        val current = value.withCurrentFountainPresets()
+        setKv(APP_SETTINGS_KEY, current, AppSettings.serializer())
+        GlobalAppSettings.update(current)
     }
 
 
