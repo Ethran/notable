@@ -7,10 +7,13 @@ import com.ethran.notable.data.model.SheetSize
 /**
  * The sheet to store for a downloaded page or notebook. A sheet is fixed once created, so a missing
  * or invalid incoming sheet keeps the [local] one: an app version without sheets uploads pages and
- * manifests without them, and that must not turn a sheet into an infinite canvas.
+ * manifests without them, and that must not turn a sheet into an infinite canvas. An incoming sheet
+ * without a layout keeps the local one.
  */
-internal fun downloadedSheet(remote: SheetSize?, local: SheetSize?): SheetSize? =
-    remote?.takeIf { it.isValid } ?: local
+internal fun downloadedSheet(remote: SheetSize?, local: SheetSize?): SheetSize? {
+    val valid = remote?.takeIf { it.isValid } ?: return local
+    return if (valid.layout == null) valid.copy(layout = local?.layout) else valid
+}
 
 /**
  * The row to store for a downloaded [remote] page, given this device's [local] row (null when the

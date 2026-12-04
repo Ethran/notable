@@ -55,6 +55,7 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ethran.notable.R
 import com.ethran.notable.data.model.PageFormat
+import com.ethran.notable.screenXdpi
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.data.db.Notebook
@@ -268,19 +269,13 @@ private fun NotebookConfigContent(
             Text(stringResource(R.string.details_notebook_pages, book.pageIds.size))
             // Display only: the sheet is chosen when the notebook is made.
             book.defaultSheet?.let { sheet ->
-                val preset = PageFormat.matching(sheet)?.let { stringResource(it.displayNameId) }
-                val orientation = stringResource(
-                    if (sheet.width > sheet.height) R.string.page_orientation_landscape
-                    else R.string.page_orientation_portrait
+                // The preset's name, or the size if none matches.
+                val name = PageFormat.matching(sheet, screenXdpi)?.let { stringResource(it.displayNameId) }
+                    ?: "${sheet.width} × ${sheet.height} px"
+                val layout = stringResource(
+                    if (sheet.isEndless) R.string.sheet_layout_endless else R.string.sheet_layout_paged
                 )
-                Text(
-                    stringResource(
-                        R.string.details_notebook_sheet,
-                        listOfNotNull(preset, orientation).joinToString(" "),
-                        sheet.width,
-                        sheet.height,
-                    )
-                )
+                Text(stringResource(R.string.details_notebook_sheet, "$name, $layout"))
             }
             Text("Size: TODO!")
             Row {

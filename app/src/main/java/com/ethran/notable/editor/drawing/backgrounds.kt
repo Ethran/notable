@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.IntRect
 import androidx.core.graphics.withClip
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
-import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.scaleRect
@@ -367,7 +366,7 @@ fun drawTemplate(
 
 /**
  * The background as the editor shows it: [drawTemplate], then what only the editor draws. A page
- * without a [sheet] gets the margin and, if enabled, the breaks of a paginated PDF export.
+ * without a [sheet] gets the margin; an endless sheet, a page break every sheet height.
  */
 fun drawBg(
     canvas: Canvas,
@@ -388,11 +387,8 @@ fun drawBg(
     drawTemplate(canvas, backgroundType, background, sheet, scroll, resourceBitmap, scale, repeat)
     if (sheet == null) {
         drawMargin(canvas, scroll, scale)
-        if (GlobalAppSettings.current.visualizePdfPagination) {
-            // The pages of a paginated export: A4, as wide as the screen's short side.
-            val width = min(SCREEN_HEIGHT, SCREEN_WIDTH).toFloat()
-            drawPageBreaks(canvas, scroll, scale, width, width * 297f / 210f)
-        }
+    } else if (sheet.isEndless) {
+        drawPageBreaks(canvas, scroll, scale, sheet.width.toFloat(), sheet.height.toFloat())
     }
     if (clipRect != null) {
         canvas.restore()
@@ -458,8 +454,8 @@ private fun drawPageBreaks(
     pageHeight: Float,
 ) {
     if (pageHeight <= 0f) return
-    // The first break below the top of the view, counted from 1.
-    var pageNum = floor(scroll.y / pageHeight).toInt() + 1
+    // The first break below the top of the view, counted from 1; none at the page's top.
+    var pageNum = (floor(scroll.y / pageHeight).toInt() + 1).coerceAtLeast(1)
     var yPos = pageNum * pageHeight - scroll.y
     while (yPos < canvas.height / scale) {
         canvas.drawLine(-scroll.x, yPos, pageWidth - scroll.x, yPos, paginationLinePaint)

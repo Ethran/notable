@@ -52,7 +52,8 @@ class PageContentRenderer @Inject constructor(
                 RenderTarget.Full -> RenderSize(pageWidth, pageHeight, 1f)
                 is RenderTarget.Thumbnail -> {
                     // A thumbnail has its sheet's shape; on an infinite page, it shows the first screen, held upright.
-                    val heightPerWidth = if (data.page.sheet != null) pageHeight.toFloat() / pageWidth
+                    val sheet = data.page.sheet
+                    val heightPerWidth = if (sheet != null) sheet.height.toFloat() / sheet.width
                     else screenLongSide.toFloat() / screenShortSide
                     val height = (target.width * heightPerWidth).toInt().coerceAtLeast(1)
                     RenderSize(target.width, height, target.width.toFloat() / pageWidth)
@@ -125,8 +126,11 @@ class PageContentRenderer @Inject constructor(
 
         withContext(Dispatchers.Default) {
             canvas.scale(scaleFactor, scaleFactor)
-            // A page with a sheet shows its sheet only, also on an output rounded up a little taller.
-            data.page.sheet?.let { canvas.clipRect(-scroll.x, -scroll.y, it.width - scroll.x, it.height - scroll.y) }
+            // A page with a sheet shows its sheet only; an endless one has no bottom (1e7: a finite clip).
+            data.page.sheet?.let {
+                val bottom = if (it.isEndless) 1e7f else it.height - scroll.y
+                canvas.clipRect(-scroll.x, -scroll.y, it.width - scroll.x, bottom)
+            }
 
             drawTemplate(
                 canvas = canvas,

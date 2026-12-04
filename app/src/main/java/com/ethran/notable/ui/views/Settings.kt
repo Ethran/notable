@@ -110,6 +110,7 @@ fun SettingsView(
             viewModel.checkUpdate(context, force)
         },
         onUpdateSettings = { viewModel.updateSettings(it) },
+        onDowngradeDatabase = viewModel::downgradeDatabaseTo38,
         listOfGestures = viewModel.getGestureRows(),
         availableGestures = viewModel.availableGestures,
         syncUiState = viewModel.syncUiState,
@@ -143,6 +144,7 @@ fun SettingsContent(
     goToSystemInfo: () -> Unit,
     onCheckUpdate: (Boolean) -> Unit,
     onUpdateSettings: (AppSettings) -> Unit,
+    onDowngradeDatabase: () -> Unit = {},
     selectedTabInitial: Int = 0,
     listOfGestures: List<GestureRowModel> = emptyList(),
     availableGestures: List<Pair<AppSettings.GestureAction, Any>> = emptyList(),
@@ -199,7 +201,7 @@ fun SettingsContent(
                         callbacks = syncCallbacks,
                     )
 
-                    4 -> DebugSettings(settings, onUpdateSettings, goToWelcome, goToSystemInfo)
+                    4 -> DebugSettings(settings, onUpdateSettings, goToWelcome, goToSystemInfo, onDowngradeDatabase)
                 }
             }
 
