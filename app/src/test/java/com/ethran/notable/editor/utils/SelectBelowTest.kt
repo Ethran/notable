@@ -1,0 +1,35 @@
+package com.ethran.notable.editor.utils
+
+import com.ethran.notable.data.model.SimplePointF
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class SelectBelowTest {
+    // Drawn right to left, from x = 600 to 200, rising to y = 300 between x = 350 and 450.
+    private val line = listOf(
+        SimplePointF(600f, 500f), SimplePointF(450f, 500f), SimplePointF(450f, 300f),
+        SimplePointF(350f, 300f), SimplePointF(350f, 500f), SimplePointF(200f, 500f),
+    )
+    private val below = Lasso(areaBelow(line, left = 0f, right = 1000f, bottom = 2000f))
+
+    @Test
+    fun `below the line, across the page`() {
+        assertTrue(below.encloses(400f, 600f))
+        assertTrue(below.encloses(10f, 1900f))
+        assertTrue(below.encloses(990f, 520f))
+    }
+
+    @Test
+    fun `under the bump`() {
+        assertTrue(below.encloses(400f, 400f))
+        assertFalse(below.encloses(300f, 400f))
+    }
+
+    @Test
+    fun `above the line`() {
+        assertFalse(below.encloses(400f, 200f))
+        assertFalse(below.encloses(10f, 480f))
+        assertFalse(below.encloses(990f, 480f))
+    }
+}

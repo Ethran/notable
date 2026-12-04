@@ -185,15 +185,17 @@ class Lasso(points: List<SimplePointF>) {
         return t.takeIf { t in 0f..1f && u in 0f..1f }
     }
 
+    fun encloses(p: StrokePoint) = encloses(p.x, p.y)
+
     /** Non-zero winding test. */
-    fun encloses(p: StrokePoint): Boolean {
+    fun encloses(x: Float, y: Float): Boolean {
         if (n == 0) return false
         var winding = 0
-        for (b in bands[band(p.y)]) {
+        for (b in bands[band(y)]) {
             val a = prev(b)
-            val side = (xs[b] - xs[a]) * (p.y - ys[a]) - (p.x - xs[a]) * (ys[b] - ys[a])
-            if (ys[a] <= p.y && ys[b] > p.y && side > 0) winding++
-            else if (ys[a] > p.y && ys[b] <= p.y && side < 0) winding--
+            val side = (xs[b] - xs[a]) * (y - ys[a]) - (x - xs[a]) * (ys[b] - ys[a])
+            if (ys[a] <= y && ys[b] > y && side > 0) winding++
+            else if (ys[a] > y && ys[b] <= y && side < 0) winding--
         }
         return winding != 0
     }
