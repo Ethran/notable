@@ -217,7 +217,9 @@ fun EditorView(
                 history = history
             )
             SelectedBitmap(
-                context = context, controlTower = editorControlTower
+                context = context,
+                controlTower = editorControlTower,
+                isToolbarOpen = toolbarState.isToolbarOpen,
             )
             Row(
                 modifier = Modifier

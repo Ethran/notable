@@ -10,6 +10,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -30,11 +31,17 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
 import com.ethran.notable.R
+import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.BUTTON_SIZE
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorControlTower
 import com.ethran.notable.editor.ui.toolbar.ToolbarButton
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
@@ -46,6 +53,7 @@ import compose.icons.feathericons.Copy
 import compose.icons.feathericons.Droplet
 import compose.icons.feathericons.Scissors
 import compose.icons.feathericons.Share2
+import kotlin.math.max
 
 // Matches the lasso's firmware dashed line.
 val strokeStyle = Stroke(
@@ -53,18 +61,43 @@ val strokeStyle = Stroke(
     pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 9f), 0f)
 )
 
+private val TOOLTIP_GAP = 8.dp
+
+/**
+ * Lays [content] out centred above [box] (screen pixels), kept on the part of the screen the
+ * toolbar does not cover.
+ */
+@Composable
+private fun PlaceAround(box: IntRect, isToolbarOpen: Boolean, content: @Composable () -> Unit) {
+    val toolbarAtTop = GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top
+    Layout(content, Modifier.fillMaxSize()) { measurables, constraints ->
+        val tip = measurables.single().measure(Constraints())
+        val bar = if (isToolbarOpen) (BUTTON_SIZE + 2).dp.roundToPx() else 0
+        val top = if (toolbarAtTop) bar else 0
+        val bottom = constraints.maxHeight - if (toolbarAtTop) 0 else bar
+        val x = box.center.x - tip.width / 2
+        val y = box.top - TOOLTIP_GAP.roundToPx() - tip.height
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            tip.place(
+                x.coerceIn(0, max(0, constraints.maxWidth - tip.width)),
+                y.coerceIn(top, max(top, bottom - tip.height)),
+            )
+        }
+    }
+}
+
 @Composable
 fun SelectedBitmap(
     context: Context,
-    controlTower: EditorControlTower
+    controlTower: EditorControlTower,
+    isToolbarOpen: Boolean,
 ) {
     val selectionState = controlTower.getSnapshotOfSelectionState()
     if (selectionState.selectedBitmap == null) return
 
     var selectionDisplaceOffset =
         controlTower.page.applyZoom(selectionState.selectionDisplaceOffset ?: return)
-    val selectionRect =
-        controlTower.page.toScreenCoordinates(selectionState.selectionRect ?: return)
+    if (selectionState.selectionRect == null) return
     val selectionStartOffset =
         controlTower.page.applyZoom(selectionState.selectionStartOffset ?: IntOffset(0, 0))
 
@@ -109,25 +142,18 @@ fun SelectedBitmap(
                 )
         )
 
-        // TODO: improve this code
-
         val hasStrokes = !selectionState.selectedStrokes.isNullOrEmpty()
         var showColours by remember { mutableStateOf(false) }
-        val buttonCount = (if (selectionState.isResizable()) 7 else 5) + (if (hasStrokes) 1 else 0)
         val toolbarPadding = 4
+        val box = IntRect(
+            selectionStartOffset + selectionDisplaceOffset,
+            IntSize(selectionState.selectedBitmap!!.width, selectionState.selectedBitmap!!.height)
+        )
 
-        // If we can calculate offset of buttons show selection handling tools
-        selectionStartOffset.let { startOffset ->
-            selectionDisplaceOffset.let { displaceOffset ->
-                // TODO: I think the toolbar is still not in the center.
-                val xPos = selectionRect.let { rect ->
-                    (rect.right - rect.left) / 2 - buttonCount * (BUTTON_SIZE + 5 * toolbarPadding)
-                }
-                val offset = startOffset + displaceOffset + IntOffset(x = xPos, y = -100)
-                // Overlay buttons near the selection box
+        PlaceAround(box, isToolbarOpen) {
+            Column {
                 Row(
                     modifier = Modifier
-                        .offset { offset }
                         .background(Color.White.copy(alpha = 0.8f))
                         .padding(toolbarPadding.dp)
                         .height(BUTTON_SIZE.dp)
@@ -193,7 +219,6 @@ fun SelectedBitmap(
                     val current = selectionState.selectedStrokes?.map { it.color }?.distinct()?.singleOrNull()
                     Row(
                         Modifier
-                            .offset { offset + IntOffset(0, (BUTTON_SIZE + 2 * toolbarPadding).dp.roundToPx()) }
                             .background(Color.White)
                             .border(1.dp, Color.Black)
                     ) {
