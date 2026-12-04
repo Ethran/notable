@@ -227,11 +227,12 @@ private fun handleTrim(page: PageView, history: History, lasso: List<SimplePoint
     val lassoBounds = calculateBoundingBox(lasso) { Pair(it.x, it.y) }
     val trimmed = mutableListOf<Stroke>()
     val pieces = mutableListOf<Stroke>()
+    val index = Lasso(lasso)
 
     for (stroke in page.strokes) {
         if (!RectF.intersects(strokeBounds(stroke), lassoBounds)) continue
         val cumulative = stroke.points.cumulativeDistances()
-        val spans = splitByLasso(stroke.points, lasso, cumulative)
+        val spans = splitByLasso(stroke.points, index, cumulative)
         if (spans.none { it.inside }) continue
         trimmed += stroke
         spans.filterNot { it.inside }.mapTo(pieces) {

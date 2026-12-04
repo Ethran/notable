@@ -13,21 +13,23 @@ private const val MIN_SPAN = 0.1f
 /** A run of a stroke, as lengths along its path, wholly inside or outside a lasso. */
 data class StrokeSpan(val from: Float, val to: Float, val inside: Boolean)
 
-/** [points] cut where they cross [lasso] (closed implicitly), in drawing order. */
+fun splitByLasso(points: List<StrokePoint>, lasso: List<SimplePointF>) =
+    splitByLasso(points, Lasso(lasso))
+
+/** [points] cut where they cross [lasso], in drawing order. */
 fun splitByLasso(
     points: List<StrokePoint>,
-    lasso: List<SimplePointF>,
+    lasso: Lasso,
     cumulative: FloatArray = points.cumulativeDistances(),
 ): List<StrokeSpan> {
     if (points.isEmpty()) return emptyList()
     val total = cumulative.last()
-    val edges = lasso.edgesNear(points)
     // No lasso edge near the stroke: it is wholly inside or outside.
-    if (edges.isEmpty()) {
+    if (!lasso.touches(points)) {
         return listOf(StrokeSpan(0f, total, lasso.encloses(points.pointAt(total / 2, cumulative))))
     }
     val cuts = mutableListOf(0f)
-    for (cut in lassoCrossings(points, edges, cumulative).sorted()) {
+    for (cut in lasso.crossings(points, cumulative).sorted()) {
         if (cut - cuts.last() >= MIN_SPAN && total - cut >= MIN_SPAN) cuts.add(cut)
     }
     cuts.add(total)
@@ -98,80 +100,101 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 private fun lerpOrNull(a: Float?, b: Float?, t: Float) =
     if (a == null || b == null) null else lerp(a, b, t)
 
-/** The lasso's edges whose bounds overlap those of [points]. */
-private fun List<SimplePointF>.edgesNear(points: List<StrokePoint>): List<Pair<SimplePointF, SimplePointF>> {
-    if (size < 3) return emptyList()
-    var left = Float.MAX_VALUE
-    var right = -Float.MAX_VALUE
-    var top = Float.MAX_VALUE
-    var bottom = -Float.MAX_VALUE
-    for (p in points) {
-        left = min(left, p.x)
-        right = max(right, p.x)
-        top = min(top, p.y)
-        bottom = max(bottom, p.y)
-    }
-    val edges = mutableListOf<Pair<SimplePointF, SimplePointF>>()
-    var c = last()
-    for (d in this) {
-        if (max(c.x, d.x) >= left && min(c.x, d.x) <= right &&
-            max(c.y, d.y) >= top && min(c.y, d.y) <= bottom
-        ) edges.add(c to d)
-        c = d
-    }
-    return edges
-}
+/** A closed lasso, its edges bucketed into horizontal bands. Not thread-safe. */
+class Lasso(points: List<SimplePointF>) {
+    // Edge i runs from point i - 1 (wrapping) to point i.
+    private val n = if (points.size < 3) 0 else points.size
+    private val xs = FloatArray(n) { points[it].x }
+    private val ys = FloatArray(n) { points[it].y }
+    private val top = ys.minOrNull() ?: 0f
+    private val bandHeight = max(((ys.maxOrNull() ?: 0f) - top) / max(n, 1), 1f)
+    private val bands: Array<IntArray>
+    private val seen = IntArray(n)
+    private var stamp = 0
 
-/** Lengths along the path where it crosses [edges], unsorted. */
-private fun lassoCrossings(
-    points: List<StrokePoint>, edges: List<Pair<SimplePointF, SimplePointF>>, cumulative: FloatArray
-): List<Float> {
-    val crossings = mutableListOf<Float>()
-    for (i in 1 until points.size) {
-        val a = points[i - 1]
-        val b = points[i]
-        val left = min(a.x, b.x)
-        val right = max(a.x, b.x)
-        val top = min(a.y, b.y)
-        val bottom = max(a.y, b.y)
-        for ((c, d) in edges) {
-            val apart = max(c.x, d.x) < left || min(c.x, d.x) > right ||
-                    max(c.y, d.y) < top || min(c.y, d.y) > bottom
-            if (!apart) {
-                crossingFraction(a, b, c, d)?.let {
+    init {
+        val lists = Array(n) { mutableListOf<Int>() }
+        for (e in 0 until n) {
+            val c = prev(e)
+            for (band in band(min(ys[c], ys[e]))..band(max(ys[c], ys[e]))) lists[band].add(e)
+        }
+        bands = Array(n) { lists[it].toIntArray() }
+    }
+
+    private fun prev(e: Int) = if (e == 0) n - 1 else e - 1
+
+    private fun band(y: Float) = ((y - top) / bandHeight).toInt().coerceIn(0, n - 1)
+
+    private inline fun forEachEdgeNear(
+        left: Float, top: Float, right: Float, bottom: Float, action: (Int) -> Unit
+    ) {
+        if (n == 0) return
+        stamp++
+        for (band in band(top)..band(bottom)) for (e in bands[band]) {
+            if (seen[e] == stamp) continue
+            seen[e] = stamp
+            val c = prev(e)
+            if (max(xs[c], xs[e]) < left || min(xs[c], xs[e]) > right ||
+                max(ys[c], ys[e]) < top || min(ys[c], ys[e]) > bottom
+            ) continue
+            action(e)
+        }
+    }
+
+    /** Whether any edge comes within the bounds of [points]. */
+    fun touches(points: List<StrokePoint>): Boolean {
+        var left = Float.MAX_VALUE
+        var right = -Float.MAX_VALUE
+        var top = Float.MAX_VALUE
+        var bottom = -Float.MAX_VALUE
+        for (p in points) {
+            left = min(left, p.x)
+            right = max(right, p.x)
+            top = min(top, p.y)
+            bottom = max(bottom, p.y)
+        }
+        forEachEdgeNear(left, top, right, bottom) { return true }
+        return false
+    }
+
+    /** Lengths along the path where it crosses the lasso, unsorted. */
+    fun crossings(points: List<StrokePoint>, cumulative: FloatArray): List<Float> {
+        val crossings = mutableListOf<Float>()
+        for (i in 1 until points.size) {
+            val a = points[i - 1]
+            val b = points[i]
+            forEachEdgeNear(min(a.x, b.x), min(a.y, b.y), max(a.x, b.x), max(a.y, b.y)) { e ->
+                crossingFraction(a, b, prev(e), e)?.let {
                     crossings.add(lerp(cumulative[i - 1], cumulative[i], it))
                 }
             }
         }
+        return crossings
     }
-    return crossings
-}
 
-/** Where segment ab meets cd, as a fraction of ab; null if they don't or are parallel. */
-private fun crossingFraction(
-    a: StrokePoint, b: StrokePoint, c: SimplePointF, d: SimplePointF
-): Float? {
-    val abX = b.x - a.x
-    val abY = b.y - a.y
-    val cdX = d.x - c.x
-    val cdY = d.y - c.y
-    val cross = abX * cdY - abY * cdX
-    if (cross == 0f) return null
-    val t = ((c.x - a.x) * cdY - (c.y - a.y) * cdX) / cross
-    val u = ((c.x - a.x) * abY - (c.y - a.y) * abX) / cross
-    return t.takeIf { t in 0f..1f && u in 0f..1f }
-}
-
-/** Non-zero winding test. */
-private fun List<SimplePointF>.encloses(p: StrokePoint): Boolean {
-    if (size < 3) return false
-    var winding = 0
-    var a = last()
-    for (b in this) {
-        val side = (b.x - a.x) * (p.y - a.y) - (p.x - a.x) * (b.y - a.y)
-        if (a.y <= p.y && b.y > p.y && side > 0) winding++
-        else if (a.y > p.y && b.y <= p.y && side < 0) winding--
-        a = b
+    /** Where segment ab meets edge cd, as a fraction of ab; null if they don't or are parallel. */
+    private fun crossingFraction(a: StrokePoint, b: StrokePoint, c: Int, d: Int): Float? {
+        val abX = b.x - a.x
+        val abY = b.y - a.y
+        val cdX = xs[d] - xs[c]
+        val cdY = ys[d] - ys[c]
+        val cross = abX * cdY - abY * cdX
+        if (cross == 0f) return null
+        val t = ((xs[c] - a.x) * cdY - (ys[c] - a.y) * cdX) / cross
+        val u = ((xs[c] - a.x) * abY - (ys[c] - a.y) * abX) / cross
+        return t.takeIf { t in 0f..1f && u in 0f..1f }
     }
-    return winding != 0
+
+    /** Non-zero winding test. */
+    fun encloses(p: StrokePoint): Boolean {
+        if (n == 0) return false
+        var winding = 0
+        for (b in bands[band(p.y)]) {
+            val a = prev(b)
+            val side = (xs[b] - xs[a]) * (p.y - ys[a]) - (p.x - xs[a]) * (ys[b] - ys[a])
+            if (ys[a] <= p.y && ys[b] > p.y && side > 0) winding++
+            else if (ys[a] > p.y && ys[b] <= p.y && side < 0) winding--
+        }
+        return winding != 0
+    }
 }
