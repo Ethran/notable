@@ -21,8 +21,13 @@ fun splitByLasso(
 ): List<StrokeSpan> {
     if (points.isEmpty()) return emptyList()
     val total = cumulative.last()
+    val edges = lasso.edgesNear(points)
+    // No lasso edge near the stroke: it is wholly inside or outside.
+    if (edges.isEmpty()) {
+        return listOf(StrokeSpan(0f, total, lasso.encloses(points.pointAt(total / 2, cumulative))))
+    }
     val cuts = mutableListOf(0f)
-    for (cut in lassoCrossings(points, lasso, cumulative).sorted()) {
+    for (cut in lassoCrossings(points, edges, cumulative).sorted()) {
         if (cut - cuts.last() >= MIN_SPAN && total - cut >= MIN_SPAN) cuts.add(cut)
     }
     cuts.add(total)
@@ -93,11 +98,34 @@ private fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
 private fun lerpOrNull(a: Float?, b: Float?, t: Float) =
     if (a == null || b == null) null else lerp(a, b, t)
 
-/** Lengths along the path where it crosses the lasso, unsorted. */
+/** The lasso's edges whose bounds overlap those of [points]. */
+private fun List<SimplePointF>.edgesNear(points: List<StrokePoint>): List<Pair<SimplePointF, SimplePointF>> {
+    if (size < 3) return emptyList()
+    var left = Float.MAX_VALUE
+    var right = -Float.MAX_VALUE
+    var top = Float.MAX_VALUE
+    var bottom = -Float.MAX_VALUE
+    for (p in points) {
+        left = min(left, p.x)
+        right = max(right, p.x)
+        top = min(top, p.y)
+        bottom = max(bottom, p.y)
+    }
+    val edges = mutableListOf<Pair<SimplePointF, SimplePointF>>()
+    var c = last()
+    for (d in this) {
+        if (max(c.x, d.x) >= left && min(c.x, d.x) <= right &&
+            max(c.y, d.y) >= top && min(c.y, d.y) <= bottom
+        ) edges.add(c to d)
+        c = d
+    }
+    return edges
+}
+
+/** Lengths along the path where it crosses [edges], unsorted. */
 private fun lassoCrossings(
-    points: List<StrokePoint>, lasso: List<SimplePointF>, cumulative: FloatArray
+    points: List<StrokePoint>, edges: List<Pair<SimplePointF, SimplePointF>>, cumulative: FloatArray
 ): List<Float> {
-    if (lasso.size < 3) return emptyList()
     val crossings = mutableListOf<Float>()
     for (i in 1 until points.size) {
         val a = points[i - 1]
@@ -106,8 +134,7 @@ private fun lassoCrossings(
         val right = max(a.x, b.x)
         val top = min(a.y, b.y)
         val bottom = max(a.y, b.y)
-        var c = lasso.last()
-        for (d in lasso) {
+        for ((c, d) in edges) {
             val apart = max(c.x, d.x) < left || min(c.x, d.x) > right ||
                     max(c.y, d.y) < top || min(c.y, d.y) > bottom
             if (!apart) {
@@ -115,7 +142,6 @@ private fun lassoCrossings(
                     crossings.add(lerp(cumulative[i - 1], cumulative[i], it))
                 }
             }
-            c = d
         }
     }
     return crossings
