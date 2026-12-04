@@ -2,6 +2,8 @@ package com.ethran.notable.ui.components
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
+import android.os.PersistableBundle
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -66,8 +68,7 @@ fun PdfReceiverSettings(
             style = MaterialTheme.typography.body2,
             color = MaterialTheme.colors.onSurface
         )
-        fun copy(label: String, text: String) = context.getSystemService(ClipboardManager::class.java)
-            ?.setPrimaryClip(ClipData.newPlainText(label, text))
+        fun copy(label: String, text: String) = copySecret(context, label, text)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             EInkButton(onClick = { token?.let { copy("Notable token", it) } }) {
                 Text(stringResource(R.string.copy_token))
@@ -79,6 +80,20 @@ fun PdfReceiverSettings(
         }
     }
     SettingsDivider()
+}
+
+/**
+ * Copies [text], which holds the token, marked sensitive: Android 13+ then hides it in the
+ * clipboard preview, and keyboards don't keep it in their history.
+ */
+private fun copySecret(context: Context, label: String, text: String) {
+    val clip = ClipData.newPlainText(label, text).apply {
+        // ClipDescription.EXTRA_IS_SENSITIVE (API 33); the same key is honored on older versions.
+        description.extras = PersistableBundle().apply {
+            putBoolean("android.content.extra.IS_SENSITIVE", true)
+        }
+    }
+    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(clip)
 }
 
 /** [text] with [bold] (if any) in bold wherever it occurs. */
@@ -96,8 +111,8 @@ private fun withBold(text: String, bold: String?): AnnotatedString = buildAnnota
 private fun pushCommands(token: String): String {
     val port = PdfReceiver.PORT
     return """
-        adb forward tcp:$port tcp:$port
-        curl -T paper.pdf -H "Expect:" \
+        adb forward tcp:$port tcp:$port && \
+        curl -q --noproxy '*' -T paper.pdf -H "Expect:" \
           -H "Authorization: Bearer $token" \
           "http://localhost:$port/pdf?name=paper.pdf"
     """.trimIndent()

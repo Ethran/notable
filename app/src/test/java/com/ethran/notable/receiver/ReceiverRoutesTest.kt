@@ -71,6 +71,17 @@ class ReceiverRoutesTest {
     }
 
     @Test
+    fun aRepeatedNameOrPage_isRefused() {
+        val host = FakeHost()
+        receiver(host) {
+            assertEquals(HttpStatusCode.BadRequest, push("name=a.pdf&name=b.pdf").status)
+            assertEquals(HttpStatusCode.BadRequest, push("name=a.pdf&page=1&page=2").status)
+        }
+        assertTrue(received().isEmpty())
+        assertTrue(host.opened.isEmpty())
+    }
+
+    @Test
     fun aPush_writesTheFile_andOpensItLikeALink() {
         val host = FakeHost()
         receiver(host) {
