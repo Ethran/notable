@@ -34,6 +34,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.lang.ref.SoftReference
 import java.security.MessageDigest
@@ -1234,16 +1235,55 @@ class PageDataManager @Inject constructor(
             // A file replaced by a new one is often reported twice: when the old one goes, and when
             // the new one is written. Both repaint, but the hint is shown once while it is up.
             var hintShownAtMs = 0L
+            fun hint() {
+                val now = SystemClock.elapsedRealtime()
+                if (now - hintShownAtMs >= FILE_CHANGED_HINT_MS) {
+                    hintShownAtMs = now
+                    appEventBus.tryEmit(AppEvent.ActionHint("Background file changed", FILE_CHANGED_HINT_MS))
+                }
+            }
             backgroundFileWatcher.changedFiles.collect { paths ->
                 log.i("Background file(s) changed: $paths")
-                if (dropBackgroundsOf(paths)) {
-                    CanvasEventBus.forceUpdate.emit(Unit)
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - hintShownAtMs >= FILE_CHANGED_HINT_MS) {
-                        hintShownAtMs = now
-                        appEventBus.tryEmit(AppEvent.ActionHint("Background file changed", FILE_CHANGED_HINT_MS))
+                val shown = heldBackgroundsOf(paths)
+                if (shown.isNotEmpty()) hint()
+                // The pages on screen get the new file rendered here, before their old render is
+                // dropped: drawing renders a missing background on the main thread, and a large PDF
+                // page can take seconds. Until then, drawing still finds the old render. A change
+                // during these renders comes as the next batch, which renders again.
+                val renders = withContext(Dispatchers.IO) {
+                    shown.map { it.render }.distinct().associateWith { render ->
+                        try {
+                            CachedBackground(render.path, render.pageNumber, render.renderWidth)
+                        } catch (e: Exception) {
+                            // Drawing tries again; this collector must keep running.
+                            log.e("Can't render the changed background ${render.path}", e)
+                            null
+                        }
                     }
                 }
+                if (dropBackgroundsOf(paths)) {
+                    hint()
+                    // Nothing else bumps the count, so these renders are linked, not refused.
+                    val fileChanges = synchronized(lock) { backgroundFileChanges }
+                    for (page in shown) renders[page.render]?.let { linkBackground(page.pageId, it, fileChanges) }
+                    CanvasEventBus.forceUpdate.emit(Unit)
+                }
+            }
+        }
+    }
+
+    /** Which file, page and width a background is rendered from. */
+    private data class BackgroundRender(val path: String, val pageNumber: Int, val renderWidth: Int)
+
+    /** A background a held page shows, without its bitmap. */
+    private data class ShownBackground(val pageId: String, val render: BackgroundRender)
+
+    /** The rendered backgrounds of held pages that show one of the files at [paths]. */
+    private fun heldBackgroundsOf(paths: Set<String>): List<ShownBackground> = synchronized(lock) {
+        held.mapNotNull { pageId ->
+            val background = entries[pageId]?.backgroundKey?.let { backgroundCache[it] }
+            background?.takeIf { it.path in paths }?.let {
+                ShownBackground(pageId, BackgroundRender(it.path, it.pageNumber, it.renderWidth))
             }
         }
     }
