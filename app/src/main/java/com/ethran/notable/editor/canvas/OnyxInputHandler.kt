@@ -142,14 +142,12 @@ class OnyxInputHandler(
                 }
             }
 
-            // The hand eraser's feedback: a grey marker for the pen eraser, a dashed line for the
+            // The hand eraser's feedback: a grey marker for the pen eraser, a dashed line for any
             // lasso. (The side-button eraser draws the firmware's own track, see configurePen.)
-            Mode.Erase -> when (toolbarState.eraser) {
-                Eraser.PEN -> pen.setStroke(penToStroke(Pen.MARKER), 30f, Color.GRAY)
-                Eraser.SELECT, Eraser.TRIM -> pen.setDashedStroke(width = 3f, color = Color.BLACK)
-            }
+            Mode.Erase if toolbarState.eraser == Eraser.PEN ->
+                pen.setStroke(penToStroke(Pen.MARKER), 30f, Color.GRAY)
 
-            Mode.Select -> pen.setStroke(penToStroke(Pen.BALLPEN), 3f, Color.GRAY)
+            Mode.Erase, Mode.Select -> pen.setDashedStroke(width = 3f, color = Color.BLACK)
         }
     }
 

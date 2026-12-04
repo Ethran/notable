@@ -39,9 +39,10 @@ import compose.icons.feathericons.Copy
 import compose.icons.feathericons.Scissors
 import compose.icons.feathericons.Share2
 
+// Matches the lasso's firmware dashed line.
 val strokeStyle = Stroke(
-    width = 2f,
-    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+    width = 3f,
+    pathEffect = PathEffect.dashPathEffect(floatArrayOf(9f, 9f), 0f)
 )
 
 @Composable
@@ -74,7 +75,7 @@ fun SelectedBitmap(
                 .offset { selectionStartOffset + selectionDisplaceOffset }
                 .drawBehind {
                     drawRect(
-                        color = Color.Gray,
+                        color = Color.Black,
                         topLeft = Offset(0f, 0f),
                         size = size,
                         style = strokeStyle
