@@ -65,6 +65,12 @@ object ToolbarElements {
             contentDescription = "paste",
             visibleWhen = { state, _ -> state.hasClipboard },
             action = ToolbarAction.Paste,
+            // With the lasso, the pen tip pastes and the button empties the clipboard.
+            variant = { state ->
+                if (state.mode == Mode.Select)
+                    IconRef.Drawable(R.drawable.clipboard_clear) to ToolbarAction.ClearClipboard
+                else null
+            },
         ),
         ActionElement(
             id = ToolbarElementId.RESET_VIEW,
