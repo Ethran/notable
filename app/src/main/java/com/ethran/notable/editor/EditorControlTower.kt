@@ -380,6 +380,13 @@ class EditorControlTower(
         }
     }
 
+    fun recolourSelection(color: Int) {
+        viewModel.selectionState.recolourStrokes(color, page)
+        scope.launch {
+            CanvasEventBus.refreshUi.emit(Unit)
+        }
+    }
+
     fun duplicateSelection() {
         // finish ongoing movement
         applySelectionDisplace()
