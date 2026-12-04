@@ -317,6 +317,7 @@ class EditorControlTower(
     }
 
     fun resetZoomAndScroll() {
+        closeSelection()
         val pageId = page.currentPageId
         scope.launch {
             viewportMutex.withLock { page.resetView(pageId) }
@@ -327,6 +328,7 @@ class EditorControlTower(
 
     /** Saves [fit] as this device's fit for the view's orientation, and takes the shown page to it. */
     fun setFit(fit: FitMode) {
+        closeSelection()
         val pageId = page.currentPageId
         viewModel.saveFit(page.isLandscape, fit)
         scope.launch {
@@ -352,6 +354,14 @@ class EditorControlTower(
         viewModel.selectionState.reset()
     }
 
+
+    // The selection is drawn at the current zoom: placed where it is before the view changes.
+    private fun closeSelection() {
+        val selection = viewModel.selectionState
+        if (!selection.isNonEmpty() && selection.firstPageCut == null) return
+        if (selection.isNonEmpty()) selection.applySelectionDisplaceAndCommit(page, history)
+        selection.reset()
+    }
 
     // when selection is moved, we need to redraw canvas
     fun applySelectionDisplace() {
