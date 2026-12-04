@@ -4,6 +4,8 @@ import android.graphics.Bitmap
 import android.net.Uri
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.db.Notebook
+import com.ethran.notable.data.db.Page
+import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.editor.utils.PreviewSaveMode
 import com.ethran.notable.io.ImportEngine
@@ -19,6 +21,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
@@ -32,6 +36,10 @@ class DeepLinkResolver @Inject constructor(
     private val thumbnailBackfillQueue: ThumbnailBackfillQueue,
     @param:ApplicationScope private val applicationScope: CoroutineScope,
 ) {
+    // Held while a notebook following a PDF is looked up and then made or given pages, so that no
+    // one adds pages to a notebook still importing. Imports of one file also share one run (imports).
+    private val importMutex = Mutex()
+
     sealed interface Target {
         /** Open [pageId]; [note] is shown when the link asked for something slightly different. */
         data class Editor(val pageId: String, val bookId: String?, val note: String? = null) : Target
@@ -92,30 +100,50 @@ class DeepLinkResolver @Inject constructor(
     }
 
     /** The notebook following the PDF at [path], imported unless one already follows it. */
-    private suspend fun importFollowing(path: String): AppResult<Notebook, DomainError> {
-        // E.g. made by the PDF receiver while the import dialog was open.
-        appRepository.bookRepository.getLinkedToPdf(path)?.let { return AppResult.Success(it) }
-        return when (val result = importEngine.import(
-            Uri.fromFile(File(path)),
-            ImportOptions(linkToExternalFile = true)
-        )) {
-            is AppResult.Error -> result
-            is AppResult.Success -> {
-                thumbnailBackfillQueue.enqueue(result.data, PreviewSaveMode.STRICT_BW)
-                result.data.firstOrNull()
-                    ?.let { appRepository.pageRepository.getById(it)?.notebookId }
-                    ?.let { appRepository.bookRepository.getById(it) }
-                    ?.let { AppResult.Success(it) }
-                    ?: AppResult.Error(DomainError.NotFound("Imported notebook"))
+    private suspend fun importFollowing(path: String): AppResult<Notebook, DomainError> =
+        importMutex.withLock {
+            // E.g. made by the PDF receiver while the import dialog was open.
+            appRepository.bookRepository.getLinkedToPdf(path)?.let { return@withLock AppResult.Success(it) }
+            when (val result = importEngine.import(
+                Uri.fromFile(File(path)),
+                ImportOptions(linkToExternalFile = true)
+            )) {
+                is AppResult.Error -> result
+                is AppResult.Success -> {
+                    thumbnailBackfillQueue.enqueue(result.data, PreviewSaveMode.STRICT_BW)
+                    result.data.firstOrNull()
+                        ?.let { appRepository.pageRepository.getById(it)?.notebookId }
+                        ?.let { appRepository.bookRepository.getById(it) }
+                        ?.let { AppResult.Success(it) }
+                        ?: AppResult.Error(DomainError.NotFound("Imported notebook"))
+                }
             }
         }
-    }
 
     private fun opened(imported: AppResult<Notebook, DomainError>, page: Int?): Target =
         imported.fold(
             onSuccess = { openBook(it, page) },
             onError = { Target.Failed("Import failed: ${it.userMessage}") },
         )
+
+    /**
+     * Gives the notebook that follows the PDF at [path] a page for each page the PDF has beyond the
+     * notebook's last one. A PDF that got shorter keeps its notebook's pages, and their strokes.
+     */
+    suspend fun addMissingPages(path: String): Unit = withContext(Dispatchers.IO) {
+        importMutex.withLock {
+            val book = appRepository.bookRepository.getLinkedToPdf(path) ?: return@withLock
+            repeat(getPdfPageCount(path) - book.pageIds.size) {
+                val page = Page(
+                    notebookId = book.id,
+                    background = book.defaultBackground,
+                    backgroundType = BackgroundType.AutoPdf.key
+                )
+                appRepository.pageRepository.create(page)
+                appRepository.bookRepository.addPage(book.id, page.id)
+            }
+        }
+    }
 
     /** What the import dialog shows of the PDF of [link]. */
     suspend fun preview(link: DeepLink.Pdf): PdfPreview = withContext(Dispatchers.IO) {
