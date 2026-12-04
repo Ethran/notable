@@ -17,6 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.Alignment
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,6 +41,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.round
 import com.ethran.notable.R
 import com.ethran.notable.data.datastore.AppSettings
@@ -102,6 +107,11 @@ fun SelectedBitmap(
     if (selectionState.selectionRect == null) return
     val selectionStartOffset =
         controlTower.page.applyZoom(selectionState.selectionStartOffset ?: IntOffset(0, 0))
+    // At its pixel size: taller than the screen, Image would shrink it to fit.
+    val bitmapSize = with(LocalDensity.current) {
+        val bitmap = selectionState.selectedBitmap!!
+        DpSize(bitmap.width.toDp(), bitmap.height.toDp())
+    }
 
 
     Box(Modifier.fillMaxSize()) {
@@ -110,6 +120,8 @@ fun SelectedBitmap(
             contentDescription = "Selection bitmap",
             modifier = Modifier
                 .offset { selectionStartOffset + selectionDisplaceOffset }
+                .wrapContentSize(Alignment.TopStart, unbounded = true)
+                .requiredSize(bitmapSize)
                 .drawBehind {
                     drawRect(
                         color = Color.Black,
