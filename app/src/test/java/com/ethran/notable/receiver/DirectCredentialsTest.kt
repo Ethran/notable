@@ -9,7 +9,7 @@ class DirectCredentialsTest {
     @Test
     fun newCredentials_meetAndroidsRules_andCanBeReadOffTheScreen() {
         repeat(100) {
-            val credentials = DirectGroup.newCredentials()
+            val credentials = ReceiverSecrets.newCredentials()
             // Android requires DIRECT-xy; the rest is ours.
             assertTrue(credentials.name, Regex("DIRECT-NT-[a-z2-9]{4}").matches(credentials.name))
             // WPA2 takes 8 to 63 characters.
@@ -18,8 +18,9 @@ class DirectCredentialsTest {
         }
     }
 
+    // Random: equal by chance once in 31^20 runs.
     @Test
     fun newCredentials_differEachTime() {
-        assertNotEquals(DirectGroup.newCredentials(), DirectGroup.newCredentials())
+        assertNotEquals(ReceiverSecrets.newCredentials(), ReceiverSecrets.newCredentials())
     }
 }

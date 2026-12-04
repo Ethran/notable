@@ -104,6 +104,10 @@
     <string name="direct_wifi_off">Turn Wi-Fi on to start Notable\'s Wi-Fi network.</string>
     <string name="direct_network_up">Network %1$s is up; starting to receive…</string>
     <string name="direct_up">Network %1$s is up; receiving on %2$s.</string>
+    <string name="direct_failed_no_direct">This tablet has no Wi-Fi Direct.</string>
+    <string name="direct_failed_foreign_group">Another Wi-Fi Direct connection is active; Notable\'s network starts once it ends.</string>
+    <string name="direct_failed_start">Can\'t start Notable\'s Wi-Fi network (%1$s); trying again.</string>
+    <string name="direct_failed_listen">Notable\'s Wi-Fi network is up, but Notable can\'t receive on it.</string>
     <string name="direct_how">While Notable is open, the tablet runs its own Wi-Fi network, and keeps it when you switch to another app, until the tablet sleeps. Join it from the computer and send PDFs as over USB, at the address below. On Linux, run these once. To keep the computer\'s internet, give it a second Wi-Fi interface for this network first (sudo iw dev wlan0 interface add wlan0b type managed, after each boot).</string>
     <string name="direct_trust">Anyone who knows the network password can join it, and with the token also send PDFs. Apps on the tablet that accept connections can be reached from this network too. Don\'t accept Wi-Fi Direct invitations from devices you don\'t know.</string>
     <string name="show_network_details">Show password and commands</string>

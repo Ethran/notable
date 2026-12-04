@@ -1,6 +1,5 @@
 package com.ethran.notable.receiver
 
-import android.content.Context
 import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
@@ -15,23 +14,26 @@ import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkResolver
 import com.ethran.notable.navigation.DeepLinkResolver.Target
 import com.ethran.notable.navigation.LinkRequests
-import dagger.hilt.android.qualifiers.ApplicationContext
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.connector
 import io.ktor.server.engine.embeddedServer
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -42,8 +44,6 @@ import java.net.InetAddress
 import java.net.NetworkInterface
 import java.net.SocketException
 import java.security.MessageDigest
-import java.security.SecureRandom
-import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -58,44 +58,37 @@ import javax.inject.Singleton
  */
 @Singleton
 class PdfReceiver @Inject constructor(
-    @param:ApplicationContext private val context: Context,
     // Lazy: the receiver is created at app start, before storage access is granted, and this opens
     // the database.
     private val deepLinkResolver: dagger.Lazy<DeepLinkResolver>,
     private val linkRequests: LinkRequests,
     private val appEventBus: AppEventBus,
-    val direct: DirectGroup,
+    private val secrets: ReceiverSecrets,
+    private val direct: DirectGroup,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : DefaultLifecycleObserver, ReceiverHost {
     private val logger = ShipBook.getLogger("PdfReceiver")
     private var running: Job? = null
 
-    private val tokenMutex = Mutex()
-    private val _token = MutableStateFlow<String?>(null)
-
-    /** The token a push must send, once loaded; it is made the first time the receiver runs. */
-    val token: StateFlow<String?> = _token.asStateFlow()
-
-    // In app-private storage, not in Notable's database: that is in shared storage, where other
-    // apps with storage access, and copies made by sync tools, could read it.
-    private val prefs by lazy { context.getSharedPreferences("pdf_receiver", Context.MODE_PRIVATE) }
-
     /** Pushes go one at a time from finding their notebook to showing it. */
     private val openMutex = Mutex()
 
-    private val _listeningOn = MutableStateFlow<Set<String>>(emptySet())
+    // The addresses a listener is up on.
+    private val listeningOn = MutableStateFlow<Set<String>>(emptySet())
 
-    /** The addresses a listener is up on, so that the settings show when a network is ready. */
-    val listeningOn: StateFlow<Set<String>> = _listeningOn.asStateFlow()
+    // The Direct listener gave up on the group's current address.
+    private val cannotListenOnDirect = MutableStateFlow(false)
 
-    /** Which listeners the settings ask for. */
-    private data class Wanted(val usb: Boolean, val direct: Boolean)
-
-    // Null until the settings are loaded: their defaults have Wi-Fi Direct off, which would remove
-    // the group, and the computer would have to join it again.
-    private fun wanted(): Wanted? = if (!GlobalAppSettings.loaded) null else GlobalAppSettings.current.let {
-        Wanted(usb = it.receivePdfs, direct = it.receivePdfs && it.receiveOverDirect && DirectGroup.isSupported)
-    }
+    /** The Wi-Fi Direct side for the settings: the group's state, and whether it is listened on. */
+    val directStatus: StateFlow<DirectState> =
+        combine(direct.state, listeningOn, cannotListenOnDirect) { state, listening, cannotListen ->
+            when {
+                state !is DirectState.Up -> state
+                state.address in listening -> DirectState.Receiving(state.address)
+                cannotListen -> DirectState.Failed(DirectFailure.CannotListen)
+                else -> state
+            }
+        }.stateIn(appScope, SharingStarted.Eagerly, DirectState.Off)
 
     override fun onStart(owner: LifecycleOwner) {
         val previous = running
@@ -104,23 +97,28 @@ class PdfReceiver @Inject constructor(
             // leftovers are deleted below.
             // Not cancellable: a stop and a start right after would otherwise skip the wait.
             withContext(NonCancellable) { previous?.cancelAndJoin() }
-            snapshotFlow { wanted() }.collectLatest { wanted ->
-                if (wanted == null) return@collectLatest
-                // On every start: it also finds a group that outlived Notable, or removes it.
-                direct.setEnabled(wanted.direct)
-                if (!wanted.usb) return@collectLatest
-                // Here, before any listener: a listener restarting would delete uploads in flight.
-                try {
-                    withContext(Dispatchers.IO) {
-                        receiveDir.mkdirs()
-                        deleteLeftoverParts(receiveDir)
-                    }
-                } catch (e: SecurityException) {
-                    logger.e("Can't prepare the folder for received PDFs", e)
+            // The defaults have Wi-Fi Direct off, which would remove the group, and the computer
+            // would have to join it again.
+            snapshotFlow { GlobalAppSettings.loaded }.first { it }
+            // Once per start, before the first listener: a listener starting later must not delete
+            // the uploads of one already running.
+            val receiveDirReady = async(start = CoroutineStart.LAZY) { prepareReceiveDir() }
+            launch {
+                snapshotFlow { GlobalAppSettings.current.receivePdfs }.collectLatest { wanted ->
+                    if (!wanted) return@collectLatest
+                    receiveDirReady.await()
+                    val error = serve(USB_HOST) { peer -> isInSubnet(peer, LOOPBACK, 8) }
+                    logger.e("Can't start the PDF receiver on $USB_HOST", error)
+                    appEventBus.tryEmit(AppEvent.ActionHint("Can't receive PDFs: ${error.message}", 5000))
                 }
-                coroutineScope {
-                    launch { serve(USB_HOST) { peer -> isInSubnet(peer, LOOPBACK, 8) } }
-                    if (wanted.direct) launch { serveDirect() }
+            }
+            launch {
+                snapshotFlow { wantsDirect() }.collectLatest { wanted ->
+                    // Also when off: it finds a group that outlived Notable, and removes it.
+                    direct.setEnabled(wanted)
+                    if (!wanted) return@collectLatest
+                    receiveDirReady.await()
+                    serveDirect()
                 }
             }
         }
@@ -130,33 +128,46 @@ class PdfReceiver @Inject constructor(
         running?.cancel()
     }
 
+    private fun wantsDirect() = GlobalAppSettings.current.let {
+        it.receivePdfs && it.receiveOverDirect && DirectGroup.isSupported
+    }
+
+    private suspend fun prepareReceiveDir() {
+        try {
+            withContext(Dispatchers.IO) {
+                receiveDir.mkdirs()
+                deleteLeftoverParts(receiveDir)
+            }
+        } catch (e: SecurityException) {
+            logger.e("Can't prepare the folder for received PDFs", e)
+        }
+    }
+
     /** Serves on our Wi-Fi Direct group's address while the group is up. */
     private suspend fun serveDirect() {
         direct.address.collectLatest { address ->
-            if (address == null) return@collectLatest
-            // Retried: Android reports the group formed shortly before its address can be bound,
-            // or read from its interface. No listener while the subnet is unknown, rather than a
-            // guess at who is in it.
-            while (true) {
+            cannotListenOnDirect.value = false
+            val host = address?.hostAddress ?: return@collectLatest
+            // Retried for a while: Android reports the group formed shortly before its address can
+            // be bound, or read from its interface. No listener while the subnet is unknown, rather
+            // than a guess at who is in it.
+            var error: Exception? = null
+            repeat(DIRECT_BIND_TRIES) {
                 val prefix = withContext(Dispatchers.IO) { prefixLength(address) }
-                if (prefix != null) serve(address.hostAddress!!, quiet = true) { peer ->
-                    isInSubnet(peer, address, prefix)
-                }
+                if (prefix != null) error = serve(host) { peer -> isInSubnet(peer, address, prefix) }
                 delay(DIRECT_RETRY_MILLIS)
             }
+            logger.w("Can't receive PDFs on $host: ${error?.message ?: "the address is on no interface"}")
+            cannotListenOnDirect.value = true
         }
     }
 
     /**
      * Serves on [host] until cancelled, answering only peers that [isAllowedPeer] accepts. Returns
-     * only when it couldn't start, which it reports unless [quiet] (the caller retries).
+     * only when it couldn't start: why.
      */
-    private suspend fun serve(
-        host: String,
-        quiet: Boolean = false,
-        isAllowedPeer: (String) -> Boolean,
-    ) {
-        loadToken()
+    private suspend fun serve(host: String, isAllowedPeer: (String) -> Boolean): Exception {
+        secrets.loadToken()
         val server = try {
             // Not cancellable: a server started while this was cancelled would be lost, and keep
             // the port. Cancellation is seen by awaitCancellation below, which stops it.
@@ -174,46 +185,18 @@ class PdfReceiver @Inject constructor(
                     .start(wait = false)
             }
         } catch (e: Exception) {
-            if (quiet) {
-                logger.d("Can't start the PDF receiver on $host yet: ${e.message}")
-                return
-            }
-            logger.e("Can't start the PDF receiver on $host", e)
-            appEventBus.tryEmit(AppEvent.ActionHint("Can't receive PDFs: ${e.message}", 5000))
-            return
+            return e
         }
         logger.i("Receiving PDFs on $host:$PORT")
-        _listeningOn.update { it + host }
+        listeningOn.update { it + host }
         try {
             awaitCancellation()
         } finally {
-            _listeningOn.update { it - host }
+            listeningOn.update { it - host }
             withContext(NonCancellable + Dispatchers.IO) { server.stop(100, 1000) }
             logger.i("Stopped receiving PDFs on $host")
         }
     }
-
-    /** The stored token, made and stored if there is none yet. */
-    private suspend fun loadToken(): String = tokenMutex.withLock {
-        _token.value ?: withContext(Dispatchers.IO) {
-            // Not stored: it works until the receiver restarts, which makes another.
-            prefs.getString(TOKEN_KEY, null)
-                ?: newToken().also { if (!store(it)) logger.e("Can't store the receiver's token") }
-        }.also { _token.value = it }
-    }
-
-    /**
-     * Replaces the token, so computers with the old one are refused from now on; false when it
-     * can't be stored, and the old one stays.
-     */
-    suspend fun renewToken(): Boolean = tokenMutex.withLock {
-        val token = newToken()
-        // Published in the same block as the commit: a cancelled return can't separate them.
-        withContext(Dispatchers.IO) { store(token).also { if (it) _token.value = token } }
-    }
-
-    /** False when the token couldn't be written to disk. */
-    private fun store(token: String): Boolean = prefs.edit().putString(TOKEN_KEY, token).commit()
 
     override val version: String = BuildConfig.VERSION_NAME
 
@@ -221,7 +204,7 @@ class PdfReceiver @Inject constructor(
         get() = getReceivedFilesDir()
 
     override fun isAuthorized(authorization: String?): Boolean {
-        val token = _token.value ?: return false
+        val token = secrets.token.value ?: return false
         return MessageDigest.isEqual(
             authorization.orEmpty().encodeToByteArray(), "Bearer $token".encodeToByteArray()
         )
@@ -247,6 +230,7 @@ class PdfReceiver @Inject constructor(
         const val PORT = 8765
         private const val USB_HOST = "127.0.0.1"
         private const val DIRECT_RETRY_MILLIS = 500L
+        private const val DIRECT_BIND_TRIES = 10
         private val LOOPBACK: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
 
         /**
@@ -259,13 +243,6 @@ class PdfReceiver @Inject constructor(
                 ?.firstOrNull { it.address == address }?.networkPrefixLength?.toInt()
         } catch (e: SocketException) {
             null
-        }
-
-        private const val TOKEN_KEY = "token"
-
-        private fun newToken(): String {
-            val bytes = ByteArray(16).also { SecureRandom().nextBytes(it) }
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes)
         }
     }
 }

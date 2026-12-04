@@ -64,13 +64,14 @@ import com.ethran.notable.navigation.NavigationDestination
 import com.ethran.notable.ui.LocalSnackContext
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.components.DebugSettings
-import com.ethran.notable.ui.components.DirectSettingsState
 import com.ethran.notable.ui.components.GeneralSettings
 import com.ethran.notable.ui.components.PdfReceiverSettings
+import com.ethran.notable.ui.components.ReceiverSettingsCallbacks
 import com.ethran.notable.ui.components.GesturesSettings
 import com.ethran.notable.ui.components.ToolbarSettings
 import com.ethran.notable.ui.theme.InkaTheme
 import com.ethran.notable.ui.viewmodels.GestureRowModel
+import com.ethran.notable.ui.viewmodels.ReceiverUiState
 import com.ethran.notable.ui.viewmodels.SettingsViewModel
 import com.ethran.notable.ui.viewmodels.SyncSettingsUiState
 import com.ethran.notable.utils.isNext
@@ -90,8 +91,7 @@ fun SettingsView(
 ) {
     val context = LocalContext.current
     val settings = viewModel.settings
-    val receiverToken by viewModel.receiverToken.collectAsState()
-    val direct by viewModel.direct.collectAsState()
+    val receiver by viewModel.receiver.collectAsState()
 
     LaunchedEffect(Unit) {
         viewModel.checkUpdate(context, force = false)
@@ -130,10 +130,11 @@ fun SettingsView(
                 onConfirmForceDownload = viewModel::onConfirmForceDownload,
             ),
         ),
-        receiverToken = receiverToken,
-        onNewReceiverToken = viewModel::onNewReceiverToken,
-        direct = direct,
-        onNewDirectPassword = viewModel::onNewDirectPassword,
+        receiver = receiver,
+        receiverCallbacks = ReceiverSettingsCallbacks(
+            onNewToken = viewModel::onNewReceiverToken,
+            onNewDirectPassword = viewModel::onNewDirectPassword,
+        ),
     )
 }
 
@@ -152,10 +153,8 @@ fun SettingsContent(
     availableGestures: List<Pair<AppSettings.GestureAction, Any>> = emptyList(),
     syncUiState: SyncSettingsUiState = SyncSettingsUiState(),
     syncCallbacks: SyncSettingsCallbacks = SyncSettingsCallbacks(),
-    receiverToken: String? = null,
-    onNewReceiverToken: () -> Unit = {},
-    direct: DirectSettingsState = DirectSettingsState(),
-    onNewDirectPassword: () -> Unit = {},
+    receiver: ReceiverUiState = ReceiverUiState(),
+    receiverCallbacks: ReceiverSettingsCallbacks = ReceiverSettingsCallbacks(),
 ) {
     var selectedTab by remember { mutableIntStateOf(selectedTabInitial) }
     val tabs = listOf(
@@ -190,10 +189,7 @@ fun SettingsContent(
                 when (selectedTab) {
                     0 -> Column {
                         GeneralSettings(settings, onUpdateSettings)
-                        PdfReceiverSettings(
-                            settings, onUpdateSettings, receiverToken, onNewReceiverToken,
-                            direct, onNewDirectPassword
-                        )
+                        PdfReceiverSettings(settings, onUpdateSettings, receiver, receiverCallbacks)
                     }
                     1 -> GesturesSettings(
                         settings, onUpdateSettings, listOfGestures, availableGestures
