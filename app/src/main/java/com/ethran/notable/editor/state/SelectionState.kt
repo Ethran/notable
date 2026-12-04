@@ -20,6 +20,8 @@ import com.ethran.notable.editor.utils.imageBoundsInt
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.offsetImage
 import com.ethran.notable.editor.utils.offsetStroke
+import com.ethran.notable.editor.utils.selectionBitmap
+import com.ethran.notable.editor.utils.selectionBounds
 import com.ethran.notable.io.copyBitmapToClipboard
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
@@ -85,6 +87,8 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
 
     // Where the selected ink was lifted from, in page coordinates; null for a paste.
     var liftedZone: Rect? = null
+    // The selected strokes' colour changed: committing records it even without a move.
+    private var recoloured = false
 
     // TODO: Bitmap should be change, if scale changes.
     var selectedBitmap by mutableStateOf<Bitmap?>(null)
@@ -117,6 +121,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         initialSelectedStrokes = null
         initialSelectedImages = null
         liftedZone = null
+        recoloured = false
         secondPageCut = null
         firstPageCut = null
         selectedBitmap = null
@@ -198,6 +203,17 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         selectedBitmap = selectedBitmapNew
 
         return accumulatedError?.let { AppResult.Error(it) } ?: AppResult.Success(Unit)
+    }
+
+    fun recolourStrokes(color: Int, page: PageView) {
+        val strokes = selectedStrokes?.takeIf { it.isNotEmpty() } ?: return
+        if (strokes.all { it.color == color }) return
+        val now = Date()
+        val recolouredStrokes = strokes.map { it.copy(color = color, updatedAt = now) }
+        val images = selectedImages.orEmpty()
+        selectedStrokes = recolouredStrokes
+        selectedBitmap = selectionBitmap(page, selectionBounds(images, recolouredStrokes), images, recolouredStrokes)
+        recoloured = true
     }
 
     @Suppress("UNUSED_PARAMETER")
@@ -287,7 +303,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
                 page.addStrokes(displacedStrokes)
             }
 
-            if (offset.x != 0 || offset.y != 0 || placementMode == PlacementMode.Paste) {
+            if (offset.x != 0 || offset.y != 0 || placementMode == PlacementMode.Paste || recoloured) {
                 // History (inverse of this change): undo a Move by restoring the pre-edit originals
                 // in place (Update, not delete+add) — using the snapshot, since a resize already
                 // mutated selectedStrokesCopy; undo a Paste by deleting the pasted strokes.

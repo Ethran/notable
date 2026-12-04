@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -13,8 +15,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -31,11 +37,13 @@ import com.ethran.notable.R
 import com.ethran.notable.data.datastore.BUTTON_SIZE
 import com.ethran.notable.editor.EditorControlTower
 import com.ethran.notable.editor.ui.toolbar.ToolbarButton
+import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
 import com.ethran.notable.io.shareBitmap
 import com.ethran.notable.ui.noRippleClickable
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Clipboard
 import compose.icons.feathericons.Copy
+import compose.icons.feathericons.Droplet
 import compose.icons.feathericons.Scissors
 import compose.icons.feathericons.Share2
 
@@ -103,7 +111,9 @@ fun SelectedBitmap(
 
         // TODO: improve this code
 
-        val buttonCount = if (selectionState.isResizable()) 7 else 5
+        val hasStrokes = !selectionState.selectedStrokes.isNullOrEmpty()
+        var showColours by remember { mutableStateOf(false) }
+        val buttonCount = (if (selectionState.isResizable()) 7 else 5) + (if (hasStrokes) 1 else 0)
         val toolbarPadding = 4
 
         // If we can calculate offset of buttons show selection handling tools
@@ -170,6 +180,36 @@ fun SelectedBitmap(
                         onSelect = { controlTower.duplicateSelection() },
                         modifier = Modifier.height(BUTTON_SIZE.dp)
                     )
+                    if (hasStrokes) {
+                        ToolbarButton(
+                            vectorIcon = FeatherIcons.Droplet,
+                            isSelected = showColours,
+                            onSelect = { showColours = !showColours },
+                            modifier = Modifier.height(BUTTON_SIZE.dp)
+                        )
+                    }
+                }
+                if (showColours && hasStrokes) {
+                    val current = selectionState.selectedStrokes?.map { it.color }?.distinct()?.singleOrNull()
+                    Row(
+                        Modifier
+                            .offset { offset + IntOffset(0, (BUTTON_SIZE + 2 * toolbarPadding).dp.roundToPx()) }
+                            .background(Color.White)
+                            .border(1.dp, Color.Black)
+                    ) {
+                        ToolbarPen.DEFAULT_COLOR_OPTIONS.forEach { color ->
+                            Box(
+                                Modifier
+                                    .size(40.dp)
+                                    .background(Color(color))
+                                    .border(3.dp, if (color == current) Color.Black else Color.Transparent)
+                                    .clickable {
+                                        controlTower.recolourSelection(color)
+                                        showColours = false
+                                    }
+                            )
+                        }
+                    }
                 }
             }
         }
