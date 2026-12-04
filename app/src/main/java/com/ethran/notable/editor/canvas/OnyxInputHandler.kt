@@ -146,7 +146,7 @@ class OnyxInputHandler(
             // lasso. (The side-button eraser draws the firmware's own track, see configurePen.)
             Mode.Erase -> when (toolbarState.eraser) {
                 Eraser.PEN -> pen.setStroke(penToStroke(Pen.MARKER), 30f, Color.GRAY)
-                Eraser.SELECT -> pen.setDashedStroke(width = 3f, color = Color.BLACK)
+                Eraser.SELECT, Eraser.TRIM -> pen.setDashedStroke(width = 3f, color = Color.BLACK)
             }
 
             Mode.Select -> pen.setStroke(penToStroke(Pen.BALLPEN), 3f, Color.GRAY)
@@ -340,7 +340,7 @@ class OnyxInputHandler(
             // Made on a page no longer shown: only the eraser track is cleared.
             log.i("Erasing made on page $pageId dropped, another page is shown")
             rawDrawing.commitErase(
-                strokeArea.toScreenArea(), areaErase = toolbarState.eraser == Eraser.SELECT
+                strokeArea.toScreenArea(), areaErase = toolbarState.eraser.isLasso
             )
             return
         }
@@ -364,7 +364,7 @@ class OnyxInputHandler(
         // Area (lasso/select) erase needs the longer 500ms settle; the
         // pen/marker erase uses the 150ms stroke settle.
         rawDrawing.commitErase(
-            dirty.toScreenArea(), areaErase = toolbarState.eraser == Eraser.SELECT
+            dirty.toScreenArea(), areaErase = toolbarState.eraser.isLasso
         )
     }
 
