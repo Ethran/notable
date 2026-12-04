@@ -147,7 +147,8 @@ fun handleScribbleToErase(
         //   undo #2 (older block)  → remove the scribble again (leaving just the erased strokes)
         // Pushed older-first because undo pops the most-recent block first.
         val scribbleBox = calculateBoundingBox(touchPoints) { Pair(it.x, it.y) }
-        scribbleBox.inset(-strokeSize, -strokeSize)
+        val padding = pen.boundsPadding(strokeSize)
+        scribbleBox.inset(-padding, -padding)
         val scribbleStroke = Stroke(
             size = strokeSize,
             pen = pen,

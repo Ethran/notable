@@ -69,6 +69,7 @@ fun penToStroke(pen: Pen): Int {
     }
 }
 
+// The SDK adds 3 to the rounded nib width. Allow another pixel for antialiasing.
 internal fun Pen.boundsPadding(size: Float): Float =
     if (this == Pen.FOUNTAIN_ROUNDED) maxOf(size, (size + 3f) / 2f + 1f) else size
 
