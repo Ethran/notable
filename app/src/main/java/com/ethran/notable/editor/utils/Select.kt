@@ -65,6 +65,40 @@ fun selectStrokesFromPath(strokes: List<Stroke>, path: Path): List<Stroke> {
     }
 }
 
+/**
+ * Selects the strokes mostly below [line] and the images wholly below it, [line]'s ends carried
+ * sideways across the page. Page coordinates. Returns whether anything was selected.
+ */
+fun selectBelow(
+    scope: CoroutineScope, page: PageView, viewModel: EditorViewModel, line: List<SimplePointF>
+): Boolean {
+    if (line.size < 2) return false
+    val content = Rect()
+    if (page.strokes.isNotEmpty()) content.union(strokeBounds(page.strokes))
+    if (page.images.isNotEmpty()) content.union(imageBoundsInt(page.images))
+    val area = areaBelow(line, content.left.toFloat(), content.right.toFloat(), content.bottom.toFloat())
+    val strokes = selectStrokesInLasso(page.strokes, area, LassoMode.INSIDE)
+    val index = Lasso(area)
+    val images = page.images.filter { image ->
+        imagePoints(image).all { index.encloses(it.x.toFloat(), it.y.toFloat()) }
+    }
+    if (strokes.isEmpty() && images.isEmpty()) return false
+    selectImagesAndStrokes(scope, page, viewModel, images, strokes)
+    return true
+}
+
+/** The area under [line], its ends carried sideways past [left] and [right], down past [bottom]. */
+internal fun areaBelow(
+    line: List<SimplePointF>, left: Float, right: Float, bottom: Float
+): List<SimplePointF> {
+    val path = if (line.first().x <= line.last().x) line else line.reversed()
+    val l = min(left, path.minOf { it.x }) - 1f
+    val r = max(right, path.maxOf { it.x }) + 1f
+    val b = max(bottom, path.maxOf { it.y }) + 1f
+    return listOf(SimplePointF(l, path.first().y)) + path +
+            listOf(SimplePointF(r, path.last().y), SimplePointF(r, b), SimplePointF(l, b))
+}
+
 fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
     val bounds = RectF()
     path.computeBounds(bounds, true)
