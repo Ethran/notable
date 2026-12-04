@@ -1,10 +1,7 @@
 package com.ethran.notable.editor
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -219,16 +217,13 @@ fun EditorView(
             SelectedBitmap(
                 context = context, controlTower = editorControlTower
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-            ) {
-                Spacer(modifier = Modifier.weight(1f))
-                ScrollIndicator(viewModel = viewModel, page = page)
+            val indicatorsActive by viewModel.scrollIndicatorsActive.collectAsStateWithLifecycle()
+            // Under the toolbar at rest, over it while they can be dragged.
+            Box(Modifier.zIndex(if (indicatorsActive) 1f else 0f)) {
+                ScrollIndicator(viewModel = viewModel, page = page, actions = editorControlTower)
             }
             PositionedToolbar(viewModel = viewModel)
-            HorizontalScrollIndicator(viewModel = viewModel, page = page)
+            HorizontalScrollIndicator(viewModel = viewModel, page = page, actions = editorControlTower)
         }
     }
 }

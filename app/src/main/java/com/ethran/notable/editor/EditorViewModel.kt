@@ -45,6 +45,8 @@ import io.shipbook.shipbooksdk.Log
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -235,6 +237,12 @@ class EditorViewModel @Inject constructor(
     // ---- Toolbar / UI State (single flat flow) ----
     private val _toolbarState = MutableStateFlow(ToolbarUiState())
     val toolbarState: StateFlow<ToolbarUiState> = _toolbarState.asStateFlow()
+
+    // True while the view moves, while a scroll indicator is held, and for a while after.
+    private val _scrollIndicatorsActive = MutableStateFlow(false)
+    val scrollIndicatorsActive: StateFlow<Boolean> = _scrollIndicatorsActive.asStateFlow()
+    private var scrollIndicatorHeld = false
+    private var scrollIndicatorsTimeout: Job? = null
 
     // The page the [PageView] shows, set by [onPageShown], or null while no view is open; drives
     // [prefetchAround].
@@ -617,6 +625,21 @@ class EditorViewModel @Inject constructor(
         _toolbarState.update { it.copy(isSelectionGestureActive = active) }
     }
 
+    fun onViewportMoved() {
+        _scrollIndicatorsActive.value = true
+        scrollIndicatorsTimeout?.cancel()
+        if (scrollIndicatorHeld) return
+        scrollIndicatorsTimeout = viewModelScope.launch {
+            delay(SCROLL_INDICATORS_TIMEOUT_MS)
+            _scrollIndicatorsActive.value = false
+        }
+    }
+
+    fun setScrollIndicatorHeld(held: Boolean) {
+        scrollIndicatorHeld = held
+        onViewportMoved()
+    }
+
     // --------------------------------------------------------
     // Book / Page Data
     // --------------------------------------------------------
@@ -919,6 +942,7 @@ class EditorViewModel @Inject constructor(
         // Canonical values live in the default pen presets (ToolbarPen.DEFAULT_PENS) —
         // one source of truth. These are fallbacks only; persisted user presets win.
         val DEFAULT_PEN_SETTINGS = ToolbarPen.defaultPenSettings
+        const val SCROLL_INDICATORS_TIMEOUT_MS = 800L
     }
 
 
