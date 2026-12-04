@@ -294,5 +294,6 @@
     <string name="page_orientation">Orientation</string>
     <string name="page_orientation_portrait">Portrait</string>
     <string name="page_orientation_landscape">Landscape</string>
+    <string name="select_below">Select below</string>
 
 </resources>

@@ -21,7 +21,7 @@ import com.ethran.notable.editor.utils.handleErase
 import com.ethran.notable.editor.utils.handleScribbleToErase
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.utils.handleSelect
-import com.ethran.notable.editor.utils.selectBelow
+import com.ethran.notable.editor.SelectBelowPrompt
 import com.ethran.notable.editor.utils.onSurfaceInit
 import com.ethran.notable.editor.utils.penToStroke
 import com.ethran.notable.editor.utils.rawDrawingArea
@@ -351,26 +351,20 @@ class OnyxInputHandler(
         selectBelowHold?.cancel()
         selectBelowHold = coroutineScope.launch(Dispatchers.Main.immediate) {
             delay(belowGesture.holdMs.milliseconds)
-            if (toolbarState.mode == Mode.Select && belowGesture.trigger()) selectEverythingBelow()
+            if (toolbarState.mode == Mode.Select && belowGesture.trigger()) offerSelectBelow()
         }
     }
 
-    // The pen still down: it selects what is below its stroke; the rest of the stroke does nothing.
-    private fun selectEverythingBelow() {
+    // The pen still down: the "Select below" button is offered; the rest of the stroke does nothing.
+    private fun offerSelectBelow() {
         val pageId = penDownPageId ?: page.currentPageId
+        if (pageId != page.currentPageId) return
         val line = belowGesture.path.toList()
-        coroutineScope.launch(Dispatchers.Main.immediate) {
-            CanvasEventBus.drawingInProgress.withLock {
-                if (pageId != page.currentPageId) return@withLock
-                val viewport = page.viewport.value
-                val points = line.map {
-                    SimplePointF(it.x / viewport.zoom + viewport.scroll.x, it.y / viewport.zoom + viewport.scroll.y)
-                }
-                if (!selectBelow(coroutineScope, page, viewModel, points)) {
-                    log.i("Select below: nothing below the line")
-                }
-            }
+        val viewport = page.viewport.value
+        val points = line.map {
+            SimplePointF(it.x / viewport.zoom + viewport.scroll.x, it.y / viewport.zoom + viewport.scroll.y)
         }
+        viewModel.showSelectBelowPrompt(SelectBelowPrompt(points, line))
     }
 
     // The screen area the firmware drew [plist]'s track over.

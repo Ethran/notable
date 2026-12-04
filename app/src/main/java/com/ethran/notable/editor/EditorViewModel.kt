@@ -17,6 +17,7 @@ import com.ethran.notable.data.db.getPageIndex
 import com.ethran.notable.data.db.getParentFolder
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
+import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.editor.EditorViewModel.Companion.DEFAULT_PEN_SETTINGS
@@ -124,6 +125,8 @@ data class ToolbarUiState(
     val hasWindowFocus: Boolean = true,
     /** A finger is holding/dragging a selection rectangle on the canvas. */
     val isSelectionGestureActive: Boolean = false,
+    /** The "Select below" button is offered; null: it is not. */
+    val selectBelowPrompt: SelectBelowPrompt? = null,
 ) {
     /** The active preset's setting — what the drawing pipeline draws with. The fallback
      * only triggers if the active preset was deleted mid-session. */
@@ -145,8 +148,12 @@ data class ToolbarUiState(
                 !(isMenuOpen || isEraserMenuOpen || isLassoMenuOpen || isFitModeMenuOpen ||
                         isBackgroundSelectorModalOpen) &&
                 penMenuPresetId == null &&
+                selectBelowPrompt == null &&
                 !isQuickNavOpen
 }
+
+/** A lasso stroke the pen held on: [line] in page coordinates, [stroke] as drawn on screen. */
+data class SelectBelowPrompt(val line: List<SimplePointF>, val stroke: List<SimplePointF>)
 
 
 // --------------------------------------------------------
@@ -374,6 +381,8 @@ class EditorViewModel @Inject constructor(
 
     fun onToolbarAction(action: ToolbarAction) {
         log.v("onToolbarAction: $action")
+        // Any use of the toolbar withdraws the offer: it keeps the pen off.
+        showSelectBelowPrompt(null)
         when (action) {
             is ToolbarAction.ToggleToolbar -> {
                 // A closed toolbar shows no popups, so none may keep the pen off.
@@ -632,6 +641,10 @@ class EditorViewModel @Inject constructor(
 
     fun setSelectionGestureActive(active: Boolean) {
         _toolbarState.update { it.copy(isSelectionGestureActive = active) }
+    }
+
+    fun showSelectBelowPrompt(prompt: SelectBelowPrompt?) {
+        _toolbarState.update { it.copy(selectBelowPrompt = prompt) }
     }
 
     // --------------------------------------------------------
