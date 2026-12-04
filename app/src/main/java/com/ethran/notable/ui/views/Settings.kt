@@ -64,6 +64,7 @@ import com.ethran.notable.navigation.NavigationDestination
 import com.ethran.notable.ui.LocalSnackContext
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.components.DebugSettings
+import com.ethran.notable.ui.components.DirectSettingsState
 import com.ethran.notable.ui.components.GeneralSettings
 import com.ethran.notable.ui.components.PdfReceiverSettings
 import com.ethran.notable.ui.components.GesturesSettings
@@ -90,6 +91,7 @@ fun SettingsView(
     val context = LocalContext.current
     val settings = viewModel.settings
     val receiverToken by viewModel.receiverToken.collectAsState()
+    val direct by viewModel.direct.collectAsState()
 
     LaunchedEffect(Unit) {
         viewModel.checkUpdate(context, force = false)
@@ -130,6 +132,8 @@ fun SettingsView(
         ),
         receiverToken = receiverToken,
         onNewReceiverToken = viewModel::onNewReceiverToken,
+        direct = direct,
+        onNewDirectPassword = viewModel::onNewDirectPassword,
     )
 }
 
@@ -150,6 +154,8 @@ fun SettingsContent(
     syncCallbacks: SyncSettingsCallbacks = SyncSettingsCallbacks(),
     receiverToken: String? = null,
     onNewReceiverToken: () -> Unit = {},
+    direct: DirectSettingsState = DirectSettingsState(),
+    onNewDirectPassword: () -> Unit = {},
 ) {
     var selectedTab by remember { mutableIntStateOf(selectedTabInitial) }
     val tabs = listOf(
@@ -185,7 +191,8 @@ fun SettingsContent(
                     0 -> Column {
                         GeneralSettings(settings, onUpdateSettings)
                         PdfReceiverSettings(
-                            settings, onUpdateSettings, receiverToken, onNewReceiverToken
+                            settings, onUpdateSettings, receiverToken, onNewReceiverToken,
+                            direct, onNewDirectPassword
                         )
                     }
                     1 -> GesturesSettings(
