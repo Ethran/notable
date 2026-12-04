@@ -98,11 +98,7 @@ suspend fun deletePage(appRepository: AppRepository, pageId: String, filesDir: F
 
     // remove from quick nav
     if (settings != null && settings.quickNavPages.contains(pageId)) {
-        proxy.setKv(
-            APP_SETTINGS_KEY,
-            settings.copy(quickNavPages = settings.quickNavPages - pageId),
-            AppSettings.serializer()
-        )
+        proxy.persistAppSettings(settings.copy(quickNavPages = settings.quickNavPages - pageId))
     }
     appRepository.pageRepository.delete(pageId)
     deletePagePreviews(filesDir, pageId)

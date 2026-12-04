@@ -44,13 +44,19 @@ class AppSettingsToolbarLayoutTest {
             AppSettings.serializer(),
             json.encodeToString(AppSettings.serializer(), settings),
         )
-        val current = persisted.withCurrentFountainPresets()
-
-        assertEquals(
-            settings.copy(toolbarPens = listOf(ballpoint, legacy.copy(pen = Pen.FOUNTAIN_ROUNDED))),
-            current,
-        )
-        assertEquals(current, current.withCurrentFountainPresets())
+        val previous = GlobalAppSettings.current
+        try {
+            GlobalAppSettings.update(persisted)
+            val current = GlobalAppSettings.current
+            assertEquals(
+                settings.copy(toolbarPens = listOf(ballpoint, legacy.copy(pen = Pen.FOUNTAIN_ROUNDED))),
+                current,
+            )
+            GlobalAppSettings.update(current)
+            assertEquals(current, GlobalAppSettings.current)
+        } finally {
+            GlobalAppSettings.update(previous)
+        }
     }
 
     @Test
