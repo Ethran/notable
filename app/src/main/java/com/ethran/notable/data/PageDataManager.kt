@@ -1179,7 +1179,9 @@ class PageDataManager @Inject constructor(
             val fileChanges = synchronized(lock) { backgroundFileChanges }
             val background = CachedBackground(path, pageNumber, renderWidth)
             log.d("Rendered background: $background")
-            if (linkBackground(pageId, background, fileChanges)) return background.bitmap
+            // The render the page is linked to may be another one, already cached: drawn instead,
+            // as the page is now told by that one's file.
+            linkBackground(pageId, background, fileChanges)?.let { return it.bitmap }
             if (++renders == MAX_BACKGROUND_RENDERS) {
                 synchronized(lock) {
                     getOrCreateEntryLocked(pageId).apply {
@@ -1195,11 +1197,12 @@ class PageDataManager @Inject constructor(
     /**
      * Publish [background] into the shared pool and link [pageId] to it — pure in-memory work under
      * [lock], no I/O. Caller must hold no lock. Not done if a background file changed since the
-     * render began ([fileChanges] is behind), as it may show the old file; returns whether it was.
+     * render began ([fileChanges] is behind), as it may show the old file. Returns the render the
+     * page is linked to: [background], or a cached one at least as wide; null if not done.
      */
-    private fun linkBackground(pageId: String, background: CachedBackground, fileChanges: Long): Boolean {
+    private fun linkBackground(pageId: String, background: CachedBackground, fileChanges: Long): CachedBackground? {
         synchronized(lock) {
-            if (fileChanges != backgroundFileChanges) return false
+            if (fileChanges != backgroundFileChanges) return null
             // Merge/upgrade the shared pool: keep the wider (higher-quality) bitmap, and never
             // a failed render over a bitmap. A failed render is cached too, so a file that can't be
             // rendered isn't tried on every draw, only once it changes (see
@@ -1226,7 +1229,7 @@ class PageDataManager @Inject constructor(
 
             // Keep the pool within its own budget line right after every addition.
             trimBackgroundsLocked()
-            return true
+            return linked
         }
     }
 
