@@ -22,7 +22,11 @@ import com.ethran.notable.sync.SyncScheduler
 import com.ethran.notable.sync.SyncSettings
 import com.ethran.notable.sync.SyncState
 import com.ethran.notable.sync.WebDavClientFactoryPort
+import com.ethran.notable.receiver.DirectCredentials
+import com.ethran.notable.receiver.DirectGroup
+import com.ethran.notable.receiver.DirectState
 import com.ethran.notable.receiver.PdfReceiver
+import com.ethran.notable.receiver.ReceiverSecrets
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
 import com.ethran.notable.utils.AppResult
@@ -31,7 +35,10 @@ import com.ethran.notable.utils.isLatestVersion
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -63,6 +70,13 @@ data class SyncSettingsUiState(
 }
 
 
+/** What the PDF receiver's settings show. */
+data class ReceiverUiState(
+    val token: String? = null,
+    val direct: DirectState = DirectState.Off,
+    val directCredentials: DirectCredentials? = null,
+)
+
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val kvProxy: KvProxy,
@@ -74,6 +88,8 @@ class SettingsViewModel @Inject constructor(
     private val appEventBus: AppEventBus,
     @param:ApplicationScope private val appScope: CoroutineScope,
     private val pdfReceiver: PdfReceiver,
+    private val receiverSecrets: ReceiverSecrets,
+    private val directGroup: DirectGroup,
 ) : ViewModel() {
 
     // We use the GlobalAppSettings object directly.
@@ -129,11 +145,26 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    val receiverToken: StateFlow<String?> = pdfReceiver.token
+    val receiver: StateFlow<ReceiverUiState> = combine(
+        receiverSecrets.token, pdfReceiver.directStatus, receiverSecrets.directCredentials,
+        ::ReceiverUiState
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ReceiverUiState())
+
+    init {
+        // Only read: they are made when Wi-Fi Direct is first turned on.
+        viewModelScope.launch { receiverSecrets.loadDirectCredentials(create = false) }
+    }
+
+    fun onNewDirectPassword() {
+        viewModelScope.launch {
+            if (!directGroup.renewCredentials())
+                snackDispatcher.showOrUpdateSnack(SnackConf(text = "Can't store a new password", duration = 3000))
+        }
+    }
 
     fun onNewReceiverToken() {
         viewModelScope.launch {
-            if (!pdfReceiver.renewToken())
+            if (!receiverSecrets.renewToken())
                 snackDispatcher.showOrUpdateSnack(SnackConf(text = "Can't store a new token", duration = 3000))
         }
     }

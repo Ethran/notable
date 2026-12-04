@@ -21,6 +21,12 @@ object GlobalAppSettings {
     val current: AppSettings
         get() = _current.value
 
+    private val _loaded = mutableStateOf(false)
+
+    /** Whether [current] holds the saved settings yet; until then it holds the defaults. */
+    val loaded: Boolean
+        get() = _loaded.value
+
     /**
      * Updates the globally observed settings. This is a Compose snapshot state read all over the UI
      * during composition, yet [update] is called from background coroutines (e.g. when persisting
@@ -31,6 +37,7 @@ object GlobalAppSettings {
     fun update(settings: AppSettings) {
         Snapshot.withMutableSnapshot {
             _current.value = settings
+            _loaded.value = true
         }
     }
 }
@@ -82,6 +89,8 @@ data class AppSettings(
     val blockSystemGestures: Boolean = false,
     val linkFormat: LinkFormat = LinkFormat.Markdown,
     val receivePdfs: Boolean = false,
+    // Experimental, Android 13+: also receive over Notable's own Wi-Fi Direct network.
+    val receiveOverDirect: Boolean = false,
 
     // Debug
     val showWelcome: Boolean = true,
