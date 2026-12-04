@@ -155,6 +155,8 @@ fun drawOnCanvasFromPage(
     val backgroundType = shown.backgroundType ?: BackgroundType.Native
     val background = shown.backgroundName
     pageDrawingLog.d("drawOnCanvasFromPage, zoom: $zoomLevel, background: $background, type: $backgroundType")
+    val ignoredStrokes = ignoredStrokeIds.toHashSet()
+    val ignoredImages = ignoredImageIds.toHashSet()
 
     var persistentError: DomainError? = null
 
@@ -171,7 +173,7 @@ fun drawOnCanvasFromPage(
         }
         try {
             page.images.forEach { image ->
-                if (ignoredImageIds.contains(image.id)) return@forEach
+                if (image.id in ignoredImages) return@forEach
                 pageDrawingLog.i("PageView.kt: drawing image!")
                 val bounds = imageBounds(image)
                 // if stroke is not inside page section
@@ -192,10 +194,10 @@ fun drawOnCanvasFromPage(
         }
         try {
             page.strokes.forEach { stroke ->
-                if (ignoredStrokeIds.contains(stroke.id)) return@forEach
                 val bounds = strokeBounds(stroke)
                 // if stroke is not inside page section
                 if (!bounds.toRect().intersect(pageArea)) return@forEach
+                if (stroke.id in ignoredStrokes) return@forEach
 
                 StrokeRenderers.current.drawStroke(this, stroke, -page.scroll)
             }
