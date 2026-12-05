@@ -149,9 +149,7 @@
     <ID>ViewModelForwarding:EditorSurface.kt:DrawCanvas( context = ctx, coroutineScope = coroutineScope, viewModel = viewModel, page = page, history = history )</ID>
     <ID>ViewModelForwarding:EditorView.kt:EditorControlTower( scope = scope, page = page, history = history, viewModel = viewModel, clipboardStore = ClipboardStore, )</ID>
     <ID>ViewModelForwarding:EditorView.kt:EditorSurface( viewModel = viewModel, page = page, history = history )</ID>
-    <ID>ViewModelForwarding:EditorView.kt:HorizontalScrollIndicator(viewModel = viewModel, page = page)</ID>
     <ID>ViewModelForwarding:EditorView.kt:PositionedToolbar(viewModel = viewModel)</ID>
-    <ID>ViewModelForwarding:EditorView.kt:ScrollIndicator(viewModel = viewModel, page = page)</ID>
     <ID>ViewModelInjection:QuickNav.kt:val viewModel: QuickNavViewModel = viewModel(factory = object : ViewModelProvider.Factory { @Suppress("UNCHECKED_CAST") override fun &lt;T : ViewModel&gt; create(modelClass: Class&lt;T&gt;): T { return QuickNavViewModel( appRepository = appRepository, thumbnailBackfillQueue = thumbnailBackfillQueue, snackDispatcher = entryPoint.snackDispatcher() ) as T } })</ID>
   </CurrentIssues>
 </SmellBaseline>
