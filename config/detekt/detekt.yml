@@ -80,6 +80,11 @@ Compose:
     active: false
   ParameterNaming:
     active: false
+  # Naming is a warning here too, same reason as the naming set above.
+  ComposableNaming:
+    severity: warning
+  CompositionLocalNaming:
+    severity: warning
 
 style:
   NewLineAtEndOfFile:
