@@ -37,6 +37,9 @@ import com.ethran.notable.ui.dialogs.BackgroundSelector
  * [ToolbarElementView]. The layout is data; adding a tool means adding a registry
  * entry, not editing this file.
  */
+/** The open toolbar's height: raw drawing is kept out of it, and the scroll handles clear it. */
+val TOOLBAR_HEIGHT = 40.dp
+
 @Composable
 fun ToolbarContent(
     uiState: ToolbarUiState,
