@@ -74,6 +74,9 @@ private class Recognizer {
 
     /** The transform pinched ([isPinching]): until then it only drags, drawn as a scroll; from then on it zooms too, until the fingers lift. */
     var zooming: Boolean = false
+
+    /** A non-Select hold action already ran; the rest of the gesture is ignored. */
+    var holdFired: Boolean = false
 }
 
 private enum class TrackResult { Completed, Aborted, ConsumedByOther }
@@ -130,6 +133,7 @@ fun EditorGestureReceiver(
                             TrackResult.Completed -> {}
                         }
 
+                        if (recognizer.holdFired) return@awaitEachGesture
                         if (finishModalGesture(recognizer, ctx)) return@awaitEachGesture
                         if (ctx.shouldAbort()) return@awaitEachGesture
 
@@ -232,7 +236,13 @@ private fun applyModeTransitions(recognizer: Recognizer, ctx: GestureContext) {
         )
         return
     }
+    if (recognizer.holdFired) return
     if (isHoldingOneFinger(tracker, recognizer.mode, ctx.thresholds)) {
+        if (ctx.appSettings.holdAction != AppSettings.GestureAction.Select) {
+            recognizer.holdFired = true
+            resolveGesture(ctx.appSettings.holdAction, ctx)
+            return
+        }
         applyGestureMode(recognizer, GestureMode.Selection, ctx)
         ctx.updateSelectionCues(
             tracker.lastPosition()?.toIntOffset(),
