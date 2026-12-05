@@ -16,6 +16,7 @@ import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.editor.utils.refreshScreen
 import com.ethran.notable.editor.utils.selectImagesAndStrokes
 import com.ethran.notable.editor.utils.selectContentInRectangle
+import com.ethran.notable.editor.utils.selectionBounds
 import com.ethran.notable.gestures.GestureActions
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
@@ -316,6 +317,7 @@ class EditorControlTower(
     }
 
     fun resetZoomAndScroll() {
+        closeSelection()
         val pageId = page.currentPageId
         scope.launch {
             viewportMutex.withLock { page.resetView(pageId) }
@@ -326,6 +328,7 @@ class EditorControlTower(
 
     /** Saves [fit] as this device's fit for the view's orientation, and takes the shown page to it. */
     fun setFit(fit: FitMode) {
+        closeSelection()
         val pageId = page.currentPageId
         viewModel.saveFit(page.isLandscape, fit)
         scope.launch {
@@ -351,6 +354,14 @@ class EditorControlTower(
         viewModel.selectionState.reset()
     }
 
+
+    // The selection is drawn at the current zoom: placed where it is before the view changes.
+    private fun closeSelection() {
+        val selection = viewModel.selectionState
+        if (!selection.isNonEmpty() && selection.firstPageCut == null) return
+        if (selection.isNonEmpty()) selection.applySelectionDisplaceAndCommit(page, history)
+        selection.reset()
+    }
 
     // when selection is moved, we need to redraw canvas
     fun applySelectionDisplace() {
@@ -378,6 +389,13 @@ class EditorControlTower(
         }
     }
 
+    fun recolourSelection(color: Int) {
+        viewModel.selectionState.recolourStrokes(color, page)
+        scope.launch {
+            CanvasEventBus.refreshUi.emit(Unit)
+        }
+    }
+
     fun duplicateSelection() {
         // finish ongoing movement
         applySelectionDisplace()
@@ -396,17 +414,19 @@ class EditorControlTower(
     }
 
 
-    fun pasteFromClipboard() {
+    /** Pastes centred on [centre] (page coordinates). */
+    fun pasteFromClipboard(centre: Offset) {
         // finish ongoing movement
         applySelectionDisplace()
 
         val (strokes, images) = clipboardStore.get() ?: return
 
         val now = Date()
-        val scrollPos = page.scroll
+        val bounds = selectionBounds(images, strokes)
+        val shift = centre - Offset(bounds.exactCenterX(), bounds.exactCenterY())
 
         val pastedStrokes = strokes.map {
-            offsetStroke(it, offset = scrollPos).copy(
+            offsetStroke(it, offset = shift).copy(
                 // change the pasted strokes' ids - it's a copy
                 id = UUID
                     .randomUUID()
@@ -423,8 +443,8 @@ class EditorControlTower(
                 id = UUID
                     .randomUUID()
                     .toString(),
-                x = it.x + scrollPos.x.toInt(),
-                y = it.y + scrollPos.y.toInt(),
+                x = it.x + shift.x.toInt(),
+                y = it.y + shift.y.toInt(),
                 createdAt = now,
                 // set the pageId to the current page
                 pageId = this.page.currentPageId
