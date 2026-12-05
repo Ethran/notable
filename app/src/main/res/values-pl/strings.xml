@@ -285,7 +285,7 @@
     <string name="toolbar_element_eraser">Gumka</string>
     <string name="toolbar_element_select">Zaznaczanie lassem</string>
     <string name="toolbar_element_image">Wstaw obraz</string>
-    <string name="toolbar_element_paste">Wyczyść schowek</string>
+    <string name="toolbar_element_clear_clipboard">Wyczyść schowek</string>
     <string name="toolbar_element_reset_view">Resetuj widok</string>
     <string name="toolbar_element_undo">Cofnij</string>
     <string name="toolbar_element_redo">Ponów</string>

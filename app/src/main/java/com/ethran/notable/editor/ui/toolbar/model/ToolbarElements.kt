@@ -59,7 +59,7 @@ object ToolbarElements {
             kind = CustomKind.IMAGE_PICKER,
         ),
         ActionElement(
-            id = ToolbarElementId.PASTE,
+            id = ToolbarElementId.CLEAR_CLIPBOARD,
             icon = IconRef.Drawable(R.drawable.clipboard_clear),
             contentDescription = "clear clipboard",
             // Lasso only: there the pen tip pastes and this button empties the clipboard.
