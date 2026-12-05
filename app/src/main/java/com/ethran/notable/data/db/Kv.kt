@@ -175,7 +175,7 @@ class KvProxy @Inject constructor(
      * saves in the background, loading the stored settings first if startup could not.
      */
     fun updateAppSettings(transform: (AppSettings) -> AppSettings) {
-        GlobalAppSettings.update(transform)
+        GlobalAppSettings.updateInMemory(transform)
         saveScope.launch { loadAppSettings() }
     }
 

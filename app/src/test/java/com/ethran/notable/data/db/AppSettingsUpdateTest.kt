@@ -25,7 +25,10 @@ class AppSettingsUpdateTest {
     }
 
     private suspend fun loadDefaults() =
-        writer.load(load = { AppSettings(version = 1) }, publish = { GlobalAppSettings.update { _ -> it } })
+        writer.load(
+            load = { AppSettings(version = 1) },
+            publish = { GlobalAppSettings.updateInMemory { _ -> it } },
+        )
 
     @Test
     fun concurrentFieldUpdates_noneIsLost() {
@@ -36,7 +39,9 @@ class AppSettingsUpdateTest {
             thread {
                 start.await()
                 repeat(perThread) { i ->
-                    GlobalAppSettings.update { it.copy(quickNavPages = it.quickNavPages + "$t-$i") }
+                    GlobalAppSettings.updateInMemory {
+                        it.copy(quickNavPages = it.quickNavPages + "$t-$i")
+                    }
                 }
             }
         }.forEach { it.join() }
@@ -59,10 +64,10 @@ class AppSettingsUpdateTest {
             written += value
         }
         gated.load(load = { AppSettings(version = 1) }, publish = {})
-        GlobalAppSettings.update { it.copy(debugMode = true) }
+        GlobalAppSettings.updateInMemory { it.copy(debugMode = true) }
         val first = async { gated.persist() }
         entered.await()
-        GlobalAppSettings.update { it.copy(scribbleToEraseEnabled = true) }
+        GlobalAppSettings.updateInMemory { it.copy(scribbleToEraseEnabled = true) }
         val second = async { gated.persist() }
         release.complete(Unit)
         first.await()
@@ -75,13 +80,13 @@ class AppSettingsUpdateTest {
     @Test
     fun load_publishesAndMarksSavedTogether_soUnchangedValueIsNotRewritten() = runBlocking {
         val loaded = AppSettings(version = 1, debugMode = true)
-        writer.load(load = { loaded }, publish = { GlobalAppSettings.update { _ -> it } })
+        writer.load(load = { loaded }, publish = { GlobalAppSettings.updateInMemory { _ -> it } })
 
         assertEquals(loaded, GlobalAppSettings.current)
         writer.persist()
         assertTrue(stored.isEmpty())
 
-        GlobalAppSettings.update { it.copy(scribbleToEraseEnabled = true) }
+        GlobalAppSettings.updateInMemory { it.copy(scribbleToEraseEnabled = true) }
         writer.persist()
         assertEquals(1, stored.size)
     }
@@ -97,7 +102,7 @@ class AppSettingsUpdateTest {
             written += value
         }
         gated.load(load = { AppSettings(version = 1) }, publish = {})
-        GlobalAppSettings.update { it.copy(debugMode = true) }
+        GlobalAppSettings.updateInMemory { it.copy(debugMode = true) }
         val job = launch { gated.persist() }
         entered.await()
 
@@ -119,7 +124,7 @@ class AppSettingsUpdateTest {
             stored += value
         }
         flaky.load(load = { AppSettings(version = 1) }, publish = {})
-        GlobalAppSettings.update { it.copy(debugMode = true) }
+        GlobalAppSettings.updateInMemory { it.copy(debugMode = true) }
 
         flaky.persist()
         assertEquals(1, errors.size)
@@ -132,12 +137,12 @@ class AppSettingsUpdateTest {
     @Test
     fun failedLoad_leavesSavingDisabledUntilALoadSucceeds() = runBlocking {
         runCatching { writer.load(load = { error("no storage") }, publish = {}) }
-        GlobalAppSettings.update { it.copy(debugMode = true) }
+        GlobalAppSettings.updateInMemory { it.copy(debugMode = true) }
         writer.persist()
         assertTrue(stored.isEmpty())
 
         loadDefaults()
-        GlobalAppSettings.update { it.copy(scribbleToEraseEnabled = true) }
+        GlobalAppSettings.updateInMemory { it.copy(scribbleToEraseEnabled = true) }
         writer.persist()
         assertEquals(1, stored.size)
     }
@@ -145,7 +150,7 @@ class AppSettingsUpdateTest {
     @Test
     fun updatesBeforeLoadAreReplayedOnTheStoredValueAndPersisted() = runBlocking {
         GlobalAppSettings.resetForTest(loaded = false)
-        GlobalAppSettings.update { it.copy(showWelcome = false) }
+        GlobalAppSettings.updateInMemory { it.copy(showWelcome = false) }
         writer.persist()
         assertTrue(stored.isEmpty())
 
@@ -161,7 +166,7 @@ class AppSettingsUpdateTest {
     @Test
     fun updateThenAnotherLoad_isNotLost() = runBlocking {
         loadDefaults()
-        GlobalAppSettings.update { it.copy(debugMode = true) }
+        GlobalAppSettings.updateInMemory { it.copy(debugMode = true) }
 
         // A second load (e.g. from the welcome flow) must not publish the stored value over memory.
         writer.load(load = { AppSettings(version = 1) }, publish = GlobalAppSettings::publishLoaded)

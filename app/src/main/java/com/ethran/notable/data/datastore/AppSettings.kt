@@ -31,7 +31,7 @@ object GlobalAppSettings {
      * also saves.
      */
     @Synchronized
-    fun update(transform: (AppSettings) -> AppSettings) {
+    fun updateInMemory(transform: (AppSettings) -> AppSettings) {
         pending?.add(transform)
         // Own snapshot: writing from a background thread can race the recomposer.
         Snapshot.withMutableSnapshot {

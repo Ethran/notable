@@ -14,23 +14,24 @@ import java.util.concurrent.atomic.AtomicReference
  * Guards against the "Unsupported concurrent change during composition" crash.
  *
  * [GlobalAppSettings.current] is a Compose snapshot state read all over the UI during composition,
- * while [GlobalAppSettings.update] is called from background threads. Each update commits inside
- * its own global mutable snapshot, so background writes must be safe against concurrent reads.
+ * while [GlobalAppSettings.updateInMemory] is called from background threads. Each update commits
+ * inside its own global mutable snapshot, so background writes must be safe against concurrent
+ * reads.
  */
 class GlobalAppSettingsConcurrencyTest {
 
     @Test
     fun update_isVisibleAfterCommit() {
-        GlobalAppSettings.update { AppSettings(version = 1, debugMode = false) }
-        GlobalAppSettings.update { AppSettings(version = 1, debugMode = true) }
+        GlobalAppSettings.updateInMemory { AppSettings(version = 1, debugMode = false) }
+        GlobalAppSettings.updateInMemory { AppSettings(version = 1, debugMode = true) }
 
         assertEquals(true, GlobalAppSettings.current.debugMode)
     }
 
     /**
-     * Hammers [GlobalAppSettings.update] from many background threads, with no lock of their own,
-     * while another thread keeps reading [GlobalAppSettings.current] as composition would. It must
-     * complete without throwing.
+     * Hammers [GlobalAppSettings.updateInMemory] from many background threads, with no lock of
+     * their own, while another thread keeps reading [GlobalAppSettings.current] as composition
+     * would. It must complete without throwing.
      */
     @Test
     fun concurrentBackgroundUpdates_doNotThrow() {
@@ -61,7 +62,7 @@ class GlobalAppSettingsConcurrencyTest {
                 try {
                     start.await()
                     repeat(updatesPerWriter) { i ->
-                        GlobalAppSettings.update {
+                        GlobalAppSettings.updateInMemory {
                             AppSettings(version = writerIndex * updatesPerWriter + i)
                         }
                     }
