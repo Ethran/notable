@@ -30,14 +30,14 @@ import com.ethran.notable.receiver.PdfReceiver
 @Composable
 fun PdfReceiverSettings(
     settings: AppSettings,
-    onSettingsChange: (AppSettings) -> Unit,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     token: String?,
     onNewToken: () -> Unit,
 ) {
     SettingToggleRow(
         label = stringResource(R.string.receive_pdfs),
         value = settings.receivePdfs,
-        onToggle = { onSettingsChange(settings.copy(receivePdfs = it)) })
+        onToggle = { isChecked -> onSettingsChange { s -> s.copy(receivePdfs = isChecked) } })
     if (!settings.receivePdfs) return
 
     val context = LocalContext.current
