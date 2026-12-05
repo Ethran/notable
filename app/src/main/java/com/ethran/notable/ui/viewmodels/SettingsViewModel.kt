@@ -47,6 +47,8 @@ data class GestureRowModel(
     val titleRes: Int,
     val currentValue: AppSettings.GestureAction,
     val blockedByOnyxGestures: Boolean = false,
+    /** Only the hold gesture has a rectangle to select. */
+    val allowsSelect: Boolean = false,
     val onUpdate: (AppSettings.GestureAction) -> Unit
 )
 
@@ -319,6 +321,7 @@ class SettingsViewModel @Inject constructor(
         GestureRowModel(
             R.string.gestures_hold_action,
             settings.holdAction,
+            allowsSelect = true,
         ) { a -> updateSettings { it.copy(holdAction = a) } },
         GestureRowModel(
             R.string.gestures_double_tap_action,
