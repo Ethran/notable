@@ -74,6 +74,9 @@ private class Recognizer {
 
     /** The transform pinched ([isPinching]): until then it only drags, drawn as a scroll; from then on it zooms too, until the fingers lift. */
     var zooming: Boolean = false
+
+    /** A non-Select hold action already ran; the rest of the gesture is ignored. */
+    var holdFired: Boolean = false
 }
 
 private enum class TrackResult { Completed, Aborted, ConsumedByOther }
@@ -130,6 +133,7 @@ fun EditorGestureReceiver(
                             TrackResult.Completed -> {}
                         }
 
+                        if (recognizer.holdFired) return@awaitEachGesture
                         if (finishModalGesture(recognizer, ctx)) return@awaitEachGesture
                         if (ctx.shouldAbort()) return@awaitEachGesture
 
@@ -179,7 +183,11 @@ private suspend fun AwaitPointerEventScope.trackGesture(
             for (i in event.changes.indices) {
                 val change = event.changes[i]
                 if (change.type == PointerType.Touch && change.isConsumed) {
-                    log.i("Canceling gesture - already consumed")
+                    log.d(
+                        "Canceling gesture - already consumed: " +
+                                "id=${change.id}, " +
+                                "position=${change.position}"
+                    )
                     return TrackResult.ConsumedByOther
                 }
             }
@@ -228,7 +236,13 @@ private fun applyModeTransitions(recognizer: Recognizer, ctx: GestureContext) {
         )
         return
     }
+    if (recognizer.holdFired) return
     if (isHoldingOneFinger(tracker, recognizer.mode, ctx.thresholds)) {
+        if (ctx.appSettings.holdAction != AppSettings.GestureAction.Select) {
+            recognizer.holdFired = true
+            resolveGesture(ctx.appSettings.holdAction, ctx)
+            return
+        }
         applyGestureMode(recognizer, GestureMode.Selection, ctx)
         ctx.updateSelectionCues(
             tracker.lastPosition()?.toIntOffset(),
@@ -352,12 +366,16 @@ private suspend fun AwaitPointerEventScope.handleGestureEnd(
  */
 private fun dispatchEvent(event: GestureEvent, ctx: GestureContext) {
     when (event) {
-        is GestureEvent.Tap -> when (event.fingers) {
+        is GestureEvent.Tap -> {
+            log.v("Tap detected with ${event.fingers} finger(s)")
+        when (event.fingers) {
             // A lone one-finger tap has no mapped action (it only seeds
-            // double-tap detection); 3+ fingers are reserved for QuickNav.
+            // double-tap detection);
             2 -> resolveGesture(ctx.appSettings.twoFingerTapAction, ctx)
+            3 -> resolveGesture(ctx.appSettings.threeFingerTapAction, ctx)
             else -> {}
         }
+    }
 
         GestureEvent.DoubleTap -> resolveGesture(ctx.appSettings.doubleTapAction, ctx)
 
@@ -373,8 +391,8 @@ private fun dispatchEvent(event: GestureEvent, ctx: GestureContext) {
                 // on rare churn edge cases (a finger lifting mid-gesture),
                 // where firing the same action is the sensible outcome.
                 else -> when (event.direction) {
-                    GestureEvent.Direction.Left -> ctx.appSettings.twoFingerSwipeLeftAction
-                    GestureEvent.Direction.Right -> ctx.appSettings.twoFingerSwipeRightAction
+                    GestureEvent.Direction.Left -> ctx.appSettings.threeFingerSwipeLeftAction
+                    GestureEvent.Direction.Right -> ctx.appSettings.threeFingerSwipeRightAction
                 }
             }
             resolveGesture(action, ctx)

@@ -39,6 +39,9 @@ import javax.inject.Inject
 data class GestureRowModel(
     val titleRes: Int,
     val currentValue: AppSettings.GestureAction,
+    val blockedByOnyxGestures: Boolean = false,
+    /** Only the hold gesture has a rectangle to select. */
+    val allowsSelect: Boolean = false,
     val onUpdate: (AppSettings.GestureAction) -> Unit
 )
 
@@ -293,6 +296,11 @@ class SettingsViewModel @Inject constructor(
 
     fun getGestureRows(): List<GestureRowModel> = listOf(
         GestureRowModel(
+            R.string.gestures_hold_action,
+            settings.holdAction,
+            allowsSelect = true,
+        ) { a -> updateSettings(settings.copy(holdAction = a)) },
+        GestureRowModel(
             R.string.gestures_double_tap_action,
             settings.doubleTapAction,
         ) { a -> updateSettings(settings.copy(doubleTapAction = a)) },
@@ -300,6 +308,11 @@ class SettingsViewModel @Inject constructor(
             (R.string.gestures_two_finger_tap_action),
             settings.twoFingerTapAction,
         ) { a -> updateSettings(settings.copy(twoFingerTapAction = a)) },
+        GestureRowModel(
+            (R.string.gestures_three_finger_tap_action),
+            settings.threeFingerTapAction,
+            true,
+        ) { a -> updateSettings(settings.copy(threeFingerTapAction = a)) },
         GestureRowModel(
             (R.string.gestures_swipe_left_action),
             settings.swipeLeftAction,
@@ -310,12 +323,14 @@ class SettingsViewModel @Inject constructor(
         ) { a -> updateSettings(settings.copy(swipeRightAction = a)) },
         GestureRowModel(
             (R.string.gestures_three_finger_swipe_left_action),
-            settings.twoFingerSwipeLeftAction,
-        ) { a -> updateSettings(settings.copy(twoFingerSwipeLeftAction = a)) },
+            settings.threeFingerSwipeLeftAction,
+            true,
+        ) { a -> updateSettings(settings.copy(threeFingerSwipeLeftAction = a)) },
         GestureRowModel(
             R.string.gestures_three_finger_swipe_right_action,
-            settings.twoFingerSwipeRightAction,
-        ) { a -> updateSettings(settings.copy(twoFingerSwipeRightAction = a)) },
+            settings.threeFingerSwipeRightAction,
+            true,
+        ) { a -> updateSettings(settings.copy(threeFingerSwipeRightAction = a)) },
     )
 
 
