@@ -53,6 +53,9 @@ class CanvasObserverRegistry(
         // cancels the previous one, guaranteeing exactly one live observer set even if an old
         // DrawCanvas instance leaked.
         private var activeObserverJob: Job? = null
+
+        // How long the pen's area on the screen stays put before the pen session follows.
+        private const val PEN_AREA_SETTLE_MS = 150L
     }
 
     fun registerAll() {
@@ -163,12 +166,23 @@ class CanvasObserverRegistry(
         drawCanvas.refreshUi(null)
     }
 
+    @OptIn(FlowPreview::class)
     private fun observeZoom() {
         observerScope.launch {
             page.viewport.map { it.zoom }.distinctUntilChanged().drop(1).collect { zoom ->
                 log.v("zoom level change: $zoom")
                 inputHandler.updatePenAndStroke()
             }
+        }
+        // Where the pen works (the sheet, unless writing beside it is on) follows the viewport and
+        // the shown page's sheet, so the session is rebuilt over the new area when it changes. Once
+        // it has settled: a pan or pinch changes it at every step, and a rebuild takes tens of
+        // milliseconds.
+        observerScope.launch {
+            page.penAreas.drop(1).debounce(PEN_AREA_SETTLE_MS).collect { area ->
+                    log.v("pen area now at $area on the screen")
+                    inputHandler.updateActiveSurface()
+                }
         }
     }
 
@@ -251,13 +265,20 @@ class CanvasObserverRegistry(
                     log.d(
                         "Update is drawing: ${state.isDrawing} (resumed=${state.isResumed}, " +
                             "focus=${state.hasWindowFocus}, menu=${state.isMenuOpen}, " +
-                            "eraserMenu=${state.isEraserMenuOpen}, penMenu=${state.penMenuPresetId}, " +
+                            "eraserMenu=${state.isEraserMenuOpen}, fitMenu=${state.isFitModeMenuOpen}, " +
+                            "penMenu=${state.penMenuPresetId}, " +
                             "background=${state.isBackgroundSelectorModalOpen}, " +
                             "quickNav=${state.isQuickNavOpen}, selection=${state.isSelectionActive}, " +
                             "selectionGesture=${state.isSelectionGestureActive})"
                     )
                     drawCanvas.rawDrawing.drawingConditionsChanged()
                 }
+        }
+        // Through the same two hops as a refresh (this collector, then the view's queue), so the
+        // controller gets it in order with the refreshes of the steps around it: the pen is off
+        // before a step is posted, and no step's refresh is posted after the settled page.
+        observerScope.launch(Dispatchers.Main) {
+            CanvasEventBus.pageMoving.collect { moving -> drawCanvas.post { drawCanvas.rawDrawing.pageMoving(moving) } }
         }
     }
 

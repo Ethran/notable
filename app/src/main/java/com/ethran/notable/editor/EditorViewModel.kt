@@ -16,6 +16,8 @@ import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.getPageIndex
 import com.ethran.notable.data.db.getParentFolder
 import com.ethran.notable.data.model.BackgroundType
+import com.ethran.notable.data.model.FitMode
+import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.editor.EditorViewModel.Companion.DEFAULT_PEN_SETTINGS
 import com.ethran.notable.editor.canvas.CanvasEventBus
@@ -87,7 +89,15 @@ data class ToolbarUiState(
     /** The pen preset whose stroke menu (size and colour popup) is open, or null. */
     val penMenuPresetId: String? = null,
     val isBackgroundSelectorModalOpen: Boolean = false,
-    val showResetView: Boolean = false,
+
+    // The view's fit ([ViewFit]), as the page view reports it.
+    /** The shown page's sheet; null for an infinite canvas, which has nothing to fit. */
+    val sheet: SheetSize? = null,
+    /** The fit in force. */
+    val fit: FitMode = FitMode.REAL,
+    /** Whether the view is away from the fit in force: zoomed, or panned off the framed sheet. */
+    val isOffFit: Boolean = false,
+    val isFitModeMenuOpen: Boolean = false,
 
     // Canvas / drawing
     val mode: Mode = Mode.Draw,
@@ -129,7 +139,7 @@ data class ToolbarUiState(
     val isDrawing: Boolean
         get() = isResumed && hasWindowFocus &&
                 !isSelectionGestureActive && !isSelectionActive &&
-                !(isMenuOpen || isEraserMenuOpen || isBackgroundSelectorModalOpen) &&
+                !(isMenuOpen || isEraserMenuOpen || isFitModeMenuOpen || isBackgroundSelectorModalOpen) &&
                 penMenuPresetId == null &&
                 !isQuickNavOpen
 }
@@ -149,6 +159,7 @@ sealed class ToolbarAction {
     data class ChangeEraser(val eraser: Eraser) : ToolbarAction()
     object ToggleMenu : ToolbarAction()
     data class ToggleEraserMenu(val isOpen: Boolean) : ToolbarAction()
+    data class ToggleFitModeMenu(val isOpen: Boolean) : ToolbarAction()
     data class ToggleBackgroundSelector(val isOpen: Boolean) : ToolbarAction()
     data class ToggleScribbleToErase(val enabled: Boolean) : ToolbarAction()
 
@@ -156,6 +167,7 @@ sealed class ToolbarAction {
     object Redo : ToolbarAction()
     object Paste : ToolbarAction()
     object ResetView : ToolbarAction()
+    data class ChangeFit(val fit: FitMode) : ToolbarAction()
     object ClearAllStrokes : ToolbarAction()
 
     data class ImagePicked(val uri: Uri) : ToolbarAction()
@@ -184,6 +196,8 @@ sealed class CanvasCommand {
     object Redo : CanvasCommand()
     object Paste : CanvasCommand()
     object ResetView : CanvasCommand()
+    /** Store [mode] as the fit for the current orientation and move the page to the viewport it asks for. */
+    data class ChangeFit(val fit: FitMode) : CanvasCommand()
     object ClearAllStrokes : CanvasCommand()
     object RefreshCanvas : CanvasCommand()
     data class CopyImageToCanvas(val uri: Uri) : CanvasCommand()
@@ -361,6 +375,7 @@ class EditorViewModel @Inject constructor(
                         isToolbarOpen = !it.isToolbarOpen,
                         isMenuOpen = false,
                         isEraserMenuOpen = false,
+                        isFitModeMenuOpen = false,
                         penMenuPresetId = null,
                     )
                 }
@@ -383,6 +398,10 @@ class EditorViewModel @Inject constructor(
 
             is ToolbarAction.ToggleEraserMenu -> {
                 _toolbarState.update { it.copy(isEraserMenuOpen = action.isOpen) }
+            }
+
+            is ToolbarAction.ToggleFitModeMenu -> {
+                _toolbarState.update { it.copy(isFitModeMenuOpen = action.isOpen) }
             }
 
             is ToolbarAction.ToggleBackgroundSelector -> {
@@ -423,6 +442,7 @@ class EditorViewModel @Inject constructor(
             ToolbarAction.Redo -> sendCanvasCommand(CanvasCommand.Redo)
             ToolbarAction.Paste -> sendCanvasCommand(CanvasCommand.Paste)
             ToolbarAction.ResetView -> sendCanvasCommand(CanvasCommand.ResetView)
+            is ToolbarAction.ChangeFit -> sendCanvasCommand(CanvasCommand.ChangeFit(action.fit))
             ToolbarAction.ClearAllStrokes -> sendCanvasCommand(CanvasCommand.ClearAllStrokes)
 
             ToolbarAction.NavigateToLibrary -> handleNavigateToLibrary()
@@ -644,7 +664,7 @@ class EditorViewModel @Inject constructor(
                 currentPageNumber = pageIndex,
                 backgroundType = page.backgroundType,
                 backgroundPath = page.background,
-                backgroundPageNumber = bgPageNumber
+                backgroundPageNumber = bgPageNumber,
             )
         }
 
@@ -865,8 +885,20 @@ class EditorViewModel @Inject constructor(
         _toolbarState.update { it.copy(hasClipboard = hasClipboard) }
     }
 
-    fun setShowResetView(showResetView: Boolean) {
-        _toolbarState.update { it.copy(showResetView = showResetView) }
+    /** Shows the page view's [viewFit] in the toolbar. */
+    fun showViewFit(viewFit: ViewFit) {
+        _toolbarState.update { it.copy(sheet = viewFit.sheet, fit = viewFit.fit, isOffFit = viewFit.isOffFit) }
+    }
+
+    /** Saves [fit] as this device's fit for sheets held [landscape] or upright. */
+    fun saveFit(landscape: Boolean, fit: FitMode) {
+        val settings = GlobalAppSettings.current
+        val updated = settings.withFit(landscape, fit)
+        if (updated == settings) return
+        GlobalAppSettings.update(updated)
+        viewModelScope.launch(Dispatchers.IO) {
+            appRepository.kvProxy.setAppSettings(updated)
+        }
     }
 
     // --------------------------------------------------------

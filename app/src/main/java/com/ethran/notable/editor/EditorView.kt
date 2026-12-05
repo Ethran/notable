@@ -33,7 +33,6 @@ import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.map
 
 private val log = ShipBook.getLogger("EditorView")
 
@@ -161,6 +160,7 @@ fun EditorView(
                     CanvasCommand.Redo -> editorControlTower.redo()
                     CanvasCommand.Paste -> editorControlTower.pasteFromClipboard()
                     CanvasCommand.ResetView -> editorControlTower.resetZoomAndScroll()
+                    is CanvasCommand.ChangeFit -> editorControlTower.setFit(command.fit)
                     CanvasCommand.ClearAllStrokes -> {
                         CanvasEventBus.clearPageSignal.emit(Unit)
                         snackManager.displaySnack(
@@ -198,13 +198,8 @@ fun EditorView(
                 }
         }
 
-        // Sync PageView state to ViewModel for Toolbar rendering
-        // Only zoom matters here; collecting the whole viewport would recompose on every scroll.
-        val zoomFlow = remember(page) { page.viewport.map { it.zoom }.distinctUntilChanged() }
-        val zoomLevel by zoomFlow.collectAsStateWithLifecycle(page.zoom)
-        LaunchedEffect(zoomLevel) {
-            viewModel.setShowResetView(zoomLevel != 1.0f)
-        }
+        // Sync PageView state to ViewModel for Toolbar rendering.
+        LaunchedEffect(page) { page.viewFit.collect(viewModel::showViewFit) }
 
         DisposableEffect(Unit) {
             onDispose {

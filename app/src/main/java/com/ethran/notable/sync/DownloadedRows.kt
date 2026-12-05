@@ -4,17 +4,13 @@ import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.model.SheetSize
 
-/** The largest sheet side accepted from the server, in page pixels; a larger one is corrupt. */
-internal const val MAX_SYNCED_SHEET_SIDE = 20_000
-
 /**
  * The sheet to store for a downloaded page or notebook. A sheet is fixed once created, so a missing
  * or invalid incoming sheet keeps the [local] one: an app version without sheets uploads pages and
  * manifests without them, and that must not turn a sheet into an infinite canvas.
  */
 internal fun downloadedSheet(remote: SheetSize?, local: SheetSize?): SheetSize? =
-    remote?.takeIf { it.width in 1..MAX_SYNCED_SHEET_SIDE && it.height in 1..MAX_SYNCED_SHEET_SIDE }
-        ?: local
+    remote?.takeIf { it.isValid } ?: local
 
 /**
  * The row to store for a downloaded [remote] page, given this device's [local] row (null when the

@@ -47,6 +47,11 @@ Currently supported formats
     - Creates a notebook with defaultBackgroundType = AutoPdf and defaultBackground = that file path
     - importPdf creates one empty page per PDF page: backgroundType `pdf<N>` when copied,
       `autoPdf` when linked (so the notebook follows changes to the file)
+    - Each page gets a sheet with its PDF page's proportions (`pdfPageSheets`), as wide as the
+      importing screen held that page's way: its short side for an upright page, its long side for
+      a wide one. The PDF is drawn, and rendered, at the sheet's width. The notebook's
+      `defaultSheet`, for pages added later, is the first page's sheet. A page whose size can't be
+      read, and a PDF notebook imported before sheets, stays an infinite canvas.
 
 ### Minimal interface for new importers
 - Put your parser in a separate file (e.g., PdfImporter.kt, MyFormatImporter.kt)

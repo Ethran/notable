@@ -1,6 +1,7 @@
 package com.ethran.notable.editor.drawing
 
 import android.graphics.Bitmap
+import android.graphics.BitmapShader
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.DashPathEffect
@@ -8,19 +9,25 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import android.graphics.Shader
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.core.graphics.withClip
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.BackgroundType
+import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.scaleRect
+import com.ethran.notable.screenShortSide
 import com.onyx.android.sdk.extension.copy
 import io.shipbook.shipbooksdk.ShipBook
 import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -38,16 +45,36 @@ private val defaultPaint = Paint().apply {
     this.strokeWidth = 1f
 }
 
+// The strips beside a sheet: white, dotted in grey on a grid fixed to the screen, so separately
+// drawn parts line up. One tile, repeated by the shader.
+private const val STRIP_DOT_SPACING = 18
+private val stripPaint = Paint().apply {
+    val tile = Bitmap.createBitmap(STRIP_DOT_SPACING, STRIP_DOT_SPACING, Bitmap.Config.ARGB_8888)
+    Canvas(tile).apply {
+        drawColor(Color.WHITE)
+        val centre = STRIP_DOT_SPACING / 2f
+        drawCircle(centre, centre, 1.25f, Paint().apply { color = Color.rgb(120, 120, 120) })
+    }
+    shader = BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT)
+}
+
 // For drawing Hexagons
 private val defaultPaintStroke = defaultPaint.copy().apply { this.style = Paint.Style.STROKE }
+/** The colour of the margin line, and of the line along a sheet's edges. */
+internal const val MARGIN_COLOR = Color.MAGENTA
 private val marginPaint = Paint().apply {
-    this.color = Color.MAGENTA
+    this.color = MARGIN_COLOR
     this.strokeWidth = 2f
 }
 private val paginationLinePaint = Paint().apply {
     color = Color.RED
     strokeWidth = 4f
     pathEffect = DashPathEffect(floatArrayOf(10f, 5f), 0f)
+}
+private val pageLabelPaint = Paint().apply {
+    color = Color.BLACK
+    textSize = 24f
+    isAntiAlias = true
 }
 
 fun drawLinedBg(canvas: Canvas, scroll: Offset, scale: Float) {
@@ -222,20 +249,19 @@ private val bgBitmapPaint = Paint().apply {
     isDither = true
 }
 
+/** Draws [imageBitmap] scaled to [width] page pixels wide, from the page's left edge. */
 fun drawBitmapToCanvas(
-    canvas: Canvas, imageBitmap: Bitmap, scroll: Offset, scale: Float, repeat: Boolean
+    canvas: Canvas, imageBitmap: Bitmap, width: Int, scroll: Offset, scale: Float, repeat: Boolean
 ) {
     canvas.drawColor(Color.WHITE)
     val imageWidth = imageBitmap.width
     val imageHeight = imageBitmap.height
 
-
-//    val canvasWidth = canvas.width
     val canvasHeight = canvas.height
-    val widthOnCanvas = min(SCREEN_WIDTH, SCREEN_HEIGHT)
 
-    val scaleFactor = widthOnCanvas.toFloat() / imageWidth
-    val scaledHeight = (imageHeight * scaleFactor).toInt()
+    val scaleFactor = width.toFloat() / imageWidth
+    // At least a pixel, so the repeating tiles advance even for an image thinner than that.
+    val scaledHeight = (imageHeight * scaleFactor).toInt().coerceAtLeast(1)
 
     // TODO: It's working, but its not nice -- do it in better style.
     // Draw the first image, considering the scroll offset
@@ -244,11 +270,13 @@ fun drawBitmapToCanvas(
         ((scroll.y / scaleFactor) % imageHeight).coerceAtLeast(0f)
     )
     val rectOnImage = Rect(0, srcTop.y.toInt(), imageWidth, imageHeight)
+    // Below the top of the view when the page starts lower, as a sheet centred down the view does.
+    val topOnCanvas = (-scroll.y).coerceAtLeast(0f).toInt()
     val rectOnCanvas = Rect(
         -scroll.x.toInt(),
-        0,
-        widthOnCanvas - scroll.x.toInt(),
-        ((imageHeight - srcTop.y) * scaleFactor).toInt()
+        topOnCanvas,
+        width - scroll.x.toInt(),
+        topOnCanvas + ((imageHeight - srcTop.y) * scaleFactor).toInt()
     )
 
     var filledHeight = 0
@@ -266,7 +294,7 @@ fun drawBitmapToCanvas(
             val dstRect = Rect(
                 -scroll.x.toInt(),
                 currentTop,
-                widthOnCanvas - scroll.x.toInt(),
+                width - scroll.x.toInt(),
                 currentTop + scaledHeight
             )
             canvas.drawBitmap(imageBitmap, srcRect, dstRect, bgBitmapPaint)
@@ -275,22 +303,34 @@ fun drawBitmapToCanvas(
     }
 }
 
-fun drawBg(
+/** How wide a background image is drawn on a page with [sheet], in page pixels. */
+fun backgroundWidth(sheet: SheetSize?): Int = sheet?.width ?: screenShortSide
+
+// Sharper is not worth the memory.
+private const val MAX_BACKGROUND_SCALE = 2f
+
+/**
+ * How many pixels wide to render the background of a page with [sheet], drawn at [scale]: at least
+ * one, as the renderers fail on none, and a failed render is cached.
+ */
+fun backgroundRenderWidth(sheet: SheetSize?, scale: Float): Int =
+    (backgroundWidth(sheet) * scale.coerceAtMost(MAX_BACKGROUND_SCALE)).roundToInt().coerceAtLeast(1)
+
+/**
+ * The page's template or background image, as an export or a preview shows it. The canvas is
+ * scaled by [scale], so its own width and height are in screen pixels. An image is as wide as the
+ * page's [sheet], or on an infinite page as the screen's short side.
+ */
+fun drawTemplate(
     canvas: Canvas,
     backgroundType: BackgroundType,
     background: String,
+    sheet: SheetSize?,
     scroll: Offset = Offset.Zero,
     resourceBitmap: Bitmap?,
-    scale: Float = 1f,          // When exporting, we change scale of canvas. therefore canvas.width/height is scaled
+    scale: Float = 1f,
     repeat: Boolean = false,    // for repeating image
-    clipRect: Rect? = null,     // before the scaling
 ) {
-
-    log.v("Loading the background")
-    clipRect?.let {
-        canvas.save()
-        canvas.clipRect(scaleRect(it, scale))
-    }
     when (backgroundType) {
         // draw native background for it we don't need a resource
         is BackgroundType.Native -> {
@@ -313,7 +353,7 @@ fun drawBg(
 
         else -> {
             if (resourceBitmap != null) {
-                drawBitmapToCanvas(canvas, resourceBitmap, scroll, scale, repeat)
+                drawBitmapToCanvas(canvas, resourceBitmap, backgroundWidth(sheet), scroll, scale, repeat)
                 if (backgroundType is BackgroundType.CoverImage) {
                     drawTitleBox(canvas)
                 }
@@ -323,13 +363,77 @@ fun drawBg(
             }
         }
     }
-    drawMargin(canvas, scroll, scale)
+}
 
-    if (GlobalAppSettings.current.visualizePdfPagination) {
-        drawPaginationLine(canvas, scroll, scale)
+/**
+ * The background as the editor shows it: [drawTemplate], then what only the editor draws. A page
+ * without a [sheet] gets the margin and, if enabled, the breaks of a paginated PDF export.
+ */
+fun drawBg(
+    canvas: Canvas,
+    backgroundType: BackgroundType,
+    background: String,
+    sheet: SheetSize?,
+    scroll: Offset = Offset.Zero,
+    resourceBitmap: Bitmap?,
+    scale: Float = 1f,
+    repeat: Boolean = false,    // for repeating image
+    clipRect: Rect? = null,     // before the scaling
+) {
+    log.v("Loading the background")
+    clipRect?.let {
+        canvas.save()
+        canvas.clipRect(scaleRect(it, scale))
+    }
+    drawTemplate(canvas, backgroundType, background, sheet, scroll, resourceBitmap, scale, repeat)
+    if (sheet == null) {
+        drawMargin(canvas, scroll, scale)
+        if (GlobalAppSettings.current.visualizePdfPagination) {
+            // The pages of a paginated export: A4, as wide as the screen's short side.
+            val width = min(SCREEN_HEIGHT, SCREEN_WIDTH).toFloat()
+            drawPageBreaks(canvas, scroll, scale, width, width * 297f / 210f)
+        }
     }
     if (clipRect != null) {
         canvas.restore()
+    }
+}
+
+/** The strips beside, above and below a sheet lying at [sheet] in a view [viewWidth] x [viewHeight]; some may be empty. */
+fun stripsAround(sheet: IntRect, viewWidth: Int, viewHeight: Int): List<Rect> = listOf(
+    Rect(0, 0, sheet.left, viewHeight),
+    Rect(sheet.right, 0, viewWidth, viewHeight),
+    Rect(sheet.left, 0, sheet.right, sheet.top),
+    Rect(sheet.left, sheet.bottom, sheet.right, viewHeight),
+)
+
+/**
+ * The view around a sheet lying at [sheet] in a view [viewWidth] x [viewHeight], in [area] (screen
+ * pixels, on an unscaled [canvas]): dotted strips beside, above and below it, with a line along its
+ * edges. Not page drawing: no page content shows there.
+ */
+fun drawStrips(canvas: Canvas, area: Rect, sheet: IntRect, viewWidth: Int, viewHeight: Int) {
+    for (strip in stripsAround(sheet, viewWidth, viewHeight)) {
+        if (strip.intersect(area)) canvas.drawRect(strip, stripPaint)
+    }
+    // The edges that border a strip, within the area only: beside the sheet the strip may hold ink,
+    // which a redraw of another area must leave alone. Each is a line two pixels wide on the
+    // strip's side, so drawing the page over the sheet leaves it whole: centred on left - 1 it
+    // covers left - 2 and left - 1; right is exclusive, so centred on right + 1 it covers right and
+    // right + 1. The same for top and bottom.
+    canvas.withClip(area) {
+        val top = max(area.top, sheet.top).toFloat()
+        val bottom = min(area.bottom, sheet.bottom).toFloat()
+        if (top < bottom) {
+            if (sheet.left > 0) drawLine(sheet.left - 1f, top, sheet.left - 1f, bottom, marginPaint)
+            if (sheet.right < viewWidth) drawLine(sheet.right + 1f, top, sheet.right + 1f, bottom, marginPaint)
+        }
+        val left = max(area.left, sheet.left).toFloat()
+        val right = min(area.right, sheet.right).toFloat()
+        if (left < right) {
+            if (sheet.top > 0) drawLine(left, sheet.top - 1f, right, sheet.top - 1f, marginPaint)
+            if (sheet.bottom < viewHeight) drawLine(left, sheet.bottom + 1f, right, sheet.bottom + 1f, marginPaint)
+        }
     }
 }
 
@@ -345,40 +449,21 @@ fun drawMargin(canvas: Canvas, scroll: Offset, scale: Float) {
     }
 }
 
-fun drawPaginationLine(canvas: Canvas, scroll: Offset, scale: Float) {
-    val textPaint = Paint().apply {
-        color = Color.BLACK
-        textSize = 24f
-        isAntiAlias = true
-    }
-
-    // A4 paper ratio (height/width in portrait)
-    val a4Ratio = 297f / 210f
-    val screenWidth = min(SCREEN_HEIGHT, SCREEN_WIDTH)
-    val pageHeight = screenWidth * a4Ratio
-
-    // Convert scroll position to canvas coordinates
-    // Calculate current page number (1-based)
-    val currentPage = floor(scroll.y / pageHeight).toInt() + 1
-
-    // Calculate position of first page break
-    var yPos = (currentPage * pageHeight) - scroll.y
-
-    var pageNum = currentPage
+/** A labelled line every [pageHeight] page pixels down, [pageWidth] long from the page's left edge. */
+private fun drawPageBreaks(
+    canvas: Canvas,
+    scroll: Offset,
+    scale: Float,
+    pageWidth: Float,
+    pageHeight: Float,
+) {
+    if (pageHeight <= 0f) return
+    // The first break below the top of the view, counted from 1.
+    var pageNum = floor(scroll.y / pageHeight).toInt() + 1
+    var yPos = pageNum * pageHeight - scroll.y
     while (yPos < canvas.height / scale) {
-        if (yPos >= 0) { // Only draw visible lines
-            val yPosScaled = yPos
-            canvas.drawLine(
-                0f, yPosScaled, screenWidth.toFloat(), yPosScaled, paginationLinePaint
-            )
-
-            // Draw page number label (offset slightly below the line)
-            canvas.drawText(
-                "Subpage ${pageNum + 1}", 20f - scroll.x, yPosScaled + 30f, textPaint
-            )
-        } else {
-            log.d("Skipping line at $yPos (above visible area)")
-        }
+        canvas.drawLine(-scroll.x, yPos, pageWidth - scroll.x, yPos, paginationLinePaint)
+        canvas.drawText("Subpage ${pageNum + 1}", 20f - scroll.x, yPos + 30f, pageLabelPaint)
         yPos += pageHeight
         pageNum++
     }

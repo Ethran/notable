@@ -16,10 +16,11 @@
 
     <string name="enable_scribble_to_erase">Zamaż aby usunąć</string>
     <string name="enable_smooth_scrolling">Włącz płynne przewijanie</string>
-    <string name="continuous_zoom">Włącz płynne przybliżanie</string>
+    <string name="pinch_to_zoom">Ściśnij, aby powiększyć</string>
     <string name="continuous_stroke_slider">Płynny regulator grubości kreski</string>
     <string name="paginate_pdf">Podziel strony przy eksporcie</string>
     <string name="preview_pdf_pagination">Podgląd podziału stron</string>
+    <string name="write_beside_sheet">Pisanie obok strony</string>
 
     <string name="app_new_version">Wygląda na to, że nowa wersja Notable jest dostępna na GitHubie!</string>
     <string name="app_see_release">Zobacz wersję w przeglądarce</string>
@@ -102,6 +103,12 @@
     <string name="copy_link">Kopiuj link</string>
     <string name="link_format">Format kopiowanego linku</string>
     <string name="add_page">Dodaj stronę</string>
+    <string name="receive_pdfs">Odbieraj pliki PDF z komputera</string>
+    <string name="receive_pdfs_how">Aby wysłać PDF z komputera, podłącz tablet przez USB i uruchom na komputerze te polecenia (adb jest w Android platform-tools). Token w poleceniu sprawia, że pliki może wysyłać tylko Twój komputer.</string>
+    <string name="receive_pdfs_after">Pierwszy PDF wysłany pod daną nazwą staje się nowym notatnikiem, który śledzi plik. Ponowne wysłanie tej nazwy aktualizuje notatnik i zachowuje to, co napisano. Dodaj &amp;page=3 do adresu, aby przejść do strony 3. Nowy token unieważnia stary; po ponownym podłączeniu uruchom adb forward jeszcze raz.</string>
+    <string name="copy_token">Kopiuj token</string>
+    <string name="copy_commands">Kopiuj polecenia</string>
+    <string name="new_token">Nowy token</string>
     <string name="clean_all_strokes">Wyczyść wszystkie kreski</string>
     <string name="change_background">Zmień tło</string>
     <string name="bug_report">Zgłoś błąd</string>
@@ -260,5 +267,20 @@
     <string name="toolbar_element_home">Biblioteka</string>
     <string name="toolbar_element_menu">Menu</string>
     <string name="toolbar_element_divider">Separator</string>
+    <string name="toolbar_element_fit_mode">Dopasowanie</string>
+    <string name="toolbar_fit_mode">Dopasowanie</string>
+    <string name="toolbar_fit_mode_fit_to_width">Dopasuj do szerokości</string>
+    <string name="toolbar_fit_mode_real">Rozmiar oryginalny</string>
+    <string name="details_notebook_page_format">Format strony</string>
+    <string name="details_notebook_sheet">Strona: %1$s (%2$d × %3$d px)</string>
+    <string name="page_format_infinite">Nieskończone płótno</string>
+    <string name="page_format_a4">A4</string>
+    <string name="page_format_letter">Letter</string>
+    <string name="page_format_legal">Legal</string>
+    <string name="default_page_format">Domyślny format strony</string>
+    <string name="page_format_tabloid">Tabloid</string>
+    <string name="page_orientation">Orientacja</string>
+    <string name="page_orientation_portrait">Pionowa</string>
+    <string name="page_orientation_landscape">Pozioma</string>
 
 </resources>

@@ -16,10 +16,11 @@
     <string name="hexagon_grid">Hexagon grid</string>
     <string name="enable_scribble_to_erase">Enable scribble-to-erase (scribble out your mistakes to erase them)</string>
     <string name="enable_smooth_scrolling">Enable smooth scrolling</string>
-    <string name="continuous_zoom">Continuous Zoom</string>
+    <string name="pinch_to_zoom">Pinch to zoom</string>
     <string name="continuous_stroke_slider">Continuous Stroke Slider</string>
     <string name="paginate_pdf">Paginate PDF</string>
     <string name="preview_pdf_pagination">Preview PDF Pagination</string>
+    <string name="write_beside_sheet">Write beside the page</string>
     <string name="uiScale">UI Scale</string>
     <string name="app_new_version">It seems a new version of Notable is available on GitHub!</string>
     <string name="app_see_release">See release in browser</string>
@@ -90,6 +91,12 @@
     <string name="copy_link">Copy link</string>
     <string name="link_format">Copied link format</string>
     <string name="add_page">Add Page</string>
+    <string name="receive_pdfs">Receive PDFs from a computer</string>
+    <string name="receive_pdfs_how">To send a PDF from a computer, connect the tablet over USB and run these on the computer (adb comes with Android platform-tools). The token in the command lets only your computer send files.</string>
+    <string name="receive_pdfs_after">The first PDF sent under a name becomes a new notebook that follows the file. Sending that name again updates the notebook and keeps what you wrote. Add &amp;page=3 to the address to turn to page 3. New token makes the old one stop working; run adb forward again after reconnecting.</string>
+    <string name="copy_token">Copy token</string>
+    <string name="copy_commands">Copy commands</string>
+    <string name="new_token">New token</string>
     <string name="clean_all_strokes">Clean all strokes</string>
     <string name="change_background">Change Background</string>
     <string name="bug_report">Bug Report</string>
@@ -269,8 +276,23 @@
     <string name="toolbar_element_home">Library</string>
     <string name="toolbar_element_menu">Menu</string>
     <string name="toolbar_element_divider">Divider</string>
+    <string name="toolbar_element_fit_mode">Fit mode</string>
     <string name="no_undo_to_perform">Nothing to undo</string>
     <string name="no_redo_to_perform">Nothing to redo</string>
     <string name="toolbar_eraser">Eraser</string>
+    <string name="toolbar_fit_mode">Fit mode</string>
+    <string name="toolbar_fit_mode_fit_to_width">Fit to width</string>
+    <string name="toolbar_fit_mode_real">Original size</string>
+    <string name="details_notebook_page_format">Page format</string>
+    <string name="details_notebook_sheet">Page: %1$s (%2$d × %3$d px)</string>
+    <string name="page_format_infinite">Infinite canvas</string>
+    <string name="page_format_a4">A4</string>
+    <string name="page_format_letter">Letter</string>
+    <string name="page_format_legal">Legal</string>
+    <string name="default_page_format">Default page format</string>
+    <string name="page_format_tabloid">Tabloid</string>
+    <string name="page_orientation">Orientation</string>
+    <string name="page_orientation_portrait">Portrait</string>
+    <string name="page_orientation_landscape">Landscape</string>
 
 </resources>

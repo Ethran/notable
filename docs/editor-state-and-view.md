@@ -46,7 +46,7 @@ class EditorControlTower(
 
 - **Role**:
     - Coordinates between `PageView`, `EditorViewModel`, and the undo/redo `History`. Each page has its own history: every step is recorded, when it is made, in the history of the page it was made on. Strokes drawn less than 150 ms apart share a step. Only the three pages most recently edited or undone on keep theirs.
-    - Implements `GestureActions`, the actions the gesture code (`EditorGestureReceiver`) triggers: scroll, pinch zoom, page turns, undo/redo, rectangle selection, redraw.
+    - Implements `GestureActions`, the actions the gesture code (`EditorGestureReceiver`) triggers: scroll, pinch zoom, page turns, undo/redo, rectangle selection, settling a pan or zoom.
     - Handles selection operations (move, resize, delete, duplicate, cut/copy/paste through `ClipboardStore`).
     - Orchestrates scrolling and zooming; each scroll or zoom step is for the page its gesture was made on.
 

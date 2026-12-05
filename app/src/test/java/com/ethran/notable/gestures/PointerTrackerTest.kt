@@ -87,18 +87,77 @@ class PointerTrackerTest {
         tracker.down(3, 500f, 500f, T0 + 20)
         tracker.moveTo(3, 900f, 900f, T0 + 40)
         assertEquals(0f, tracker.pinchRatio(), 1e-6f)
-        assertEquals(Offset(50f, 0f), requireNotNull(tracker.pinchCenter()))
     }
 
     @Test
-    fun `consume pinch delta is incremental`() {
+    fun `consume pinch factor is incremental`() {
         tracker.down(1, 0f, 0f, T0)
         tracker.down(2, 100f, 0f, T0 + 10)
-        assertEquals(0f, tracker.consumePinchDelta(), 1e-6f) // establishes reference
+        assertEquals(1f, tracker.consumePinchFactor(), 1e-6f) // establishes reference
         tracker.moveTo(2, 150f, 0f, T0 + 30)
-        assertEquals(0.5f, tracker.consumePinchDelta(), 1e-6f)
+        assertEquals(1.5f, tracker.consumePinchFactor(), 1e-6f)
         tracker.moveTo(2, 300f, 0f, T0 + 50)
-        assertEquals(1f, tracker.consumePinchDelta(), 1e-6f) // 300/150 - 1
+        assertEquals(2f, tracker.consumePinchFactor(), 1e-6f) // 300/150
+    }
+
+    @Test
+    fun `a transform pans from where both fingers were down, and pinches from its start`() {
+        tracker.down(1, 0f, 0f, T0)
+        tracker.moveTo(1, 30f, 0f, T0 + 5) // before the second lands: no pinch, no pan
+        tracker.down(2, 130f, 0f, T0 + 10)
+        tracker.moveTo(1, 40f, 20f, T0 + 40)
+        tracker.moveTo(2, 240f, 20f, T0 + 40)
+        tracker.startTransformFromPair()
+        assertEquals(Offset(60f, 20f), tracker.consumeDragDelta()) // (140, 20) - (80, 0)
+        assertEquals(100f, tracker.liveSpreadChange(), 1e-4f) // 200 - 100, since both were down
+        assertEquals(Offset(60f, 20f).getDistance(), tracker.liveCenterTravel(), 1e-4f)
+        assertEquals(1f, tracker.consumePinchFactor(), 1e-6f) // no jump when a zoom starts
+        tracker.moveTo(2, 440f, 20f, T0 + 60)
+        assertEquals(2f, tracker.consumePinchFactor(), 1e-6f) // 400/200
+        assertEquals(3f, tracker.pinchRatio(), 1e-6f)
+    }
+
+    @Test
+    fun `a re-landed finger makes a new live pair, without a jump`() {
+        tracker.down(1, 0f, 0f, T0)
+        tracker.down(2, 100f, 0f, T0 + 10)
+        tracker.consumePinchFactor()
+        tracker.up(2, 100f, 0f, T0 + 30)
+        assertEquals(1f, tracker.consumePinchFactor(), 1e-6f) // no pair down
+        tracker.down(3, 300f, 0f, T0 + 35)
+        assertEquals(1f, tracker.consumePinchFactor(), 1e-6f) // a new reference
+        tracker.moveTo(3, 600f, 0f, T0 + 50)
+        assertEquals(2f, tracker.consumePinchFactor(), 1e-6f)
+        assertEquals(Offset(300f, 0f), requireNotNull(tracker.livePinchCenter()))
+    }
+
+    @Test
+    fun `the two fingers left when one of three lifts make the new live pair`() {
+        tracker.down(1, 0f, 0f, T0)
+        tracker.down(2, 100f, 0f, T0 + 10)
+        tracker.consumePinchFactor()
+        tracker.down(3, 300f, 0f, T0 + 20)
+        tracker.up(1, 0f, 0f, T0 + 30)
+        assertEquals(1f, tracker.consumePinchFactor(), 1e-6f) // a new reference
+        tracker.moveTo(3, 500f, 0f, T0 + 50)
+        assertEquals(2f, tracker.consumePinchFactor(), 1e-6f)
+        assertEquals(Offset(300f, 0f), requireNotNull(tracker.livePinchCenter()))
+    }
+
+    @Test
+    fun `a new live pair starts where its fingers are after the event, whatever the order of its changes`() {
+        for (liftFirst in listOf(true, false)) {
+            val tracker = PointerTracker(now = { clockTime })
+            tracker.down(1, 0f, 0f, T0)
+            tracker.down(2, 100f, 0f, T0 + 10)
+            tracker.down(3, 300f, 0f, T0 + 20)
+            // One event: finger 1 lifts and finger 2 moves 100 px towards finger 3.
+            val lift = touch(1, 0f, 0f, pressed = false, at = T0 + 30)
+            val move = touch(2, 200f, 0f, pressed = true, at = T0 + 30)
+            tracker.update(if (liftFirst) listOf(lift, move) else listOf(move, lift))
+            assertEquals("lift first: $liftFirst", 0f, tracker.liveSpreadChange(), 1e-6f)
+            assertEquals("lift first: $liftFirst", Offset(250f, 0f), requireNotNull(tracker.livePinchCenter()))
+        }
     }
 
     // --- Drag deltas ------------------------------------------------------

@@ -2,6 +2,7 @@ package com.ethran.notable.editor.ui.toolbar.model
 
 import androidx.compose.ui.graphics.Color
 import com.ethran.notable.R
+import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.ToolbarAction
 import com.ethran.notable.editor.ToolbarUiState
 import com.ethran.notable.editor.state.Mode
@@ -11,6 +12,7 @@ import com.ethran.notable.editor.utils.Pen
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Clipboard
 import compose.icons.feathericons.EyeOff
+import compose.icons.feathericons.Maximize
 import compose.icons.feathericons.RefreshCcw
 
 /**
@@ -66,8 +68,22 @@ object ToolbarElements {
             id = ToolbarElementId.RESET_VIEW,
             icon = IconRef.Vector(FeatherIcons.RefreshCcw),
             contentDescription = "reset zoom and scroll",
-            visibleWhen = { state, _ -> state.showResetView },
+            // On a page with a sheet the fit button takes the view back, so the reset shows there
+            // only if the layout has no fit button (one saved before it existed, or without it).
+            visibleWhen = { state, settings ->
+                state.isOffFit && (state.sheet == null ||
+                    ToolbarElementId.FIT_MODE !in (settings.toolbarLayout ?: ToolbarLayout.DEFAULT))
+            },
             action = ToolbarAction.ResetView,
+        ),
+
+        FitModeElement(
+            id = ToolbarElementId.FIT_MODE,
+            // Only the toolbar settings show this icon; the toolbar shows the icon of the fit in force.
+            icon = IconRef.Vector(FeatherIcons.Maximize),
+            contentDescription = "fit mode",
+            visibleWhen = { state, _ -> state.sheet != null },
+            submenu = FitModeSubmenuSpec(modes = FitMode.entries),
         ),
 
         ActionElement(

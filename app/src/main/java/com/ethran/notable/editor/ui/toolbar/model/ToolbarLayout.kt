@@ -57,6 +57,9 @@ data class ToolbarLayout(
         return ToolbarLayout(cleanScrollable, cleanPinned)
     }
 
+    /** Whether [id] is placed in either zone. */
+    operator fun contains(id: ToolbarElementId): Boolean = id.name in scrollable || id.name in pinned
+
     companion object {
         /** References the stable seed ids of [ToolbarPen.DEFAULT_PENS]. */
         val DEFAULT = ToolbarLayout(
@@ -64,6 +67,7 @@ data class ToolbarLayout(
                 "PEN:ball", "PEN:red", "PEN:blue", "PEN:green", "PEN:pencil", "PEN:brush",
                 "PEN:fountain", "SHAPE", "DIVIDER", "PEN:marker", "DIVIDER", "ERASER",
                 "DIVIDER", "SELECT", "DIVIDER", "IMAGE", "DIVIDER", "PASTE", "RESET_VIEW",
+                "FIT_MODE",
             ),
             pinned = listOf(
                 "DIVIDER", "UNDO", "REDO", "DIVIDER", "PAGE_NAV", "HOME", "DIVIDER", "MENU",

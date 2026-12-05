@@ -25,6 +25,8 @@ private const val RECOVERY_ATTEMPTS = 5
  * - The pen is on or off as a whole (input and firmware render together) and no page write runs
  *   under it. A write while the pen is on turns it off; it comes back [postSettleMillis] after
  *   the last post. With the pen already off (a popup closing), it comes back right after the post.
+ * - While the page moves ([pageMoving], a scroll, pan or zoom) the pen is off. Once it settles,
+ *   the whole page is posted and the pen comes back [postSettleMillis] after that post.
  * - An erase commit pushes the erased area and the strokes only the firmware shows, exits raw
  *   drawing, and keeps the pen off for [eraseSettleMillis].
  * - While a preview is shown ([showPreview] until [endPreview] by the same owner) the page is not
@@ -79,6 +81,12 @@ class RawDrawingController<P : Any>(
     /** The pen stays off until this: a post or an erase commit is settling. */
     private var penOffUntil = 0L
 
+    /** The page is being panned or zoomed: the pen stays off. */
+    private var pageMoving = false
+
+    /** The next page post is a new view of the page: the pen comes back only once it has settled. */
+    private var settleNextPost = false
+
     /** Failed writes in a row since the last successful one, one per [applyState] at most. */
     private var failures = 0
 
@@ -126,6 +134,26 @@ class RawDrawingController<P : Any>(
         checkThread()
         markPage(Stale.Whole)
         applyState("drawing conditions changed")
+    }
+
+    /**
+     * The page starts [moving] (a scroll, pan or zoom), or has settled. While it moves the pen is
+     * off and the page is posted as it changes. Once it has settled the whole page is posted, a new
+     * view of it, and the pen comes back only [postSettleMillis] after that post: a post the pen
+     * comes on under is lost.
+     */
+    fun pageMoving(moving: Boolean) {
+        checkThread()
+        if (moving == pageMoving) return
+        pageMoving = moving
+        if (moving) {
+            // Turning the pen off posts the page under it: that post settles too.
+            if (enabled) holdPenFor(postSettleMillis())
+        } else {
+            markPage(Stale.Whole)
+            settleNextPost = true
+        }
+        applyState(if (moving) "page moving" else "page settled")
     }
 
     /** Shows [area] of the page (null: all of it), now or as soon as the page owns the surface. */
@@ -228,7 +256,8 @@ class RawDrawingController<P : Any>(
     }
 
     /** The pen may draw now: wanted, the page owns the surface, nothing is settling. */
-    private fun penAllowed() = preview == null && timer.nowMillis >= penOffUntil && drawingWanted()
+    private fun penAllowed() =
+        preview == null && !pageMoving && timer.nowMillis >= penOffUntil && drawingWanted()
 
     private fun commitPendingErase(erase: PendingErase) {
         // Exiting raw drawing clears the strokes only the firmware shows, so the push covers them.
@@ -294,7 +323,8 @@ class RawDrawingController<P : Any>(
             return
         }
         pageStale = null
-        if (afterFailure || timer.nowMillis < penOffUntil) holdPenFor(postSettleMillis())
+        if (afterFailure || settleNextPost || timer.nowMillis < penOffUntil) holdPenFor(postSettleMillis())
+        settleNextPost = false
         steps += "page posted ${stale.area ?: "whole"}"
     }
 
