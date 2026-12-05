@@ -1,6 +1,5 @@
 package com.ethran.notable.editor
 
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -9,16 +8,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.ui.EditorSurface
-import com.ethran.notable.editor.ui.HorizontalScrollIndicator
-import com.ethran.notable.editor.ui.ScrollIndicator
+import com.ethran.notable.editor.ui.ScrollIndicators
 import com.ethran.notable.editor.ui.SelectedBitmap
 import com.ethran.notable.editor.ui.toolbar.PositionedToolbar
 import com.ethran.notable.gestures.EditorGestureReceiver
@@ -181,6 +177,7 @@ fun EditorView(
         }
 
         val toolbarState by viewModel.toolbarState.collectAsStateWithLifecycle()
+        val scrollIndicatorsActive by viewModel.scrollIndicatorsActive.collectAsStateWithLifecycle()
 
         // Observe pageId changes from ViewModel state for navigation
         LaunchedEffect(viewModel) {
@@ -217,13 +214,14 @@ fun EditorView(
             SelectedBitmap(
                 context = context, controlTower = editorControlTower
             )
-            val indicatorsActive by viewModel.scrollIndicatorsActive.collectAsStateWithLifecycle()
-            // Under the toolbar at rest, over it while they can be dragged.
-            Box(Modifier.zIndex(if (indicatorsActive) 1f else 0f)) {
-                ScrollIndicator(viewModel = viewModel, page = page, actions = editorControlTower)
-            }
+            ScrollIndicators(
+                page = page,
+                actions = editorControlTower,
+                active = scrollIndicatorsActive,
+                toolbarOpen = toolbarState.isToolbarOpen,
+                onHoldChange = viewModel::setScrollIndicatorHeld,
+            )
             PositionedToolbar(viewModel = viewModel)
-            HorizontalScrollIndicator(viewModel = viewModel, page = page, actions = editorControlTower)
         }
     }
 }
