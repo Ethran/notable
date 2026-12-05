@@ -45,7 +45,7 @@ class ReceiverRoutesTest {
             if (openFails) throw IllegalStateException("database is locked")
             return pushed
         }
-        override fun log(message: String) {}
+        override fun log(message: String) = Unit
     }
 
     private fun receiver(host: FakeHost = FakeHost(), test: suspend ApplicationTestBuilder.() -> Unit) =
