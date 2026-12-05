@@ -115,10 +115,7 @@ class ThumbnailGenerator @Inject constructor(
     ): ThumbnailEnsureResult {
         val bitmap = pageContentRenderer.renderPageBitmap(
             pageId = page.id,
-            target = RenderTarget.Thumbnail(
-                maxWidthPx = THUMBNAIL_WIDTH,
-                maxHeightPx = null
-            )
+            target = RenderTarget.Thumbnail(THUMBNAIL_WIDTH)
         )
         bitmap.useAndRecycle { rendered ->
             savePageThumbnail(context, rendered, page.id, mode)

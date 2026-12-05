@@ -44,12 +44,8 @@ fun Modifier.quickNavGesture(
             // Track without consuming until all fingers are up, then decide.
             while (tracker.pressedCount() > 0) {
                 val event = awaitPointerEvent(PointerEventPass.Main)
-                // Per-event hot path shared by every gesture in the app;
-                // indexed loop keeps it allocation-free.
-                for (i in event.changes.indices) {
-                    val change = event.changes[i]
-                    if (change.type == PointerType.Touch) tracker.update(change)
-                }
+                // Per-event hot path shared by every gesture in the app; touch changes only.
+                tracker.update(event.changes)
             }
             if (isQuickNavSwipe(tracker, thresholds)) onOpen()
         } catch (e: CancellationException) {

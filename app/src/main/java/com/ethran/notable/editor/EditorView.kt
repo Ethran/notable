@@ -33,7 +33,6 @@ import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.map
 
 private val log = ShipBook.getLogger("EditorView")
 
@@ -123,7 +122,6 @@ fun EditorView(
         // Initialize ViewModel with persisted settings on first composition
         LaunchedEffect(Unit) {
             viewModel.initFromPersistedSettings()
-            viewModel.updateDrawingState()
         }
 
 //         val editorControlTower = remember {
@@ -162,6 +160,7 @@ fun EditorView(
                     CanvasCommand.Redo -> editorControlTower.redo()
                     CanvasCommand.Paste -> editorControlTower.pasteFromClipboard()
                     CanvasCommand.ResetView -> editorControlTower.resetZoomAndScroll()
+                    is CanvasCommand.ChangeFit -> editorControlTower.setFit(command.fit)
                     CanvasCommand.ClearAllStrokes -> {
                         CanvasEventBus.clearPageSignal.emit(Unit)
                         snackManager.displaySnack(
@@ -183,24 +182,6 @@ fun EditorView(
             }
         }
 
-        // Handle Canvas signals in UI
-        LaunchedEffect(Unit) {
-            CanvasEventBus.closeMenusSignal.collect {
-                log.d("Closing all menus")
-                viewModel.onToolbarAction(ToolbarAction.CloseAllMenus)
-            }
-        }
-
-        // Handle focus changes from Canvas
-//        LaunchedEffect(Unit) {
-//            CanvasEventBus.onFocusChange.collect { hasFocus ->
-//                log.d("Canvas has focus: $hasFocus")
-//                if (hasFocus)
-//                    viewModel.updateDrawingState()
-//
-//            }
-//        }
-
         val toolbarState by viewModel.toolbarState.collectAsStateWithLifecycle()
 
         // Observe pageId changes from ViewModel state for navigation
@@ -217,18 +198,8 @@ fun EditorView(
                 }
         }
 
-        // Sync PageView state to ViewModel for Toolbar rendering
-        // Only zoom matters here; collecting the whole viewport would recompose on every scroll.
-        val zoomFlow = remember(page) { page.viewport.map { it.zoom }.distinctUntilChanged() }
-        val zoomLevel by zoomFlow.collectAsStateWithLifecycle(page.zoom)
-        val selectionActive = viewModel.selectionState.isNonEmpty()
-        LaunchedEffect(
-            zoomLevel, selectionActive
-        ) {
-            log.v("EditorView: zoomLevel=$zoomLevel, selectionActive=$selectionActive")
-            viewModel.setShowResetView(zoomLevel != 1.0f)
-            viewModel.setSelectionActive(selectionActive)
-        }
+        // Sync PageView state to ViewModel for Toolbar rendering.
+        LaunchedEffect(page) { page.viewFit.collect(viewModel::showViewFit) }
 
         DisposableEffect(Unit) {
             onDispose {
@@ -256,8 +227,7 @@ fun EditorView(
                 Spacer(modifier = Modifier.weight(1f))
                 ScrollIndicator(viewModel = viewModel, page = page)
             }
-            PositionedToolbar(
-                viewModel = viewModel, onDrawingStateCheck = { viewModel.updateDrawingState() })
+            PositionedToolbar(viewModel = viewModel)
             HorizontalScrollIndicator(viewModel = viewModel, page = page)
         }
     }

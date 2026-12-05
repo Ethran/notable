@@ -3,6 +3,7 @@ package com.ethran.notable.data.db
 import androidx.lifecycle.LiveData
 import androidx.room.ColumnInfo
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Insert
@@ -10,9 +11,10 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Update
 import com.ethran.notable.data.model.BackgroundType
+import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.io.canonicalPath
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.flow.Flow
-import java.io.File
 import java.util.Date
 import java.util.UUID
 import javax.inject.Inject
@@ -39,6 +41,10 @@ data class Notebook(
     val defaultBackground: String = "blank",
     @ColumnInfo(defaultValue = "native")
     val defaultBackgroundType: String = "native",
+
+    /** The sheet new pages get; null for infinite pages. */
+    @Embedded(prefix = "defaultSheet")
+    val defaultSheet: SheetSize? = null,
 
     // File that its linked to:
     val linkedExternalUri: String? = null,
@@ -123,11 +129,7 @@ class BookRepository @Inject constructor(
     /** Creates [notebook] with one page; returns that page's id. */
     suspend fun create(notebook: Notebook): String {
         notebookDao.create(notebook)
-        val page = Page(
-            notebookId = notebook.id,
-            background = notebook.defaultBackground,
-            backgroundType = notebook.defaultBackgroundType
-        )
+        val page = notebook.newPage()
         pageDao.create(page)
 
         notebookDao.setPageIds(notebook.id, listOf(page.id), Date())
@@ -176,9 +178,6 @@ class BookRepository @Inject constructor(
             .maxByOrNull { it.updatedAt }
     }
 
-    private fun canonicalPath(path: String): String =
-        runCatching { File(path).canonicalPath }.getOrDefault(path)
-
     /** Advances the edit timestamp of the notebook holding [pageId]; no-op for a loose page. */
     suspend fun touchUpdatedAtForPage(pageId: String, updatedAt: Date = Date()) {
         notebookDao.touchUpdatedAtForPage(pageId, updatedAt)
@@ -206,10 +205,15 @@ class BookRepository @Inject constructor(
         notebookDao.setParentFolder(id, folderId, Date())
     }
 
-    suspend fun addPage(bookId: String, pageId: String, index: Int? = null) {
+    /**
+     * Inserts [pageId] right after [afterPageId], found in the page list as it is now.
+     * Appends when [afterPageId] is null or no longer in the notebook.
+     */
+    suspend fun addPage(bookId: String, pageId: String, afterPageId: String? = null) {
         val notebook = notebookDao.getById(bookId) ?: return
         val pageIds = notebook.pageIds.toMutableList()
-        if (index != null) pageIds.add(index, pageId)
+        val after = afterPageId?.let { pageIds.indexOf(it) } ?: -1
+        if (after >= 0) pageIds.add(after + 1, pageId)
         else pageIds.add(pageId)
         notebookDao.setPageIds(bookId, pageIds, Date())
     }
@@ -269,7 +273,8 @@ fun Notebook.newPage(): Page {
     return Page(
         notebookId = id,
         background = defaultBackground,
-        backgroundType = defaultBackgroundType
+        backgroundType = defaultBackgroundType,
+        sheet = defaultSheet,
     )
 }
 

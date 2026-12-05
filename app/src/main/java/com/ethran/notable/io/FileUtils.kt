@@ -17,7 +17,7 @@ import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
-import com.ethran.notable.utils.logCallStack
+import com.ethran.notable.data.dbDirPath
 import com.onyx.android.sdk.utils.UriUtils.getDataColumn
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.delay
@@ -42,6 +42,9 @@ fun getLinkedFilesDir(): File {
     }
     return dbDir
 }
+
+/** Where the PDF receiver writes the files pushed to it: `Received` in the database folder. */
+fun getReceivedFilesDir(): File = File(dbDirPath(), "Received")
 
 
 fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): File {
@@ -224,34 +227,39 @@ fun copyStreamToFile(inputStream: InputStream, outputFile: File) {
     }
 }
 
-fun getPdfPageCount(uri: String): Int {
-    if (uri.isEmpty()) {
-        fileUtilsLog.w("getPdfPageCount: Empty URI")
-        return 0
-    }
-    val file = File(uri)
-    if (!file.exists()) {
-        fileUtilsLog.w("getPdfPageCount: File does not exist: $uri")
-        return 0
-    }
+/** [path] resolved, so `/sdcard/…` and `/storage/emulated/0/…` name a file the same way. */
+fun canonicalPath(path: String): String =
+    runCatching { File(path).canonicalPath }.getOrDefault(path)
 
-    return try {
-        val fileDescriptor =
-            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
-
-        if (fileDescriptor != null) {
-            PdfRenderer(fileDescriptor).use { renderer ->
-                renderer.pageCount
-            }
-        } else {
-            fileUtilsLog.e("File descriptor is null for URI: $uri")
-            0
+/**
+ * The width and height of each page of the PDF at [path], in points: null for a page that can't be
+ * opened, and empty if the file can't be read.
+ */
+fun getPdfPageSizes(path: String): List<Pair<Int, Int>?> = readPdf(path) { renderer ->
+    List(renderer.pageCount) { i ->
+        try {
+            renderer.openPage(i).use { it.width to it.height }
+        } catch (e: Exception) {
+            fileUtilsLog.e("Failed to read the size of page $i of $path: ${e.message}")
+            null
         }
-    } catch (e: Exception) {
-        fileUtilsLog.e("Failed to open PDF: ${e.message}, for file $uri")
-        logCallStack("getPdfPageCount")
-        0
     }
+} ?: emptyList()
+
+private fun <T> readPdf(path: String, read: (PdfRenderer) -> T): T? = try {
+    ParcelFileDescriptor.open(File(path), ParcelFileDescriptor.MODE_READ_ONLY).use { fd ->
+        PdfRenderer(fd).use(read)
+    }
+} catch (e: Exception) {
+    fileUtilsLog.e("Failed to read the PDF $path: ${e.message}")
+    null
+}
+
+/** The number of pages of the PDF at [path]; 0 if there is none or it can't be read. */
+fun getPdfPageCount(path: String): Int {
+    // Asked of any background, a template's name included: not an error.
+    if (path.isEmpty() || !File(path).exists()) return 0
+    return readPdf(path) { it.pageCount } ?: 0
 }
 
 suspend fun waitForFileAvailable(

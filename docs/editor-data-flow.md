@@ -23,7 +23,7 @@ Contents:
 | Writing edits to the database | `PageSaver` (singleton) | the process |
 | Which page an editor shows | `PageView` (`OpenPage` snapshot) | the editor |
 | Keeping shown pages cached | `PageLeases` (views per page), through `PageDataManager.hold` | while any view shows the page |
-| Scroll and zoom | `PageView` (`PageViewport`) | the editor; vertical scroll also in `Page.scroll` |
+| Scroll and zoom | `PageView` (`PageViewport`) | the editor; vertical scroll also in `Page.positionY` |
 
 `PageDataManager` holds page data only. It knows nothing about which page is in front, nor tracks
 how a page is scrolled or zoomed: it only keeps the viewport a cached bitmap shows and the scroll
@@ -64,7 +64,9 @@ editor and the code around it.
    from the page's preview or background.
 3. **Swapping pages.** On the main thread, in one step under its page lock, `PageView`:
    - puts the old page's screen bitmap on the shelf (`onExit`), tagged with the viewport it shows,
-     for the page's next showing and its preview, if the page's data is loaded;
+     for the page's next showing and its preview, if the page's data is loaded, and reports the
+     page left through `onPageLeft` (`EditorViewModel.onPageLeft` asks `PagePreviewStore` for its
+     preview);
    - takes the new page's lease and closes the old one;
    - puts in the new page's `OpenPage` snapshot (record and page number), its viewport and its
      bitmap.
@@ -75,8 +77,8 @@ editor and the code around it.
    they are in.
 5. **Neighbours.** `EditorViewModel.onPageShown` is called once the page holds its lease; it
    cancels loads of pages left behind and prefetches the neighbours.
-6. **Closing.** `PageView.disposeOldPage` puts the shown page's bitmap on the shelf, releases the lease and
-   marks the view disposed. A disposed view shows, draws and loads nothing more, even if a page
+6. **Closing.** `PageView.disposeOldPage` puts the shown page's bitmap on the shelf (reporting it
+   through `onPageLeft` too), releases the lease and marks the view disposed. A disposed view shows, draws and loads nothing more, even if a page
    change was running. `EditorViewModel.onDispose` then stops loading the pages around it.
 
 ---
@@ -97,8 +99,8 @@ editor and the code around it.
 4. Saving is forced sooner when it matters:
    - `saveSoon()` when the editor closes and when the app goes to the background. It starts the
      save without waiting, so a process killed right after may not finish it;
-   - `saveAll()` before export and sync, which read pages from the database; they stop, and
-     report why, if it returns an error.
+   - `saveAll()` before export, sync and duplicating a page, which read pages from the database;
+     they stop, and report why, if it returns an error.
 
 ---
 
@@ -112,9 +114,30 @@ editor and the code around it.
   thread, where page swaps run too, so nothing changes the viewport in between. A step for a page
   no longer shown is dropped instead of being applied to the new page. Scroll and zoom are ignored
   until the first page is shown.
-- Each committed step records the vertical scroll with `PageDataManager.recordScroll(pageId, y)`;
-  `PageSaver` writes it to `Page.scroll` with the other edits. A page shown for the first time in
-  an editor opens at that saved scroll, unzoomed.
+- A two-finger gesture pans and zooms together, the page point between the fingers staying between
+  them. Each input sample is one `ScreenTransform` (pan, then zoom about the fingers' center).
+  A one-finger scroll is a transform too, of vertical pans, and a swipe scroll (smooth scrolling
+  off) a transform of one step. `EditorControlTower` queues the samples, in order, for the page the
+  gesture began on; a single consumer applies them, each kept within the zoom bounds and the
+  sheet's (`fittedToSheet`). Over an open page cut the pans move the cut instead. Until the
+  fingers pinch (`isPinching`: their distance changed past the pinch slop and by more than they
+  moved together) the view is shifted and only the strips it exposes drawn. Once it zooms it is
+  shown as a preview (`PageView.previewTransform`): the screen it started zooming from, scaled to
+  the new viewport, nothing rendered; when the fingers rest for a moment, the page is rendered there
+  and becomes the preview's source (`refinePreview`). When the fingers lift, a zoom near the fit's
+  or 100% snaps to it, and the page is rendered once at the final viewport
+  (`PageView.settleTransform`). With pinch to zoom off, two fingers only pan. The pen is off from
+  the first gesture's start until the last one has settled (each two-finger gesture or one-finger
+  scroll has its own token, `beginTransform`): the tower sends `CanvasEventBus.pageMoving`, in order, to
+  `RawDrawingController.pageMoving`, which posts the settled page once and brings the pen back
+  `postSettleMillis` after that post.
+- Each committed step records the scroll, both axes, with `PageDataManager.recordPosition`;
+  `PageSaver` writes it to `Page.positionX` and `Page.positionY` with the other edits, without
+  bumping `updatedAt`. A page shown for the first time in an editor opens at that saved position,
+  at its fit. The position is device-local. Sync still uploads `positionY` as the legacy `scroll`
+  key, which app versions before sheets require, but a download ignores it and keeps the local
+  position, so each device keeps its own (see [webdav-sync-technical.md](webdav-sync-technical.md)
+  4.3). `positionX` is never uploaded.
 - `PageDataManager.contentHeight(pageId)` measures the bottom of the page's strokes and images.
   `PageView` keeps it in a `StateFlow` for the scroll indicator and recomputes it after loading and
   after each edit.

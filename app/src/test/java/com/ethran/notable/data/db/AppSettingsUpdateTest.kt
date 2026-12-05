@@ -86,14 +86,14 @@ class AppSettingsUpdateTest {
         GlobalAppSettings.update { it.copy(debugMode = true) }
         val first = async { gated.persist() }
         entered.await()
-        GlobalAppSettings.update { it.copy(simpleRendering = true) }
+        GlobalAppSettings.update { it.copy(scribbleToEraseEnabled = true) }
         val second = async { gated.persist() }
         release.complete(Unit)
         first.await()
         second.await()
 
         assertEquals(GlobalAppSettings.current, written.last())
-        assertTrue(written.last().debugMode && written.last().simpleRendering)
+        assertTrue(written.last().debugMode && written.last().scribbleToEraseEnabled)
     }
 
     @Test
@@ -102,7 +102,7 @@ class AppSettingsUpdateTest {
         val start = CyclicBarrier(2)
         listOf<(AppSettings) -> AppSettings>(
             { it.copy(debugMode = true) },
-            { it.copy(simpleRendering = true) },
+            { it.copy(scribbleToEraseEnabled = true) },
         ).map { transform ->
             thread {
                 start.await()
@@ -112,7 +112,7 @@ class AppSettingsUpdateTest {
         }.forEach { it.join() }
 
         assertTrue(stored.last().debugMode)
-        assertTrue(stored.last().simpleRendering)
+        assertTrue(stored.last().scribbleToEraseEnabled)
     }
 
     @Test
@@ -132,7 +132,7 @@ class AppSettingsUpdateTest {
         writer.persist()
         assertTrue(stored.isEmpty())
 
-        GlobalAppSettings.update { it.copy(simpleRendering = true) }
+        GlobalAppSettings.update { it.copy(scribbleToEraseEnabled = true) }
         writer.persist()
         assertEquals(1, stored.size)
     }
@@ -204,7 +204,7 @@ class AppSettingsUpdateTest {
         assertTrue(stored.isEmpty())
 
         loadDefaults()
-        GlobalAppSettings.update { it.copy(simpleRendering = true) }
+        GlobalAppSettings.update { it.copy(scribbleToEraseEnabled = true) }
         writer.persist()
         assertEquals(1, stored.size)
     }
@@ -228,11 +228,11 @@ class AppSettingsUpdateTest {
     @Test
     fun updateDuringALoad_isNotOverwrittenByTheStoredValue() {
         GlobalAppSettings.resetLoadStateForTest()
-        GlobalAppSettings.update { it.copy(simpleRendering = true) }
+        GlobalAppSettings.update { it.copy(scribbleToEraseEnabled = true) }
 
         GlobalAppSettings.publishLoaded(AppSettings(version = 1, debugMode = true))
 
-        assertTrue(GlobalAppSettings.current.simpleRendering)
+        assertTrue(GlobalAppSettings.current.scribbleToEraseEnabled)
         assertTrue(GlobalAppSettings.current.debugMode)
     }
 
@@ -293,7 +293,7 @@ class AppSettingsUpdateTest {
         GlobalAppSettings.resetLoadStateForTest()
         GlobalAppSettings.update { it.copy(showWelcome = false) }
         runCatching { writer.load<AppSettings>(load = { error("no storage") }, publish = {}) }
-        GlobalAppSettings.update { it.copy(simpleRendering = true) }
+        GlobalAppSettings.update { it.copy(scribbleToEraseEnabled = true) }
         writer.persist()
         assertTrue(stored.isEmpty())
 
@@ -301,7 +301,7 @@ class AppSettingsUpdateTest {
         writer.persist()
 
         val result = stored.single()
-        assertTrue(result.debugMode && result.simpleRendering)
+        assertTrue(result.debugMode && result.scribbleToEraseEnabled)
         assertEquals(false, result.showWelcome)
     }
 }

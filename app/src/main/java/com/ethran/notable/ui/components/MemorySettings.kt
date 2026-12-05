@@ -363,7 +363,7 @@ private val PAGE_COLUMNS = listOf(
 )
 
 private val BACKGROUND_COLUMNS = listOf(
-    "id" to 18, "lru" to 5, "bytes" to 11, "pdfpage" to 9, "scale" to 7, "state" to 9,
+    "id" to 18, "lru" to 5, "bytes" to 11, "pdfpage" to 9, "width" to 7, "state" to 9,
 )
 
 /**
@@ -418,7 +418,7 @@ private fun breakdownText(snap: MemorySnapshot): String = buildString {
             mb(b.bytes),
             // -1 marks a whole-image background, which has no PDF page to report.
             if (b.pageNumber >= 0) "${b.pageNumber}" else "—",
-            String.format(Locale.US, "%.2f", b.scale),
+            "${b.renderWidth}",
             if (b.resident) "resident" else "freed",
         )
         appendLine(dataRow(cells, BACKGROUND_COLUMNS) + " ${b.name}")
@@ -530,11 +530,11 @@ private val PREVIEW_PAGES = listOf(
 
 private val PREVIEW_BACKGROUNDS = listOf(
     BackgroundMemoryRow(
-        id = "a1b2c3d4e5f60718", name = "field-manual.pdf", pageNumber = 12, scale = 1f,
+        id = "a1b2c3d4e5f60718", name = "field-manual.pdf", pageNumber = 12, renderWidth = 1404,
         bytes = 62 * MB, resident = true, lastAccessSeq = 311,
     ),
     BackgroundMemoryRow(
-        id = "0f1e2d3c4b5a6978", name = "grid-cover.png", pageNumber = -1, scale = 2f,
+        id = "0f1e2d3c4b5a6978", name = "grid-cover.png", pageNumber = -1, renderWidth = 2808,
         bytes = 34 * MB, resident = false, lastAccessSeq = 308,
     ),
 )
