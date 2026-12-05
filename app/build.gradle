@@ -5,6 +5,7 @@ plugins {
     alias libs.plugins.jetbrains.kotlin.plugin.compose
     alias libs.plugins.jetbrains.kotlin.plugin.serialization
     alias libs.plugins.google.dagger.hilt.android
+    alias libs.plugins.detekt
 }
 
 android {
@@ -164,6 +165,28 @@ dependencies {
     // PDF receiver: a small HTTP server for PDFs pushed from a computer
     implementation libs.ktor.server.cio
     testImplementation libs.ktor.server.test.host
+
+    detektPlugins libs.compose.rules.detekt
+}
+
+// Static analysis (config: config/detekt). The baseline holds old findings, so only new code
+// is reported, and only errors fail the build. detekt bundles its own Kotlin compiler: update it
+// by hand to match our Kotlin version (no stable release runs on Kotlin 2.4 yet).
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom(rootProject.file("config/detekt/detekt.yml"))
+    baseline = rootProject.file("config/detekt/baseline.xml")
+    source.setFrom("src/main/java", "src/test/java", "src/androidTest/java")
+    failOnSeverity = dev.detekt.gradle.extensions.FailOnSeverity.Error
+    parallel = true
+}
+
+// SARIF feeds the warning annotations and the count in the PR Detekt workflow.
+tasks.withType(dev.detekt.gradle.Detekt).configureEach {
+    reports {
+        sarif.required.set(true)
+        markdown.required.set(true)
+    }
 }
 
 tasks.matching { it.name == 'assembleRelease' }.configureEach {

@@ -37,6 +37,11 @@ rxjava = "2.2.21"
 shipbooksdk = "2.0.0"
 ui = "1.13.0"
 workRuntimeKtx = "2.12.0"
+# detekt bundles its own Kotlin compiler and must match our Kotlin version. 1.23.x (the only
+# stable line) is built for Kotlin 2.0 and does not run with 2.4. Update by hand, not in the
+# stable-only dependency sweep. See the detekt block in app/build.gradle.
+detekt = "2.0.0-alpha.6"
+composeRulesDetekt = "0.6.8"
 
 [libraries]
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
@@ -62,6 +67,7 @@ androidx-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling", vers
 androidx-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview", version.ref = "ui" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntimeKtx" }
 coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coilCompose" }
+compose-rules-detekt = { group = "io.nlopez.compose.rules", name = "detekt", version.ref = "composeRulesDetekt" }
 commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
 feather = { group = "br.com.devsrsouza.compose.icons.android", name = "feather", version.ref = "feather" }
 firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
@@ -91,3 +97,4 @@ google-devtools-ksp = { id = "com.google.devtools.ksp", version.ref = "googleDev
 google-gms-google-services = { id = "com.google.gms.google-services", version.ref = "googleGmsGoogleServices" }
 jetbrains-kotlin-plugin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 jetbrains-kotlin-plugin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }

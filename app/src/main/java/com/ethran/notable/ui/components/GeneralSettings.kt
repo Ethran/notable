@@ -90,7 +90,7 @@ fun GeneralSettings(
             label = stringResource(R.string.reopen_last_note_on_launch),
             value = settings.reopenLastNoteOnLaunch,
             onToggle = { isChecked ->
-                onSettingsChange { it.withReopenLastNote(isChecked) }
+                onSettingsChange { s -> s.withReopenLastNote(isChecked) }
             })
 
         SettingToggleRow(
