@@ -44,7 +44,8 @@ fun GesturesSettings(
                 title = stringResource(config.titleRes),
                 currentAction = config.currentValue,
                 onActionSelected = { action -> config.onUpdate(action) },
-                availableGestures = availableGestures,
+                availableGestures = if (config.allowsSelect) availableGestures
+                else availableGestures.filter { it.first != AppSettings.GestureAction.Select },
                 enabled = (
                         if (config.blockedByOnyxGestures) threeFingerGesturesAvailable else true
                         ),
