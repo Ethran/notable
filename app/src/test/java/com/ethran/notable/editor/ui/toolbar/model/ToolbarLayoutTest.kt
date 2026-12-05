@@ -126,4 +126,14 @@ class ToolbarLayoutTest {
         assertEquals(listOf("PEN:ball"), decoded.scrollable)
         assertEquals(listOf("MENU"), decoded.pinned)
     }
+
+    @Test
+    fun `a repeated divider delete leaves the element now at that index`() {
+        val list = listOf("A", "DIVIDER", "B")
+
+        val once = list.dropDividerAt(1)
+
+        assertEquals(listOf("A", "B"), once)
+        assertEquals(once, once.dropDividerAt(1))
+    }
 }

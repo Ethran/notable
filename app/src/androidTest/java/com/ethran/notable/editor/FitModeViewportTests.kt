@@ -56,17 +56,19 @@ class FitModeViewportTests {
     @After
     fun tearDown() {
         views.close()
-        GlobalAppSettings.update { settings }
+        GlobalAppSettings.updateInMemory { settings }
         SCREEN_WIDTH = screen.first
         SCREEN_HEIGHT = screen.second
     }
 
     private fun useFits(portrait: FitMode, landscape: FitMode = FitMode.REAL) =
-        GlobalAppSettings.update { settings.copy(fitPortrait = portrait, fitLandscape = landscape) }
+        GlobalAppSettings.updateInMemory {
+            settings.copy(fitPortrait = portrait, fitLandscape = landscape)
+        }
 
     /** Chooses [fit] as the fit button does: saved for the view's orientation, then applied. */
     private suspend fun choose(page: PageView, fit: FitMode) {
-        GlobalAppSettings.update { it.withFit(page.isLandscape, fit) }
+        GlobalAppSettings.updateInMemory { it.withFit(page.isLandscape, fit) }
         onMain { page.refit(page.currentPageId) }
     }
 

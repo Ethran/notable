@@ -329,11 +329,11 @@ class SheetViewportTest {
 
     private suspend fun withSettings(change: (AppSettings) -> AppSettings, block: suspend () -> Unit) {
         val previous = GlobalAppSettings.current
-        GlobalAppSettings.update(change)
+        GlobalAppSettings.updateInMemory(change)
         try {
             block()
         } finally {
-            GlobalAppSettings.update { previous }
+            GlobalAppSettings.updateInMemory { previous }
         }
     }
 

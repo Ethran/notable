@@ -47,11 +47,8 @@ class AppRepository @Inject constructor(
         clearSavedId = { kvProxy.updateAppSettings { it.copy(lastOpenedPageId = null) } },
     )
 
-    /** Not tied to the caller's lifetime, so closing the editor can't drop the save. */
     fun recordLastOpenedPage(pageId: String) {
-        if (pageId.isBlank()) return
-        GlobalAppSettings.update { it.withLastOpenedPage(pageId) }
-        kvProxy.saveAppSettingsInBackground()
+        if (pageId.isNotBlank()) kvProxy.updateAppSettings { it.withLastOpenedPage(pageId) }
     }
 
     /**

@@ -36,7 +36,6 @@ import com.ethran.notable.data.LastOpenedPageTarget
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.carriesLinkToOpen
-import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.EditorSettingCacheManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.KvProxy
@@ -179,8 +178,8 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 if (hasUsableStorage(this@MainActivity)) {
                     lastOpenedPageTarget = withContext(Dispatchers.IO) {
-                        // Init app settings, also do migration
-                        kvProxy.get().loadAppSettings(AppSettings(version = 1))
+                        // Load app settings, then migrate old stroke blobs
+                        kvProxy.get().loadAppSettings()
                         strokeMigrationHelper.get().reencodeStrokePointsToBinary()
                         pageDataManager.get()
                             .registerComponentCallbacks(this@MainActivity.applicationContext)

@@ -75,6 +75,14 @@ import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 import android.graphics.Color as AndroidColor
 
+/** Applies [edit] to the current layout and pens, keeping the layout valid for the new pens. */
+private fun AppSettings.withToolbarEdit(
+    edit: (ToolbarLayout, List<ToolbarPen>) -> Pair<ToolbarLayout, List<ToolbarPen>>
+): AppSettings {
+    val (layout, pens) = edit((toolbarLayout ?: ToolbarLayout.DEFAULT).validated(toolbarPens), toolbarPens)
+    return copy(toolbarLayout = layout.validated(pens), toolbarPens = pens)
+}
+
 /**
  * The "Toolbar" settings panel (design doc §5.2): a live preview, the two layout zones
  * plus a "Hidden" section as one long-press-drag reorderable list, pen preset

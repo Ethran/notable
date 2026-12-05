@@ -108,20 +108,24 @@ class QuickNavViewModel(
     }
 
     fun toggleFavorite() {
-        val pageId = _uiState.value.pageId ?: return
+        val state = _uiState.value
+        val pageId = state.pageId ?: return
+        // Sets the opposite of the heart shown rather than toggling, so the change means the same
+        // if it is applied again to settings loaded later.
+        val favorite = !state.isCurrentPageFavorite
 
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                kv.updateAppSettings { settings ->
-                    val favorites = settings.quickNavPages
-                    settings.copy(
-                        quickNavPages = if (pageId in favorites) favorites - pageId else favorites + pageId
-                    )
+        kv.updateAppSettings { settings ->
+            val favorites = settings.quickNavPages
+            settings.copy(
+                quickNavPages = when {
+                    !favorite -> favorites.filterNot { it == pageId }
+                    pageId in favorites -> favorites
+                    else -> favorites + pageId
                 }
-            }
-            // Reloading settings.
-            loadPageData(requestedPageId)
+            )
         }
+        // Reload, to show the changed favorite.
+        loadPageData(requestedPageId)
     }
 
     // --- Scrubber Actions ---

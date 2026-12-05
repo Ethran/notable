@@ -76,6 +76,6 @@ data class ToolbarLayout(
     }
 }
 
-/** Removes the entry at [index] only if it is still a divider, so a repeated delete is harmless. */
+/** Removes the entry at [index] only if it is still a divider, so a repeated delete never removes a button. */
 internal fun List<String>.dropDividerAt(index: Int): List<String> =
     if (getOrNull(index) == ToolbarElementId.DIVIDER.name) filterIndexed { i, _ -> i != index } else this

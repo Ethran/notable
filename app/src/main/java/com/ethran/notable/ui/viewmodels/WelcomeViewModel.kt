@@ -17,7 +17,7 @@ class WelcomeViewModel @Inject constructor(
 ) : ViewModel() {
 
     fun removeWelcome() {
-        kvProxy.get().updateAppSettingsInBackground { it.copy(showWelcome = false) }
+        kvProxy.get().updateAppSettings { it.copy(showWelcome = false) }
     }
 
 
