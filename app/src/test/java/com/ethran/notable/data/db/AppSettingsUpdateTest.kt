@@ -21,7 +21,7 @@ class AppSettingsUpdateTest {
 
     @Before
     fun reset() {
-        GlobalAppSettings.publishLoaded(AppSettings(version = 1))
+        GlobalAppSettings.resetForTest()
     }
 
     private suspend fun loadDefaults() =
@@ -144,7 +144,7 @@ class AppSettingsUpdateTest {
 
     @Test
     fun updatesBeforeLoadAreReplayedOnTheStoredValueAndPersisted() = runBlocking {
-        GlobalAppSettings.resetLoadStateForTest()
+        GlobalAppSettings.resetForTest(loaded = false)
         GlobalAppSettings.update { it.copy(showWelcome = false) }
         writer.persist()
         assertTrue(stored.isEmpty())

@@ -489,11 +489,11 @@ class EditorViewModel @Inject constructor(
      * The preset is the setting: write it back to AppSettings. [ToolbarUiState.penSettings]
      * is updated directly so the drawing pipeline never reads a stale value; the init-block
      * snapshotFlow re-emits the same map (deduped by StateFlow equality) and exists for
-     * *other* writers (the settings editor). [GlobalAppSettings] is updated synchronously
+     * *other* writers (the settings editor). The settings are updated synchronously
      * so rapid StrokeMenu slider changes stay ordered; only the DB write is async.
      */
     private fun handlePenSettingChange(presetId: String, setting: PenSetting) {
-        GlobalAppSettings.update { settings ->
+        appRepository.kvProxy.updateAppSettings { settings ->
             settings.copy(
                 toolbarPens = settings.toolbarPens.map {
                     if (it.id == presetId) it.copy(color = setting.color, size = setting.strokeSize)
@@ -503,9 +503,6 @@ class EditorViewModel @Inject constructor(
         }
         _toolbarState.update {
             it.copy(penSettings = it.penSettings + (presetId to setting))
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            appRepository.kvProxy.persistAppSettings()
         }
     }
 
@@ -517,12 +514,8 @@ class EditorViewModel @Inject constructor(
         }
     }
 
-    private fun updateScribbleToErase(enabled: Boolean) {
-        GlobalAppSettings.update { it.copy(scribbleToEraseEnabled = enabled) }
-        viewModelScope.launch(Dispatchers.IO) {
-            appRepository.kvProxy.persistAppSettings()
-        }
-    }
+    private fun updateScribbleToErase(enabled: Boolean) =
+        appRepository.kvProxy.updateAppSettings { it.copy(scribbleToEraseEnabled = enabled) }
 
     private fun handleImagePicked(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -890,13 +883,8 @@ class EditorViewModel @Inject constructor(
     }
 
     /** Saves [fit] as this device's fit for sheets held [landscape] or upright. */
-    fun saveFit(landscape: Boolean, fit: FitMode) {
-        if (GlobalAppSettings.current.fitFor(landscape) == fit) return
-        GlobalAppSettings.update { it.withFit(landscape, fit) }
-        viewModelScope.launch(Dispatchers.IO) {
-            appRepository.kvProxy.persistAppSettings()
-        }
-    }
+    fun saveFit(landscape: Boolean, fit: FitMode) =
+        appRepository.kvProxy.updateAppSettings { it.withFit(landscape, fit) }
 
     // --------------------------------------------------------
     // Event / Command Helpers

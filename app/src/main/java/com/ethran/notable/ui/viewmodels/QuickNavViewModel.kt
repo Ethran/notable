@@ -110,18 +110,14 @@ class QuickNavViewModel(
     fun toggleFavorite() {
         val pageId = _uiState.value.pageId ?: return
 
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                kv.updateAppSettings { settings ->
-                    val favorites = settings.quickNavPages
-                    settings.copy(
-                        quickNavPages = if (pageId in favorites) favorites - pageId else favorites + pageId
-                    )
-                }
-            }
-            // Reloading settings.
-            loadPageData(requestedPageId)
+        kv.updateAppSettings { settings ->
+            val favorites = settings.quickNavPages
+            settings.copy(
+                quickNavPages = if (pageId in favorites) favorites - pageId else favorites + pageId
+            )
         }
+        // Reload, to show the changed favorite.
+        loadPageData(requestedPageId)
     }
 
     // --- Scrubber Actions ---

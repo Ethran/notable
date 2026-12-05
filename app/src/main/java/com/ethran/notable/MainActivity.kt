@@ -171,7 +171,7 @@ class MainActivity : ComponentActivity() {
             LaunchedEffect(Unit) {
                 if (hasUsableStorage(this@MainActivity)) {
                     withContext(Dispatchers.IO) {
-                        // Init app settings, also do migration
+                        // Load app settings, then migrate old stroke blobs
                         kvProxy.get().loadAppSettings(AppSettings(version = 1))
                         strokeMigrationHelper.get().reencodeStrokePointsToBinary()
                         pageDataManager.get()

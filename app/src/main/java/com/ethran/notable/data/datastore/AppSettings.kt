@@ -25,7 +25,11 @@ object GlobalAppSettings {
     // Updates made before the stored value is published; replayed on top of it. Null once loaded.
     private var pending: MutableList<(AppSettings) -> AppSettings>? = mutableListOf()
 
-    /** Atomically applies [transform] to the latest settings; any thread, but not inside a Compose snapshot. */
+    /**
+     * Atomically applies [transform] to the latest settings; any thread, but not inside a Compose
+     * snapshot. Memory only: app code changes settings through `KvProxy.updateAppSettings`, which
+     * also saves.
+     */
     @Synchronized
     fun update(transform: (AppSettings) -> AppSettings) {
         pending?.add(transform)
@@ -35,10 +39,14 @@ object GlobalAppSettings {
         }
     }
 
+    /** Starts a test from default settings, as if they were [loaded] or not yet. */
     @VisibleForTesting
     @Synchronized
-    internal fun resetLoadStateForTest() {
-        pending = mutableListOf()
+    internal fun resetForTest(loaded: Boolean = true) {
+        pending = if (loaded) null else mutableListOf()
+        Snapshot.withMutableSnapshot {
+            _current.value = AppSettings(version = 1)
+        }
     }
 
     /** Publishes [stored] with the updates recorded so far applied on top. */
@@ -109,14 +117,6 @@ data class AppSettings(
     val destructiveMigrations: Boolean = false,
 
     ) {
-    /** Applies [edit] to the current layout and pens, keeping the layout valid for the new pens. */
-    fun withToolbarEdit(
-        edit: (ToolbarLayout, List<ToolbarPen>) -> Pair<ToolbarLayout, List<ToolbarPen>>
-    ): AppSettings {
-        val (layout, pens) = edit((toolbarLayout ?: ToolbarLayout.DEFAULT).validated(toolbarPens), toolbarPens)
-        return copy(toolbarLayout = layout.validated(pens), toolbarPens = pens)
-    }
-
     enum class GestureAction {
         None, Undo, Redo, PreviousPage, NextPage, ChangeTool, ToggleZen, Select
     }

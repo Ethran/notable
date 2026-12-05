@@ -138,12 +138,7 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun updateSettings(transform: (AppSettings) -> AppSettings) {
-        GlobalAppSettings.update(transform)
-        viewModelScope.launch(Dispatchers.IO) {
-            kvProxy.persistAppSettings()
-        }
-    }
+    fun updateSettings(transform: (AppSettings) -> AppSettings) = kvProxy.updateAppSettings(transform)
 
     // ----------------- //
     // Sync Settings
