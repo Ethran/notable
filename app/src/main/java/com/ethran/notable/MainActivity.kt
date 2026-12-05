@@ -34,7 +34,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageSaver
-import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.EditorSettingCacheManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.KvProxy
@@ -172,7 +171,7 @@ class MainActivity : ComponentActivity() {
                 if (hasUsableStorage(this@MainActivity)) {
                     withContext(Dispatchers.IO) {
                         // Load app settings, then migrate old stroke blobs
-                        kvProxy.get().loadAppSettings(AppSettings(version = 1))
+                        kvProxy.get().loadAppSettings()
                         strokeMigrationHelper.get().reencodeStrokePointsToBinary()
                         pageDataManager.get()
                             .registerComponentCallbacks(this@MainActivity.applicationContext)

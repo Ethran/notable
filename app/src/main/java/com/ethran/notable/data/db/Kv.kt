@@ -152,9 +152,11 @@ class KvProxy @Inject constructor(
     )
 
     /** Publishes the stored settings, keeping updates made meanwhile; saving waits for this. Loads once. */
-    suspend fun loadAppSettings(default: AppSettings) {
+    suspend fun loadAppSettings() {
         appSettingsWriter.load(
-            load = { getOrDefault(APP_SETTINGS_KEY, AppSettings.serializer(), default) },
+            load = {
+                getOrDefault(APP_SETTINGS_KEY, AppSettings.serializer(), AppSettings(version = 1))
+            },
             publish = GlobalAppSettings::publishLoaded,
         )
         appSettingsWriter.persist()
@@ -174,7 +176,7 @@ class KvProxy @Inject constructor(
      */
     fun updateAppSettings(transform: (AppSettings) -> AppSettings) {
         GlobalAppSettings.update(transform)
-        saveScope.launch { loadAppSettings(AppSettings(version = 1)) }
+        saveScope.launch { loadAppSettings() }
     }
 
 

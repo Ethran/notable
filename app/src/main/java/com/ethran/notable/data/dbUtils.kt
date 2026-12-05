@@ -94,7 +94,9 @@ suspend fun deletePage(appRepository: AppRepository, pageId: String, filesDir: F
     }
 
     // remove from quick nav
-    proxy.updateAppSettings { it.copy(quickNavPages = it.quickNavPages - pageId) }
+    proxy.updateAppSettings { s ->
+        s.copy(quickNavPages = s.quickNavPages.filterNot { it == pageId })
+    }
     appRepository.pageRepository.delete(pageId)
     deletePagePreviews(filesDir, pageId)
 }

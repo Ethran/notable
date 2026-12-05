@@ -12,12 +12,11 @@ internal class LatestValueWriter<T>(
     private val write: suspend (T) -> Unit,
 ) {
     private val mutex = Mutex()
-    var isLoaded = false
-        private set
+    private var isLoaded = false
     private var saved: T? = null
 
     // NonCancellable: a cancelled caller must not leave the load half done. Loads once.
-    suspend fun <L : T> load(load: suspend () -> L, publish: (L) -> Unit) =
+    suspend fun load(load: suspend () -> T, publish: (T) -> Unit) =
         withContext(NonCancellable) {
             mutex.withLock {
                 if (isLoaded) return@withLock
