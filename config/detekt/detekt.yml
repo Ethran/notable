@@ -85,6 +85,12 @@ Compose:
     severity: warning
   CompositionLocalNaming:
     severity: warning
+  ComposableAnnotationNaming:
+    severity: warning
+  ModifierNaming:
+    severity: warning
+  PreviewAnnotationNaming:
+    severity: warning
 
 style:
   NewLineAtEndOfFile:
