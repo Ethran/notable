@@ -26,6 +26,9 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
@@ -36,7 +39,9 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.round
 import com.ethran.notable.R
 import com.ethran.notable.data.datastore.AppSettings
@@ -53,7 +58,9 @@ import compose.icons.feathericons.Copy
 import compose.icons.feathericons.Droplet
 import compose.icons.feathericons.Scissors
 import compose.icons.feathericons.Share2
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 
 // Matches the lasso's firmware dashed line.
 val strokeStyle = Stroke(
@@ -63,12 +70,52 @@ val strokeStyle = Stroke(
 
 private val TOOLTIP_GAP = 8.dp
 
+// The box's corner handles: the square drawn, and the larger square that takes the touch.
+private val HANDLE_SIZE = 14.dp
+private val HANDLE_TOUCH_SIZE = 44.dp
+
+// How far a handle drag may scale the selection, and the largest preview side it may reach (px).
+private const val MIN_SCALE = 0.1f
+private const val MAX_SCALE = 10f
+private const val MAX_PREVIEW_SIDE = 4096f
+
+private enum class Corner(val right: Boolean, val bottom: Boolean) {
+    TopLeft(false, false), TopRight(true, false), BottomLeft(false, true), BottomRight(true, true);
+
+    val opposite get() = entries.single { it.right != right && it.bottom != bottom }
+}
+
+private fun IntRect.corner(corner: Corner) = Offset(
+    (if (corner.right) right else left).toFloat(),
+    (if (corner.bottom) bottom else top).toFloat(),
+)
+
+/** This box scaled by [factor], with the corner opposite [corner] kept in place. */
+private fun IntRect.scaledFrom(corner: Corner, factor: Float): IntRect {
+    val anchor = corner(corner.opposite)
+    val moved = anchor + (corner(corner) - anchor) * factor
+    return Rect(
+        min(anchor.x, moved.x), min(anchor.y, moved.y), max(anchor.x, moved.x), max(anchor.y, moved.y)
+    ).roundToIntRect()
+}
+
+private fun Modifier.centredOn(point: Offset, side: Dp) = this
+    .offset { (point - Offset(side.toPx() / 2, side.toPx() / 2)).round() }
+    .size(side)
+
+private data class HandleDrag(val corner: Corner, val factor: Float)
+
 /**
  * Lays [content] out centred above [box] (screen pixels), or below it without room above, kept on
  * the part of the screen the toolbar does not cover. Over the box only if neither fits.
  */
 @Composable
-private fun PlaceAround(box: IntRect, isToolbarOpen: Boolean, content: @Composable () -> Unit) {
+private fun PlaceAround(
+    box: IntRect,
+    isToolbarOpen: Boolean,
+    gapDp: Dp = TOOLTIP_GAP,
+    content: @Composable () -> Unit,
+) {
     val toolbarAtTop = GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top
     Layout(content, Modifier.fillMaxSize()) { measurables, constraints ->
         val tip = measurables.single().measure(Constraints())
@@ -76,7 +123,7 @@ private fun PlaceAround(box: IntRect, isToolbarOpen: Boolean, content: @Composab
         val top = if (toolbarAtTop) bar else 0
         val bottom = constraints.maxHeight - if (toolbarAtTop) 0 else bar
         val x = box.center.x - tip.width / 2
-        val gap = TOOLTIP_GAP.roundToPx()
+        val gap = gapDp.roundToPx()
         val above = box.top - gap - tip.height
         val below = box.bottom + gap
         val y = if (above < top && below + tip.height <= bottom) below else above
@@ -103,7 +150,7 @@ fun SelectedBitmap(
     if (selectionState.selectionRect == null) return
     val selectionStartOffset =
         controlTower.page.applyZoom(selectionState.selectionStartOffset ?: IntOffset(0, 0))
-
+    var handleDrag by remember { mutableStateOf<HandleDrag?>(null) }
 
     Box(
         Modifier
@@ -117,6 +164,16 @@ fun SelectedBitmap(
             contentDescription = "Selection bitmap",
             modifier = Modifier
                 .offset { selectionStartOffset + selectionDisplaceOffset }
+                // While a handle is dragged, preview the scale; letting go redraws the strokes.
+                .graphicsLayer {
+                    val drag = handleDrag ?: return@graphicsLayer
+                    scaleX = drag.factor
+                    scaleY = drag.factor
+                    val anchor = drag.corner.opposite
+                    transformOrigin = TransformOrigin(
+                        if (anchor.right) 1f else 0f, if (anchor.bottom) 1f else 0f
+                    )
+                }
                 .drawBehind {
                     drawRect(
                         color = Color.Black,
@@ -152,8 +209,63 @@ fun SelectedBitmap(
             selectionStartOffset + selectionDisplaceOffset,
             IntSize(selectionState.selectedBitmap!!.width, selectionState.selectedBitmap!!.height)
         )
+        val scalable = selectionState.isScalable()
 
-        PlaceAround(box, isToolbarOpen) {
+        if (scalable) {
+            // The touch areas stay at the box's corners for the whole drag (a moving target would
+            // turn the finger's motion into its own); the squares drawn follow the preview.
+            val shown = handleDrag?.let { box.scaledFrom(it.corner, it.factor) } ?: box
+            Corner.entries.forEach { corner ->
+                Box(
+                    Modifier
+                        .centredOn(box.corner(corner), HANDLE_TOUCH_SIZE)
+                        .pointerInput(corner, box) {
+                            val anchor = box.corner(corner.opposite)
+                            val reach = box.corner(corner) - anchor
+                            val reachSquared = reach.x * reach.x + reach.y * reach.y
+                            val maxFactor = min(MAX_SCALE, MAX_PREVIEW_SIDE / max(box.width, box.height))
+                                .coerceAtLeast(1f)
+                            var pointer = Offset.Zero
+                            detectDragGestures(
+                                onDragStart = {
+                                    pointer = box.corner(corner)
+                                    handleDrag = HandleDrag(corner, 1f)
+                                },
+                                onDragEnd = {
+                                    val factor = handleDrag?.factor
+                                    handleDrag = null
+                                    if (factor != null && abs(factor - 1f) > 0.01f)
+                                        controlTower.scaleSelection(
+                                            factor, corner.opposite.right, corner.opposite.bottom
+                                        )
+                                },
+                                onDragCancel = { handleDrag = null },
+                            ) { change, dragAmount ->
+                                change.consume()
+                                pointer += dragAmount
+                                // The finger's reach along the box's diagonal: one scale for both
+                                // axes, so the strokes keep their shape.
+                                val along = pointer - anchor
+                                val factor = (along.x * reach.x + along.y * reach.y) / reachSquared
+                                handleDrag = HandleDrag(corner, factor.coerceIn(MIN_SCALE, maxFactor))
+                            }
+                        }
+                )
+                Box(
+                    Modifier
+                        .centredOn(shown.corner(corner), HANDLE_SIZE)
+                        .background(Color.Black)
+                        .border(2.dp, Color.White)
+                )
+            }
+        }
+
+        if (handleDrag == null) PlaceAround(
+            box,
+            isToolbarOpen,
+            // Clear of the handles' touch areas.
+            if (scalable) TOOLTIP_GAP + HANDLE_TOUCH_SIZE / 2 else TOOLTIP_GAP,
+        ) {
             Column {
                 Row(
                     modifier = Modifier

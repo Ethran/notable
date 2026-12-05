@@ -20,6 +20,8 @@ import com.ethran.notable.editor.utils.imageBoundsInt
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.offsetImage
 import com.ethran.notable.editor.utils.offsetStroke
+import com.ethran.notable.editor.utils.scaleStroke
+import com.ethran.notable.editor.utils.toIntOffset
 import com.ethran.notable.editor.utils.selectionBitmap
 import com.ethran.notable.editor.utils.selectionBounds
 import com.ethran.notable.io.copyBitmapToClipboard
@@ -28,7 +30,6 @@ import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.onError
 import com.ethran.notable.utils.plus
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.CoroutineScope
 import java.util.Date
 import java.util.UUID
 
@@ -88,7 +89,9 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     // The selected strokes' colour changed: committing records it even without a move.
     private var recoloured = false
 
-    // TODO: Bitmap should be change, if scale changes.
+    // The selected strokes were scaled: committing records it even without a move.
+    private var scaled = false
+
     var selectedBitmap by mutableStateOf<Bitmap?>(null)
 
     var selectionStartOffset by mutableStateOf<IntOffset?>(null)
@@ -119,6 +122,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         initialSelectedStrokes = null
         initialSelectedImages = null
         recoloured = false
+        scaled = false
         secondPageCut = null
         firstPageCut = null
         selectedBitmap = null
@@ -135,6 +139,10 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
 
     fun isResizable(): Boolean {
         return selectedImages?.count() == 1 && selectedStrokes.isNullOrEmpty()
+    }
+
+    fun isScalable(): Boolean {
+        return !selectedStrokes.isNullOrEmpty() && selectedImages.isNullOrEmpty()
     }
 
     fun resizeImages(scale: Int, page: PageView): AppResult<Unit, DomainError> {
@@ -213,10 +221,30 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         recoloured = true
     }
 
-    @Suppress("UNUSED_PARAMETER")
-    fun resizeStrokes(scale: Int, scope: CoroutineScope, page: PageView) {
-        log.v("resizeStrokes: scale=$scale")
-        //TODO: implement this
+    /**
+     * Scales the selected strokes by [factor], keeping the corner of their bounds given by
+     * [anchorRight]/[anchorBottom] in place, and redraws the preview around them. That corner is
+     * also the selection box's corner (the box is the bounds plus a fixed margin), so the box
+     * grows from the handle the user dragged.
+     */
+    fun scaleStrokes(factor: Float, anchorRight: Boolean, anchorBottom: Boolean, page: PageView) {
+        log.v("scaleStrokes: factor=$factor")
+        val strokes = selectedStrokes?.takeIf { it.isNotEmpty() } ?: return
+        if (factor <= 0f || factor == 1f) return
+        val anchor = Offset(
+            if (anchorRight) strokes.maxOf { it.right } else strokes.minOf { it.left },
+            if (anchorBottom) strokes.maxOf { it.bottom } else strokes.minOf { it.top },
+        )
+        val now = Date()
+        val scaledStrokes = strokes.map { scaleStroke(it, factor, anchor).copy(updatedAt = now) }
+        val images = selectedImages.orEmpty()
+        val bounds = selectionBounds(images, scaledStrokes)
+        selectedStrokes = scaledStrokes
+        selectedBitmap = selectionBitmap(page, bounds, images, scaledStrokes)
+        selectionRect = bounds
+        selectionStartOffset =
+            IntOffset(bounds.left, bounds.top) - page.viewport.value.scroll.toIntOffset()
+        scaled = true
     }
 
     /**
@@ -300,7 +328,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
                 page.addStrokes(displacedStrokes)
             }
 
-            if (offset.x != 0 || offset.y != 0 || placementMode == PlacementMode.Paste || recoloured) {
+            if (offset.x != 0 || offset.y != 0 || placementMode == PlacementMode.Paste || recoloured || scaled) {
                 // History (inverse of this change): undo a Move by restoring the pre-edit originals
                 // in place (Update, not delete+add) — using the snapshot, since a resize already
                 // mutated selectedStrokesCopy; undo a Paste by deleting the pasted strokes.
