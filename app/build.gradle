@@ -181,6 +181,14 @@ detekt {
     parallel = true
 }
 
+// SARIF feeds the warning annotations and the count in the PR Detekt workflow.
+tasks.withType(dev.detekt.gradle.Detekt).configureEach {
+    reports {
+        sarif.required.set(true)
+        markdown.required.set(true)
+    }
+}
+
 tasks.matching { it.name == 'assembleRelease' }.configureEach {
     doLast {
         if (System.getenv("STORE_FILE") == null) {

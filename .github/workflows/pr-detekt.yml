@@ -28,17 +28,26 @@ jobs:
       - name: Run detekt
         run: ./gradlew :app:detekt
 
-      # Warnings don't fail the job, so show the report (new findings only) on the run page.
+      # Warnings don't fail the job: show a count, annotate each new finding on its line
+      # (GitHub shows up to 10 per step), and add the Markdown report to the run summary.
       - name: Report
         if: always()
         run: |
-          report=app/build/reports/detekt/detekt.md
-          if [ -f "$report" ]; then
-            cat "$report" >> "$GITHUB_STEP_SUMMARY"
-          else
+          dir=app/build/reports/detekt
+          if [ ! -f "$dir/detekt.sarif" ]; then
             echo "::warning::detekt report not found, warnings are not shown"
-            echo "detekt report not found ($report); warnings are not shown." >> "$GITHUB_STEP_SUMMARY"
+            echo "detekt report not found; warnings are not shown." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
+          results='[.runs[].results[]]'
+          w=$(jq "$results | map(select(.level == \"warning\")) | length" "$dir/detekt.sarif")
+          e=$(jq "$results | map(select(.level == \"error\")) | length" "$dir/detekt.sarif")
+          echo "### Detekt: $w warnings, $e errors" >> "$GITHUB_STEP_SUMMARY"
+          jq -r --arg ws "$GITHUB_WORKSPACE/" "$results"' | .[] | select(.level == "warning")
+            | .locations[0].physicalLocation as $l
+            | "::warning file=\($l.artifactLocation.uri | sub("^file://"; "") | ltrimstr($ws)),line=\($l.region.startLine // 1)::[\(.ruleId)] \(.message.text | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A"))"' \
+            "$dir/detekt.sarif"
+          if [ -f "$dir/detekt.md" ]; then cat "$dir/detekt.md" >> "$GITHUB_STEP_SUMMARY"; fi
 
       - name: Upload report
         if: failure()
