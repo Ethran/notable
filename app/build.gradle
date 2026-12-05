@@ -169,16 +169,9 @@ dependencies {
     detektPlugins libs.compose.rules.detekt
 }
 
-// Static analysis. Our config only lists differences from detekt's defaults.
-// The baseline holds findings in existing code, so only new code is reported.
-// Only errors fail the build; size, complexity and naming rules are warnings (see detekt.yml).
-// The plain `detekt` task is syntax-only and by default scans only src/main and src/test;
-// androidTest is added below so instrumentation tests get the same checks.
-//
-// Version: detekt bundles its own Kotlin compiler, so it must match our Kotlin version.
-// Update it by hand, not with the stable-only dependency sweep: the only stable line (1.23.x)
-// does not run on Kotlin 2.4. If a Kotlin upgrade breaks detekt before a matching release
-// exists, disable the PR Detekt workflow for a while instead of holding the upgrade back.
+// Static analysis (config: config/detekt). The baseline holds old findings, so only new code
+// is reported, and only errors fail the build. detekt bundles its own Kotlin compiler: update it
+// by hand to match our Kotlin version (no stable release runs on Kotlin 2.4 yet).
 detekt {
     buildUponDefaultConfig = true
     config.setFrom(rootProject.file("config/detekt/detekt.yml"))
