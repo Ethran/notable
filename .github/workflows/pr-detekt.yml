@@ -40,10 +40,10 @@ jobs:
             exit 0
           fi
           results='[.runs[].results[]]'
-          w=$(jq "$results | map(select(.level == \"warning\")) | length" "$dir/detekt.sarif")
+          w=$(jq "$results | map(select((.level // \"warning\") == \"warning\")) | length" "$dir/detekt.sarif")
           e=$(jq "$results | map(select(.level == \"error\")) | length" "$dir/detekt.sarif")
           echo "### Detekt: $w warnings, $e errors" >> "$GITHUB_STEP_SUMMARY"
-          jq -r --arg ws "$GITHUB_WORKSPACE/" "$results"' | .[] | select(.level == "warning")
+          jq -r --arg ws "$GITHUB_WORKSPACE/" "$results"' | .[] | select((.level // "warning") == "warning")
             | .locations[0].physicalLocation as $l
             | "::warning file=\($l.artifactLocation.uri | sub("^file://"; "") | ltrimstr($ws)),line=\($l.region.startLine // 1)::[\(.ruleId)] \(.message.text | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A"))"' \
             "$dir/detekt.sarif"
