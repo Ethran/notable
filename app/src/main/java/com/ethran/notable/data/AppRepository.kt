@@ -41,14 +41,8 @@ class AppRepository @Inject constructor(
     val kvProxy: KvProxy,
     private val db: AppDatabase
 ) {
-    suspend fun restoreLastOpened(): LastOpenedPageTarget? = restoreLastOpenedPage(
-        GlobalAppSettings.current,
-        getPage = { pageRepository.getById(it) },
-        clearSavedId = { kvProxy.updateAppSettings { it.copy(lastOpenedPageId = null) } },
-    )
-
     fun recordLastOpenedPage(pageId: String) {
-        if (pageId.isNotBlank()) kvProxy.updateAppSettings { it.withLastOpenedPage(pageId) }
+        kvProxy.updateAppSettings { it.withLastOpenedPage(pageId) }
     }
 
     /**

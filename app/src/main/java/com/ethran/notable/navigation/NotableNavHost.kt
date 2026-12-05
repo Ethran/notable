@@ -40,7 +40,6 @@ fun NotableNavHost(
     modifier: Modifier = Modifier,
     appNavigator: NotableNavigator
 ) {
-    LaunchedEffect(Unit) { appNavigator.openInitialRoute() }
 
     Box(modifier = modifier.fillMaxSize()) {
         NavHost(

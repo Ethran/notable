@@ -18,6 +18,7 @@
     <string name="enable_smooth_scrolling">Enable smooth scrolling</string>
     <string name="pinch_to_zoom">Pinch to zoom</string>
     <string name="continuous_stroke_slider">Continuous Stroke Slider</string>
+    <string name="reopen_last_note_on_launch">Reopen last note on launch</string>
     <string name="paginate_pdf">Paginate PDF</string>
     <string name="preview_pdf_pagination">Preview PDF Pagination</string>
     <string name="write_beside_sheet">Write beside the page</string>
@@ -53,7 +54,6 @@
     <string name="details_notebook_buttons_move">Move</string>
     <string name="details_notebook_buttons_export">Export</string>
     <string name="details_notebook_buttons_duplicate">Duplicate</string>
-    <string name="reopen_last_note_on_launch">Reopen last note on launch</string>
     <string name="details_notebook_linked_to">Linked to: %1$s</string>
     <string name="new_notebook_screen_title">New notebook</string>
     <string name="new_notebook_create">Create</string>

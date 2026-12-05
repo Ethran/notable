@@ -72,10 +72,12 @@ fun DeepLinkHandler(
             askToImport = null
             if (navigator.isOnWelcome) {
                 log.i("Ignoring $request until setup is finished")
-                snack("Finish setting up Notable first")
+                // Reopening the last page wasn't asked for now: no reason to tell.
+                if (request != LinkRequests.Request.ReopenLastPage) snack("Finish setting up Notable first")
             } else when (request) {
                 is LinkRequests.Request.Open -> go(resolver.resolve(request.link))
                 is LinkRequests.Request.Show -> go(request.target)
+                LinkRequests.Request.ReopenLastPage -> resolver.lastOpenedPage()?.let(::go)
             }
         }
     }

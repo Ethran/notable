@@ -33,11 +33,6 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 
-internal val kvJson = Json {
-    ignoreUnknownKeys = true
-    coerceInputValues = true
-}
-
 @Entity
 data class Kv(
     @PrimaryKey
@@ -107,7 +102,10 @@ class KvProxy @Inject constructor(
 ) {
     private val log = ShipBook.getLogger("KvProxy")
     private val syncSettingsMutex = Mutex()
-    private val json = kvJson
+    private val json = Json {
+        ignoreUnknownKeys = true
+        coerceInputValues = true
+    }
 
 
     suspend fun <T> get(key: String, serializer: KSerializer<T>): T? = withContext(Dispatchers.IO) {
