@@ -1,52 +1,66 @@
 package com.ethran.notable.editor.canvas
 
-import android.graphics.Rect
 import android.net.Uri
 import io.shipbook.shipbooksdk.Log
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.system.measureTimeMillis
 
 object CanvasEventBus {
-    val forceUpdate = MutableSharedFlow<Rect?>() // null for full redraw
+    /** Redraw the whole page into its bitmap and show it. */
+    val forceUpdate = MutableSharedFlow<Unit>()
     val refreshUi = MutableSharedFlow<Unit>()
     val refreshUiImmediately = MutableSharedFlow<Unit>(
         replay = 1, extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST
     )
     val reinitSignal = MutableSharedFlow<Unit>()
+
+    /**
+     * A scroll, pan or zoom starts moving the page (true) or has settled (false), in order: the
+     * raw drawing controller keeps the pen off meanwhile and posts the settled page itself.
+     */
+    val pageMoving = MutableSharedFlow<Boolean>(extraBufferCapacity = 16)
     val reloadFromDb = MutableSharedFlow<Unit>()
 
 
-    val isDrawing = MutableSharedFlow<Boolean>()
+    private val _isResumed = MutableStateFlow(true)
 
-    // used for managing drawing state on regain focus
-    val onFocusChange = MutableSharedFlow<Boolean>()
+    /** The activity is resumed. Written only by [setResumed], from MainActivity's onResume/onPause. */
+    val isResumed: StateFlow<Boolean> = _isResumed.asStateFlow()
+
+    private val _hasWindowFocus = MutableStateFlow(true)
+
+    /**
+     * The activity's window has input focus; false while a focusable popup or dialog, or another
+     * window, holds it. Written only by [setWindowFocus], from MainActivity.onWindowFocusChanged.
+     */
+    val hasWindowFocus: StateFlow<Boolean> = _hasWindowFocus.asStateFlow()
+
+    fun setResumed(resumed: Boolean) {
+        _isResumed.value = resumed
+    }
+
+    fun setWindowFocus(hasFocus: Boolean) {
+        _hasWindowFocus.value = hasFocus
+    }
 
     // It might be bad idea, but plan is to insert graphic in this, and then take it from it
     // There is probably better way
     val addImageByUri = MutableStateFlow<Uri?>(null)
 
-    // Event, not state: each emission is one gesture-selection request.
-    val rectangleToSelectByGesture = MutableSharedFlow<Rect>()
     val drawingInProgress = Mutex()
 
     // For cleaning whole page, activated from toolbar menu
     val clearPageSignal = MutableSharedFlow<Unit>()
 
-    // Signal to UI to close any open menus/modals,
-    // observed in EditorView
-    val closeMenusSignal = MutableSharedFlow<Unit>()
-
-
-    // For QuickNav scrolling with previews
-    val isScrubbing = MutableStateFlow<Boolean> (false)
-    val previewPage = MutableSharedFlow<String>(extraBufferCapacity = 1)
-    val restoreCanvas = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
-
+    /** QuickNav scrubs and their page previews. */
+    val quickNav = QuickNavScrubs()
 
     val changePage = MutableSharedFlow<String>(extraBufferCapacity = 1)
 

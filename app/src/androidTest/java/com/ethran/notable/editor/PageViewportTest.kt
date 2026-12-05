@@ -12,7 +12,9 @@ import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
+import com.ethran.notable.testing.moveViewBy
 import com.ethran.notable.testing.movedDown
+import com.ethran.notable.testing.pinchAndSettle
 import com.ethran.notable.testing.testImage
 import com.ethran.notable.testing.testStroke
 import com.ethran.notable.testing.waitForCondition
@@ -41,7 +43,8 @@ import kotlin.math.roundToInt
 
 /**
  * How a [PageView] views its pages: each page keeps its own scroll and zoom while the view is
- * open, its vertical scroll is saved, and the content height covers everything on the page.
+ * open, its scroll is saved on both axes once the view is gone, and the content height covers
+ * everything on the page.
  */
 @RunWith(AndroidJUnit4::class)
 class PageViewportTest {
@@ -139,7 +142,7 @@ class PageViewportTest {
     }
 
     @Test(timeout = 60000)
-    fun eachPageKeepsItsOwnViewport_andOnlyItsVerticalScrollOutlivesTheView() = runBlocking {
+    fun eachPageKeepsItsOwnViewport_andItsScrollOutlivesTheView() = runBlocking {
         val pages = seedPages(4)
         for (pageId in pages) drawDownThePage(pageId)
         val view = createPageView(pages[0])
@@ -147,9 +150,9 @@ class PageViewportTest {
         for ((i, pageId) in pages.withIndex()) {
             view.showAndWait(pageId)
             assertEquals("first show of $pageId", 1f, view.zoom)
-            onMain { view.updateScroll(pageId, Offset(30f * (i + 1), 200.4f * (i + 1))) }
+            onMain { view.moveViewBy(pageId, Offset(30f * (i + 1), 200.4f * (i + 1))) }
             if (i % 2 == 0) {
-                onMain { view.simpleUpdateZoom(pageId, -0.5f) }
+                onMain { view.pinchAndSettle(pageId, 0.75f) }
                 assertNotEquals("zoom of $pageId", 1f, view.zoom)
             }
             assertKeptScreensUnchanged()
@@ -162,7 +165,7 @@ class PageViewportTest {
             assertEquals(pageId, left[pageId], view.viewport.value)
             // Drawing on a page shown again, while its preview may still be being saved. Two
             // scrolls, as each reuses the screen buffer of the one before.
-            repeat(2) { onMain { view.updateScroll(pageId, Offset(0f, 50f)) } }
+            repeat(2) { onMain { view.moveViewBy(pageId, Offset(0f, 50f)) } }
             assertKeptScreensUnchanged()
             left[pageId] = view.viewport.value
         }
@@ -170,18 +173,32 @@ class PageViewportTest {
         view.disposeAndKeep()
         assertEquals(AppResult.Success(Unit), data.pageSaver.saveAll())
         for (pageId in pages) {
+            val stored = data.db.pageDao().getById(pageId)!!
             assertEquals(
-                "saved scroll of $pageId",
+                "saved scroll y of $pageId",
                 left.getValue(pageId).scroll.y.roundToInt(),
-                data.db.pageDao().getById(pageId)!!.scroll,
+                stored.positionY,
+            )
+            assertEquals(
+                "saved scroll x of $pageId",
+                left.getValue(pageId).scroll.x.roundToInt(),
+                stored.positionX,
             )
         }
 
+        // The scroll outlives the view on both axes; the zoom does not, so a reopened page comes
+        // back unzoomed at the scroll its pages were left at.
         val reopened = createPageView(pages[0])
         for (pageId in pages) {
             reopened.showAndWait(pageId)
-            val savedY = left.getValue(pageId).scroll.y.roundToInt().toFloat()
-            assertEquals("reopened $pageId", PageViewport(scroll = Offset(0f, savedY)), reopened.viewport.value)
+            val saved = left.getValue(pageId).scroll
+            val savedX = saved.x.roundToInt().toFloat()
+            val savedY = saved.y.roundToInt().toFloat()
+            assertEquals(
+                "reopened $pageId",
+                PageViewport(scroll = Offset(savedX, savedY)),
+                reopened.viewport.value,
+            )
         }
         reopened.disposeOldPage()
     }
@@ -197,7 +214,7 @@ class PageViewportTest {
         // Holding the drawing lock keeps the zoom step waiting until the page has changed.
         val step = try {
             CanvasEventBus.drawingInProgress.lock()
-            val step = viewScope.launch(Dispatchers.Main) { view.simpleUpdateZoom(first, -0.5f) }
+            val step = viewScope.launch(Dispatchers.Main) { view.pinchAndSettle(first, 0.75f) }
             assertTrue("the step waits for drawing", waitForCondition(5000) {
                 snack.activeSnacks.value.any { it.text?.startsWith("Waiting for drawing") == true }
             })
@@ -214,7 +231,7 @@ class PageViewportTest {
 
         // A step for a page that is not shown changes nothing.
         val bitmap = view.windowedBitmap
-        onMain { view.updateScroll(second, Offset(0f, 100f)) }
+        onMain { view.moveViewBy(second, Offset(0f, 100f)) }
         assertEquals(PageViewport(), view.viewport.value)
         assertSame(bitmap, view.windowedBitmap)
         view.disposeOldPage()
@@ -231,7 +248,7 @@ class PageViewportTest {
         // Holding the drawing lock keeps the scroll step waiting until the view is disposed.
         val step = try {
             CanvasEventBus.drawingInProgress.lock()
-            val step = viewScope.launch(Dispatchers.Main) { view.updateScroll(pageId, Offset(0f, 100f)) }
+            val step = viewScope.launch(Dispatchers.Main) { view.moveViewBy(pageId, Offset(0f, 100f)) }
             assertTrue("the step waits for drawing", waitForCondition(5000) {
                 snack.activeSnacks.value.any { it.text?.startsWith("Waiting for drawing") == true }
             })
@@ -245,27 +262,27 @@ class PageViewportTest {
         assertEquals(PageViewport(), view.viewport.value)
         assertSame(bitmap, view.windowedBitmap)
         assertEquals(AppResult.Success(Unit), data.pageSaver.saveAll())
-        assertEquals(0, data.db.pageDao().getById(pageId)!!.scroll)
+        assertEquals(0, data.db.pageDao().getById(pageId)!!.positionY)
     }
 
     @Test(timeout = 30000)
     fun gestureBeforeThePageIsShown_changesNothing() = runBlocking {
         val (pageId) = seedPages(1)
-        data.db.pageDao().updateScroll(pageId, 300)
+        data.db.pageDao().updatePosition(pageId, positionX = 0, positionY = 300)
         val mayRead = CompletableDeferred<Unit>()
         data.beforePageRecordRead = { mayRead.await() }
         val view = createPageView(pageId)
 
         assertFalse(view.isTransformationAllowed)
-        onMain { view.updateScroll(pageId, Offset(0f, 500f)) }
-        onMain { view.simpleUpdateZoom(pageId, -0.5f) }
+        onMain { view.moveViewBy(pageId, Offset(0f, 500f)) }
+        onMain { view.pinchAndSettle(pageId, 0.75f) }
         mayRead.complete(Unit)
         assertTrue(waitForCondition(5000) { view.isTransformationAllowed })
 
         assertEquals(PageViewport(scroll = Offset(0f, 300f)), view.viewport.value)
         view.disposeOldPage()
         assertEquals(AppResult.Success(Unit), data.pageSaver.saveAll())
-        assertEquals(300, data.db.pageDao().getById(pageId)!!.scroll)
+        assertEquals(300, data.db.pageDao().getById(pageId)!!.positionY)
     }
 
     @Test(timeout = 30000)

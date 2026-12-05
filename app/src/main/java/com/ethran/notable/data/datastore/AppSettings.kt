@@ -3,6 +3,8 @@ package com.ethran.notable.data.datastore
 import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
+import com.ethran.notable.data.model.FitMode
+import com.ethran.notable.data.model.PageFormat
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarLayout
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
 import com.ethran.notable.navigation.LinkFormat
@@ -56,10 +58,17 @@ data class AppSettings(
     val version: Int,
     val monitorBgFiles: Boolean = false,
     val defaultNativeTemplate: String = "blank",
+    val defaultPageFormat: PageFormat = PageFormat.INFINITE,
+    /** How a page with a sheet opens on this device, held upright and sideways. */
+    val fitPortrait: FitMode = FitMode.REAL,
+    val fitLandscape: FitMode = FitMode.REAL,
+    /** Whether the pen writes, and the page shows, beside a page's sheet too, not only on it. */
+    val writeBesideSheet: Boolean = false,
     val quickNavPages: List<String> = listOf(),
     val scribbleToEraseEnabled: Boolean = false,
     val toolbarPosition: Position = Position.Top,
     val smoothScroll: Boolean = true,
+    /** Whether a pinch zooms (live). Off, two fingers only pan. Named for its earlier meaning. */
     val continuousZoom: Boolean = false,
     val continuousStrokeSlider: Boolean = false,
     val paginatePdf: Boolean = true,
@@ -89,6 +98,7 @@ data class AppSettings(
     // stop working inside the app while this is on — hence opt-in.
     val blockSystemGestures: Boolean = false,
     val linkFormat: LinkFormat = LinkFormat.Markdown,
+    val receivePdfs: Boolean = false,
     val reopenLastNoteOnLaunch: Boolean = false,
     val lastOpenedPageId: String? = null,
 
@@ -96,7 +106,6 @@ data class AppSettings(
     val showWelcome: Boolean = true,
     // [system information -- does not have a setting]
     val debugMode: Boolean = false,
-    val simpleRendering: Boolean = false,
     val openGLRendering: Boolean = true,
     val muPdfRendering: Boolean = true,
     val destructiveMigrations: Boolean = false,
@@ -117,4 +126,11 @@ data class AppSettings(
     enum class Position {
         Top, Bottom, // Left,Right,
     }
+
+    /** This device's fit for sheets in a [landscape] or an upright view. */
+    fun fitFor(landscape: Boolean): FitMode = if (landscape) fitLandscape else fitPortrait
+
+    /** These settings with [mode] as the fit for a [landscape] or an upright view. */
+    fun withFit(landscape: Boolean, mode: FitMode): AppSettings =
+        if (landscape) copy(fitLandscape = mode) else copy(fitPortrait = mode)
 }

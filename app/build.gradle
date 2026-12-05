@@ -8,15 +8,17 @@ plugins {
 }
 
 android {
-    compileSdk 37
+    compileSdk {
+        version = release(37) { minorApiLevel = 1 }
+    }
 
     defaultConfig {
         applicationId "com.ethran.notable"
         minSdk 29
         targetSdk 35
 
-        versionCode 42
-        versionName '0.2.8'
+        versionCode 43
+        versionName '0.2.9'
         if (project.hasProperty('IS_NEXT') && project.property('IS_NEXT').toBoolean()) {
             def timestamp = new Date().format('dd.MM.YYYY-HH:mm')
             versionName = "${versionName}-next-${timestamp}"
@@ -38,8 +40,6 @@ android {
                 storePassword System.getenv("STORE_PASSWORD")
                 keyAlias System.getenv("KEY_ALIAS")
                 keyPassword System.getenv("KEY_PASSWORD")
-            } else {
-                println "Running locally, skipping release signing..."
             }
         }
     }
@@ -88,6 +88,7 @@ dependencies {
     implementation libs.androidx.ui.tooling.preview
     implementation libs.androidx.material.icons.extended
     implementation libs.androidx.lifecycle.runtime.ktx
+    implementation libs.androidx.lifecycle.process
     implementation libs.androidx.activity.compose
     implementation libs.androidx.graphics.core
     implementation libs.androidx.input.motionprediction
@@ -100,7 +101,7 @@ dependencies {
         exclude group: 'com.android.support', module: 'support-compat'
         exclude group: 'com.android.support', module: 'appcompat-v7'
         exclude group: "com.onyx.android.sdk", module: "onyxsdk-geometry"
-        exclude group : "com.tencent", module: "mmkv"
+        exclude group: "com.tencent", module: "mmkv"
     }
 
     implementation(libs.onyxsdk.base) {
@@ -159,8 +160,24 @@ dependencies {
     // WebDAV sync: background work and the HTTP client
     implementation libs.androidx.work.runtime.ktx
     implementation libs.okhttp
+
+    // PDF receiver: a small HTTP server for PDFs pushed from a computer
+    implementation libs.ktor.server.cio
+    testImplementation libs.ktor.server.test.host
+}
+
+tasks.matching { it.name == 'assembleRelease' }.configureEach {
+    doLast {
+        if (System.getenv("STORE_FILE") == null) {
+            println "STORE_FILE is not set: the release APK is unsigned."
+        }
+    }
 }
 
 tasks.register('printVersionName') {
-    println android.defaultConfig.versionName
+    // Read at configuration time: with the configuration cache, a task action cannot reach the project model.
+    def versionName = android.defaultConfig.versionName
+    doLast {
+        println versionName
+    }
 }

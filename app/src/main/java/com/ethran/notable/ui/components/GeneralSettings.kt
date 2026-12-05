@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.ethran.notable.R
 import com.ethran.notable.data.datastore.AppSettings
+import com.ethran.notable.data.model.PageFormat
 import com.ethran.notable.data.withReopenLastNote
 import com.ethran.notable.navigation.LinkFormat
 
@@ -23,6 +24,22 @@ fun GeneralSettings(
                 "hexed" to stringResource(R.string.hexagon_grid),
             ), value = settings.defaultNativeTemplate, onValueChange = {
                 onSettingsChange { s -> s.copy(defaultNativeTemplate = it) }
+            })
+        SelectorRow(
+            label = stringResource(R.string.default_page_format),
+            options = PageFormat.entries.map {
+                it to stringResource(it.displayNameId)
+            },
+            value = settings.defaultPageFormat,
+            onValueChange = {
+                onSettingsChange { s -> s.copy(defaultPageFormat = it) }
+            }
+        )
+        SettingToggleRow(
+            label = stringResource(R.string.write_beside_sheet),
+            value = settings.writeBesideSheet,
+            onToggle = { isChecked ->
+                onSettingsChange { s -> s.copy(writeBesideSheet = isChecked) }
             })
         SelectorRow(
             label = stringResource(R.string.toolbar_position), options = listOf(
@@ -57,7 +74,7 @@ fun GeneralSettings(
             })
 
         SettingToggleRow(
-            label = stringResource(R.string.continuous_zoom),
+            label = stringResource(R.string.pinch_to_zoom),
             value = settings.continuousZoom,
             onToggle = { isChecked ->
                 onSettingsChange { s -> s.copy(continuousZoom = isChecked) }

@@ -10,9 +10,7 @@ import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.utils.ImageHandler
 import com.ethran.notable.editor.utils.cleanAllStrokes
 import com.ethran.notable.editor.utils.loadPagePreviewOrFallback
-import com.ethran.notable.editor.utils.partialRefreshRegionOnce
-import com.ethran.notable.editor.utils.selectRectangle
-import com.onyx.android.sdk.extension.isNull
+import com.ethran.notable.editor.utils.refreshScreenRegion
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +35,6 @@ class CanvasObserverRegistry(
     private val viewModel: EditorViewModel,
     private val history: History,
     private val inputHandler: OnyxInputHandler,
-    private val refreshManager: CanvasRefreshManager
 ) {
     private val log = ShipBook.getLogger("CanvasObservers")
     private val pageDataManager = page.pageDataManager
@@ -56,6 +53,9 @@ class CanvasObserverRegistry(
         // cancels the previous one, guaranteeing exactly one live observer set even if an old
         // DrawCanvas instance leaked.
         private var activeObserverJob: Job? = null
+
+        // How long the pen's area on the screen stays put before the pen session follows.
+        private const val PEN_AREA_SETTLE_MS = 150L
     }
 
     fun registerAll() {
@@ -75,19 +75,17 @@ class CanvasObserverRegistry(
         observeRefreshUiImmediately()
         observeForceUpdate()
         observeRefreshUi()
-        observeFocusChange()
+        observeResume()
         observeZoom()
-        observeDrawingState()
-        observeSelectionGesture()
         observeClearPage()
         observeRestartAfterConfChange()
         observeReloadFromDb()
         observePenChanges()
-        observeIsDrawingSnapshot()
+        observeIsDrawing()
         observeToolbar()
         observeMode()
         observeQuickNav()
-        observeRestoreCanvas()
+        observeScrubEnd()
     }
 
     // Last bitmap and viewport actually pushed by an immediate refresh. Used to drop redundant
@@ -112,28 +110,18 @@ class CanvasObserverRegistry(
                 }
                 lastImmediate = shown
                 log.v("Refreshing UI!")
-                val zoneToRedraw = Rect(0, 0, page.viewWidth, page.viewHeight)
-                refreshManager.refreshUi(zoneToRedraw)
+                drawCanvas.refreshUi(null)
             }
         }
     }
 
     private fun observeForceUpdate() {
-        // observe forceUpdate, takes rect in screen coordinates
-        // given null it will redraw whole page
-        // BE CAREFUL: partial update is not tested fairly -- might not work in some situations.
         observerScope.launch(Dispatchers.Main) {
-            CanvasEventBus.forceUpdate.collect { dirtyRectangle ->
+            CanvasEventBus.forceUpdate.collect {
                 // On loading, make sure that the loaded strokes are visible to it.
-                log.v("Force update, zone: $dirtyRectangle, Strokes to draw: ${page.strokes.size}")
-                val zoneToRedraw = dirtyRectangle ?: Rect(0, 0, page.viewWidth, page.viewHeight)
-                page.drawAreaScreenCoordinates(zoneToRedraw)
-                launch(Dispatchers.Default) {
-                    if (dirtyRectangle.isNull()) refreshManager.refreshUiSuspend()
-                    else {
-                        partialRefreshRegionOnce(drawCanvas, zoneToRedraw, inputHandler.touchHelper)
-                    }
-                }
+                log.v("Force update, strokes to draw: ${page.strokes.size}")
+                page.drawAreaScreenCoordinates(Rect(0, 0, page.viewWidth, page.viewHeight))
+                launch(Dispatchers.Default) { drawCanvas.refreshUiSuspend() }
             }
         }
     }
@@ -142,26 +130,43 @@ class CanvasObserverRegistry(
         observerScope.launch(Dispatchers.Default) {
             CanvasEventBus.refreshUi.collect {
                 log.v("Refreshing UI!")
-                refreshManager.refreshUiSuspend()
+                drawCanvas.refreshUiSuspend()
             }
         }
     }
 
-    private fun observeFocusChange() {
+    /**
+     * Redraws after a resume (wake-up, return from another app) or a focus regain (a popup, dialog
+     * or another window closed): the panel may show something else by then.
+     */
+    private fun observeResume() {
         observerScope.launch {
-            CanvasEventBus.onFocusChange.collect { hasFocus ->
-                log.v("App has focus: $hasFocus")
-                if (hasFocus) {
-                    inputHandler.updatePenAndStroke() // The setting might been changed by other app.
-                    drawCanvas.refreshManager.drawCanvasToView(null)
-                    viewModel.updateDrawingState()
-                } else {
-                    CanvasEventBus.isDrawing.emit(false)
-                }
+            CanvasEventBus.isResumed.drop(1).collect { resumed ->
+                log.v("App resumed: $resumed")
+                if (resumed) redrawIfPenStaysOff()
+            }
+        }
+        observerScope.launch {
+            CanvasEventBus.hasWindowFocus.drop(1).collect { hasFocus ->
+                log.v("Window focus: $hasFocus")
+                if (hasFocus) redrawIfPenStaysOff()
             }
         }
     }
 
+    /**
+     * If `isDrawing` changes, the controller shows the whole page
+     * ([RawDrawingController.drawingConditionsChanged]), so drawing it here too would be a second
+     * full-page draw. If it stays off (a popup open across a wake-up, a selection), nothing else
+     * draws it. The ViewModel mirrors resume and focus inline on Main,
+     * before this observer runs, so `isDrawing` is already current here.
+     */
+    private fun redrawIfPenStaysOff() {
+        if (viewModel.toolbarState.value.isDrawing) return
+        drawCanvas.refreshUi(null)
+    }
+
+    @OptIn(FlowPreview::class)
     private fun observeZoom() {
         observerScope.launch {
             page.viewport.map { it.zoom }.distinctUntilChanged().drop(1).collect { zoom ->
@@ -169,23 +174,15 @@ class CanvasObserverRegistry(
                 inputHandler.updatePenAndStroke()
             }
         }
-    }
-
-    private fun observeDrawingState() {
+        // Where the pen works (the sheet, unless writing beside it is on) follows the viewport and
+        // the shown page's sheet, so the session is rebuilt over the new area when it changes. Once
+        // it has settled: a pan or pinch changes it at every step, and a rebuild takes tens of
+        // milliseconds.
         observerScope.launch {
-            CanvasEventBus.isDrawing.collect {
-                log.v("drawing state changed to $it!")
-                viewModel.setDrawingStateFromCanvas(it)
-            }
-        }
-    }
-
-    private fun observeSelectionGesture() {
-        observerScope.launch {
-            CanvasEventBus.rectangleToSelectByGesture.collect {
-                log.v("Area to Select (screen): $it")
-                selectRectangle(page, drawCanvas.coroutineScope, viewModel, it)
-            }
+            page.penAreas.drop(1).debounce(PEN_AREA_SETTLE_MS).collect { area ->
+                    log.v("pen area now at $area on the screen")
+                    inputHandler.updateActiveSurface()
+                }
         }
     }
 
@@ -194,7 +191,7 @@ class CanvasObserverRegistry(
             CanvasEventBus.clearPageSignal.collect {
                 log.v("Clear page signal!")
                 cleanAllStrokes(page, history)
-                refreshManager.refreshUiSuspend()
+                drawCanvas.refreshUiSuspend()
             }
         }
     }
@@ -203,8 +200,8 @@ class CanvasObserverRegistry(
         observerScope.launch {
             CanvasEventBus.reinitSignal.collect {
                 log.v("Configuration changed!")
-                drawCanvas.init()
-                drawCanvas.refreshManager.drawCanvasToView(null)
+                drawCanvas.attachRenderer()
+                drawCanvas.refreshUi(null)
             }
         }
     }
@@ -213,13 +210,15 @@ class CanvasObserverRegistry(
         observerScope.launch {
             CanvasEventBus.reloadFromDb.collect {
                 page.refreshCurrentPage()
-                refreshManager.refreshUiSuspend()
+                drawCanvas.refreshUiSuspend()
             }
         }
     }
 
     private fun observePenChanges() {
-        observerScope.launch(Dispatchers.Default) {
+        // On Main, like every other caller of updatePenAndStroke: the pen style setters must not
+        // run from two threads at once.
+        observerScope.launch {
             viewModel.toolbarState
                 // Preset id, not just the base pen type: switching between two ballpen
                 // presets changes color/size without changing `pen`.
@@ -228,8 +227,6 @@ class CanvasObserverRegistry(
                 .collect { pen ->
                     log.v("pen change: $pen")
                     inputHandler.updatePenAndStroke()
-                    //I think we don't need to refresh the screen here.
-//                refreshManager.refreshUiSuspend()
                 }
         }
         observerScope.launch {
@@ -240,7 +237,7 @@ class CanvasObserverRegistry(
                 .collect { penSettings ->
                     log.v("pen settings change: $penSettings")
                     inputHandler.updatePenAndStroke()
-                    refreshManager.refreshUiSuspend()
+                    drawCanvas.refreshUiSuspend()
                 }
         }
         observerScope.launch {
@@ -250,28 +247,38 @@ class CanvasObserverRegistry(
                 .drop(1)
                 .collect { eraser ->
                     log.v("eraser change: $eraser")
-                    inputHandler.updateEraserTrack()
-                    inputHandler.updatePenAndStroke()
-                    refreshManager.refreshUiSuspend()
+                    // The side-button eraser's track and the hand eraser's style both follow it.
+                    inputHandler.configurePen()
+                    drawCanvas.refreshUiSuspend()
                 }
         }
     }
 
-    private fun observeIsDrawingSnapshot() {
+    private fun observeIsDrawing() {
         observerScope.launch {
             viewModel.toolbarState
                 .map { it.isDrawing }
                 .distinctUntilChanged()
-                .drop(1)
+                // Applied at registration too (one whole-page write).
                 .collect {
-                    log.v("isDrawing change to $it")
-                    // We need to close all menus
-                    if (it) {
-                        CanvasEventBus.closeMenusSignal.emit(Unit)
-//                        waitForEpdRefresh()
-                    }
-                    inputHandler.updateIsDrawing()
+                    val state = viewModel.toolbarState.value
+                    log.d(
+                        "Update is drawing: ${state.isDrawing} (resumed=${state.isResumed}, " +
+                            "focus=${state.hasWindowFocus}, menu=${state.isMenuOpen}, " +
+                            "eraserMenu=${state.isEraserMenuOpen}, fitMenu=${state.isFitModeMenuOpen}, " +
+                            "penMenu=${state.penMenuPresetId}, " +
+                            "background=${state.isBackgroundSelectorModalOpen}, " +
+                            "quickNav=${state.isQuickNavOpen}, selection=${state.isSelectionActive}, " +
+                            "selectionGesture=${state.isSelectionGestureActive})"
+                    )
+                    drawCanvas.rawDrawing.drawingConditionsChanged()
                 }
+        }
+        // Through the same two hops as a refresh (this collector, then the view's queue), so the
+        // controller gets it in order with the refreshes of the steps around it: the pen is off
+        // before a step is posted, and no step's refresh is posted after the settled page.
+        observerScope.launch(Dispatchers.Main) {
+            CanvasEventBus.pageMoving.collect { moving -> drawCanvas.post { drawCanvas.rawDrawing.pageMoving(moving) } }
         }
     }
 
@@ -283,9 +290,8 @@ class CanvasObserverRegistry(
                 .drop(1)
                 .collect { isToolbarOpen ->
                     log.v("istoolbaropen change: $isToolbarOpen")
+                    // The session is rebuilt over the new area: it shows the page and arms the pen.
                     inputHandler.updateActiveSurface()
-                    inputHandler.updatePenAndStroke()
-                    refreshManager.refreshUi(null)
                 }
         }
     }
@@ -299,7 +305,7 @@ class CanvasObserverRegistry(
                 .collect { mode ->
                     log.v("mode change: $mode")
                     inputHandler.updatePenAndStroke()
-                    refreshManager.refreshUiSuspend()
+                    drawCanvas.refreshUiSuspend()
                 }
         }
     }
@@ -307,8 +313,10 @@ class CanvasObserverRegistry(
     @OptIn(FlowPreview::class)
     private fun observeQuickNav() {
         observerScope.launch {
-            CanvasEventBus.previewPage.debounce(50).collectLatest { pageId ->
-                if (!CanvasEventBus.isScrubbing.value) return@collectLatest // dropped — scrub already ended
+            CanvasEventBus.quickNav.previews.debounce(50).collectLatest { request ->
+                // The preview belongs to the scrub it was asked for in; dropped once that is over.
+                val (scrub, pageId) = request
+                if (!CanvasEventBus.quickNav.isCurrent(scrub)) return@collectLatest
                 // Null for a loose page, or if sync has just deleted the notebook.
                 val pageNumber = page.openPage.record?.notebookId
                     ?.let { viewModel.appRepository.bookRepository.getPageIndex(it, pageId) }
@@ -331,21 +339,55 @@ class CanvasObserverRegistry(
                     return@collectLatest
                 }
 
-                val zoneToRedraw = Rect(0, 0, page.viewWidth, page.viewHeight)
-                if (!CanvasEventBus.isScrubbing.value) return@collectLatest // dropped — race lost
-                log.d("QuickNav restoreCanvas: page=$pageId, bitmap=${previewBitmap.hashCode()}")
-                drawCanvas.refreshManager.restoreCanvas(zoneToRedraw, previewBitmap)
+                if (!CanvasEventBus.quickNav.isCurrent(scrub)) return@collectLatest
+                log.d("QuickNav preview: scrub=$scrub, page=$pageId, bitmap=${previewBitmap.hashCode()}")
+                showPreview(scrub, previewBitmap)
             }
         }
     }
 
-    private fun observeRestoreCanvas() {
+    /**
+     * Shows QuickNav [scrub]'s [preview] over the whole surface until the scrub ends
+     * ([endPreview]). Dropped if that scrub is over by the time it reaches the main thread.
+     */
+    private fun showPreview(scrub: Int, preview: Bitmap) {
+        drawCanvas.post {
+            if (!CanvasEventBus.quickNav.isCurrent(scrub)) {
+                log.d("QuickNav preview of scrub $scrub dropped: the scrub is over")
+                return@post
+            }
+            if (drawCanvas.rawDrawing.showPreview(scrub, preview)) refreshWholeScreen()
+        }
+    }
+
+    /**
+     * QuickNav [scrub] ended: its preview (if it still owns the surface) gives way to the whole
+     * page. Once the controller accepts the end, a full panel refresh is requested, whether or not
+     * the page post succeeded (a retry posts it later).
+     */
+    private fun endPreview(scrub: Int) {
+        drawCanvas.post {
+            if (drawCanvas.rawDrawing.endPreview(scrub)) refreshWholeScreen()
+        }
+    }
+
+    private fun refreshWholeScreen() =
+        refreshScreenRegion(drawCanvas, Rect(0, 0, page.viewWidth, page.viewHeight))
+
+    /**
+     * A scrub's lifetime is its preview's: whichever way it ends (a page chosen, the same page,
+     * nothing, or straight into the next scrub), its preview ends and the canvas shows its page.
+     */
+    private fun observeScrubEnd() {
         observerScope.launch {
-            CanvasEventBus.restoreCanvas.collect {
-                log.d("Restoring canvas")
-                val zoneToRedraw = Rect(0, 0, page.viewWidth, page.viewHeight)
-                drawCanvas.refreshManager.restoreCanvas(zoneToRedraw)
-                log.v("Restored canvas")
+            var current: Int? = null
+            CanvasEventBus.quickNav.active.collect { scrub ->
+                val ended = current
+                current = scrub
+                if (ended != null) { // a StateFlow never repeats a value: this one ended
+                    log.d("Scrub $ended ended")
+                    endPreview(ended)
+                }
             }
         }
     }

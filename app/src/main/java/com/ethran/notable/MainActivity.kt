@@ -45,8 +45,8 @@ import com.ethran.notable.data.shouldReopenOnLaunch
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.io.ExportEngine
-import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkResolver
+import com.ethran.notable.navigation.LinkRequests
 import com.ethran.notable.navigation.parseDeepLink
 import com.ethran.notable.sync.SyncScheduler
 import com.ethran.notable.ui.AppEventUiBridge
@@ -64,11 +64,11 @@ import dagger.hilt.android.AndroidEntryPoint
 import io.shipbook.shipbooksdk.Log
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import kotlin.math.max
+import kotlin.math.min
 
 
 private const val TAG = "MainActivity"
@@ -78,6 +78,10 @@ const val PACKAGE_NAME = "com.ethran.notable"
 // TODO: Check if migrating to LocalConfiguration in Compose is good idea
 var SCREEN_WIDTH = EpdController.getEpdHeight().toInt()
 var SCREEN_HEIGHT = EpdController.getEpdWidth().toInt()
+
+/** The screen's short and long sides: its size held upright, whichever way the device is held. */
+val screenShortSide: Int get() = min(SCREEN_WIDTH, SCREEN_HEIGHT)
+val screenLongSide: Int get() = max(SCREEN_WIDTH, SCREEN_HEIGHT)
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -119,11 +123,8 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var syncWorkUiBridge: SyncWorkUiBridge
 
-    /** Links waiting for the UI; only the latest is kept. */
-    private val deepLinks = Channel<DeepLink>(Channel.CONFLATED)
-
-    // One flow for the activity: a new one on each composition would restart its collector.
-    private val deepLinkFlow = deepLinks.receiveAsFlow()
+    @Inject
+    lateinit var linkRequests: LinkRequests
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -145,7 +146,11 @@ class MainActivity : ComponentActivity() {
         trackSystemGestureBlocking()
 
         // A recreated activity gets its launching intent again; that link was already opened.
-        if (savedInstanceState == null) receiveDeepLink(intent)
+        if (savedInstanceState == null) {
+            // A fresh start: what waited for the activity the user left shouldn't open now.
+            linkRequests.drop()
+            receiveDeepLink(intent)
+        }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -197,7 +202,7 @@ class MainActivity : ComponentActivity() {
                             snackState = snackState,
                             snackDispatcher = snackDispatcher,
                             appRepository = appRepositoryLazy.get(),
-                            deepLinks = deepLinkFlow,
+                            linkRequests = linkRequests.requests,
                             deepLinkResolver = deepLinkResolver.get(),
                             initialPageId = lastOpenedPageTarget?.pageId,
                             initialNotebookId = lastOpenedPageTarget?.notebookId,
@@ -254,7 +259,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         Log.i(TAG, "Received link $link")
-        deepLinks.trySend(link)
+        linkRequests.open(link)
     }
 
     private fun triggerInitialSync() {
@@ -292,6 +297,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        CanvasEventBus.setResumed(false)
         this.lifecycleScope.launch {
             Log.d("QuickSettings", "App is paused - maybe quick settings opened?")
             CanvasEventBus.refreshUi.emit(Unit)
@@ -310,17 +316,13 @@ class MainActivity : ComponentActivity() {
         if (hasFocus) {
             enableFullScreen()
         }
-        lifecycleScope.launch {
-            CanvasEventBus.onFocusChange.emit(hasFocus)
-        }
+        CanvasEventBus.setWindowFocus(hasFocus)
     }
 
     override fun onResume() {
         super.onResume()
         enableFullScreen()
-        lifecycleScope.launch {
-            CanvasEventBus.onFocusChange.emit(true)
-        }
+        CanvasEventBus.setResumed(true)
     }
 
     // Onyx SystemUI's TouchInteractionService swallows multi-finger touches for its

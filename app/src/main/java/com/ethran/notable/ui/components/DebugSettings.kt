@@ -34,13 +34,6 @@ fun DebugSettings(
             }
         )
         SettingToggleRow(
-            label = "Use simple rendering for scroll and zoom -- uses more resources.",
-            value = settings.simpleRendering,
-            onToggle = { isChecked ->
-                onSettingsChange { s -> s.copy(simpleRendering = isChecked) }
-            }
-        )
-        SettingToggleRow(
             label = "Use openGL rendering for eraser.",
             value = settings.openGLRendering,
             onToggle = { isChecked ->
