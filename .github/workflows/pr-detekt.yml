@@ -39,14 +39,17 @@ jobs:
             echo "detekt report not found; warnings are not shown." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          results='[.runs[].results[]]'
-          w=$(jq "$results | map(select((.level // \"warning\") == \"warning\")) | length" "$dir/detekt.sarif")
-          e=$(jq "$results | map(select(.level == \"error\")) | length" "$dir/detekt.sarif")
+          # SARIF omits a result's level when it equals the rule's default; "warning" if neither has one.
+          jq '[.runs[] | ([.tool.driver.rules[]? | {key: .id, value: .defaultConfiguration.level}]
+                | from_entries) as $lv | .results[] | .level = (.level // $lv[.ruleId] // "warning")]' \
+            "$dir/detekt.sarif" > results.json
+          w=$(jq 'map(select(.level == "warning")) | length' results.json)
+          e=$(jq 'map(select(.level == "error")) | length' results.json)
           echo "### Detekt: $w warnings, $e errors" >> "$GITHUB_STEP_SUMMARY"
-          jq -r --arg ws "$GITHUB_WORKSPACE/" "$results"' | .[] | select((.level // "warning") == "warning")
+          jq -r --arg ws "$GITHUB_WORKSPACE/" '.[] | select(.level == "warning")
             | .locations[0].physicalLocation as $l
             | "::warning file=\($l.artifactLocation.uri | sub("^file://"; "") | ltrimstr($ws)),line=\($l.region.startLine // 1)::[\(.ruleId)] \(.message.text | gsub("%"; "%25") | gsub("\r"; "%0D") | gsub("\n"; "%0A"))"' \
-            "$dir/detekt.sarif"
+            results.json
           if [ -f "$dir/detekt.md" ]; then cat "$dir/detekt.md" >> "$GITHUB_STEP_SUMMARY"; fi
 
       - name: Upload report
