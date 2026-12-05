@@ -19,7 +19,11 @@ import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.hasFilePermission
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -85,7 +89,8 @@ class KvRepository @Inject constructor(
  *
  * This class handles:
  * 1. Serialization: Automatically converts Kotlin objects (like [AppSettings]) to/from JSON strings.
- * 2. State Management: Syncs database updates with [GlobalAppSettings] for immediate UI feedback.
+ * 2. App settings: [GlobalAppSettings] in memory is the source of truth; [updateAppSettings]
+ *    changes it at once and saves the latest value in the background.
  * 3. Reactive updates: Provides [LiveData] streams for specific keys.
  *
  * Use this class instead of [KvRepository] for app-level data like settings and UI states.
@@ -136,13 +141,42 @@ class KvProxy @Inject constructor(
 
     suspend fun <T> setKv(key: String, value: T, serializer: KSerializer<T>) {
         val jsonValue = json.encodeToString(serializer, value)
-        log.i("Setting $key to $value")
+        log.i("Setting $key")
         kvRepository.set(Kv(key, jsonValue))
     }
 
-    suspend fun setAppSettings(value: AppSettings) {
-        setKv(APP_SETTINGS_KEY, value, AppSettings.serializer())
-        GlobalAppSettings.update(value)
+    private val appSettingsWriter = LatestValueWriter(
+        read = { GlobalAppSettings.current },
+        write = { setKv(APP_SETTINGS_KEY, it, AppSettings.serializer()) },
+        onError = { log.e("Failed to save app settings; will retry on the next change", it) },
+    )
+
+    /** Publishes the stored settings, keeping updates made meanwhile; saving waits for this. Loads once. */
+    suspend fun loadAppSettings() {
+        appSettingsWriter.load(
+            load = {
+                getOrDefault(APP_SETTINGS_KEY, AppSettings.serializer(), AppSettings(version = 1))
+            },
+            publish = GlobalAppSettings::publishLoaded,
+        )
+        appSettingsWriter.persist()
+    }
+
+    // Outlives every screen, so closing one right after a change can't drop its save.
+    private val saveScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO +
+            CoroutineExceptionHandler { _, e ->
+                log.e("App settings not loaded; the change stays in memory for the next load", e)
+            }
+    )
+
+    /**
+     * The one way to change app settings: applies [transform] to the latest settings at once, then
+     * saves in the background, loading the stored settings first if startup could not.
+     */
+    fun updateAppSettings(transform: (AppSettings) -> AppSettings) {
+        GlobalAppSettings.update(transform)
+        saveScope.launch { loadAppSettings() }
     }
 
 
