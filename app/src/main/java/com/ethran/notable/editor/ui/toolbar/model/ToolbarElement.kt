@@ -116,8 +116,6 @@ data class ActionElement(
     override val contentDescription: String,
     override val visibleWhen: VisibleWhen = ALWAYS,
     val action: ToolbarAction,
-    /** The icon and action instead, in states where the button does something else. */
-    val variant: (ToolbarUiState) -> Pair<IconRef, ToolbarAction>? = { null },
 ) : ToolbarElement
 
 /**
