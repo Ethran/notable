@@ -6,12 +6,13 @@ import androidx.compose.ui.res.stringResource
 import com.ethran.notable.R
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.model.PageFormat
+import com.ethran.notable.data.withReopenLastNote
 import com.ethran.notable.navigation.LinkFormat
 
 
 @Composable
 fun GeneralSettings(
-    settings: AppSettings, onSettingsChange: (AppSettings) -> Unit
+    settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit
 ) {
     Column {
         SelectorRow(
@@ -22,7 +23,7 @@ fun GeneralSettings(
                 "squared" to stringResource(R.string.small_squares_grid),
                 "hexed" to stringResource(R.string.hexagon_grid),
             ), value = settings.defaultNativeTemplate, onValueChange = {
-                onSettingsChange(settings.copy(defaultNativeTemplate = it))
+                onSettingsChange { s -> s.copy(defaultNativeTemplate = it) }
             })
         SelectorRow(
             label = stringResource(R.string.default_page_format),
@@ -31,16 +32,14 @@ fun GeneralSettings(
             },
             value = settings.defaultPageFormat,
             onValueChange = {
-                onSettingsChange(
-                    settings.copy(defaultPageFormat = it)
-                )
+                onSettingsChange { s -> s.copy(defaultPageFormat = it) }
             }
         )
         SettingToggleRow(
             label = stringResource(R.string.write_beside_sheet),
             value = settings.writeBesideSheet,
             onToggle = { isChecked ->
-                onSettingsChange(settings.copy(writeBesideSheet = isChecked))
+                onSettingsChange { s -> s.copy(writeBesideSheet = isChecked) }
             })
         SelectorRow(
             label = stringResource(R.string.toolbar_position), options = listOf(
@@ -49,7 +48,7 @@ fun GeneralSettings(
                     R.string.toolbar_position_bottom
                 )
             ), value = settings.toolbarPosition, onValueChange = { newPosition ->
-                onSettingsChange(settings.copy(toolbarPosition = newPosition))
+                onSettingsChange { s -> s.copy(toolbarPosition = newPosition) }
             })
         SelectorRow(
             label = stringResource(R.string.link_format), options = listOf(
@@ -57,48 +56,55 @@ fun GeneralSettings(
                 LinkFormat.Markdown to "Markdown",
                 LinkFormat.Org to "Org",
             ), value = settings.linkFormat, onValueChange = {
-                onSettingsChange(settings.copy(linkFormat = it))
+                onSettingsChange { s -> s.copy(linkFormat = it) }
             })
 
         SettingToggleRow(
             label = stringResource(R.string.enable_scribble_to_erase),
             value = settings.scribbleToEraseEnabled,
             onToggle = { isChecked ->
-                onSettingsChange(settings.copy(scribbleToEraseEnabled = isChecked))
+                onSettingsChange { s -> s.copy(scribbleToEraseEnabled = isChecked) }
             })
 
         SettingToggleRow(
             label = stringResource(R.string.enable_smooth_scrolling),
             value = settings.smoothScroll,
             onToggle = { isChecked ->
-                onSettingsChange(settings.copy(smoothScroll = isChecked))
+                onSettingsChange { s -> s.copy(smoothScroll = isChecked) }
             })
 
         SettingToggleRow(
             label = stringResource(R.string.pinch_to_zoom),
             value = settings.continuousZoom,
             onToggle = { isChecked ->
-                onSettingsChange(settings.copy(continuousZoom = isChecked))
+                onSettingsChange { s -> s.copy(continuousZoom = isChecked) }
             })
         SettingToggleRow(
             label = stringResource(R.string.continuous_stroke_slider),
             value = settings.continuousStrokeSlider,
             onToggle = { isChecked ->
-                onSettingsChange(settings.copy(continuousStrokeSlider = isChecked))
+                onSettingsChange { s -> s.copy(continuousStrokeSlider = isChecked) }
+            })
+
+        SettingToggleRow(
+            label = stringResource(R.string.reopen_last_note_on_launch),
+            value = settings.reopenLastNoteOnLaunch,
+            onToggle = { isChecked ->
+                onSettingsChange { it.withReopenLastNote(isChecked) }
             })
 
         SettingToggleRow(
             label = stringResource(R.string.paginate_pdf),
             value = settings.paginatePdf,
             onToggle = { isChecked ->
-                onSettingsChange(settings.copy(paginatePdf = isChecked))
+                onSettingsChange { s -> s.copy(paginatePdf = isChecked) }
             })
 
         SettingToggleRow(
             label = stringResource(R.string.preview_pdf_pagination),
             value = settings.visualizePdfPagination,
             onToggle = { isChecked ->
-                onSettingsChange(settings.copy(visualizePdfPagination = isChecked))
+                onSettingsChange { s -> s.copy(visualizePdfPagination = isChecked) }
             })
 
         // Zoom Level (UI Scale)
@@ -108,7 +114,7 @@ fun GeneralSettings(
             valueRange = 0.5f..1.5f,
             steps = 9,
             onValueChangeFinished = { newValue ->
-                onSettingsChange(settings.copy(uiScale = newValue))
+                onSettingsChange { s -> s.copy(uiScale = newValue) }
             }
         )
     }
