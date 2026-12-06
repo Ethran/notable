@@ -14,6 +14,7 @@ import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.state.SelectionState
 import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.editor.utils.refreshScreen
+import com.ethran.notable.editor.utils.selectBelow
 import com.ethran.notable.editor.utils.selectImagesAndStrokes
 import com.ethran.notable.editor.utils.selectContentInRectangle
 import com.ethran.notable.gestures.GestureActions
@@ -357,6 +358,19 @@ class EditorControlTower(
         viewModel.selectionState.applySelectionDisplaceAndCommit(page, history)
         scope.launch {
             CanvasEventBus.refreshUi.emit(Unit)
+        }
+    }
+
+    /** The "Select below" button was tapped ([select]) or dismissed; it goes away either way. */
+    fun answerSelectBelow(select: Boolean) {
+        val line = viewModel.toolbarState.value.selectBelowPrompt?.line
+        if (!select || line == null) {
+            viewModel.showSelectBelowPrompt(null)
+            return
+        }
+        scope.launch(Dispatchers.Main.immediate) {
+            CanvasEventBus.drawingInProgress.withLock { selectBelow(scope, page, viewModel, line) }
+            viewModel.showSelectBelowPrompt(null)
         }
     }
 

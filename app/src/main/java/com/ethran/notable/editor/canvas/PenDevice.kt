@@ -195,7 +195,7 @@ private fun enableNativeEraser(touchHelper: TouchHelper, eraser: Eraser) {
     try {
         when (eraser) {
             // Lasso/select erase: a dotted outline (firmware DASH style 5).
-            Eraser.SELECT -> {
+            Eraser.SELECT, Eraser.TRIM -> {
                 Device.currentDevice()
                     .setStrokeParameters(SELECT_ERASER_STYLE, SELECT_ERASER_PARAMS)
                 touchHelper.setEraserRawDrawingEnabled(true, SELECT_ERASER_STYLE)

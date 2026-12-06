@@ -4,6 +4,7 @@ import androidx.compose.ui.graphics.Color
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.state.Shape
 import com.ethran.notable.editor.utils.Eraser
+import com.ethran.notable.editor.utils.LassoMode
 
 /**
  * Declarative description of an element's popup submenu. The generic element renderer
@@ -25,6 +26,11 @@ data class ShapePickerSpec(
 /** Eraser type selection plus the scribble-to-erase toggle. */
 data class EraserSubmenuSpec(
     val erasers: List<Eraser>,
+) : SubmenuSpec
+
+/** Lasso selection behaviour. */
+data class LassoSubmenuSpec(
+    val modes: List<LassoMode>,
 ) : SubmenuSpec
 
 /** Sheet-fit picker: the [FitMode]s to offer, in enum order. */
