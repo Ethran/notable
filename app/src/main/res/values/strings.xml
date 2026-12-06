@@ -111,7 +111,7 @@
     <string name="direct_failed_foreign_group">Another Wi-Fi Direct connection is active; Notable\'s network starts once it ends.</string>
     <string name="direct_failed_start">Can\'t start Notable\'s Wi-Fi network (error %1$d); trying again.</string>
     <string name="direct_failed_listen">Notable\'s Wi-Fi network is up, but Notable can\'t receive on it.</string>
-    <string name="direct_how">The tablet runs its own Wi-Fi network for the computer to join, with no cable.</string>
+    <string name="direct_how">The tablet runs its own Wi-Fi network; the computer joins it like any other.</string>
     <string name="direct_trust">Keep Notable open while sending: in the background, another app could receive the PDF and its token. Keep the password private, and decline unknown Wi-Fi Direct invitations.</string>
     <string name="direct_join_title">On Linux, once:</string>
     <string name="direct_push_title">For each PDF:</string>

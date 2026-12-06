@@ -19,8 +19,8 @@ private const val DIRECT_IFACE = "notable0"
  *
  * Each step runs only if the one before worked: the interface must exist, then the
  * `notable-direct` profile is made again with the current name and password, and brought up. The
- * profile never becomes the default route, and firewalld's `block` zone refuses connections from
- * the tablet.
+ * profile never becomes the default route. Its zone is firewalld's `block`, which refuses
+ * connections from the tablet only where firewalld runs (Fedora's default; Ubuntu uses ufw).
  */
 fun directJoinCommands(credentials: DirectCredentials?): String {
     if (credentials == null) return "…"

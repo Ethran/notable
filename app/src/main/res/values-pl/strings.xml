@@ -123,7 +123,7 @@
     <string name="direct_failed_foreign_group">Aktywne jest inne połączenie Wi-Fi Direct; sieć Notable uruchomi się, gdy się zakończy.</string>
     <string name="direct_failed_start">Nie można uruchomić sieci Wi-Fi Notable (błąd %1$d); ponowna próba wkrótce.</string>
     <string name="direct_failed_listen">Sieć Wi-Fi Notable działa, ale Notable nie może na niej odbierać.</string>
-    <string name="direct_how">Tablet uruchamia własną sieć Wi-Fi, do której komputer dołącza bez kabla.</string>
+    <string name="direct_how">Tablet uruchamia własną sieć Wi-Fi; komputer łączy się z nią jak z każdą inną.</string>
     <string name="direct_trust">Podczas wysyłania trzymaj Notable otwarty: w tle inna aplikacja mogłaby odebrać PDF wraz z tokenem. Nie udostępniaj hasła i odrzucaj zaproszenia Wi-Fi Direct od nieznanych urządzeń.</string>
     <string name="direct_join_title">W Linuksie, jednorazowo:</string>
     <string name="direct_push_title">Dla każdego pliku PDF:</string>

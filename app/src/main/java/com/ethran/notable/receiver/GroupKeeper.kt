@@ -85,7 +85,7 @@ data class GroupInputs(
  * Another app's group is left alone until Android reports a change. The last state stays while the
  * pass looks again: a laptop joining sends a broadcast, and must not stop the listener.
  */
-class GroupKeeper(private val p2p: P2pRequests) {
+class GroupKeeper(private val p2p: P2pRequests, private val log: (String) -> Unit = {}) {
     private val _state = MutableStateFlow<DirectState>(DirectState.Off)
     val state: StateFlow<DirectState> = _state.asStateFlow()
 
@@ -108,6 +108,7 @@ class GroupKeeper(private val p2p: P2pRequests) {
         _address.value = address
     }
 
+    /** Brings the group in line with [inputs], then keeps it so; runs until new inputs cancel it. */
     private suspend fun pass(inputs: GroupInputs) {
         val wanted = inputs.wanted
         showInputs(inputs)
@@ -124,7 +125,7 @@ class GroupKeeper(private val p2p: P2pRequests) {
                 val ours = group != null && group.isOwner && group.name == credentials.name
                 when {
                     ours && !wanted -> {
-                        withTimeout(ANSWER_TIMEOUT) { p2p.remove(group.name) }
+                        answer("removeGroup") { p2p.remove(group.name) }
                         awaitChange()
                     }
 
@@ -137,7 +138,10 @@ class GroupKeeper(private val p2p: P2pRequests) {
                     }
 
                     else -> {
-                        if (created) delay(backoff(++failures))
+                        if (created) {
+                            log("The group didn't form")
+                            delay(retryDelay(++failures))
+                        }
                         created = true
                         create(credentials)
                         // Its forming, or failing to, sends a broadcast.
@@ -146,10 +150,10 @@ class GroupKeeper(private val p2p: P2pRequests) {
                 }
             } catch (_: P2pException) {
                 created = false
-                delay(backoff(++failures))
+                delay(retryDelay(++failures))
             } catch (_: TimeoutCancellationException) {
                 created = false
-                delay(backoff(++failures))
+                delay(retryDelay(++failures))
             }
         }
     }
@@ -160,7 +164,7 @@ class GroupKeeper(private val p2p: P2pRequests) {
         do {
             // The new query covers changes that were already queued.
             changes.tryReceive()
-            query = async { withTimeout(ANSWER_TIMEOUT) { p2p.group() } }
+            query = async { answer("requestGroupInfo") { p2p.group() } }
             val changedDuringQuery = select {
                 changes.onReceive { true }
                 query.onJoin { false }
@@ -201,13 +205,23 @@ class GroupKeeper(private val p2p: P2pRequests) {
         val shown = _state.value
         if (shown !is DirectState.Failed || shown.failure == DirectFailure.ForeignGroup) publish(DirectState.Starting)
         try {
-            withTimeout(ANSWER_TIMEOUT) { p2p.create(credentials) }
+            answer("createGroup") { p2p.create(credentials) }
         } catch (e: P2pException) {
             // BUSY can mean P2P is still starting. Give it a chance to finish.
             if (e.reason != P2P_BUSY) publish(DirectState.Failed(DirectFailure.CannotStart(e.reason)))
             throw e
         }
     }
+
+    /** [request], given up after [ANSWER_TIMEOUT]: Android sometimes never answers. */
+    private suspend fun <T> answer(what: String, request: suspend () -> T): T = try {
+        withTimeout(ANSWER_TIMEOUT) { request() }
+    } catch (e: TimeoutCancellationException) {
+        log("$what got no answer in $ANSWER_TIMEOUT")
+        throw e
+    }
+
+    private fun retryDelay(failures: Int): Duration = backoff(failures).also { log("Trying again in $it") }
 
     /** Waits for a change, or until a request's answer would be overdue. */
     private suspend fun awaitChange() {

@@ -3,10 +3,7 @@ package com.ethran.notable.ui.components
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.PersistableBundle
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -30,7 +27,6 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import com.ethran.notable.R
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.receiver.DirectFailure
@@ -136,46 +132,25 @@ private fun DirectSettings(
             return@Column
         }
         val needsPermission = receiver.direct == DirectState.NeedsPermission && settings.receiveOverDirect
-        DirectSwitch(settings, onSettingsChange, needsPermission, callbacks.onDirectPermissionGranted)
+        val toggle = rememberDirectToggle(settings, onSettingsChange, callbacks.onDirectPermissionGranted)
+        DirectSwitch(settings.receiveOverDirect, toggle, needsPermission)
         if (settings.receiveOverDirect && !needsPermission) DirectNetwork(receiver)
     }
 }
 
-/** The Wi-Fi Direct switch, which asks for the permission it needs first. */
+/** The Wi-Fi Direct switch, and what to do while it lacks its permission. */
 @Composable
-private fun DirectSwitch(
-    settings: AppSettings,
-    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
-    needsPermission: Boolean,
-    onPermissionGranted: () -> Unit,
-) {
-    val context = LocalContext.current
-    var denied by remember { mutableStateOf(false) }
-    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        denied = !granted
-        if (granted && settings.receivePdfs) {
-            if (settings.receiveOverDirect) onPermissionGranted()
-            else onSettingsChange { it.copy(receiveOverDirect = true) }
-        }
-    }
+private fun DirectSwitch(on: Boolean, toggle: DirectToggle, needsPermission: Boolean) {
     Column {
         SettingToggleRow(
             label = stringResource(R.string.receive_over_direct),
-            value = settings.receiveOverDirect,
-            onToggle = { on ->
-                val allowed = ContextCompat.checkSelfPermission(context, DirectGroup.PERMISSION) ==
-                        PackageManager.PERMISSION_GRANTED
-                if (on && !allowed) askPermission.launch(DirectGroup.PERMISSION)
-                else {
-                    denied = false
-                    onSettingsChange { it.copy(receiveOverDirect = on) }
-                }
-            },
+            value = on,
+            onToggle = toggle.toggle,
         )
-        if (denied || needsPermission) Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
+        if (toggle.denied || needsPermission) Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
             Text(text = stringResource(R.string.direct_needs_permission), style = MaterialTheme.typography.body2)
             if (needsPermission) {
-                EInkButton(onClick = { askPermission.launch(DirectGroup.PERMISSION) }) {
+                EInkButton(onClick = toggle.askPermission) {
                     Text(stringResource(R.string.direct_allow_permission))
                 }
             }

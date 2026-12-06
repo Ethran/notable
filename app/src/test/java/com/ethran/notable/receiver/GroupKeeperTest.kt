@@ -65,7 +65,8 @@ class GroupKeeperTest {
 
     private inner class Keeping(scope: TestScope, inputs: GroupInputs) {
         val p2p = FakeP2p()
-        val keeper = GroupKeeper(p2p)
+        val logged = mutableListOf<String>()
+        val keeper = GroupKeeper(p2p) { logged += it }
         val inputs = MutableStateFlow(inputs)
 
         init {
@@ -237,6 +238,7 @@ class GroupKeeperTest {
         advanceTimeBy(GroupKeeper.ANSWER_TIMEOUT + 1.milliseconds)
         assertEquals(up, k.keeper.state.value)
         assertEquals(address, k.keeper.address.value)
+        assertEquals(listOf("requestGroupInfo got no answer in 10s", "Trying again in 2s"), k.logged)
 
         k.p2p.silent = false
         advanceTimeBy(2_001.milliseconds)

@@ -256,14 +256,19 @@ ignored. In the query a `+` is a space, as curl and other HTTP clients write it.
 
 #### Wi-Fi Direct
 
-On Android 13 or later, turn on **Also over Wi-Fi Direct (experimental)** to send PDFs without
-USB. Allow Nearby devices and open **Show password and commands**.
+On Android 13 or later, turn on **Also over Wi-Fi Direct (experimental)** to send PDFs over the
+tablet's own Wi-Fi network. Allow Nearby devices and open **Show password and commands**.
 
 On Linux, run the join commands to create the `notable-direct` NetworkManager profile on a second
 Wi-Fi interface, `notable0`. The second interface lets the computer keep its existing Wi-Fi
-connection. The commands show how to recreate the interface after a reboot. If you have only one
-interface, replace `notable0` with its name in both commands. The computer loses internet access
-while joined. The push command sends the PDF over the selected interface to the tablet's address.
+connection. The commands show how to recreate the interface after a reboot. The profile is in
+firewalld's `block` zone, which refuses connections from the tablet only if firewalld runs.
+
+If you have only one interface, replace `notable0` with its name in both commands. The computer
+loses internet access while joined. The push command then can't tell the tablet's network from
+another one: run it only while joined to the tablet's network, or it sends the token to whatever
+answers at that address.
+
 After suspend, some Intel cards need `nmcli radio wifi off && nmcli radio wifi on` to find the network.
 
 Keep Notable in the foreground while sending. The group can stay connected while the receiver

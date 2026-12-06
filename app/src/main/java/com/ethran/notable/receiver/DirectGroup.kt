@@ -37,7 +37,7 @@ import kotlin.coroutines.resumeWithException
 
 /**
  * Notable's own Wi-Fi network (a Wi-Fi Direct group with the tablet as access point), which a
- * computer joins like any Wi-Fi network to push PDFs without USB. Experimental, Android 13+.
+ * computer joins like any Wi-Fi network to push PDFs. Experimental, Android 13+.
  *
  * While enabled, it keeps our group up and gives its [address]. The group stays up when Notable
  * goes to the background, so the computer stays joined; Android ends it when the tablet sleeps or
@@ -46,14 +46,13 @@ import kotlin.coroutines.resumeWithException
  * alone.
  *
  * What to do is decided by [GroupKeeper]; this class turns Android's broadcasts into its inputs,
- * and its requests into P2P calls. All of it on the main thread, where Android delivers the P2P
- * callbacks.
+ * and its requests into P2P calls. All of it on the main thread: the keeper runs on
+ * [Dispatchers.Main], the channel is made with the main looper, so P2P answers come there, and the
+ * broadcast receiver has no handler of its own.
  *
  * Known gap: the P2P channel isn't made again if the framework drops it; Direct then stays off
  * until Notable restarts.
  */
-// Every P2P call is made only once permitted: the keeper asks nothing until then.
-@SuppressLint("MissingPermission")
 @Singleton
 class DirectGroup @Inject constructor(
     @param:ApplicationContext private val context: Context,
@@ -68,7 +67,7 @@ class DirectGroup @Inject constructor(
         manager?.initialize(context, Looper.getMainLooper(), null)
     }
 
-    private val keeper = GroupKeeper(Requests())
+    private val keeper = GroupKeeper(Requests()) { logger.w(it) }
 
     // Main thread only. Null until the receiver first says whether it is enabled.
     private val inputs = MutableStateFlow<GroupInputs?>(null)
@@ -85,9 +84,6 @@ class DirectGroup @Inject constructor(
     init {
         if (isSupported) scope.launch(Dispatchers.Main) { keeper.keep(inputs.filterNotNull()) }
     }
-
-    private fun hasPermission(): Boolean = isSupported &&
-            ContextCompat.checkSelfPermission(context, PERMISSION) == PackageManager.PERMISSION_GRANTED
 
     /**
      * Keeps our group up while [on], or removes it. Called with the setting whenever the receiver
@@ -110,7 +106,7 @@ class DirectGroup @Inject constructor(
     @MainThread
     private fun apply(on: Boolean, credentials: DirectCredentials?) {
         checkMainThread("DirectGroup.apply")
-        val permitted = hasPermission()
+        val permitted = isPermitted(context)
         if (on != (inputs.value?.wanted ?: false)) logger.i(if (on) "Enabled" else "Disabled")
         noDirect.value = on && permitted && (manager == null || channel == null)
         inputs.value = GroupInputs(on, permitted, credentials, inputs.value?.p2pOn)
@@ -134,8 +130,12 @@ class DirectGroup @Inject constructor(
         // Exported: only the system can send these protected broadcasts, and a not-exported
         // receiver misses the replay of the current state ("Exported Denial" from uid -1).
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
-        // Ask for the current state without waiting for the broadcast replay.
-        manager.requestP2pState(channel) { onP2pState(it == WifiP2pManager.WIFI_P2P_STATE_ENABLED) }
+        // Ask for the current state without waiting for the broadcast replay. Its answer and the
+        // broadcasts come by different paths: a broadcast handled first is newer, and stays.
+        manager.requestP2pState(channel) { state ->
+            checkMainThread("DirectGroup.requestP2pState")
+            inputs.update { it?.copy(p2pOn = it.p2pOn ?: (state == WifiP2pManager.WIFI_P2P_STATE_ENABLED)) }
+        }
     }
 
     @MainThread
@@ -144,8 +144,10 @@ class DirectGroup @Inject constructor(
         inputs.update { it?.copy(p2pOn = on) }
     }
 
-    // Registered without a handler, so it runs on the main thread.
+    // onReceive runs on the main thread: registerReceiver without a Handler delivers there
+    // (BroadcastReceiver.onReceive docs). onP2pState checks it; lookAgain is thread-safe.
     private val receiver = object : BroadcastReceiver() {
+        @MainThread
         override fun onReceive(c: Context, intent: Intent) {
             when (intent.action) {
                 WifiP2pManager.WIFI_P2P_STATE_CHANGED_ACTION -> onP2pState(
@@ -157,10 +159,18 @@ class DirectGroup @Inject constructor(
         }
     }
 
-    /** The keeper's requests as P2P calls, answered on the main thread. */
+    /**
+     * The keeper's requests as P2P calls, answered on the main thread.
+     *
+     * Lint can't see the permission check for the two calls that need Nearby devices: the keeper
+     * makes no request while [GroupInputs.permitted] is false, and Android kills the app when the
+     * permission is revoked, so it can't go away while a request runs.
+     */
     private inner class Requests : P2pRequests {
-        override suspend fun group(): SeenGroup? = suspendCancellableCoroutine { cont ->
-            p2p { manager, channel ->
+        @SuppressLint("MissingPermission")
+        override suspend fun group(): SeenGroup? {
+            val (manager, channel) = p2p()
+            return suspendCancellableCoroutine { cont ->
                 manager.requestGroupInfo(channel) { group ->
                     if (!cont.isActive) return@requestGroupInfo
                     if (group == null || !group.isGroupOwner) {
@@ -173,6 +183,7 @@ class DirectGroup @Inject constructor(
             }
         }
 
+        @SuppressLint("MissingPermission")
         override suspend fun create(credentials: DirectCredentials) {
             logger.i("Creating the group ${credentials.name}")
             val config = WifiP2pConfig.Builder()
@@ -181,26 +192,26 @@ class DirectGroup @Inject constructor(
                 .enablePersistentMode(false)
                 .setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_AUTO)
                 .build()
-            request("createGroup") { manager, channel, listener -> manager.createGroup(channel, config, listener) }
+            val (manager, channel) = p2p()
+            awaitAction("createGroup") { manager.createGroup(channel, config, it) }
         }
 
         override suspend fun remove(name: String) {
             logger.i("Removing the group $name")
-            request("removeGroup") { manager, channel, listener -> manager.removeGroup(channel, listener) }
+            val (manager, channel) = p2p()
+            awaitAction("removeGroup") { manager.removeGroup(channel, it) }
         }
 
-        private inline fun p2p(call: (WifiP2pManager, WifiP2pManager.Channel) -> Unit) {
+        private fun p2p(): Pair<WifiP2pManager, WifiP2pManager.Channel> {
             val manager = manager ?: throw P2pException(WifiP2pManager.P2P_UNSUPPORTED)
             val channel = channel ?: throw P2pException(WifiP2pManager.P2P_UNSUPPORTED)
-            call(manager, channel)
+            return manager to channel
         }
 
-        private suspend fun request(
-            name: String,
-            call: (WifiP2pManager, WifiP2pManager.Channel, WifiP2pManager.ActionListener) -> Unit,
-        ) = suspendCancellableCoroutine { cont ->
-            p2p { manager, channel ->
-                call(manager, channel, object : WifiP2pManager.ActionListener {
+        /** Makes the call with a listener, and returns once Android accepts it. */
+        private suspend fun awaitAction(name: String, call: (WifiP2pManager.ActionListener) -> Unit) =
+            suspendCancellableCoroutine { cont ->
+                call(object : WifiP2pManager.ActionListener {
                     override fun onSuccess() = cont.resume(Unit)
 
                     override fun onFailure(reason: Int) {
@@ -209,14 +220,19 @@ class DirectGroup @Inject constructor(
                     }
                 })
             }
-        }
     }
 
     companion object {
-        /** Wi-Fi Direct without the location permission needs Android 13. */
+        /**
+         * From Android 13 a group needs only [PERMISSION] (Nearby devices); before, it needs the
+         * location permission, and probably location turned on.
+         */
         val isSupported: Boolean
             get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
         const val PERMISSION = Manifest.permission.NEARBY_WIFI_DEVICES
+
+        fun isPermitted(context: Context): Boolean = isSupported &&
+                ContextCompat.checkSelfPermission(context, PERMISSION) == PackageManager.PERMISSION_GRANTED
     }
 }

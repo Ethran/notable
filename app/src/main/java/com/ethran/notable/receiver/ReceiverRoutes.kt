@@ -98,17 +98,7 @@ internal fun Application.pdfReceiver(
     pushes: Pushes,
     isAllowedPeer: (String) -> Boolean,
 ) {
-    // Before every route, GET / included: a listener bound to one address still gets packets sent
-    // to that address over the tablet's other networks.
-    intercept(ApplicationCallPipeline.Plugins) {
-        val peer = call.request.local.remoteAddress
-        if (!isAllowedPeer(peer)) {
-            host.log("Refused a request from $peer")
-            call.response.header(HttpHeaders.Connection, "close")
-            call.respondText("Not from Notable's network\n", status = HttpStatusCode.Forbidden)
-            finish()
-        }
-    }
+    refuseOtherPeers(host, isAllowedPeer)
     routing {
         get("/") { call.respondText("Notable ${host.version}\n") }
 
@@ -274,6 +264,22 @@ private fun InputStream.skipRest() {
         val read = read(buffer, 0, minOf(buffer.size.toLong(), MAX_PDF_BYTES - total).toInt())
         if (read < 0) break
         total += read
+    }
+}
+
+/**
+ * Answers 403 to peers that [isAllowedPeer] refuses, before every route, GET / included: a listener
+ * bound to one address still gets packets sent to that address over the tablet's other networks.
+ */
+private fun Application.refuseOtherPeers(host: ReceiverHost, isAllowedPeer: (String) -> Boolean) {
+    intercept(ApplicationCallPipeline.Plugins) {
+        val peer = call.request.local.remoteAddress
+        if (!isAllowedPeer(peer)) {
+            host.log("Refused a request from $peer")
+            call.response.header(HttpHeaders.Connection, "close")
+            call.respondText("Not from Notable's network\n", status = HttpStatusCode.Forbidden)
+            finish()
+        }
     }
 }
 
