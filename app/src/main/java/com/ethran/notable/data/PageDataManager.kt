@@ -74,8 +74,8 @@ data class CachedBackground(val path: String, val pageNumber: Int, val renderWid
     }
 
     companion object {
-        /** The file's modification time and length, 0 and 0 for a missing file. Reads its attributes. */
-        fun stampOf(path: String): Pair<Long, Long> =
+        // 0 and 0 for a missing file.
+        private fun stampOf(path: String): Pair<Long, Long> =
             File(path).let { it.lastModified() to it.length() }
 
         fun keyOf(path: String, pageNumber: Int): String {
@@ -1180,39 +1180,43 @@ class PageDataManager @Inject constructor(
     }
 
     /**
-     * Publish [background] into the shared pool and link [pageId] to it — pure in-memory work under
-     * [lock], no I/O. Caller must hold no lock. Not done if a background file changed since the
-     * render began ([fileChanges] is behind), as it may show the old file; returns whether it was.
+     * [linkBackgroundLocked], unless a background file changed since the render began ([fileChanges]
+     * is behind), as it may show the old file; returns whether it was done. Caller must hold no lock.
      */
     private fun linkBackground(pageId: String, background: CachedBackground, fileChanges: Long): Boolean {
         synchronized(lock) {
             if (fileChanges != backgroundFileChanges) return false
-            // Merge/upgrade the shared pool: keep the wider (higher-quality) bitmap, and never
-            // a failed render over a bitmap. A failed render is cached too, so a file that can't be
-            // rendered isn't tried on every draw, only once it changes (see
-            // [CachedBackground.failedAndFileChanged]).
-            val existing = backgroundCache[background.id]
-            if (existing == null || existing.bitmap == null ||
-                background.renderWidth > existing.renderWidth && background.bitmap != null
-            ) {
-                background.lastAccessSeq = ++bgAccessSeq
-                backgroundCache[background.id] = background
-                log.d("Cached background set: id=${background.id} width=${background.renderWidth}")
-            } else {
-                existing.lastAccessSeq = ++bgAccessSeq
-                log.d("Cached background exists as wide or wider; reusing id=${existing.id} width=${existing.renderWidth}")
-            }
-
-            // Link this page to the background key.
-            getOrCreateEntryLocked(pageId).apply {
-                backgroundKey = background.id
-                backgroundPath = background.path
-            }
-
-            // Keep the pool within its own budget line right after every addition.
-            trimBackgroundsLocked()
+            linkBackgroundLocked(pageId, background)
             return true
         }
+    }
+
+    /** Publish [background] into the shared pool and link [pageId] to it — pure in-memory work, no I/O. */
+    private fun linkBackgroundLocked(pageId: String, background: CachedBackground) {
+        // Merge/upgrade the shared pool: keep the wider (higher-quality) bitmap, and never
+        // a failed render over a bitmap. A failed render is cached too, so a file that can't be
+        // rendered isn't tried on every draw, only once it changes (see
+        // [CachedBackground.failedAndFileChanged]).
+        val existing = backgroundCache[background.id]
+        if (existing == null || existing.bitmap == null ||
+            background.renderWidth > existing.renderWidth && background.bitmap != null
+        ) {
+            background.lastAccessSeq = ++bgAccessSeq
+            backgroundCache[background.id] = background
+            log.d("Cached background set: id=${background.id} width=${background.renderWidth}")
+        } else {
+            existing.lastAccessSeq = ++bgAccessSeq
+            log.d("Cached background exists as wide or wider; reusing id=${existing.id} width=${existing.renderWidth}")
+        }
+
+        // Link this page to the background key.
+        getOrCreateEntryLocked(pageId).apply {
+            backgroundKey = background.id
+            backgroundPath = background.path
+        }
+
+        // Keep the pool within its own budget line right after every addition.
+        trimBackgroundsLocked()
     }
 
     /**
@@ -1232,20 +1236,11 @@ class PageDataManager @Inject constructor(
     /** Repaints the pages whose background file changed on disk, with a hint if one is on screen. */
     private fun collectBackgroundFileChanges() {
         dataLoadingScope.launch {
-            // Each file's stamp when its change was last handled. A file replaced by a new one is
-            // often reported twice, when the old one goes and when the new one is written: the
-            // second report finds the same stamp. Two writes of the same length within one tick of
-            // the file clock (a few milliseconds) look like one.
-            val handled = HashMap<String, Pair<Long, Long>>()
+            // A file replaced by a new one is often reported twice: when the old one goes, and when
+            // the new one is written. Both repaint, but the hint is shown once while it is up.
             var hintShownAtMs = 0L
-            backgroundFileWatcher.changedFiles.collect { reported ->
-                log.i("Background file(s) changed: $reported")
-                // Stamped before rendering, so that a change during the render is a new one.
-                val paths = reported.filterTo(HashSet()) { path ->
-                    val stamp = CachedBackground.stampOf(path)
-                    handled.put(path, stamp) != stamp
-                }
-                if (paths.isEmpty()) return@collect
+            backgroundFileWatcher.changedFiles.collect { paths ->
+                log.i("Background file(s) changed: $paths")
                 // The pages on screen get the new file rendered before their old render is dropped:
                 // drawing renders a missing background on the main thread, and a large PDF page can
                 // take seconds. Until then, drawing still finds the old render.
@@ -1258,15 +1253,17 @@ class PageDataManager @Inject constructor(
                 val renders = withContext(Dispatchers.IO) {
                     shown.values.distinct().associateWith { CachedBackground(it.path, it.pageNumber, it.renderWidth) }
                 }
-                if (dropBackgroundsOf(paths)) {
-                    // Nothing else bumps the count, so these renders are linked, not refused. A page
-                    // released during the render no longer needs one.
-                    val (fileChanges, stillHeld) = synchronized(lock) {
-                        backgroundFileChanges to shown.filterKeys { it in held }
+                // Dropped and replaced in one section: a draw in between would render on the main
+                // thread. A page released, or showing another background, since isn't linked.
+                val repaint = synchronized(lock) {
+                    val relink = shown.filter { (pageId, old) ->
+                        pageId in held && entries[pageId]?.backgroundKey == old.id
                     }
-                    for ((pageId, old) in stillHeld) linkBackground(pageId, renders.getValue(old), fileChanges)
-                    CanvasEventBus.forceUpdate.emit(Unit)
+                    dropBackgroundsOfLocked(paths).also {
+                        for ((pageId, old) in relink) linkBackgroundLocked(pageId, renders.getValue(old))
+                    }
                 }
+                if (repaint) CanvasEventBus.forceUpdate.emit(Unit)
             }
         }
     }
@@ -1283,18 +1280,18 @@ class PageDataManager @Inject constructor(
      * Drops every cached render of the files at [paths] and the screen bitmaps of the pages showing
      * one, as they show the old file; true if one of those pages is held.
      */
-    internal fun dropBackgroundsOf(paths: Set<String>): Boolean {
-        synchronized(lock) {
-            backgroundFileChanges++
-            backgroundCache.values.removeAll { it.path in paths }
-            val users = entries.values.filter { it.backgroundPath in paths }
-            for (user in users) {
-                user.backgroundKey = null
-                clearBitmapLocked(user)
-            }
-            log.d("Dropped backgrounds of $paths, pages ${users.map { it.pageId }}")
-            return users.any { it.pageId in held }
+    internal fun dropBackgroundsOf(paths: Set<String>): Boolean = synchronized(lock) { dropBackgroundsOfLocked(paths) }
+
+    private fun dropBackgroundsOfLocked(paths: Set<String>): Boolean {
+        backgroundFileChanges++
+        backgroundCache.values.removeAll { it.path in paths }
+        val users = entries.values.filter { it.backgroundPath in paths }
+        for (user in users) {
+            user.backgroundKey = null
+            clearBitmapLocked(user)
         }
+        log.d("Dropped backgrounds of $paths, pages ${users.map { it.pageId }}")
+        return users.any { it.pageId in held }
     }
 
     /**
