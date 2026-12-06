@@ -52,7 +52,7 @@ fun getReceivedFilesDir(): File = File(dbDirPath(), "Received")
 
 /**
  * Whether [path] is a file in [getReceivedFilesDir], under any spelling of its path (`/sdcard/...`
- * too), as the receiver redraws it so (see `PageDataManager.prepareBackgrounds`). Resolves paths.
+ * too), as the receiver redraws it so (see `PageDataManager.refreshReceivedBackground`). Resolves paths.
  */
 fun isReceivedFile(path: String): Boolean {
     val folder = File(path).parent ?: return false

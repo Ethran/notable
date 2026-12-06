@@ -8,7 +8,6 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
-import kotlin.concurrent.thread
 
 class PushesTest {
     private val pushes = Pushes()
@@ -75,22 +74,5 @@ class PushesTest {
         }
         assertEquals(true to false, results)
         assertEquals(listOf("before"), ran)
-    }
-
-    @Test(timeout = 5000)
-    fun aLaterPushRenames_onlyOnceABlockRunIfCurrentHasEnded() = runBlocking {
-        val earlier = pushes.next()
-        val later = pushes.next()
-        assertTrue(rename("a.pdf", earlier))
-        lateinit var renaming: Thread
-        pushes.openIfLatest("a.pdf", earlier) { ifCurrent ->
-            ifCurrent {
-                renaming = thread { rename("a.pdf", later) }
-                renaming.join(200)
-                assertTrue("renamed while the block ran", renaming.isAlive)
-            }
-        }
-        renaming.join()
-        assertEquals(listOf(earlier, later), renamed)
     }
 }

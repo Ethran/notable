@@ -52,9 +52,14 @@ internal class Pushes {
         push: Long,
         open: suspend (ifCurrent: IfCurrent) -> T?,
     ): T? = opening.withLock {
-        val ifCurrent: IfCurrent = { block ->
-            synchronized(inPlace) { (inPlace[name] == push).also { if (it) block() } }
+        if (!synchronized(inPlace) { inPlace[name] == push }) return@withLock null
+        open { commit ->
+            synchronized(inPlace) {
+                if (inPlace[name] != push) false else {
+                    commit()
+                    true
+                }
+            }
         }
-        if (ifCurrent {}) open(ifCurrent) else null
     }
 }

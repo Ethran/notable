@@ -47,6 +47,7 @@ class ReceiverRoutesTest {
         var ready = true
         var pushed = Pushed(Target.Editor("p-1", "b-1"))
         var findFails = false
+        var findTarget: (DeepLink.Pdf) -> Pushed = { pushed }
 
         /** The links whose notebook was looked up, in order. */
         val found = CopyOnWriteArrayList<DeepLink.Pdf>()
@@ -68,17 +69,17 @@ class ReceiverRoutesTest {
             found += link
             beforeFind(link)
             if (findFails) throw IllegalStateException("database is locked")
-            return pushed
+            return findTarget(link)
         }
 
         override suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Redrawn {
             beforeRedraw(path)
-            val current = ifCurrent { redrawn += path to show }
+            val current = ifCurrent { redrawn += path to show.takeUnless { renderFails } }
             redrawsEnded.incrementAndGet()
             return when {
                 !current -> Redrawn.SUPERSEDED
                 renderFails -> Redrawn.NOT_RENDERED
-                else -> Redrawn.SHOWN
+                else -> Redrawn.UPDATED
             }
         }
         override fun log(message: String) = Unit
@@ -263,7 +264,9 @@ class ReceiverRoutesTest {
 
     @Test(timeout = 10_000)
     fun anEarlierPushReplacedWhileItRedraws_showsNothing() {
-        val host = FakeHost()
+        val host = FakeHost().apply {
+            findTarget = { Pushed(Target.Editor("p-${it.page}", "b-1")) }
+        }
         val earlier = "%PDF-1.5 earlier".encodeToByteArray()
         val later = "%PDF-1.5 later".encodeToByteArray()
         val firstRedrawing = CompletableDeferred<Unit>()
@@ -282,7 +285,9 @@ class ReceiverRoutesTest {
             }
         }
         assertEquals(listOf(1, 2), host.found.map { it.page })
-        assertEquals(listOf(File(folder.root, "a.pdf").path to host.pushed.target), host.redrawn)
+        val file = File(folder.root, "a.pdf")
+        assertTrue(later.contentEquals(file.readBytes()))
+        assertEquals(listOf(file.path to Target.Editor("p-2", "b-1")), host.redrawn)
     }
 
     @Test(timeout = 10_000)
@@ -361,14 +366,21 @@ class ReceiverRoutesTest {
     }
 
     @Test
-    fun aPushThatCouldntBeRendered_saysTheFileIsWritten_butNotShown() {
-        val host = FakeHost().apply { renderFails = true }
-        receiver(host) {
-            val response = push("name=a.pdf&page=2")
-            assertEquals(HttpStatusCode.Accepted, response.status)
-            assertEquals("Written, but it couldn't be rendered\n", response.bodyAsText())
+    fun aPushWithARenderFailure_isStillWritten() {
+        for (throws in listOf(false, true)) {
+            val host = FakeHost().apply {
+                renderFails = true
+                if (throws) beforeRedraw = { throw IllegalStateException("renderer gone") }
+            }
+            receiver(host) {
+                val response = push("name=a.pdf&page=2")
+                assertEquals(HttpStatusCode.Accepted, response.status)
+                assertEquals("Written, but it couldn't be rendered\n", response.bodyAsText())
+            }
+            val file = File(folder.root, "a.pdf")
+            assertTrue(pdf.contentEquals(file.readBytes()))
+            assertTrue(host.redrawn.none { it.second != null })
         }
-        assertEquals(listOf(File(folder.root, "a.pdf").path to host.pushed.target), host.redrawn)
     }
 
     @Test

@@ -51,24 +51,22 @@ interface ReceiverHost {
 
     /**
      * Shows the new version of the file at [path]: renders it for the pages on screen that show it
-     * and for the page [show] opens, then, in [ifCurrent], puts it in place of the old one and asks
-     * to show [show]. Changes nothing if [ifCurrent] doesn't run that: a later push replaced the file
-     * meanwhile. Called for one push at a time, after each push whose file is in place, even when
-     * [findOrImport] failed.
+     * and for the page [show] opens. [ifCurrent] guards publication and the navigation request.
+     * Called for one push at a time, also when [findOrImport] failed.
      */
     suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Redrawn
     fun log(message: String)
 }
 
-/** What a push did: [target] is its notebook, which this push created if [imported]. */
+/** The resolved [target], with [imported] set when this push requested an import. */
 data class Pushed(val target: Target, val imported: Boolean = false)
 
 /** What [ReceiverHost.redraw] did. */
 enum class Redrawn {
     /** The new version is rendered and in place, and the page to show is asked for. */
-    SHOWN,
+    UPDATED,
 
-    /** As [SHOWN], but a render came out empty, so a page shows no background. */
+    /** The replacement was written, but a required render failed. */
     NOT_RENDERED,
 
     /** Nothing: a later push replaced the file meanwhile. */
@@ -188,8 +186,16 @@ private suspend fun ReceiverHost.openWritten(
         Pushed(Target.Failed(e.message ?: e.toString()))
     }
     val show = pushed.target.takeIf { page != null || pushed.imported }
-    return when (redraw(target.path, show, ifCurrent)) {
-        Redrawn.SHOWN -> responseFor(pushed, page)
+    val redrawn = try {
+        redraw(target.path, show, ifCurrent)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log("Redrawing ${target.path} failed: $e")
+        if (ifCurrent {}) Redrawn.NOT_RENDERED else Redrawn.SUPERSEDED
+    }
+    return when (redrawn) {
+        Redrawn.UPDATED -> responseFor(pushed, page)
         Redrawn.NOT_RENDERED -> HttpStatusCode.Accepted to "Written, but it couldn't be rendered"
         Redrawn.SUPERSEDED -> null
     }
