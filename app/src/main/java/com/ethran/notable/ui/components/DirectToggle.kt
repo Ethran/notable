@@ -21,17 +21,22 @@ class DirectToggle(
     val askPermission: () -> Unit,
 )
 
-/** A [DirectToggle] for [settings]; [onPermissionGranted] runs on a grant while it is already on. */
+/**
+ * A [DirectToggle] for [settings]. [onPermissionGranted] runs on a grant while it is already on,
+ * [onDenied] on every refusal.
+ */
 @Composable
 fun rememberDirectToggle(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     onPermissionGranted: () -> Unit = {},
+    onDenied: () -> Unit = {},
 ): DirectToggle {
     val context = LocalContext.current
     var denied by remember { mutableStateOf(false) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         denied = !granted
+        if (!granted) onDenied()
         if (granted && settings.receivePdfs) {
             if (settings.receiveOverDirect) onPermissionGranted()
             else onSettingsChange { it.copy(receiveOverDirect = true) }

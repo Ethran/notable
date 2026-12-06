@@ -110,12 +110,12 @@ fun Library(
 
     val settings = GlobalAppSettings.current
     val directUsed by viewModel.directUsed.collectAsStateWithLifecycle()
-    val direct = rememberDirectToggle(settings, viewModel::updateSettings)
     val snackState = LocalSnackContext.current
     val needsPermission = stringResource(R.string.direct_needs_permission)
-    LaunchedEffect(direct.denied) {
-        if (direct.denied) snackState.showOrUpdateSnack(SnackConf(text = needsPermission, duration = 5000))
-    }
+    val direct = rememberDirectToggle(
+        settings, viewModel::updateSettings,
+        onDenied = { snackState.showOrUpdateSnack(SnackConf(text = needsPermission, duration = 5000)) },
+    )
 
     LibraryContent(
         appRepository = viewModel.appRepository,
@@ -234,7 +234,7 @@ fun LibraryContent(
 private fun DirectButton(on: Boolean, onToggle: (Boolean) -> Unit) {
     Icon(
         imageVector = if (on) FeatherIcons.Cast else FeatherIcons.CastOff,
-        contentDescription = if (on) "Wi-Fi Direct on" else "Wi-Fi Direct off",
+        contentDescription = stringResource(if (on) R.string.direct_icon_on else R.string.direct_icon_off),
         modifier = Modifier
             .padding(8.dp)
             .noRippleClickable(onClick = { onToggle(!on) })

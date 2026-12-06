@@ -130,6 +130,8 @@
     <string name="direct_copy_join">Kopiuj polecenia łączenia</string>
     <string name="direct_copy_push">Kopiuj polecenie wysyłania</string>
     <string name="show_network_details">Pokaż hasło i polecenia</string>
+    <string name="direct_icon_on">Odbiór przez Wi-Fi Direct: włączony</string>
+    <string name="direct_icon_off">Odbiór przez Wi-Fi Direct: wyłączony</string>
     <string name="clean_all_strokes">Wyczyść wszystkie kreski</string>
     <string name="change_background">Zmień tło</string>
     <string name="bug_report">Zgłoś błąd</string>
