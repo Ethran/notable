@@ -6,8 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,13 +23,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ethran.notable.R
 import com.ethran.notable.navigation.DeepLinkResolver.PdfPreview
 import com.ethran.notable.navigation.DeepLinkResolver.Target
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
+import com.ethran.notable.ui.dialogs.ObservingDeprecatedNotice
 import com.ethran.notable.ui.dialogs.ShowConfirmationDialog
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.flow.Flow
@@ -48,7 +51,7 @@ fun DeepLinkHandler(
     snackDispatcher: SnackDispatcher,
 ) {
     val scope = rememberCoroutineScope()
-    var askToImport by remember { mutableStateOf<DeepLink.Pdf?>(null) }
+    var askToImport by remember { mutableStateOf<Target.AskToImport?>(null) }
 
     fun snack(text: String) = snackDispatcher.showOrUpdateSnack(SnackConf(text = text, duration = 3000))
 
@@ -61,7 +64,7 @@ fun DeepLinkHandler(
             }
 
             is Target.Pages -> navigator.goToPages(target.bookId)
-            is Target.AskToImport -> askToImport = target.link
+            is Target.AskToImport -> askToImport = target
             is Target.Failed -> snack(target.message)
         }
     }
@@ -82,12 +85,15 @@ fun DeepLinkHandler(
         }
     }
 
-    askToImport?.let { link ->
+    askToImport?.let { (link, isReceived) ->
         val preview by produceState<PdfPreview?>(null, link) { value = resolver.preview(link) }
         ShowConfirmationDialog(
-            title = "Import PDF",
+            title = stringResource(R.string.pdf_link_import_title),
             content = {
-                Row {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     Box(
                         modifier = Modifier.size(200.dp, 250.dp).background(Color.Gray),
                         contentAlignment = Alignment.Center,
@@ -95,7 +101,7 @@ fun DeepLinkHandler(
                         preview?.firstPage?.let {
                             Image(
                                 bitmap = it.asImageBitmap(),
-                                contentDescription = "First page",
+                                contentDescription = stringResource(R.string.pdf_link_first_page),
                                 // The page's own proportions, as large as the box allows. The
                                 // rendered page is transparent where nothing is drawn.
                                 modifier = Modifier
@@ -105,7 +111,6 @@ fun DeepLinkHandler(
                             )
                         }
                     }
-                    Spacer(Modifier.width(16.dp))
                     Column(
                         modifier = Modifier.width(320.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -113,9 +118,15 @@ fun DeepLinkHandler(
                         Text(File(link.path).name, fontWeight = FontWeight.Bold, fontSize = 20.sp)
                         Text(link.path, fontSize = 14.sp)
                         preview?.let {
-                            Text(if (it.pageCount == 1) "1 page" else "${it.pageCount} pages", fontSize = 16.sp)
+                            Text(pluralStringResource(R.plurals.pdf_has_pages, it.pageCount, it.pageCount), fontSize = 16.sp)
                         }
-                        Text("Notable will observe this file and show its changes.", fontSize = 16.sp)
+                        Text(
+                            stringResource(
+                                if (isReceived) R.string.pdf_link_received_how else R.string.pdf_import_observe_how
+                            ),
+                            fontSize = 16.sp,
+                        )
+                        if (!isReceived) ObservingDeprecatedNotice()
                     }
                 }
             },
@@ -127,7 +138,8 @@ fun DeepLinkHandler(
                 }
             },
             onCancel = { askToImport = null },
-            confirmButtonText = "Import",
+            confirmButtonText = stringResource(R.string.pdf_link_import_button),
+            cancelButtonText = stringResource(android.R.string.cancel),
         )
     }
 }

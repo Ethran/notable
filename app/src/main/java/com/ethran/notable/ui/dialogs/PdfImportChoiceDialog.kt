@@ -9,9 +9,17 @@ import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ethran.notable.R
 import io.shipbook.shipbooksdk.Log
 
 @Composable
@@ -26,11 +34,11 @@ fun PdfImportChoiceDialog(
     val pathTooLong = pathLength > 100
 
     ShowConfirmationDialog(
-        title = "Import PDF Background",
+        title = stringResource(R.string.pdf_import_title),
         content = {
             Column {
                 Text(
-                    text = "Do you want to copy or observe the PDF?",
+                    text = stringResource(R.string.pdf_import_question),
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp
                 )
@@ -38,18 +46,19 @@ fun PdfImportChoiceDialog(
 
                 // --- Observe Option ---
                 Text(
-                    text = "• Observe:",
+                    text = stringResource(R.string.pdf_import_observe),
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "The app will link to the original file. This is useful for files that change often (e.g., from cloud services or LaTeX).",
+                    text = stringResource(R.string.pdf_import_observe_how),
                     fontSize = 14.sp
                 )
+                ObservingDeprecatedNotice()
                 // Add a warning if the file path is too long
                 if (pathTooLong) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "Warning: The file path is very long ($pathLength characters). Observing may fail on some systems.",
+                        text = stringResource(R.string.pdf_import_path_too_long, pathLength),
                         color = MaterialTheme.colors.error, // Use theme's error color for emphasis
                         fontWeight = FontWeight.Bold,
                         fontSize = 24.sp
@@ -60,11 +69,11 @@ fun PdfImportChoiceDialog(
 
                 // --- Copy Option ---
                 Text(
-                    text = "• Copy:",
+                    text = stringResource(R.string.pdf_import_copy),
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "The app will make its own copy of the file. Use this for safe, static storage.",
+                    text = stringResource(R.string.pdf_import_copy_how),
                     fontSize = 14.sp
                 )
             }
@@ -72,7 +81,32 @@ fun PdfImportChoiceDialog(
         onConfirm = { onCopy(uri) },
         onCancel = { onObserve(uri) },
         onDismiss = { onDismiss() },
-        confirmButtonText = "Copy",
-        cancelButtonText = "Observe"
+        confirmButtonText = stringResource(R.string.pdf_import_copy_button),
+        cancelButtonText = stringResource(R.string.pdf_import_observe_button)
+    )
+}
+
+@Composable
+internal fun ObservingDeprecatedNotice() {
+    val message = stringResource(
+        R.string.observing_deprecated,
+        stringResource(R.string.settings_title),
+        stringResource(R.string.settings_tab_general_name),
+        stringResource(R.string.receive_pdfs),
+    )
+    val feedback = stringResource(R.string.observing_deprecated_feedback)
+    Text(
+        text = buildAnnotatedString {
+            appendLine(message)
+            withLink(
+                LinkAnnotation.Url(
+                    url = "https://github.com/Ethran/notable/issues/new/choose",
+                    styles = TextLinkStyles(style = SpanStyle(textDecoration = TextDecoration.Underline)),
+                )
+            ) {
+                append(feedback)
+            }
+        },
+        fontSize = 14.sp,
     )
 }

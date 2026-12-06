@@ -19,6 +19,13 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
+ * Why the code that observes background files is deprecated. The PDF receiver replaces it: a push
+ * writes the file and redraws its pages itself. Kept while notebooks that observe a file exist.
+ */
+const val OBSERVING_FILES_DEPRECATED =
+    "Use the PDF receiver for updates. File watching is kept for notebooks that observe a file."
+
+/**
  * Watches the image/PDF files that pages use as backgrounds and reports which of them changed on
  * disk. Which pages show a file, and what a change means for them, is [PageDataManager]'s business;
  * the pages here only decide how long a file is watched.
@@ -30,6 +37,7 @@ import javax.inject.Singleton
  * - **Callers must not hold the page-cache lock** when calling [watch] / [unwatch]: both touch the
  *   filesystem.
  */
+@Deprecated(OBSERVING_FILES_DEPRECATED)
 @Singleton
 class BackgroundFileWatcher @Inject constructor(
     private val appEventBus: AppEventBus,
