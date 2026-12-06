@@ -119,10 +119,17 @@ class BackgroundFileChangeTest {
         assertNull(view.getOrRequestBackground(pageId, image.path, -1, null, 1f))
         assertNull(view.getOrRequestBackground(pageId, image.path, -1, null, 1f))
 
+        val repainted = AtomicBoolean(false)
+        val repaints = viewScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            CanvasEventBus.forceUpdate.collect { repainted.set(true) }
+        }
         image.outputStream().use { solid(Color.BLUE).compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue("background drawn once its file is there", waitForView {
             view.getOrRequestBackground(pageId, image.path, -1, null, 1f)?.center() == Color.BLUE
         })
+        // The draw only asked for the render; the repaint puts it on screen.
+        assertTrue("repainted", waitForCondition(2000) { repainted.get() })
+        repaints.cancel()
         view.disposeOldPage()
     }
 
@@ -192,10 +199,10 @@ class BackgroundFileChangeTest {
 
     @Test(timeout = 30000)
     fun aReceivedReplacement_updatesTheOpenPageAndLoadsTheRequestedPageOffMain() = runBlocking {
-        val pdf = File(dir, "background.pdf").also { writePdf(it, Color.RED) }
+        val pdf = File(dir, "background.pdf").also { writePdf(it, Color.RED, Color.RED) }
         val sheet = SheetSize(width = 300, height = 450)
         val first = createPage(null, File(dir, "./background.pdf"), BackgroundType.Pdf(0), sheet)
-        val second = createPage(null, pdf, BackgroundType.Pdf(0), sheet)
+        val second = createPage(null, pdf, BackgroundType.Pdf(1), sheet)
         val originalSettings = GlobalAppSettings.current
         GlobalAppSettings.updateInMemory { it.copy(fitPortrait = FitMode.FIT_TO_WIDTH) }
         val view = PageView(app, viewScope, pageDataManager, PageLeases(pageDataManager), data.appRepository,
@@ -218,14 +225,19 @@ class BackgroundFileChangeTest {
                 withContext(Dispatchers.Main) { view.drawAreaScreenCoordinates(Rect(0, 0, 450, 600)) }
                 assertTrue("initial background", showsInView(first, Color.RED))
 
-                writePdf(pdf, Color.BLUE)
+                writePdf(pdf, Color.BLUE, Color.BLUE)
                 assertTrue(pageDataManager.refreshReceivedBackground(pdf.path, null) { commit -> commit(); true })
                 assertTrue("replacement drawn without changing page", showsInView(first, Color.BLUE))
 
-                writePdf(pdf, Color.GREEN)
+                writePdf(pdf, Color.GREEN, Color.YELLOW)
                 assertTrue(pageDataManager.refreshReceivedBackground(pdf.path, second) { commit -> commit(); true })
+                assertEquals(
+                    "requested page rendered before it opens",
+                    Color.YELLOW,
+                    pageDataManager.getBackground(second).bitmap?.center(),
+                )
                 view.changePage(second)
-                assertTrue("requested page shows the replacement", showsInView(second, Color.GREEN))
+                assertTrue("requested page shows the replacement", showsInView(second, Color.YELLOW))
                 assertFalse("PDF decode on Main", renderedOnMain.get())
             } finally {
                 repaints.cancel()
@@ -527,12 +539,15 @@ class BackgroundFileChangeTest {
 
     private fun solid(color: Int): Bitmap = createBitmap(100, 100).apply { eraseColor(color) }
 
-    private fun writePdf(file: File, color: Int) {
+    /** Writes a PDF to [file] with a page of each of [colors]. */
+    private fun writePdf(file: File, vararg colors: Int) {
         val document = PdfDocument()
         try {
-            val page = document.startPage(PdfDocument.PageInfo.Builder(200, 280, 1).create())
-            page.canvas.drawColor(color)
-            document.finishPage(page)
+            colors.forEachIndexed { index, color ->
+                val page = document.startPage(PdfDocument.PageInfo.Builder(200, 280, index + 1).create())
+                page.canvas.drawColor(color)
+                document.finishPage(page)
+            }
             file.outputStream().use { document.writeTo(it) }
         } finally {
             document.close()

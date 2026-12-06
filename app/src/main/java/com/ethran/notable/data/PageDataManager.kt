@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.os.Debug
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
+import androidx.annotation.WorkerThread
 import androidx.compose.ui.unit.IntOffset
 import com.ethran.notable.BuildConfig
 import com.ethran.notable.SCREEN_HEIGHT
@@ -25,6 +26,7 @@ import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.io.canonicalPath
 import com.ethran.notable.io.isReceivedFile
+import com.ethran.notable.utils.ensureNotMainThread
 import com.ethran.notable.utils.logCallStack
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
@@ -179,7 +181,8 @@ class PageDataManager @Inject constructor(
      * [BackgroundFileWatcher.unwatchAsync] enqueue and return, delivering nothing inline, so they
      * never block the holder or re-enter this class. Eviction relies on that — it happens under the
      * lock and has to hand work to the watcher.
-     * The one launch under the lock ([getOrStartLoadingJob]) is justified at its call site.
+     * Starting a coroutine is allowed too, as it only dispatches: [getOrStartLoadingJob],
+     * [backgroundForDraw] and [decodeBackground] start one under the lock.
      */
     private val lock = Any()
 
@@ -1130,7 +1133,7 @@ class PageDataManager @Inject constructor(
         synchronized(lock) {
             val entry = getOrCreateEntryLocked(pageId)
             if (pageNumber != null) {
-                requestBackgroundLocked(entry, path, pageNumber, width)
+                requestBackgroundLocked(entry, path, pageNumber, width, keep = width..width)
             } else if (entry.backgroundRequest != null) {
                 clearBackgroundRequestLocked(entry)
                 backgroundFileWatcher.unwatchAsync(pageId)
@@ -1149,16 +1152,16 @@ class PageDataManager @Inject constructor(
     ): Bitmap? =
         synchronized(lock) {
             val entry = getOrCreateEntryLocked(pageId)
-            requestBackgroundLocked(entry, path, pageNumber, width)
+            // Kept to the zoom shown, so a page zoomed out renders narrower again.
+            val request = requestBackgroundLocked(entry, path, pageNumber, renderWidth, keep = width..renderWidth)
             val ready = entry.backgroundSource?.let(backgroundCache::get)
             val revision = entry.backgroundSource?.let { versionOfLocked(it.path).number }
             val enough = ready != null && ready.frame.revision == revision && ready.isWideEnough(width)
-            val failed = entry.failedBackground?.takeIf { it.frame.revision == revision && it.renderWidth >= width }
+            val failed = entry.failedBackground?.takeIf { it.frame.revision == revision && it.renderWidth <= request.width }
             val now = SystemClock.elapsedRealtime()
             val canRetry = failed == null || now >= entry.checkBackgroundAfter
             if (!enough && canRetry && entry.backgroundJob?.isActive != true) {
                 entry.checkBackgroundAfter = now + BACKGROUND_RECHECK_MS
-                val request = requestBackgroundLocked(entry, path, pageNumber, renderWidth)
                 entry.backgroundJob = startBackgroundDraw(entry, request)
             }
             ready?.also { it.lastAccessSeq = ++bgAccessSeq }?.bitmap
@@ -1189,10 +1192,20 @@ class PageDataManager @Inject constructor(
         return loadBackground(entry, request)?.bitmap
     }
 
-    private fun requestBackgroundLocked(entry: PageCacheEntry, path: String, pageNumber: Int, width: Int): BackgroundRender {
+    /**
+     * Makes [entry] want page [pageNumber] of [path] rendered [width] wide, keeping a request for
+     * that page whose width is in [keep].
+     */
+    private fun requestBackgroundLocked(
+        entry: PageCacheEntry,
+        path: String,
+        pageNumber: Int,
+        width: Int,
+        keep: IntRange = width..Int.MAX_VALUE,
+    ): BackgroundRender {
         val previous = entry.backgroundRequest
         if (previous != null && previous.samePage(path, pageNumber)) {
-            if (previous.width >= width) return previous
+            if (previous.width in keep) return previous
         } else {
             clearBackgroundRequestLocked(entry)
         }
@@ -1252,10 +1265,12 @@ class PageDataManager @Inject constructor(
         version: BackgroundVersion,
         entry: PageCacheEntry,
     ): CachedBackground? {
+        // A render that failed at most this wide fails again while the file is unchanged. A wider one
+        // may only have run out of memory, so this width is tried.
         val failure = synchronized(lock) {
-            entry.failedBackground?.takeIf { it.frame.revision == version.number && it.renderWidth >= width }
+            entry.failedBackground?.takeIf { it.frame.revision == version.number && it.renderWidth <= width }
                 ?: backgroundCache[source]?.takeIf {
-                    it.bitmap == null && it.frame.revision == version.number && it.renderWidth >= width
+                    it.bitmap == null && it.frame.revision == version.number && it.renderWidth <= width
                 }
         }
         if (failure != null && !failure.fileChanged()) return failure
@@ -1267,7 +1282,11 @@ class PageDataManager @Inject constructor(
                 it.lastAccessSeq = ++bgAccessSeq
                 return it
             }
-            backgroundDecodes[request] ?: dataLoadingScope.async(Dispatchers.IO) {
+            // A decode of this revision at least as wide serves this one too.
+            val running = backgroundDecodes.entries.firstOrNull { (decode, _) ->
+                decode.source == source && decode.version === version && decode.width >= width
+            }
+            running?.value ?: dataLoadingScope.async(Dispatchers.IO) {
                 val rendered = CachedBackground(source.path, source.pageNumber, width, version.number)
                 var result: CachedBackground? = null
                 version.publish {
@@ -1324,7 +1343,12 @@ class PageDataManager @Inject constructor(
         shown.isNotEmpty()
     }
 
-    /** Announces the replacement and waits for any visible or explicitly requested background. */
+    /**
+     * Puts the new version of the received file at [path] in place, in [ifCurrent], and renders it
+     * for the pages on screen that show it and for [nextPageId]. False if [ifCurrent] refused or a
+     * render failed. A page on screen whose background hasn't started loading isn't waited for: its
+     * load renders the new version and repaints.
+     */
     internal suspend fun refreshReceivedBackground(
         path: String,
         nextPageId: String?,
@@ -1368,21 +1392,23 @@ class PageDataManager @Inject constructor(
         if (canonicalPath(next.path) != file) return true
         val (entry, request) = synchronized(lock) {
             val entry = getOrCreateEntryLocked(pageId)
-            val request = entry.backgroundRequest ?: requestBackgroundLocked(entry, next.path, next.pageNumber, next.width)
-            entry to request
+            // Any width the page already asks for, but for the PDF page it shows now.
+            entry to requestBackgroundLocked(entry, next.path, next.pageNumber, next.width, keep = 1..Int.MAX_VALUE)
         }
-        if (canonicalPath(request.path) != file) return true
         return loadBackground(entry, request, version)?.bitmap != null
     }
 
-    /** Check external edits before a received page can reuse its screen bitmap. Runs on IO. */
+    /** Checks for changes by other apps before a received page can reuse its screen bitmap. */
+    @WorkerThread
     internal fun revalidateReceivedBackground(pageId: String) {
+        ensureNotMainThread("revalidateReceivedBackground")
         val (source, cached, version) = synchronized(lock) {
             val source = entries[pageId]?.backgroundSource ?: return
             Triple(source, backgroundCache[source], versionOfLocked(source.path))
         }
         if (!isReceivedFile(source.path)) return
-        if (cached != null && (cached.frame.revision != version.number || !cached.fileChanged())) return
+        // Without a render to compare, the next render reads the file anyway.
+        if (cached == null || cached.frame.revision != version.number || !cached.fileChanged()) return
         version.publish {
             synchronized(lock) {
                 if (versionOfLocked(source.path) === version && backgroundCache[source] === cached)
@@ -1391,8 +1417,10 @@ class PageDataManager @Inject constructor(
         }
     }
 
-    /** An on-disk preview does not carry the revision of the PDF that was drawn into it. Runs on IO. */
+    /** An on-disk preview does not carry the revision of the PDF that was drawn into it. */
+    @WorkerThread
     internal fun canUseBackgroundPreview(path: String): Boolean {
+        ensureNotMainThread("canUseBackgroundPreview")
         val file = canonicalPath(path)
         return synchronized(lock) { versionOfLocked(file) === initialBackgroundVersion }
     }

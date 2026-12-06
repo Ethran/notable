@@ -270,12 +270,13 @@ The first push of a name imports it as a new notebook that observes the file, an
 pushes redraw that notebook. A push moves you only when it gives `page`, which means what it
 means in a [link](#links): page N of the PDF. Without it you stay where you are, also in another
 notebook. A `page` past the end of the notebook opens its last open page, or its first page if none
-was open. The status code describes the outcome, and the response body gives a one-line explanation.
+was open; a 200 then says how many pages there are. The answer is one line, and its status code
+says what happened:
 
 | Code | Meaning |
 |---|---|
-| 200 | Written, any needed background renders completed, and navigation requested if applicable |
-| 202 | Written, but not shown: no notebook observes it (the import failed), or it couldn't be rendered; the line says which |
+| 200 | Written; the pages showing it on screen and the page it opens are rendered anew |
+| 202 | Written, but no notebook observes it (the import failed), or a page couldn't be rendered; the line says which |
 | 400 | `name` missing or not a plain `.pdf` file name; `page` not a number from 1; or the upload isn't as long as its `Content-Length` |
 | 401 | Wrong or missing token |
 | 404 | Unknown request: an older Notable |
