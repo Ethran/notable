@@ -36,10 +36,10 @@ class NavRequests @Inject constructor() {
     }
 
     /**
-     * A fresh start of the activity. What waited for the one the user left is replaced by the last
-     * page, and a link sent after this, the launching one or one opened while starting, replaces that.
+     * A fresh start of the activity: the launching [link], or else the last page. It replaces what
+     * waited for the activity the user left, and a link opened while starting replaces it.
      */
-    fun startFresh() {
-        channel.trySend(Request.ReopenLastPage)
+    fun startFresh(link: DeepLink?) {
+        channel.trySend(if (link != null) Request.Open(link) else Request.ReopenLastPage)
     }
 }
