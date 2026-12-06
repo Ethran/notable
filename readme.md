@@ -279,6 +279,7 @@ there are. The answer is one line, and its status code says what happened:
 | 400 | `name` missing or not a plain `.pdf` file name; `page` not a number from 1; or the upload isn't as long as its `Content-Length` |
 | 401 | Wrong or missing token |
 | 404 | Unknown request: an older Notable |
+| 409 | Not written: a later push of the same name finished first, and its file and page are kept |
 | 411, 413, 415, 422 | No `Content-Length`; larger than 200 MB; not a PDF; a PDF with no readable page |
 | 503 | Setup isn't finished |
 | 500 | Writing failed; the old file is kept |
