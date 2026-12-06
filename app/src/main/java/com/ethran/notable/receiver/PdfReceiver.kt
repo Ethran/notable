@@ -154,6 +154,7 @@ class PdfReceiver @Inject constructor(
     override fun countPages(file: File): Int = getPdfPageCount(file.path)
 
     override suspend fun open(link: DeepLink.Pdf): Pushed = openMutex.withLock {
+        deepLinkResolver.get().addMissingPages(link.path)
         val found = deepLinkResolver.get().resolve(link)
         val imported = found is Target.AskToImport
         // Turning the receiver on is the consent a link asks for: a received file is followed. The
