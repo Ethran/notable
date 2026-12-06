@@ -159,13 +159,6 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { directGroup.recheckPermission() }
     }
 
-    fun onNewDirectPassword(failureText: String) {
-        viewModelScope.launch {
-            if (!directGroup.renewCredentials())
-                snackDispatcher.showOrUpdateSnack(SnackConf(text = failureText, duration = 3000))
-        }
-    }
-
     fun onNewReceiverToken() {
         viewModelScope.launch {
             if (!receiverSecrets.renewToken())

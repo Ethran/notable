@@ -36,7 +36,6 @@ import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.receiver.DirectFailure
 import com.ethran.notable.receiver.DirectGroup
 import com.ethran.notable.receiver.DirectState
-import com.ethran.notable.receiver.P2pError
 import com.ethran.notable.receiver.directJoinCommands
 import com.ethran.notable.receiver.directPushCommands
 import com.ethran.notable.receiver.usbPushCommands
@@ -44,7 +43,6 @@ import com.ethran.notable.ui.viewmodels.ReceiverUiState
 
 data class ReceiverSettingsCallbacks(
     val onNewToken: () -> Unit = {},
-    val onNewDirectPassword: () -> Unit = {},
     val onDirectPermissionGranted: () -> Unit = {},
 )
 
@@ -139,7 +137,7 @@ private fun DirectSettings(
         }
         val needsPermission = receiver.direct == DirectState.NeedsPermission && settings.receiveOverDirect
         DirectSwitch(settings, onSettingsChange, needsPermission, callbacks.onDirectPermissionGranted)
-        if (settings.receiveOverDirect && !needsPermission) DirectNetwork(receiver, callbacks.onNewDirectPassword)
+        if (settings.receiveOverDirect && !needsPermission) DirectNetwork(receiver)
     }
 }
 
@@ -187,7 +185,7 @@ private fun DirectSwitch(
 
 /** Our network's state, and its name, password and commands, shown when asked for. */
 @Composable
-private fun DirectNetwork(receiver: ReceiverUiState, onNewPassword: () -> Unit) {
+private fun DirectNetwork(receiver: ReceiverUiState) {
     val state = receiver.direct
     val credentials = receiver.directCredentials
     val name = credentials?.name ?: stringResource(R.string.direct_network_name)
@@ -239,7 +237,6 @@ private fun DirectNetwork(receiver: ReceiverUiState, onNewPassword: () -> Unit) 
                 style = MaterialTheme.typography.body2,
                 color = MaterialTheme.colors.onSurface
             )
-            EInkButton(onClick = onNewPassword) { Text(stringResource(R.string.new_network_password)) }
         }
     }
 }
@@ -291,15 +288,7 @@ private fun copySecret(context: Context, label: String, text: String) {
 private fun failureText(failure: DirectFailure): String = when (failure) {
     DirectFailure.NoDirect -> stringResource(R.string.direct_failed_no_direct)
     DirectFailure.ForeignGroup -> stringResource(R.string.direct_failed_foreign_group)
-    is DirectFailure.CannotStart -> {
-        val reason = when (failure.error) {
-            P2pError.BUSY -> R.string.direct_error_busy
-            P2pError.ERROR -> R.string.direct_error_system
-            P2pError.UNSUPPORTED -> R.string.direct_error_unsupported
-            P2pError.OTHER -> R.string.direct_error_unknown
-        }
-        stringResource(R.string.direct_failed_start, stringResource(reason))
-    }
+    is DirectFailure.CannotStart -> stringResource(R.string.direct_failed_start, failure.reason)
     DirectFailure.CannotListen -> stringResource(R.string.direct_failed_listen)
 }
 

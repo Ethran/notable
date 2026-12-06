@@ -121,11 +121,7 @@
     <string name="direct_up">Sieć %1$s działa; odbiór na %2$s.</string>
     <string name="direct_failed_no_direct">Ten tablet nie ma Wi-Fi Direct.</string>
     <string name="direct_failed_foreign_group">Aktywne jest inne połączenie Wi-Fi Direct; sieć Notable uruchomi się, gdy się zakończy.</string>
-    <string name="direct_failed_start">Nie można uruchomić sieci Wi-Fi Notable (%1$s); ponowna próba wkrótce.</string>
-    <string name="direct_error_busy">Wi-Fi jest zajęte</string>
-    <string name="direct_error_system">Android zgłosił błąd</string>
-    <string name="direct_error_unsupported">Wi-Fi Direct jest niedostępne</string>
-    <string name="direct_error_unknown">nieznany błąd</string>
+    <string name="direct_failed_start">Nie można uruchomić sieci Wi-Fi Notable (błąd %1$d); ponowna próba wkrótce.</string>
     <string name="direct_failed_listen">Sieć Wi-Fi Notable działa, ale Notable nie może na niej odbierać.</string>
     <string name="direct_how">Tablet uruchamia własną sieć Wi-Fi, do której komputer dołącza bez kabla.</string>
     <string name="direct_trust">Podczas wysyłania trzymaj Notable otwarty: w tle inna aplikacja mogłaby odebrać PDF wraz z tokenem. Nie udostępniaj hasła i odrzucaj zaproszenia Wi-Fi Direct od nieznanych urządzeń.</string>
@@ -133,9 +129,7 @@
     <string name="direct_push_title">Dla każdego pliku PDF:</string>
     <string name="direct_copy_join">Kopiuj polecenia łączenia</string>
     <string name="direct_copy_push">Kopiuj polecenie wysyłania</string>
-    <string name="direct_password_save_failed">Nie udało się zapisać nowego hasła sieci.</string>
     <string name="show_network_details">Pokaż hasło i polecenia</string>
-    <string name="new_network_password">Nowe hasło sieci</string>
     <string name="clean_all_strokes">Wyczyść wszystkie kreski</string>
     <string name="change_background">Zmień tło</string>
     <string name="bug_report">Zgłoś błąd</string>

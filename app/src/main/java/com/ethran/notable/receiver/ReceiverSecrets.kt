@@ -17,7 +17,7 @@ import javax.inject.Singleton
 
 /**
  * The PDF receiver's secrets: the token a push sends, and the Wi-Fi Direct network's name and
- * password. Each is made the first time it is needed and kept until renewed.
+ * password. Each is made the first time it is needed and kept; the token can be renewed.
  *
  * They are in app-private storage (`pdf_receiver.xml`), not in Notable's database: that is in
  * shared storage, where other apps with storage access, and copies made by sync tools, could read
@@ -25,7 +25,7 @@ import javax.inject.Singleton
  * Notable makes new ones.
  *
  * One rule when the file can't be written: a secret just made is used anyway, until the receiver
- * restarts and makes another; a renewed one is not, and the old one stays.
+ * restarts and makes another; a renewed token is not, and the old one stays.
  */
 @Singleton
 class ReceiverSecrets @Inject constructor(
@@ -68,17 +68,6 @@ class ReceiverSecrets @Inject constructor(
         val token = newToken()
         // Published in the same block as the commit: a cancelled return can't separate them.
         withContext(Dispatchers.IO) { storeOrRevert(mapOf(TOKEN_KEY to token)).also { if (it) _token.value = token } }
-    }
-
-    /**
-     * Replaces the network's name and password, so computers with the old ones can't join; the
-     * new ones, or null if they can't be stored.
-     */
-    suspend fun renewDirectCredentials(): DirectCredentials? = mutex.withLock {
-        val credentials = newCredentials()
-        withContext(Dispatchers.IO) {
-            if (storeOrRevert(credentials.entries())) credentials.also { _directCredentials.value = it } else null
-        }
     }
 
     private fun DirectCredentials.entries() = mapOf(NAME_KEY to name, PASSPHRASE_KEY to passphrase)

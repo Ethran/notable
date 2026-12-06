@@ -47,6 +47,8 @@ import java.net.SocketException
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Receives PDFs pushed from a computer over HTTP ([pdfReceiver] has the endpoints), so that a
@@ -164,7 +166,7 @@ class PdfReceiver @Inject constructor(
                     logger.w("Can't receive PDFs on $host: ${error?.message ?: "the address is on no interface"}")
                     cannotListenOnDirect.value = true
                 }
-                delay(if (tries < DIRECT_BIND_TRIES) DIRECT_RETRY_MILLIS else DIRECT_SLOW_RETRY_MILLIS)
+                delay(if (tries < DIRECT_BIND_TRIES) DIRECT_RETRY else DIRECT_SLOW_RETRY)
             }
         }
     }
@@ -256,9 +258,9 @@ class PdfReceiver @Inject constructor(
     companion object {
         const val PORT = 8765
         private const val USB_HOST = "127.0.0.1"
-        private const val DIRECT_RETRY_MILLIS = 500L
+        private val DIRECT_RETRY = 500.milliseconds
         private const val DIRECT_BIND_TRIES = 10
-        private const val DIRECT_SLOW_RETRY_MILLIS = 5_000L
+        private val DIRECT_SLOW_RETRY = 5.seconds
         private val LOOPBACK: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
 
         /**
