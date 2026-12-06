@@ -24,6 +24,7 @@ import com.ethran.notable.data.model.BackgroundType.ImageRepeating
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
+import com.ethran.notable.editor.utils.strokeTouchesRect
 import com.ethran.notable.io.loadBackgroundBitmap
 import com.ethran.notable.utils.logCallStack
 import io.shipbook.shipbooksdk.ShipBook
@@ -1125,8 +1126,9 @@ class PageDataManager @Inject constructor(
             val entry = entries[id] ?: return emptyList()
             touchLocked(entry)
             val strokeList = entry.strokes ?: return emptyList()
+            val r = inPageCoordinates
             return strokeList.filter { stroke ->
-                stroke.right > inPageCoordinates.left && stroke.left < inPageCoordinates.right && stroke.bottom > inPageCoordinates.top && stroke.top < inPageCoordinates.bottom
+                strokeTouchesRect(stroke, r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat())
             }
         }
     }
