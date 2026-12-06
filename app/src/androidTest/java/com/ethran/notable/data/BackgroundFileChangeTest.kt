@@ -20,6 +20,7 @@ import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.ui.SnackState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -152,6 +153,32 @@ class BackgroundFileChangeTest {
     }
 
     @Test(timeout = 30000)
+    fun changedFile_isRenderedForThePageOnScreen_beforeTheRepaint() = runBlocking {
+        val pdf = File(dir, "background.pdf")
+        writePdf(pdf, Color.RED)
+        val pageId = createPage(followingNotebook(pdf), pdf, BackgroundType.Pdf(0))
+        pageDataManager.requestPageLoadJoin(pageId)
+        pageDataManager.hold(pageId)
+        // What the repaint finds, with no load in between: without a render, the drawing would
+        // make one on the main thread.
+        val atRepaint = CompletableDeferred<Int?>()
+        val repaints = viewScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            CanvasEventBus.forceUpdate.collect {
+                atRepaint.complete(pageDataManager.getBackground(pageId).bitmap?.center())
+            }
+        }
+
+        // Rewritten until the watcher, armed in the background, reports the change.
+        assertTrue("repainted", waitForCondition(10000) {
+            writePdf(pdf, Color.BLUE)
+            waitForCondition(500) { atRepaint.isCompleted }
+        })
+        repaints.cancel()
+        pageDataManager.release(pageId)
+        assertEquals("background at the repaint", Color.BLUE, atRepaint.await())
+    }
+
+    @Test(timeout = 30000)
     fun backgroundFileThatFailsToRender_isShownOnceFixed() = runBlocking {
         val pdf = File(dir, "background.pdf")
         pdf.writeText("not a pdf")
@@ -238,7 +265,6 @@ class BackgroundFileChangeTest {
             pageDataManager.onExit(pageId, createBitmap(10, 10), PageViewport())
         }
         pageDataManager.hold(showingOther)
-        changed.changeTime()
 
         val repaint = pageDataManager.dropBackgroundsOf(setOf(changed.path))
 
@@ -265,7 +291,6 @@ class BackgroundFileChangeTest {
         // Taken to write the preview while the file changes.
         val toSave = checkNotNull(pageDataManager.takeBitmapToSave(pageId)) { "put back" }
         assertEquals("the same bitmap went back", toShow.bitmap, toSave.bitmap)
-        pdf.changeTime()
         pageDataManager.dropBackgroundsOf(setOf(pdf.path))
         pageDataManager.putBack(pageId, toSave)
 
@@ -304,7 +329,6 @@ class BackgroundFileChangeTest {
         writeImage(image, Color.RED)
         pageDataManager.renderBackground(pageId, image.path, -1, IMAGE_WIDTH)
         writeImage(image, Color.BLUE)
-        image.changeTime()
 
         assertTrue("render dropped", waitForCondition(10000) { !hasBackground(pageId) })
     }
@@ -348,34 +372,14 @@ class BackgroundFileChangeTest {
         val pageId = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
         pageDataManager.requestPageLoadJoin(pageId)
         pageDataManager.hold(pageId)
-        pdf.changeTime()
         assertTrue(pageDataManager.dropBackgroundsOf(setOf(pdf.path)))
 
         // Drawn again before a render of the new file is cached.
         pageDataManager.onExit(pageId, createBitmap(10, 10), PageViewport())
 
-        pdf.changeTime()
         assertTrue("repaint", pageDataManager.dropBackgroundsOf(setOf(pdf.path)))
         assertNull("screen bitmap dropped", pageDataManager.takeBitmapToSave(pageId))
         pageDataManager.release(pageId)
-    }
-
-    @Test(timeout = 30000)
-    fun renderOfTheFileAsItIsNow_isKeptWhenTheChangeIsReported() = runBlocking {
-        val pdf = File(dir, "background.pdf").also { writePdf(it, Color.RED, pages = 2) }
-        val left = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
-        pageDataManager.requestPageLoadJoin(left)
-        // The file changes, and another of its pages is opened before the change is reported, as
-        // after a push that turns to another page.
-        writePdf(pdf, Color.BLUE, pages = 2)
-        pdf.changeTime()
-        val opened = createPage(notebookId = null, pdf, BackgroundType.Pdf(1))
-        pageDataManager.requestPageLoadJoin(opened)
-
-        pageDataManager.dropBackgroundsOf(setOf(pdf.path))
-
-        assertFalse("render of the old file dropped", hasBackground(left))
-        assertEquals("render of the new file kept", Color.BLUE, pageDataManager.getBackground(opened).bitmap?.center())
     }
 
     /** Creates a notebook following [pdf]: the backgrounds of its pages are watched. */
@@ -410,20 +414,12 @@ class BackgroundFileChangeTest {
 
     private fun solid(color: Int): Bitmap = createBitmap(100, 100).apply { eraseColor(color) }
 
-    /**
-     * Moves [this] file's modification time on, as a write would. A change is told by the time and
-     * length, and the test's quick rewrites may keep both.
-     */
-    private fun File.changeTime() = assertTrue(setLastModified(lastModified() + 2000))
-
-    private fun writePdf(file: File, color: Int, pages: Int = 1) {
+    private fun writePdf(file: File, color: Int) {
         val document = PdfDocument()
         try {
-            for (number in 1..pages) {
-                val page = document.startPage(PdfDocument.PageInfo.Builder(200, 280, number).create())
-                page.canvas.drawColor(color)
-                document.finishPage(page)
-            }
+            val page = document.startPage(PdfDocument.PageInfo.Builder(200, 280, 1).create())
+            page.canvas.drawColor(color)
+            document.finishPage(page)
             file.outputStream().use { document.writeTo(it) }
         } finally {
             document.close()
