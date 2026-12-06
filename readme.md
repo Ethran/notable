@@ -218,8 +218,8 @@ and letting Notable observe it still works, but is deprecated.
 
 Notable can take the PDF itself, in one request that writes it, redraws the notebook and, if
 asked, turns to a page, and answers with what happened. Turn on Settings → General → **Receive PDFs from a
-computer**, and copy the token shown there. The receiver runs while Notable is open, and listens
-only on the tablet itself, so over USB reach it through adb:
+computer**, and copy the token shown there. The receiver runs while Notable is open. To reach it
+over USB, forward the port through adb.
 
 ```sh
 adb forward tcp:8765 tcp:8765   # again after unplugging or a reboot
@@ -242,6 +242,7 @@ says what happened:
 | 202 | Written. The response indicates whether the notebook import failed or a page failed to render |
 | 400 | `name` missing or not a plain `.pdf` file name; `page` not a number from 1; or the upload isn't as long as its `Content-Length` |
 | 401 | Wrong or missing token |
+| 403 | Request from outside the listener's allowed network |
 | 404 | Unknown request: an older Notable |
 | 409 | A later push of the same name won; its file and page stay |
 | 411, 413, 415, 422 | No `Content-Length`; larger than 200 MB; not a PDF; a PDF with no readable page |
@@ -252,6 +253,22 @@ A 409 can also follow a write that was replaced by a later push. `GET /` answers
 fails, the receiver is off, Notable is in the background, or the tablet is asleep. Like links,
 requests that work now keep working in later versions, and parameters Notable doesn't know are
 ignored. In the query a `+` is a space, as curl and other HTTP clients write it.
+
+#### Wi-Fi Direct
+
+On Android 13 or later, turn on **Also over Wi-Fi Direct (experimental)** to send PDFs without
+USB. Allow Nearby devices and open **Show password and commands**.
+
+On Linux, run the join commands to create the `notable-direct` NetworkManager profile on a second
+Wi-Fi interface, `notable0`. The second interface lets the computer keep its existing Wi-Fi
+connection. The commands show how to recreate the interface after a reboot. If you have only one
+interface, replace `notable0` with its name in both commands. The computer loses internet access
+while joined. The push command sends the PDF over the selected interface to the tablet's address.
+After suspend, some Intel cards need `nmcli radio wifi off && nmcli radio wifi on` to find the network.
+
+Keep Notable in the foreground while sending. The group can stay connected while the receiver
+is stopped, and another app on the tablet could accept a push and its token in that interval.
+Apps on the tablet that accept connections can also be reached from this network.
 
 ### Observing a copied PDF (deprecated)
 

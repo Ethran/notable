@@ -25,6 +25,12 @@ object GlobalAppSettings {
     // Updates made before the stored value is published; replayed on top of it. Null once loaded.
     private var pending: MutableList<(AppSettings) -> AppSettings>? = mutableListOf()
 
+    private val _loaded = mutableStateOf(false)
+
+    /** Whether [current] holds the saved settings yet; until then it holds the defaults. */
+    val loaded: Boolean
+        get() = _loaded.value
+
     /**
      * Atomically applies [transform] to the latest settings; any thread, but not inside a Compose
      * snapshot. Memory only: app code changes settings through `KvProxy.updateAppSettings`, which
@@ -46,6 +52,7 @@ object GlobalAppSettings {
         pending = if (loaded) null else mutableListOf()
         Snapshot.withMutableSnapshot {
             _current.value = AppSettings(version = 1)
+            _loaded.value = loaded
         }
     }
 
@@ -56,6 +63,7 @@ object GlobalAppSettings {
         pending = null
         Snapshot.withMutableSnapshot {
             _current.value = replay.fold(stored) { settings, transform -> transform(settings) }
+            _loaded.value = true
         }
     }
 }
@@ -107,6 +115,8 @@ data class AppSettings(
     val blockSystemGestures: Boolean = false,
     val linkFormat: LinkFormat = LinkFormat.Markdown,
     val receivePdfs: Boolean = false,
+    // Experimental, Android 13+: also receive over Notable's own Wi-Fi Direct network.
+    val receiveOverDirect: Boolean = false,
     val reopenLastNoteOnLaunch: Boolean = false,
     val lastOpenedPageId: String? = null,
 

@@ -93,11 +93,31 @@
     <string name="link_format">Copied link format</string>
     <string name="add_page">Add Page</string>
     <string name="receive_pdfs">Receive PDFs from a computer</string>
-    <string name="receive_pdfs_how">To send a PDF from a computer, connect the tablet over USB and run these on the computer (adb comes with Android platform-tools). The token in the command lets only your computer send files.</string>
-    <string name="receive_pdfs_after">The first PDF sent under a name becomes a new notebook that follows the file. Sending that name again updates the notebook and keeps what you wrote. Add &amp;page=3 to the address to turn to page 3. New token makes the old one stop working; run adb forward again after reconnecting.</string>
+    <string name="receive_pdfs_how">Connect the tablet over USB and run this on the computer (needs adb):</string>
+    <string name="receive_pdfs_after">A new file name becomes a notebook that follows the file. Sending it again updates it and keeps your notes. Add &amp;page=3 to the address to open page 3.</string>
     <string name="copy_token">Copy token</string>
     <string name="copy_commands">Copy commands</string>
     <string name="new_token">New token</string>
+    <string name="receive_over_direct">Also over Wi-Fi Direct (experimental)</string>
+    <string name="direct_needs_android_13">Receiving over Wi-Fi Direct needs Android 13 or newer.</string>
+    <string name="direct_starting">Starting Notable\'s Wi-Fi network…</string>
+    <string name="direct_needs_permission">Allow Notable to find nearby devices to use Wi-Fi Direct (in Android settings, if it doesn\'t ask).</string>
+    <string name="direct_allow_permission">Allow nearby devices</string>
+    <string name="direct_wifi_off">Turn Wi-Fi on to start Notable\'s Wi-Fi network.</string>
+    <string name="direct_network_name">Notable Wi-Fi Direct</string>
+    <string name="direct_network_up">Network %1$s is up; starting to receive…</string>
+    <string name="direct_up">Network %1$s is up; receiving on %2$s.</string>
+    <string name="direct_failed_no_direct">This tablet has no Wi-Fi Direct.</string>
+    <string name="direct_failed_foreign_group">Another Wi-Fi Direct connection is active; Notable\'s network starts once it ends.</string>
+    <string name="direct_failed_start">Can\'t start Notable\'s Wi-Fi network (error %1$d); trying again.</string>
+    <string name="direct_failed_listen">Notable\'s Wi-Fi network is up, but Notable can\'t receive on it.</string>
+    <string name="direct_how">The tablet runs its own Wi-Fi network for the computer to join, with no cable.</string>
+    <string name="direct_trust">Keep Notable open while sending: in the background, another app could receive the PDF and its token. Keep the password private, and decline unknown Wi-Fi Direct invitations.</string>
+    <string name="direct_join_title">On Linux, once:</string>
+    <string name="direct_push_title">For each PDF:</string>
+    <string name="direct_copy_join">Copy join commands</string>
+    <string name="direct_copy_push">Copy push command</string>
+    <string name="show_network_details">Show password and commands</string>
     <string name="clean_all_strokes">Clean all strokes</string>
     <string name="change_background">Change Background</string>
     <string name="bug_report">Bug Report</string>

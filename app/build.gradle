@@ -165,6 +165,7 @@ dependencies {
     // PDF receiver: a small HTTP server for PDFs pushed from a computer
     implementation libs.ktor.server.cio
     testImplementation libs.ktor.server.test.host
+    testImplementation libs.kotlinx.coroutines.test
 
     detektPlugins libs.compose.rules.detekt
 }
