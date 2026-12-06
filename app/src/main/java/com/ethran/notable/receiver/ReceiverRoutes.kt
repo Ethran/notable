@@ -111,11 +111,12 @@ fun Application.pdfReceiver(host: ReceiverHost) {
                     }
                 }
             }
-            val (status, text) = refusalFor(written)
-                ?: pushes.openIfLatest(name, push) {
+            val (status, text) = when (written) {
+                is WriteResult.Refused -> refusalFor(written)
+                WriteResult.Written -> pushes.openIfLatest(name, push) {
                     responseFor(host.openWritten(DeepLink.Pdf(target.path, page)), page)
-                }
-                ?: SUPERSEDED
+                } ?: refusalFor(WriteResult.Superseded)
+            }
             reply(status, text)
         }
 
@@ -143,20 +144,16 @@ private suspend fun ReceiverHost.openWritten(link: DeepLink.Pdf): Pushed = try {
     Pushed(Target.Failed(e.message ?: e.toString()))
 }
 
-/** The answer to an upload that was not written; null when it was. */
-internal fun refusalFor(result: WriteResult): Pair<HttpStatusCode, String>? = when (result) {
-    WriteResult.Written -> null
+/** The answer to a push that was refused. */
+internal fun refusalFor(result: WriteResult.Refused): Pair<HttpStatusCode, String> = when (result) {
     WriteResult.NotPdf -> HttpStatusCode.UnsupportedMediaType to "Not a PDF"
     WriteResult.WrongLength ->
         HttpStatusCode.BadRequest to "The upload isn't as long as its Content-Length; the old file is kept"
     WriteResult.Unreadable -> HttpStatusCode.UnprocessableEntity to "Not a readable PDF; the old one is kept"
     is WriteResult.Failed ->
         HttpStatusCode.InternalServerError to "Writing failed, the old file is kept: ${result.error.message}"
-    WriteResult.Superseded -> SUPERSEDED
+    WriteResult.Superseded -> HttpStatusCode.Conflict to "Superseded by a later push of the same name"
 }
-
-/** The answer to a push that a later push of the same name won over. */
-private val SUPERSEDED = HttpStatusCode.Conflict to "Superseded by a later push of the same name"
 
 /**
  * The answer to a PDF that was written: 200 when a notebook observes it, so that it shows the new

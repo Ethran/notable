@@ -29,21 +29,27 @@ fun isAllowedName(name: String): Boolean =
 sealed interface WriteResult {
     data object Written : WriteResult
 
+    /** Refused: the file in place, if any, isn't this push's. */
+    sealed interface Refused : WriteResult
+
     /** Refused after reading part of the body: the rest may still be coming. */
-    data object NotPdf : WriteResult
+    data object NotPdf : Refused
 
     /**
      * The body ended before its announced length (the sender stopped, or the link broke), or went
      * on past it, and may still be going: it is not read further.
      */
-    data object WrongLength : WriteResult
-    data object Unreadable : WriteResult
+    data object WrongLength : Refused
+    data object Unreadable : Refused
 
     /** May have happened partway through the body. */
-    data class Failed(val error: IOException) : WriteResult
+    data class Failed(val error: IOException) : Refused
 
-    /** Checked, but not renamed into place: [writeReceivedPdf]'s `renameIf` declined. */
-    data object Superseded : WriteResult
+    /**
+     * A later push of the same name replaced the file first: before the rename (`renameIf`
+     * declined), or the open.
+     */
+    data object Superseded : Refused
 }
 
 /**
