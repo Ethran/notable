@@ -41,8 +41,9 @@ import com.ethran.notable.data.db.StrokeMigrationHelper
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.io.ExportEngine
+import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkResolver
-import com.ethran.notable.navigation.LinkRequests
+import com.ethran.notable.navigation.NavRequests
 import com.ethran.notable.navigation.parseDeepLink
 import com.ethran.notable.sync.SyncScheduler
 import com.ethran.notable.ui.AppEventUiBridge
@@ -120,7 +121,7 @@ class MainActivity : ComponentActivity() {
     lateinit var syncWorkUiBridge: SyncWorkUiBridge
 
     @Inject
-    lateinit var linkRequests: LinkRequests
+    lateinit var navRequests: NavRequests
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -141,12 +142,9 @@ class MainActivity : ComponentActivity() {
 
         trackSystemGestureBlocking()
 
-        // A recreated activity gets its launching intent again; that link was already opened.
-        if (savedInstanceState == null) {
-            // A fresh start: what waited for the activity the user left shouldn't open now.
-            linkRequests.drop()
-            receiveDeepLink(intent)
-        }
+        // A recreated activity restores its back stack and gets its launching intent again: the page
+        // or link it opened at the start is already open.
+        if (savedInstanceState == null) navRequests.startFresh(linkIn(intent))
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -192,7 +190,7 @@ class MainActivity : ComponentActivity() {
                             snackState = snackState,
                             snackDispatcher = snackDispatcher,
                             appRepository = appRepositoryLazy.get(),
-                            linkRequests = linkRequests.requests,
+                            navRequests = navRequests.requests,
                             deepLinkResolver = deepLinkResolver.get(),
                         )
                     } else {
@@ -231,24 +229,25 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        receiveDeepLink(intent)
+        linkIn(intent)?.let(navRequests::open)
     }
 
-    private fun receiveDeepLink(intent: Intent) {
-        if (intent.action != Intent.ACTION_VIEW) return
+    /** The Notable link [intent] carries, or null. An unrecognized one is reported. */
+    private fun linkIn(intent: Intent): DeepLink? {
+        if (intent.action != Intent.ACTION_VIEW) return null
         // Reopened from recents: the link that started the task was already opened.
-        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
-        val uri = intent.dataString ?: return
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+        val uri = intent.dataString ?: return null
         val link = parseDeepLink(uri)
         if (link == null) {
             Log.w(TAG, "Not a Notable link: $uri")
             snackDispatcher.showOrUpdateSnack(
                 SnackConf(text = "Unrecognized link. Maybe it's from a newer version of Notable?", duration = 3000)
             )
-            return
+            return null
         }
         Log.i(TAG, "Received link $link")
-        linkRequests.open(link)
+        return link
     }
 
     private fun triggerInitialSync() {

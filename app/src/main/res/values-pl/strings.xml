@@ -18,6 +18,7 @@
     <string name="enable_smooth_scrolling">Włącz płynne przewijanie</string>
     <string name="pinch_to_zoom">Ściśnij, aby powiększyć</string>
     <string name="continuous_stroke_slider">Płynny regulator grubości kreski</string>
+    <string name="reopen_last_note_on_launch">Otwórz ostatnią notatkę po uruchomieniu</string>
     <string name="paginate_pdf">Podziel strony przy eksporcie</string>
     <string name="preview_pdf_pagination">Podgląd podziału stron</string>
     <string name="write_beside_sheet">Pisanie obok strony</string>
