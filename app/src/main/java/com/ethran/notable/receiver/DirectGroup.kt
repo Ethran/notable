@@ -162,6 +162,7 @@ class DirectGroup @Inject constructor(
         override suspend fun group(): SeenGroup? = suspendCancellableCoroutine { cont ->
             p2p { manager, channel ->
                 manager.requestGroupInfo(channel) { group ->
+                    if (!cont.isActive) return@requestGroupInfo
                     if (group == null || !group.isGroupOwner) {
                         cont.resume(group?.let { SeenGroup(it.networkName, isOwner = false) })
                     } else manager.requestConnectionInfo(channel) { info ->

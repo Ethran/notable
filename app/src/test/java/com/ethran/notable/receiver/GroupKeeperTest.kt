@@ -1,5 +1,6 @@
 package com.ethran.notable.receiver
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,9 +40,15 @@ class GroupKeeperTest {
         /** Requests that are never answered. */
         var silent = false
 
+        /** Overrides the next group lookup so a test can deliver its answer late. */
+        var nextGroupAnswer: CompletableDeferred<SeenGroup?>? = null
+
         override suspend fun group(): SeenGroup? {
             calls += "group"
             if (silent) awaitCancellation()
+            val answer = nextGroupAnswer
+            nextGroupAnswer = null
+            if (answer != null) return answer.await()
             return group
         }
 
@@ -234,6 +241,27 @@ class GroupKeeperTest {
         k.p2p.silent = false
         advanceTimeBy(2_001.milliseconds)
         assertEquals(calls + 2, k.p2p.calls.size)
+        assertEquals(up, k.keeper.state.value)
+    }
+
+    @Test
+    fun aConnectionChange_replacesAnInFlightLookup_withoutDroppingTheAddress() = runTest {
+        val k = keeping()
+        k.broadcast(this, ours)
+        val addresses = mutableListOf<InetAddress?>()
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) { k.keeper.address.collect { addresses += it } }
+
+        val staleAnswer = CompletableDeferred<SeenGroup?>()
+        k.p2p.nextGroupAnswer = staleAnswer
+        val callsBefore = k.p2p.calls.size
+        k.broadcast(this, null)
+        k.broadcast(this, ours)
+        assertEquals(listOf("group", "group"), k.p2p.calls.drop(callsBefore))
+
+        staleAnswer.complete(null)
+        runCurrent()
+        assertEquals(listOf("group", "group"), k.p2p.calls.drop(callsBefore))
+        assertEquals(listOf(address), addresses)
         assertEquals(up, k.keeper.state.value)
     }
 

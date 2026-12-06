@@ -1,6 +1,9 @@
 package com.ethran.notable.receiver
 
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -8,6 +11,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.InetAddress
@@ -115,7 +120,7 @@ class GroupKeeper(private val p2p: P2pRequests) {
         var created = false
         while (true) {
             try {
-                val group = withTimeout(ANSWER_TIMEOUT) { p2p.group() }
+                val group = currentGroup()
                 val ours = group != null && group.isOwner && group.name == credentials.name
                 when {
                     ours && !wanted -> {
@@ -147,6 +152,24 @@ class GroupKeeper(private val p2p: P2pRequests) {
                 delay(backoff(++failures))
             }
         }
+    }
+
+    private suspend fun currentGroup(): SeenGroup? = supervisorScope {
+        var query: Deferred<SeenGroup?>
+        var changed: Boolean
+        do {
+            // The new query covers changes that were already queued.
+            changes.tryReceive()
+            query = async { withTimeout(ANSWER_TIMEOUT) { p2p.group() } }
+            val changedDuringQuery = select {
+                changes.onReceive { true }
+                query.onJoin { false }
+            }
+            // A change can arrive after the answer wins select, before this coroutine resumes.
+            changed = changedDuringQuery || changes.tryReceive().isSuccess
+            if (changed) query.cancelAndJoin()
+        } while (changed)
+        query.await()
     }
 
     private fun showInputs(inputs: GroupInputs) {
