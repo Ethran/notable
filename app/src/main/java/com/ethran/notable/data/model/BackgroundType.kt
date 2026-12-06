@@ -46,6 +46,15 @@ sealed class BackgroundType(val key: String, val folderName: String) {
         }
     }
 
+    /** PDF page index, -1 for a file image, or null when the editor needs no file render. */
+    internal fun filePage(background: String, notebookPageIndex: Int? = null): Int? = when (this) {
+        Native -> null
+        AutoPdf -> notebookPageIndex?.takeIf { it >= 0 }
+        is Pdf -> page
+        Image -> if (background == "iris") null else -1
+        ImageRepeating, CoverImage -> -1
+    }
+
     fun resolveForExport(currentPage: Int?): BackgroundType =
         when (this) {
             AutoPdf ->

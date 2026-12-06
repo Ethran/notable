@@ -60,4 +60,19 @@ class PushesTest {
         assertEquals(later, pushes.openIfLatest("a.pdf", later) { later })
         assertNull(pushes.openIfLatest("a.pdf", earlier) { earlier })
     }
+
+    @Test
+    fun anOpeningPush_isNoLongerLatest_onceALaterOneRenames() = runBlocking {
+        val earlier = pushes.next()
+        val later = pushes.next()
+        assertTrue(rename("a.pdf", earlier))
+        val ran = mutableListOf<String>()
+        val results = pushes.openIfLatest("a.pdf", earlier) { ifCurrent ->
+            val before = ifCurrent { ran += "before" }
+            assertTrue(rename("a.pdf", later))
+            before to ifCurrent { ran += "after" }
+        }
+        assertEquals(true to false, results)
+        assertEquals(listOf("before"), ran)
+    }
 }

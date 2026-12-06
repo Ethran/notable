@@ -5,9 +5,16 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
 
 /**
+ * Runs the block it is given only if the push is still the latest of its name, under the lock a
+ * later push's rename takes, so that none can replace the file meanwhile; says whether it ran.
+ */
+typealias IfCurrent = (block: () -> Unit) -> Boolean
+
+/**
  * The receiver's pushes, numbered as they arrive. Of the pushes of one name the latest wins: an
  * earlier one that ends after it, being larger or slower, neither replaces its file nor shows its
- * page.
+ * page. One for the receiver's whole life, not one per server: a push's steps after its rename go
+ * on when the server stops, and a push to the next server must not pass them.
  */
 internal class Pushes {
     private val count = AtomicLong()
@@ -36,11 +43,25 @@ internal class Pushes {
 
     /**
      * Runs [open] once no other push is opening, unless a later push of [name] has replaced
-     * [push]'s file by then; null if so.
+     * [push]'s file by then; null if so. A later push may rename while [open] runs, so [open] is
+     * given `ifCurrent` for its steps that must not outlast the file: it runs a block only if
+     * [push]'s file is in place, holding off renames while the block runs. It stays valid after
+     * [open] returns: the page cache keeps it, to publish renders of the file only while it is the
+     * one in place.
      */
-    suspend fun <T : Any> openIfLatest(name: String, push: Long, open: suspend () -> T): T? =
-        opening.withLock {
-            val latest = synchronized(inPlace) { inPlace[name] == push }
-            if (latest) open() else null
+    suspend fun <T : Any> openIfLatest(
+        name: String,
+        push: Long,
+        open: suspend (ifCurrent: IfCurrent) -> T?,
+    ): T? = opening.withLock {
+        if (!synchronized(inPlace) { inPlace[name] == push }) return@withLock null
+        open { commit ->
+            synchronized(inPlace) {
+                if (inPlace[name] != push) false else {
+                    commit()
+                    true
+                }
+            }
         }
+    }
 }

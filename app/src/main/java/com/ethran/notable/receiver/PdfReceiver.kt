@@ -5,6 +5,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.ethran.notable.BuildConfig
+import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
@@ -38,6 +39,7 @@ import java.security.SecureRandom
 import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Receives PDFs pushed from a computer over HTTP ([pdfReceiver] has the endpoints), so that a
@@ -50,9 +52,10 @@ import javax.inject.Singleton
 @Singleton
 class PdfReceiver @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    // Lazy: the receiver is created at app start, before storage access is granted, and this opens
-    // the database.
+    // These two are lazy: the receiver is created at app start, before storage access is granted,
+    // and they open the database.
     private val deepLinkResolver: dagger.Lazy<DeepLinkResolver>,
+    private val pageDataManager: dagger.Lazy<PageDataManager>,
     private val navRequests: NavRequests,
     private val appEventBus: AppEventBus,
     @param:ApplicationScope private val appScope: CoroutineScope,
@@ -72,6 +75,9 @@ class PdfReceiver @Inject constructor(
 
     /** Held by [serve] until its server has stopped, so the next one binds the port only then. */
     private val serveMutex = Mutex()
+
+    /** Every server's: a push's steps after its rename may outlast the server it came to. */
+    private val pushes = Pushes()
 
     override fun onStart(owner: LifecycleOwner) {
         running?.cancel()
@@ -95,7 +101,7 @@ class PdfReceiver @Inject constructor(
             withContext(NonCancellable + Dispatchers.IO) {
                 receiveDir.mkdirs()
                 deleteLeftoverParts(receiveDir)
-                embeddedServer(CIO, port = PORT, host = "127.0.0.1") { pdfReceiver(this@PdfReceiver) }
+                embeddedServer(CIO, port = PORT, host = "127.0.0.1") { pdfReceiver(this@PdfReceiver, pushes) }
                     .start(wait = false)
             }
         } catch (e: Exception) {
@@ -150,14 +156,33 @@ class PdfReceiver @Inject constructor(
 
     override fun countPages(file: File): Int = getPdfPageCount(file.path)
 
-    override suspend fun open(link: DeepLink.Pdf): Pushed {
+    override suspend fun findOrImport(link: DeepLink.Pdf): Pushed {
         val found = deepLinkResolver.get().resolve(link)
         val imported = found is Target.AskToImport
         // Turning the receiver on is the consent a link asks for: a received file is followed. The
         // import runs on the application scope, so a server stopping now doesn't cut it off.
         val target = if (imported) deepLinkResolver.get().import(link) else found
-        if (link.page != null || imported) navRequests.show(target)
         return Pushed(target, imported)
+    }
+
+    override val scope: CoroutineScope get() = appScope
+
+    override suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Redrawn {
+        val rendered = try {
+            pageDataManager.get().refreshReceivedBackground(path, (show as? Target.Editor)?.pageId, ifCurrent)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.e("Redrawing $path failed", e)
+            false
+        }
+        // Asked for even if a render failed: the push asked for it, and the answer says what failed.
+        val current = ifCurrent { if (show != null) navRequests.show(show) }
+        return when {
+            !current -> Redrawn.SUPERSEDED
+            !rendered -> Redrawn.NOT_RENDERED
+            else -> Redrawn.UPDATED
+        }
     }
 
     override fun log(message: String) = logger.i(message)
