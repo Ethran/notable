@@ -97,6 +97,10 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     var selectionStartOffset by mutableStateOf<IntOffset?>(null)
     var selectionDisplaceOffset by mutableStateOf<IntOffset?>(null)
     var selectionRect by mutableStateOf<Rect?>(null)
+
+    // The part of selectionRect (page coordinates) that selectedBitmap shows, when it is only a
+    // crop of it; null while the bitmap holds the whole selection.
+    var selectionPreview by mutableStateOf<Rect?>(null)
     var placementMode by mutableStateOf<PlacementMode?>(null)
 
     // Keeps EPD animation mode on for the lifetime of the selection, so
@@ -127,6 +131,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         firstPageCut = null
         selectedBitmap = null
         selectionRect = null
+        selectionPreview = null
         selectionStartOffset = null
         selectionDisplaceOffset = null
         placementMode = null

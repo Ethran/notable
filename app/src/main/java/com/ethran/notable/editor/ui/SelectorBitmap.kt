@@ -161,6 +161,15 @@ fun SelectedBitmap(
     var handleDrag by remember { mutableStateOf<HandleDrag?>(null) }
     // The margin around the strokes inside the box, on screen: it does not scale with them.
     val margin = controlTower.page.applyZoom(IntOffset(SELECTION_MARGIN, 0)).x.toFloat()
+    // The selection's box is its page bounds. The bitmap may hold only a crop of it (a selection
+    // bigger than the preview), so the box is placed within the bitmap, not taken from it.
+    val rect = selectionState.selectionRect!!
+    val cropped = selectionState.selectionPreview != null
+    val preview = selectionState.selectionPreview ?: rect
+    val boxInBitmap =
+        controlTower.page.applyZoom(IntOffset(rect.left - preview.left, rect.top - preview.top))
+    val boxSize = controlTower.page.applyZoom(IntOffset(rect.width(), rect.height()))
+        .let { IntSize(it.x, it.y) }
 
     Box(
         Modifier
@@ -180,13 +189,16 @@ fun SelectedBitmap(
                 .drawWithContent {
                     val drag = handleDrag
                     val factor = drag?.factor ?: 1f
-                    val pivot = Offset(size.width / 2, size.height / 2)
+                    val pivot = Offset(
+                        boxInBitmap.x + boxSize.width / 2f, boxInBitmap.y + boxSize.height / 2f
+                    )
                     withTransform({ scale(factor, factor, pivot) }) {
                         this@drawWithContent.drawContent()
                     }
                     // The box the strokes will have once scaled: so it does not change on release.
                     val half = Offset(
-                        scaledHalf(pivot.x, factor, margin), scaledHalf(pivot.y, factor, margin)
+                        scaledHalf(boxSize.width / 2f, factor, margin),
+                        scaledHalf(boxSize.height / 2f, factor, margin),
                     )
                     drawRect(
                         color = Color.Black,
@@ -218,10 +230,7 @@ fun SelectedBitmap(
         val hasStrokes = !selectionState.selectedStrokes.isNullOrEmpty()
         var showColours by remember { mutableStateOf(false) }
         val toolbarPadding = 4
-        val box = IntRect(
-            selectionStartOffset + selectionDisplaceOffset,
-            IntSize(selectionState.selectedBitmap!!.width, selectionState.selectedBitmap!!.height)
-        )
+        val box = IntRect(selectionStartOffset + selectionDisplaceOffset + boxInBitmap, boxSize)
         val scalable = selectionState.isScalable()
 
         if (scalable) {
@@ -239,7 +248,8 @@ fun SelectedBitmap(
                             val innerSquared = innerX * innerX + innerY * innerY
                             val signX = if (corner.right) 1f else -1f
                             val signY = if (corner.bottom) 1f else -1f
-                            val maxFactor = min(
+                            // A bitmap that holds the whole selection must stay a size it can be.
+                            val maxFactor = if (cropped) MAX_SCALE else min(
                                 MAX_SCALE,
                                 (MAX_PREVIEW_SIDE - 2 * margin) / (2 * max(max(innerX, innerY), 1f)),
                             ).coerceAtLeast(1f)
