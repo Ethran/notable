@@ -10,9 +10,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.toRegion
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
-import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
-import com.onyx.android.sdk.data.note.TouchPoint
 
 
 fun pointsToPath(points: List<SimplePointF>): Path {
@@ -189,36 +187,4 @@ fun offsetImage(image: Image, offset: Offset): Image {
         uri = image.uri,
         pageId = image.pageId
     )
-}
-
-fun getModifiedStrokeEndpoints(
-    points: List<TouchPoint>,
-    scroll: Offset,
-    zoomLevel: Float
-): Pair<StrokePoint, StrokePoint> {
-    if (points.isEmpty()) throw IllegalArgumentException("points list is empty")
-
-    val startIdx = points.size / 10
-    val endIdx = (9 * points.size) / 10
-
-    val baseStartPoint = points.first().toStrokePoint(scroll, zoomLevel)
-    val baseEndPoint = points.last().toStrokePoint(scroll, zoomLevel)
-
-    // Pressure and tilt come from the normalized sample points.
-    val start = points[startIdx].toStrokePoint(scroll, zoomLevel)
-    val end = points[endIdx].toStrokePoint(scroll, zoomLevel)
-
-    val startPoint = baseStartPoint.copy(
-        tiltX = start.tiltX,
-        tiltY = start.tiltY,
-        pressure = start.pressure
-    )
-
-    val endPoint = baseEndPoint.copy(
-        tiltX = end.tiltX,
-        tiltY = end.tiltY,
-        pressure = end.pressure
-    )
-
-    return Pair(startPoint, endPoint)
 }

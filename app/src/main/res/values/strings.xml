@@ -280,6 +280,9 @@
     <string name="no_undo_to_perform">Nothing to undo</string>
     <string name="no_redo_to_perform">Nothing to redo</string>
     <string name="toolbar_eraser">Eraser</string>
+    <string name="toolbar_shape">Shapes</string>
+    <string name="toolbar_shape_circle">Circle</string>
+    <string name="toolbar_shape_rectangle">Rectangle</string>
     <string name="toolbar_fit_mode">Fit mode</string>
     <string name="toolbar_fit_mode_fit_to_width">Fit to width</string>
     <string name="toolbar_fit_mode_real">Original size</string>

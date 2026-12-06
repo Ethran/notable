@@ -25,6 +25,7 @@ import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.state.SelectionState
+import com.ethran.notable.editor.state.Shape
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
@@ -86,6 +87,7 @@ data class ToolbarUiState(
     val isToolbarOpen: Boolean = false,
     val isMenuOpen: Boolean = false,
     val isEraserMenuOpen: Boolean = false,
+    val isShapeMenuOpen: Boolean = false,
     /** The pen preset whose stroke menu (size and colour popup) is open, or null. */
     val penMenuPresetId: String? = null,
     val isBackgroundSelectorModalOpen: Boolean = false,
@@ -101,6 +103,8 @@ data class ToolbarUiState(
 
     // Canvas / drawing
     val mode: Mode = Mode.Draw,
+    /** What [Mode.Shape] draws. */
+    val shape: Shape = Shape.CIRCLE,
     /** Base type of the active pen preset — what strokes persist and renderers key on. */
     val pen: Pen = Pen.BALLPEN,
     /** The active [ToolbarPen] preset; identifies the pen button (two ballpen presets
@@ -127,9 +131,9 @@ data class ToolbarUiState(
     val activePenSetting: PenSetting
         get() = penSettings[penPresetId] ?: PenSetting(5f, android.graphics.Color.BLACK)
 
-    /** The pen of [presetId] is the one in use. It stays selected in Line mode, which draws with it. */
+    /** The pen of [presetId] is the one in use. */
     fun isPenSelected(presetId: String): Boolean =
-        (mode == Mode.Draw || mode == Mode.Line) && penPresetId == presetId
+        mode == Mode.Draw && penPresetId == presetId
 
     /**
      * Whether the UI wants the pen to draw. The canvas's RawDrawingController turns raw drawing on
@@ -139,7 +143,7 @@ data class ToolbarUiState(
     val isDrawing: Boolean
         get() = isResumed && hasWindowFocus &&
                 !isSelectionGestureActive && !isSelectionActive &&
-                !(isMenuOpen || isEraserMenuOpen || isFitModeMenuOpen || isBackgroundSelectorModalOpen) &&
+                !(isMenuOpen || isEraserMenuOpen || isShapeMenuOpen || isFitModeMenuOpen || isBackgroundSelectorModalOpen) &&
                 penMenuPresetId == null &&
                 !isQuickNavOpen
 }
@@ -159,6 +163,9 @@ sealed class ToolbarAction {
     data class ChangeEraser(val eraser: Eraser) : ToolbarAction()
     object ToggleMenu : ToolbarAction()
     data class ToggleEraserMenu(val isOpen: Boolean) : ToolbarAction()
+    data class ToggleShapeMenu(val isOpen: Boolean) : ToolbarAction()
+    /** A shape was picked: closes the shape menu and draws that shape. */
+    data class ChooseShape(val shape: Shape) : ToolbarAction()
     data class ToggleFitModeMenu(val isOpen: Boolean) : ToolbarAction()
     data class ToggleBackgroundSelector(val isOpen: Boolean) : ToolbarAction()
     data class ToggleScribbleToErase(val enabled: Boolean) : ToolbarAction()
@@ -319,6 +326,7 @@ class EditorViewModel @Inject constructor(
         _toolbarState.update {
             it.copy(
                 mode = settings?.mode ?: Mode.Draw,
+                shape = settings?.shape ?: it.shape,
                 pen = preset?.pen ?: Pen.BALLPEN,
                 penPresetId = preset?.id ?: it.penPresetId,
                 eraser = settings?.eraser ?: Eraser.PEN,
@@ -375,6 +383,7 @@ class EditorViewModel @Inject constructor(
                         isToolbarOpen = !it.isToolbarOpen,
                         isMenuOpen = false,
                         isEraserMenuOpen = false,
+                        isShapeMenuOpen = false,
                         isFitModeMenuOpen = false,
                         penMenuPresetId = null,
                     )
@@ -398,6 +407,17 @@ class EditorViewModel @Inject constructor(
 
             is ToolbarAction.ToggleEraserMenu -> {
                 _toolbarState.update { it.copy(isEraserMenuOpen = action.isOpen) }
+            }
+
+            is ToolbarAction.ToggleShapeMenu -> {
+                _toolbarState.update { it.copy(isShapeMenuOpen = action.isOpen) }
+            }
+
+            is ToolbarAction.ChooseShape -> {
+                _toolbarState.update {
+                    it.copy(mode = Mode.Shape, shape = action.shape, isShapeMenuOpen = false)
+                }
+                saveToolbarState()
             }
 
             is ToolbarAction.ToggleFitModeMenu -> {
@@ -711,6 +731,7 @@ class EditorViewModel @Inject constructor(
             EditorSettingCacheManager.EditorSettings(
                 isToolbarOpen = currentState.isToolbarOpen,
                 mode = currentState.mode,
+                shape = currentState.shape,
                 penPresetId = currentState.penPresetId,
                 eraser = currentState.eraser,
             )
