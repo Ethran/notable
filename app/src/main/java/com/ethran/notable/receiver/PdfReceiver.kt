@@ -5,6 +5,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.ethran.notable.BuildConfig
+import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
@@ -15,6 +16,7 @@ import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkResolver
 import com.ethran.notable.navigation.DeepLinkResolver.Target
 import com.ethran.notable.navigation.NavRequests
+import com.ethran.notable.utils.IfCurrent
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
@@ -53,6 +55,8 @@ class PdfReceiver @Inject constructor(
     // Lazy: the receiver is created at app start, before storage access is granted, and this opens
     // the database.
     private val deepLinkResolver: dagger.Lazy<DeepLinkResolver>,
+    // Lazy for the same reason.
+    private val pageDataManager: dagger.Lazy<PageDataManager>,
     private val navRequests: NavRequests,
     private val appEventBus: AppEventBus,
     @param:ApplicationScope private val appScope: CoroutineScope,
@@ -72,6 +76,9 @@ class PdfReceiver @Inject constructor(
 
     /** Held by [serve] until its server has stopped, so the next one binds the port only then. */
     private val serveMutex = Mutex()
+
+    /** Every server's: a push's steps after its rename may outlast the server it came to. */
+    private val pushes = Pushes()
 
     override fun onStart(owner: LifecycleOwner) {
         running?.cancel()
@@ -95,7 +102,7 @@ class PdfReceiver @Inject constructor(
             withContext(NonCancellable + Dispatchers.IO) {
                 receiveDir.mkdirs()
                 deleteLeftoverParts(receiveDir)
-                embeddedServer(CIO, port = PORT, host = "127.0.0.1") { pdfReceiver(this@PdfReceiver) }
+                embeddedServer(CIO, port = PORT, host = "127.0.0.1") { pdfReceiver(this@PdfReceiver, pushes) }
                     .start(wait = false)
             }
         } catch (e: Exception) {
@@ -150,14 +157,26 @@ class PdfReceiver @Inject constructor(
 
     override fun countPages(file: File): Int = getPdfPageCount(file.path)
 
-    override suspend fun open(link: DeepLink.Pdf): Pushed {
+    override suspend fun findOrImport(link: DeepLink.Pdf): Pushed {
         val found = deepLinkResolver.get().resolve(link)
         val imported = found is Target.AskToImport
         // Turning the receiver on is the consent a link asks for: a received file is followed. The
         // import runs on the application scope, so a server stopping now doesn't cut it off.
         val target = if (imported) deepLinkResolver.get().import(link) else found
-        if (link.page != null || imported) navRequests.show(target)
         return Pushed(target, imported)
+    }
+
+    override val scope: CoroutineScope get() = appScope
+
+    override suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Boolean {
+        val nextPage = (show as? Target.Editor)?.pageId
+        return pageDataManager.get().refreshBackgrounds(setOf(path), nextPage) { publish ->
+            // The navigation too, so that a push a later one replaced asks for none.
+            ifCurrent {
+                publish()
+                if (show != null) navRequests.show(show)
+            }
+        }
     }
 
     override fun log(message: String) = logger.i(message)

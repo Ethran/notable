@@ -43,8 +43,18 @@ fun getLinkedFilesDir(): File {
     return dbDir
 }
 
-/** Where the PDF receiver writes the files pushed to it: `Received` in the database folder. */
+/**
+ * Where the PDF receiver writes the files pushed to it: `Received` in the database folder. The
+ * receiver manages it: it redraws the pages of a file it writes, and the files aren't watched, so a
+ * file changed there by another app shows only when its page is next rendered.
+ */
 fun getReceivedFilesDir(): File = File(dbDirPath(), "Received")
+
+/**
+ * Whether [path] is a file in [getReceivedFilesDir], as the receiver writes it: compared as written,
+ * so the same file under another path (`/sdcard/...`) isn't one. Touches no file.
+ */
+fun isReceivedFile(path: String): Boolean = File(path).parentFile == getReceivedFilesDir()
 
 
 fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): File {

@@ -17,6 +17,7 @@ import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.canvas.CanvasEventBus
+import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.ui.SnackState
@@ -29,6 +30,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -176,6 +178,152 @@ class BackgroundFileChangeTest {
         repaints.cancel()
         pageDataManager.release(pageId)
         assertEquals("background at the repaint", Color.BLUE, atRepaint.await())
+    }
+
+    @Test(timeout = 30000)
+    fun replacedFile_isRenderedForThePageOnScreen_beforeTheRepaint() = runBlocking {
+        val pdf = File(dir, "background.pdf").also { writePdf(it, Color.RED) }
+        val pageId = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
+        pageDataManager.requestPageLoadJoin(pageId)
+        pageDataManager.hold(pageId)
+        val atRepaint = CompletableDeferred<Int?>()
+        val repaints = viewScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            CanvasEventBus.forceUpdate.collect {
+                atRepaint.complete(pageDataManager.getBackground(pageId).bitmap?.center())
+            }
+        }
+        writePdf(pdf, Color.BLUE)
+
+        assertTrue(pageDataManager.refreshBackgrounds(setOf(pdf.path)))
+
+        assertEquals("background at the repaint", Color.BLUE, withTimeout(5000) { atRepaint.await() })
+        repaints.cancel()
+        pageDataManager.release(pageId)
+    }
+
+    @Test(timeout = 30000)
+    fun replacedFile_thatIsReplacedAgainMeanwhile_changesNothing() = runBlocking {
+        val pdf = File(dir, "background.pdf").also { writePdf(it, Color.RED) }
+        val pageId = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
+        pageDataManager.requestPageLoadJoin(pageId)
+        pageDataManager.hold(pageId)
+        writePdf(pdf, Color.BLUE)
+
+        assertFalse(pageDataManager.refreshBackgrounds(setOf(pdf.path), publishIfCurrent = { false }))
+
+        assertEquals("old render kept", Color.RED, pageDataManager.getBackground(pageId).bitmap?.center())
+        pageDataManager.release(pageId)
+    }
+
+    @Test(timeout = 30000)
+    fun replacedFile_isKeptForTheNextPage_whenThePageOnScreenItWasRenderedForIsLeft() = runBlocking {
+        val pdf = File(dir, "background.pdf").also { writePdf(it, Color.RED) }
+        val onScreen = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
+        val next = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
+        pageDataManager.requestPageLoadJoin(onScreen)
+        pageDataManager.hold(onScreen)
+        writePdf(pdf, Color.BLUE)
+
+        // One render serves both pages; the page on screen is left before it is put in place.
+        assertTrue(pageDataManager.refreshBackgrounds(setOf(pdf.path), nextPageId = next) { publish ->
+            pageDataManager.release(onScreen)
+            publish()
+            true
+        })
+        // Unreadable, with its stamp kept: a render made now would come out empty.
+        assertTrue(pdf.setReadable(false, false))
+        val drawn = try {
+            pageDataManager.renderBackground(next, pdf.path, 0, backgroundRenderWidth(null, 1f))
+        } finally {
+            pdf.setReadable(true, false)
+        }
+        assertEquals("first draw of the next page", Color.BLUE, drawn?.center())
+    }
+
+    @Test(timeout = 30000)
+    fun replacedFile_isRenderedOnce_forAPrefetchedNextPage() =
+        replacedFile_isRenderedOnce_forTheNextPage(prefetched = true)
+
+    @Test(timeout = 30000)
+    fun replacedFile_isRenderedOnce_forANextPageNotLoadedYet() =
+        replacedFile_isRenderedOnce_forTheNextPage(prefetched = false)
+
+    /**
+     * The page about to be shown, loaded ahead if [prefetched], gets the replaced file rendered
+     * before it is shown. Its first draw and its load take that render, so neither renders the file
+     * again. A cache test, at the width of zoom 1: whether a real page switch draws without a render
+     * on the main thread is checked on a device, in its log.
+     */
+    private fun replacedFile_isRenderedOnce_forTheNextPage(prefetched: Boolean) = runBlocking {
+        val pdf = File(dir, "background.pdf").also { writePdf(it, Color.RED) }
+        val pageId = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
+        if (prefetched) {
+            pageDataManager.prefetch(listOf(pageId))
+            assertTrue("prefetched", waitForCondition(5000) { hasBackground(pageId) })
+        }
+        writePdf(pdf, Color.BLUE)
+        val width = backgroundRenderWidth(null, 1f)
+
+        assertTrue(pageDataManager.refreshBackgrounds(setOf(pdf.path), nextPageId = pageId))
+        // The page has no render of its own yet, so its first draw renders it, off the main thread
+        // (PageView.getOrLoadBackground), and its load does too; the bitmap drawn is that render.
+        assertFalse(pageDataManager.getBackground(pageId).matches(pdf.path, 0, width))
+        // Unreadable, with its stamp kept: a render made now would come out empty.
+        assertTrue(pdf.setReadable(false, false))
+        val drawn = try {
+            pageDataManager.renderBackground(pageId, pdf.path, 0, width).also {
+                pageDataManager.requestPageLoadJoin(pageId)
+            }
+        } finally {
+            pdf.setReadable(true, false)
+        }
+
+        assertEquals("first draw", Color.BLUE, drawn?.center())
+        val background = pageDataManager.getBackground(pageId)
+        assertEquals("after the load", Color.BLUE, background.bitmap?.center())
+        // What drawing checks before it renders: this one is drawn as it is.
+        assertTrue("wide enough", background.matches(pdf.path, 0, width))
+    }
+
+    @Test(timeout = 30000)
+    fun fileChangedUnreported_isRenderedAgain_andReplacesTheOldRender() = runBlocking {
+        val pdf = File(dir, "background.pdf").also { writePdf(it, Color.RED) }
+        // Unwatched pages, so the change is reported by no one.
+        val loaded = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
+        val drawnNext = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
+        pageDataManager.requestPageLoadJoin(loaded)
+        val width = backgroundRenderWidth(null, 1f)
+        assertTrue(pageDataManager.getBackground(loaded).matches(pdf.path, 0, width))
+        changeUnreported(pdf) { writePdf(it, Color.BLUE) }
+
+        // The old render is as wide, but of the old file.
+        val drawn = pageDataManager.renderBackground(drawnNext, pdf.path, 0, width)
+
+        assertEquals("drawn", Color.BLUE, drawn?.center())
+        for (pageId in listOf(drawnNext, loaded))
+            assertEquals("cached for $pageId", Color.BLUE, pageDataManager.getBackground(pageId).bitmap?.center())
+    }
+
+    @Test(timeout = 30000)
+    fun renderThePoolDoesntKeep_isNotDrawn_butTheOneThePageShows() = runBlocking {
+        val pdf = File(dir, "background.pdf").also { writePdf(it, Color.RED) }
+        val loaded = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
+        val drawnNext = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
+        pageDataManager.requestPageLoadJoin(loaded)
+        // The new file can't be rendered, and the pool keeps a bitmap over a failed render.
+        changeUnreported(pdf) { it.writeText("not a pdf") }
+
+        val drawn = pageDataManager.renderBackground(drawnNext, pdf.path, 0, backgroundRenderWidth(null, 1f))
+
+        assertNotNull(drawn)
+        assertTrue("drawn as cached", drawn === pageDataManager.getBackground(drawnNext).bitmap)
+    }
+
+    /** Changes [file] with [write], then moves its time on, so its stamp surely changes. */
+    private fun changeUnreported(file: File, write: (File) -> Unit) {
+        val modified = file.lastModified()
+        write(file)
+        assertTrue(file.setLastModified(modified + 2000))
     }
 
     @Test(timeout = 30000)
