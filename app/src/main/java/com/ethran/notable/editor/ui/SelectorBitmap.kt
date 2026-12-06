@@ -24,15 +24,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
@@ -70,9 +69,9 @@ val strokeStyle = Stroke(
 
 private val TOOLTIP_GAP = 8.dp
 
-// The box's corner handles: the square drawn, and the larger square that takes the touch.
+// The box's corner handles: the square drawn is also the area that takes the touch, so a press
+// anywhere else on the box moves it.
 private val HANDLE_SIZE = 14.dp
-private val HANDLE_TOUCH_SIZE = 44.dp
 
 // How far a handle drag may scale the selection, and the largest preview side it may reach (px).
 private const val MIN_SCALE = 0.1f
@@ -165,20 +164,23 @@ fun SelectedBitmap(
             modifier = Modifier
                 .offset { selectionStartOffset + selectionDisplaceOffset }
                 // While a handle is dragged, preview the scale; letting go redraws the strokes.
-                .graphicsLayer {
-                    val drag = handleDrag ?: return@graphicsLayer
-                    scaleX = drag.factor
-                    scaleY = drag.factor
-                    val anchor = drag.corner.opposite
-                    transformOrigin = TransformOrigin(
-                        if (anchor.right) 1f else 0f, if (anchor.bottom) 1f else 0f
+                // Only the picture is scaled: the dashed border is drawn at the scaled size with
+                // the same stroke, so a bigger box gets more dashes, not bigger ones.
+                .drawWithContent {
+                    val drag = handleDrag
+                    val factor = drag?.factor ?: 1f
+                    val fixed = drag?.corner?.opposite
+                    val pivot = Offset(
+                        if (fixed?.right == true) size.width else 0f,
+                        if (fixed?.bottom == true) size.height else 0f,
                     )
-                }
-                .drawBehind {
+                    withTransform({ scale(factor, factor, pivot) }) {
+                        this@drawWithContent.drawContent()
+                    }
                     drawRect(
                         color = Color.Black,
-                        topLeft = Offset(0f, 0f),
-                        size = size,
+                        topLeft = pivot - pivot * factor,
+                        size = size * factor,
                         style = strokeStyle
                     )
                 }
@@ -218,7 +220,7 @@ fun SelectedBitmap(
             Corner.entries.forEach { corner ->
                 Box(
                     Modifier
-                        .centredOn(box.corner(corner), HANDLE_TOUCH_SIZE)
+                        .centredOn(box.corner(corner), HANDLE_SIZE)
                         .pointerInput(corner, box) {
                             val anchor = box.corner(corner.opposite)
                             val reach = box.corner(corner) - anchor
@@ -263,8 +265,8 @@ fun SelectedBitmap(
         if (handleDrag == null) PlaceAround(
             box,
             isToolbarOpen,
-            // Clear of the handles' touch areas.
-            if (scalable) TOOLTIP_GAP + HANDLE_TOUCH_SIZE / 2 else TOOLTIP_GAP,
+            // Clear of the handles.
+            if (scalable) TOOLTIP_GAP + HANDLE_SIZE / 2 else TOOLTIP_GAP,
         ) {
             Column {
                 Row(
