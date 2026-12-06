@@ -55,9 +55,11 @@ data class Pushed(val target: Target, val imported: Boolean = false)
  *   body: writes it as `<receive folder>/<name>` and redraws the notebook that observes it. The
  *   first push of a name imports it as such a notebook. A push moves the user only to show a new
  *   notebook, or to page N of the PDF when it gives `page`. Answers a status code, which scripts
- *   act on, and one line for a person.
+ *   act on, and one line for a person. Of two pushes of one name, the one that arrived last wins:
+ *   an earlier one that ends after it answers 409, and leaves the later one's file and page.
  */
 fun Application.pdfReceiver(host: ReceiverHost) {
+    val order = PushOrder()
     routing {
         get("/") { call.respondText("Notable ${host.version}\n") }
 
@@ -96,10 +98,13 @@ fun Application.pdfReceiver(host: ReceiverHost) {
             if (!host.isReady())
                 return@put refuse(HttpStatusCode.ServiceUnavailable, "Finish setting up Notable on the tablet first")
 
+            val push = order.arrive()
             val target = File(host.receiveDir, name)
             val written = withContext(Dispatchers.IO) {
                 call.receiveStream().use { body ->
-                    writeReceivedPdf(body, length, target, host::countPages).also {
+                    writeReceivedPdf(body, length, target, host::countPages) { rename ->
+                        order.replace(name, push, rename)
+                    }.also {
                         // Refused partway: read the rest, so the client sees the answer.
                         if (it == WriteResult.NotPdf || it is WriteResult.Failed) body.skipRest()
                     }
@@ -143,6 +148,7 @@ internal fun refusalFor(result: WriteResult): Pair<HttpStatusCode, String>? = wh
     WriteResult.Unreadable -> HttpStatusCode.UnprocessableEntity to "Not a readable PDF; the old one is kept"
     is WriteResult.Failed ->
         HttpStatusCode.InternalServerError to "Writing failed, the old file is kept: ${result.error.message}"
+    WriteResult.Superseded -> HttpStatusCode.Conflict to "Not written: a later push of the same name came first"
 }
 
 /**

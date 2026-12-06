@@ -41,19 +41,24 @@ sealed interface WriteResult {
 
     /** May have happened partway through the body. */
     data class Failed(val error: IOException) : WriteResult
+
+    /** A later push of the same name was written first; this one is not. */
+    data object Superseded : WriteResult
 }
 
 /**
  * Writes [body], announced as [length] bytes, over [target] so that nothing ever reads half a
  * file: into a temporary file next to it, checked to be exactly [length] bytes and a PDF of at
- * least one page ([countPages]), then renamed over [target]. On any failure [target] is left as it
- * was. [length] is the only limit on what is read, so the caller bounds it.
+ * least one page ([countPages]), then renamed over [target] by [replace], which may decline
+ * ([WriteResult.Superseded]). On any failure [target] is left as it was. [length] is the only limit
+ * on what is read, so the caller bounds it.
  */
 fun writeReceivedPdf(
     body: InputStream,
     length: Long,
     target: File,
     countPages: (File) -> Int,
+    replace: (rename: () -> Unit) -> Boolean = { rename -> rename(); true },
 ): WriteResult {
     val dir = requireNotNull(target.absoluteFile.parentFile) { "No folder for $target" }
     var temp: File? = null
@@ -80,11 +85,14 @@ fun writeReceivedPdf(
             out.fd.sync()
         }
         if (countPages(temp) <= 0) return WriteResult.Unreadable
-        Files.move(
-            temp.toPath(), target.toPath(),
-            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE
-        )
-        return WriteResult.Written
+        val checked = temp.toPath()
+        val renamed = replace {
+            Files.move(
+                checked, target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE
+            )
+        }
+        return if (renamed) WriteResult.Written else WriteResult.Superseded
     } catch (e: IOException) {
         return WriteResult.Failed(e)
     } finally {

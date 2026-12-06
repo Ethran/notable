@@ -15,6 +15,10 @@ import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -139,6 +143,39 @@ class ReceiverRoutesTest {
             val host = FakeHost().apply { this.pushed = pushed }
             receiver(host) { assertEquals(pushed.toString(), status, push("name=a.pdf").status) }
         }
+    }
+
+    @Test(timeout = 10_000)
+    fun anEarlierPushThatEndsLater_changesNothing() {
+        val host = FakeHost()
+        val earlier = "%PDF-1.5 earlier, and longer".encodeToByteArray()
+        val later = "%PDF-1.5 later".encodeToByteArray()
+        val rest = CompletableDeferred<Unit>()
+        receiver(host) {
+            coroutineScope {
+                // Still being received when the later push arrives and ends.
+                val first = async {
+                    client.put("/pdf?name=a.pdf&page=1") {
+                        header(HttpHeaders.Authorization, "Bearer t0ken")
+                        setBody(object : OutgoingContent.WriteChannelContent() {
+                            override val contentLength = earlier.size.toLong()
+                            override suspend fun writeTo(channel: ByteWriteChannel) {
+                                channel.writeFully(earlier, 0, 5)
+                                channel.flush()
+                                rest.await()
+                                channel.writeFully(earlier, 5, earlier.size)
+                            }
+                        })
+                    }
+                }
+                while (received().none { it.endsWith(".part") }) delay(10)
+                assertEquals(HttpStatusCode.OK, push("name=a.pdf&page=2", body = later).status)
+                rest.complete(Unit)
+                assertEquals(HttpStatusCode.Conflict, first.await().status)
+            }
+        }
+        assertTrue(later.contentEquals(File(folder.root, "a.pdf").readBytes()))
+        assertEquals(listOf(2), host.opened.map { it.page })
     }
 
     @Test
