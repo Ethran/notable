@@ -265,17 +265,17 @@ curl --fail-with-body -sS -T build/main.pdf -H "Expect:" \
 ```
 
 The file is written as `Documents/notabledb/Received/<name>`, so a push can't touch anything else.
-That folder belongs to the receiver: other apps changing files there go unnoticed.
+That folder belongs to the receiver. Changes made by other apps are checked when the page reopens.
 The first push of a name imports it as a new notebook that observes the file, and shows it; later
 pushes redraw that notebook. A push moves you only when it gives `page`, which means what it
 means in a [link](#links): page N of the PDF. Without it you stay where you are, also in another
-notebook. A `page` past the end of the PDF still answers 200, and the line says how many pages
-there are. The answer is one line, and its status code says what happened:
+notebook. A `page` past the end of the notebook opens its last open page, or its first page if none
+was open. The status code describes the outcome, and the response body gives a one-line explanation.
 
 | Code | Meaning |
 |---|---|
-| 200 | Written, and the notebook that observes it shows the new version |
-| 202 | Written, but no notebook observes it (the import failed; the line says why) |
+| 200 | Written, any needed background renders completed, and navigation requested if applicable |
+| 202 | Written, but not shown: no notebook observes it (the import failed), or it couldn't be rendered; the line says which |
 | 400 | `name` missing or not a plain `.pdf` file name; `page` not a number from 1; or the upload isn't as long as its `Content-Length` |
 | 401 | Wrong or missing token |
 | 404 | Unknown request: an older Notable |
@@ -284,7 +284,7 @@ there are. The answer is one line, and its status code says what happened:
 | 503 | Setup isn't finished |
 | 500 | Writing failed; the old file is kept |
 
-Only 200 and 202 write the file. `GET /` answers `Notable <version>` without a token: when it
+A 409 can also follow a write that was replaced by a later push. `GET /` answers `Notable <version>` without a token: when it
 fails, the receiver is off, Notable is in the background, or the tablet is asleep. Like links,
 requests that work now keep working in later versions, and parameters Notable doesn't know are
 ignored. In the query a `+` is a space, as curl and other HTTP clients write it.

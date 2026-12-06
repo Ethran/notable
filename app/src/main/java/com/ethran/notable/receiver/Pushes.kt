@@ -1,9 +1,14 @@
 package com.ethran.notable.receiver
 
-import com.ethran.notable.utils.IfCurrent
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicLong
+
+/**
+ * Runs the block it is given only if the push is still the latest of its name, under the lock a
+ * later push's rename takes, so that none can replace the file meanwhile; says whether it ran.
+ */
+typealias IfCurrent = (block: () -> Unit) -> Boolean
 
 /**
  * The receiver's pushes, numbered as they arrive. Of the pushes of one name the latest wins: an
@@ -47,9 +52,14 @@ internal class Pushes {
         push: Long,
         open: suspend (ifCurrent: IfCurrent) -> T?,
     ): T? = opening.withLock {
-        val ifCurrent: IfCurrent = { block ->
-            synchronized(inPlace) { (inPlace[name] == push).also { if (it) block() } }
+        if (!synchronized(inPlace) { inPlace[name] == push }) return@withLock null
+        open { commit ->
+            synchronized(inPlace) {
+                if (inPlace[name] != push) false else {
+                    commit()
+                    true
+                }
+            }
         }
-        if (ifCurrent {}) open(ifCurrent) else null
     }
 }

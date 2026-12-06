@@ -15,7 +15,6 @@ import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkResolver
 import com.ethran.notable.navigation.DeepLinkResolver.Target
 import com.ethran.notable.navigation.NavRequests
-import com.ethran.notable.utils.IfCurrent
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.connector
@@ -241,14 +240,13 @@ class PdfReceiver @Inject constructor(
 
     override val scope: CoroutineScope get() = appScope
 
-    override suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Boolean {
-        val nextPage = (show as? Target.Editor)?.pageId
-        return pageDataManager.get().refreshBackgrounds(setOf(path), nextPage) { publish ->
-            // The navigation too, so that a push a later one replaced asks for none.
-            ifCurrent {
-                publish()
-                if (show != null) navRequests.show(show)
-            }
+    override suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Redrawn {
+        val rendered = pageDataManager.get().refreshReceivedBackground(path, (show as? Target.Editor)?.pageId, ifCurrent)
+        val current = ifCurrent { if (show != null && rendered) navRequests.show(show) }
+        return when {
+            !current -> Redrawn.SUPERSEDED
+            !rendered -> Redrawn.NOT_RENDERED
+            else -> Redrawn.UPDATED
         }
     }
 

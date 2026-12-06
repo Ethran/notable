@@ -51,10 +51,13 @@ fun getLinkedFilesDir(): File {
 fun getReceivedFilesDir(): File = File(dbDirPath(), "Received")
 
 /**
- * Whether [path] is a file in [getReceivedFilesDir], as the receiver writes it: compared as written,
- * so the same file under another path (`/sdcard/...`) isn't one. Touches no file.
+ * Whether [path] is a file in [getReceivedFilesDir], under any spelling of its path (`/sdcard/...`
+ * too), as the receiver redraws it so (see `PageDataManager.refreshReceivedBackground`). Resolves paths.
  */
-fun isReceivedFile(path: String): Boolean = File(path).parentFile == getReceivedFilesDir()
+fun isReceivedFile(path: String): Boolean {
+    val folder = File(path).parent ?: return false
+    return canonicalPath(folder) == canonicalPath(getReceivedFilesDir().path)
+}
 
 
 fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): File {
