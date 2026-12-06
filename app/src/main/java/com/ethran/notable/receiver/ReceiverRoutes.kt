@@ -7,6 +7,8 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
+import io.ktor.server.application.ApplicationCallPipeline
+import io.ktor.server.application.call
 import io.ktor.server.request.contentLength
 import io.ktor.server.request.header
 import io.ktor.server.request.receiveChannel
@@ -27,6 +29,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.io.InputStream
+import java.net.InetAddress
+import java.net.UnknownHostException
 
 /** What the receiver needs from the app, so that its HTTP side can be tested on the JVM. */
 interface ReceiverHost {
@@ -89,7 +93,12 @@ enum class Redrawn {
  *
  * [pushes] orders the pushes: give each server of one receiver the same one (see [Pushes]).
  */
-internal fun Application.pdfReceiver(host: ReceiverHost, pushes: Pushes) {
+internal fun Application.pdfReceiver(
+    host: ReceiverHost,
+    pushes: Pushes,
+    isAllowedPeer: (String) -> Boolean,
+) {
+    refuseOtherPeers(host, isAllowedPeer)
     routing {
         get("/") { call.respondText("Notable ${host.version}\n") }
 
@@ -256,6 +265,45 @@ private fun InputStream.skipRest() {
         if (read < 0) break
         total += read
     }
+}
+
+/**
+ * Answers 403 to peers that [isAllowedPeer] refuses, before every route, GET / included: a listener
+ * bound to one address still gets packets sent to that address over the tablet's other networks.
+ */
+private fun Application.refuseOtherPeers(host: ReceiverHost, isAllowedPeer: (String) -> Boolean) {
+    intercept(ApplicationCallPipeline.Plugins) {
+        val peer = call.request.local.remoteAddress
+        if (!isAllowedPeer(peer)) {
+            host.log("Refused a request from $peer")
+            call.response.header(HttpHeaders.Connection, "close")
+            call.respondText("Not from Notable's network\n", status = HttpStatusCode.Forbidden)
+            finish()
+        }
+    }
+}
+
+/**
+ * Whether [peer], a numeric address, is in [network]/[prefix]. False for anything else, a prefix
+ * of 0 included, and never a DNS lookup.
+ */
+internal fun isInSubnet(peer: String, network: InetAddress, prefix: Int): Boolean {
+    val numeric = peer.isNotEmpty() && (peer.all { it.isDigit() || it == '.' } ||
+            (':' in peer && peer.all { it.isDigit() || it in "abcdefABCDEF.:" }))
+    if (!numeric) return false
+    val a = try {
+        InetAddress.getByName(peer).address
+    } catch (_: UnknownHostException) {
+        return false
+    }
+    val b = network.address
+    // Not 0: a zero-length prefix would match every address.
+    if (a.size != b.size || prefix !in 1..a.size * 8) return false
+    for (bit in 0 until prefix) {
+        val mask = 0x80 ushr (bit % 8)
+        if ((a[bit / 8].toInt() and mask) != (b[bit / 8].toInt() and mask)) return false
+    }
+    return true
 }
 
 /** How long a refused request's body is read before the answer goes out anyway. */
