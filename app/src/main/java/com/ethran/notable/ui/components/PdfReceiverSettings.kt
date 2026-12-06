@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.PersistableBundle
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.StringRes
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,10 +33,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.ethran.notable.R
 import com.ethran.notable.data.datastore.AppSettings
-import com.ethran.notable.receiver.DEFAULT_DIRECT_ADDRESS
 import com.ethran.notable.receiver.DirectFailure
 import com.ethran.notable.receiver.DirectGroup
 import com.ethran.notable.receiver.DirectState
+import com.ethran.notable.receiver.P2pError
+import com.ethran.notable.receiver.directJoinCommands
 import com.ethran.notable.receiver.directPushCommands
 import com.ethran.notable.receiver.usbPushCommands
 import com.ethran.notable.ui.viewmodels.ReceiverUiState
@@ -43,6 +45,7 @@ import com.ethran.notable.ui.viewmodels.ReceiverUiState
 data class ReceiverSettingsCallbacks(
     val onNewToken: () -> Unit = {},
     val onNewDirectPassword: () -> Unit = {},
+    val onDirectPermissionGranted: () -> Unit = {},
 )
 
 /** The switch for the PDF receiver and, while it is on, how to reach it over USB and Wi-Fi Direct. */
@@ -56,7 +59,7 @@ fun PdfReceiverSettings(
     Column {
         UsbSettings(settings, onSettingsChange, receiver.token, callbacks.onNewToken)
         if (!settings.receivePdfs) return@Column
-        DirectSettings(settings, onSettingsChange, receiver, callbacks.onNewDirectPassword)
+        DirectSettings(settings, onSettingsChange, receiver, callbacks)
         SettingsDivider()
     }
 }
@@ -122,7 +125,7 @@ private fun DirectSettings(
     settings: AppSettings,
     onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
     receiver: ReceiverUiState,
-    onNewPassword: () -> Unit,
+    callbacks: ReceiverSettingsCallbacks,
 ) {
     Column {
         if (!DirectGroup.isSupported) {
@@ -134,49 +137,60 @@ private fun DirectSettings(
             )
             return@Column
         }
-        DirectSwitch(settings, onSettingsChange)
-        if (settings.receiveOverDirect) DirectNetwork(receiver, onNewPassword)
+        val needsPermission = receiver.direct == DirectState.NeedsPermission && settings.receiveOverDirect
+        DirectSwitch(settings, onSettingsChange, needsPermission, callbacks.onDirectPermissionGranted)
+        if (settings.receiveOverDirect && !needsPermission) DirectNetwork(receiver, callbacks.onNewDirectPassword)
     }
 }
 
 /** The Wi-Fi Direct switch, which asks for the permission it needs first. */
 @Composable
-private fun DirectSwitch(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
+private fun DirectSwitch(
+    settings: AppSettings,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    needsPermission: Boolean,
+    onPermissionGranted: () -> Unit,
+) {
     val context = LocalContext.current
     var denied by remember { mutableStateOf(false) }
-    val askPermission = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
+    val askPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         denied = !granted
-        if (granted) onSettingsChange { s -> s.copy(receiveOverDirect = true) }
+        if (granted && settings.receivePdfs) {
+            if (settings.receiveOverDirect) onPermissionGranted()
+            else onSettingsChange { it.copy(receiveOverDirect = true) }
+        }
     }
-    SettingToggleRow(
-        label = stringResource(R.string.receive_over_direct),
-        value = settings.receiveOverDirect,
-        onToggle = { on ->
-            val allowed = ContextCompat.checkSelfPermission(context, DirectGroup.PERMISSION) ==
-                    PackageManager.PERMISSION_GRANTED
-            if (on && !allowed) askPermission.launch(DirectGroup.PERMISSION)
-            else {
-                denied = false
-                onSettingsChange { s -> s.copy(receiveOverDirect = on) }
+    Column {
+        SettingToggleRow(
+            label = stringResource(R.string.receive_over_direct),
+            value = settings.receiveOverDirect,
+            onToggle = { on ->
+                val allowed = ContextCompat.checkSelfPermission(context, DirectGroup.PERMISSION) ==
+                        PackageManager.PERMISSION_GRANTED
+                if (on && !allowed) askPermission.launch(DirectGroup.PERMISSION)
+                else {
+                    denied = false
+                    onSettingsChange { it.copy(receiveOverDirect = on) }
+                }
+            },
+        )
+        if (denied || needsPermission) Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)) {
+            Text(text = stringResource(R.string.direct_needs_permission), style = MaterialTheme.typography.body2)
+            if (needsPermission) {
+                EInkButton(onClick = { askPermission.launch(DirectGroup.PERMISSION) }) {
+                    Text(stringResource(R.string.direct_allow_permission))
+                }
             }
-        })
-    if (denied) Text(
-        text = stringResource(R.string.direct_needs_permission),
-        style = MaterialTheme.typography.body2,
-        color = MaterialTheme.colors.onSurface,
-        modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
-    )
+        }
+    }
 }
 
 /** Our network's state, and its name, password and commands, shown when asked for. */
 @Composable
 private fun DirectNetwork(receiver: ReceiverUiState, onNewPassword: () -> Unit) {
-    val context = LocalContext.current
     val state = receiver.direct
     val credentials = receiver.directCredentials
-    val name = credentials?.name.orEmpty()
+    val name = credentials?.name ?: stringResource(R.string.direct_network_name)
     // Hidden until asked for: the password lets anyone who sees it join.
     var shown by remember { mutableStateOf(false) }
     Column(
@@ -203,41 +217,58 @@ private fun DirectNetwork(receiver: ReceiverUiState, onNewPassword: () -> Unit) 
             style = MaterialTheme.typography.body2,
             color = MaterialTheme.colors.onSurface
         )
-        Text(
-            text = stringResource(R.string.direct_trust),
-            style = MaterialTheme.typography.body2,
-            color = MaterialTheme.colors.onSurface
-        )
         if (!shown) {
             EInkButton(onClick = { shown = true }) { Text(stringResource(R.string.show_network_details)) }
         } else {
             val address = when (state) {
                 is DirectState.Up -> state.address
                 is DirectState.Receiving -> state.address
-                else -> DEFAULT_DIRECT_ADDRESS
+                else -> null
             }
-            val token = receiver.token
-            val commands = directPushCommands(credentials, token ?: "…", address)
-            Text(
-                text = withBold(commands, credentials?.passphrase),
-                fontFamily = FontFamily.Monospace,
-                style = MaterialTheme.typography.body2,
-                color = MaterialTheme.colors.onSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, MaterialTheme.colors.onSurface)
-                    .padding(8.dp)
+            DirectCommand(
+                R.string.direct_join_title, directJoinCommands(credentials), credentials?.passphrase,
+                R.string.direct_copy_join, ready = credentials != null,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Not before the token and the network are loaded: the commands would hold "…".
-                EInkButton(onClick = {
-                    if (token != null && credentials != null) copySecret(context, "Notable Wi-Fi Direct commands", commands)
-                }) {
-                    Text(stringResource(R.string.copy_commands))
-                }
-                EInkButton(onClick = onNewPassword) { Text(stringResource(R.string.new_network_password)) }
-            }
+            val token = receiver.token
+            DirectCommand(
+                R.string.direct_push_title, directPushCommands(token, address), token,
+                R.string.direct_copy_push, ready = token != null && address != null,
+            )
+            Text(
+                text = stringResource(R.string.direct_trust),
+                style = MaterialTheme.typography.body2,
+                color = MaterialTheme.colors.onSurface
+            )
+            EInkButton(onClick = onNewPassword) { Text(stringResource(R.string.new_network_password)) }
         }
+    }
+}
+
+/** A command under its [titleRes], with [secret] in bold and a button that copies it once [ready]. */
+@Composable
+private fun DirectCommand(
+    @StringRes titleRes: Int,
+    command: String,
+    secret: String?,
+    @StringRes labelRes: Int,
+    ready: Boolean,
+) {
+    val context = LocalContext.current
+    val label = stringResource(labelRes)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(
+            text = stringResource(titleRes),
+            style = MaterialTheme.typography.body2,
+            color = MaterialTheme.colors.onSurface
+        )
+        Text(
+            text = withBold(command, secret),
+            fontFamily = FontFamily.Monospace,
+            style = MaterialTheme.typography.body2,
+            color = MaterialTheme.colors.onSurface,
+            modifier = Modifier.fillMaxWidth().border(1.dp, MaterialTheme.colors.onSurface).padding(8.dp),
+        )
+        EInkButton(onClick = { copySecret(context, label, command) }, enabled = ready) { Text(label) }
     }
 }
 
@@ -260,7 +291,15 @@ private fun copySecret(context: Context, label: String, text: String) {
 private fun failureText(failure: DirectFailure): String = when (failure) {
     DirectFailure.NoDirect -> stringResource(R.string.direct_failed_no_direct)
     DirectFailure.ForeignGroup -> stringResource(R.string.direct_failed_foreign_group)
-    is DirectFailure.CannotStart -> stringResource(R.string.direct_failed_start, failure.error.name.lowercase())
+    is DirectFailure.CannotStart -> {
+        val reason = when (failure.error) {
+            P2pError.BUSY -> R.string.direct_error_busy
+            P2pError.ERROR -> R.string.direct_error_system
+            P2pError.UNSUPPORTED -> R.string.direct_error_unsupported
+            P2pError.OTHER -> R.string.direct_error_unknown
+        }
+        stringResource(R.string.direct_failed_start, stringResource(reason))
+    }
     DirectFailure.CannotListen -> stringResource(R.string.direct_failed_listen)
 }
 

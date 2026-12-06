@@ -85,9 +85,16 @@ class DirectGroup @Inject constructor(
      * off.
      */
     suspend fun setEnabled(on: Boolean) {
-        secrets.loadDirectCredentials(create = on)
+        if (!isSupported) return
+        val credentials = secrets.loadDirectCredentials(create = on)
+        if (!on && credentials == null) return
         // Read again on the main thread: a renewal in between has been dispatched by then.
         withContext(Dispatchers.Main.immediate) { applySettings(on, secrets.directCredentials.value) }
+    }
+
+    /** Reapplies a permission grant when the user's Wi-Fi Direct setting is already on. */
+    suspend fun recheckPermission() = withContext(Dispatchers.Main.immediate) {
+        if (model.wanted) applySettings(true, secrets.directCredentials.value)
     }
 
     /**
@@ -108,11 +115,11 @@ class DirectGroup @Inject constructor(
     @MainThread
     private fun applySettings(on: Boolean, credentials: DirectCredentials?) {
         checkMainThread("DirectGroup.applySettings")
-        if (manager == null || channel == null) {
+        val permitted = hasPermission()
+        if (permitted && (manager == null || channel == null)) {
             _state.value = if (on) DirectState.Failed(DirectFailure.NoDirect) else DirectState.Off
             return
         }
-        val permitted = hasPermission()
         if (permitted) listen()
         dispatch(GroupEvent.Settings(wanted = on, permitted = permitted, credentials = credentials))
     }
@@ -120,8 +127,6 @@ class DirectGroup @Inject constructor(
     @MainThread
     private fun dispatch(event: GroupEvent) {
         checkMainThread("DirectGroup.dispatch")
-        // No Wi-Fi Direct: applySettings shows that, and there is nothing to decide.
-        if (manager == null || channel == null) return
         val (next, actions) = decideGroup(model, event)
         if (next.wanted != model.wanted) logger.i(if (next.wanted) "Enabled" else "Disabled")
         model = next
@@ -212,7 +217,7 @@ class DirectGroup @Inject constructor(
         // Exported: only the system can send these protected broadcasts, and a not-exported
         // receiver misses the replay of the current state ("Exported Denial" from uid -1).
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_EXPORTED)
-        // Asked as well: the broadcast may come late, and a request also wakes P2P up.
+        // Ask for the current state without waiting for the broadcast replay.
         manager.requestP2pState(channel) {
             dispatch(GroupEvent.P2p(it == WifiP2pManager.WIFI_P2P_STATE_ENABLED))
         }

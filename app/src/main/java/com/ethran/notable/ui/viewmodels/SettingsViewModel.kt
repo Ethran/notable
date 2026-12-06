@@ -155,10 +155,14 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { receiverSecrets.loadDirectCredentials(create = false) }
     }
 
-    fun onNewDirectPassword() {
+    fun onDirectPermissionGranted() {
+        viewModelScope.launch { directGroup.recheckPermission() }
+    }
+
+    fun onNewDirectPassword(failureText: String) {
         viewModelScope.launch {
             if (!directGroup.renewCredentials())
-                snackDispatcher.showOrUpdateSnack(SnackConf(text = "Can't store a new password", duration = 3000))
+                snackDispatcher.showOrUpdateSnack(SnackConf(text = failureText, duration = 3000))
         }
     }
 

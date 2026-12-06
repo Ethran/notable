@@ -254,8 +254,8 @@ adb shell am start -a android.intent.action.VIEW \
 
 Notable can take the PDF itself, in one request that writes it, redraws the notebook and, if
 asked, turns to a page, and answers with what happened. Turn on Settings → General → **Receive PDFs from a
-computer**, and copy the token shown there. The receiver runs while Notable is open, and listens
-only on the tablet itself, so over USB reach it through adb:
+computer**, and copy the token shown there. The receiver runs while Notable is open. To reach it
+over USB, forward the port through adb.
 
 ```sh
 adb forward tcp:8765 tcp:8765   # again after unplugging or a reboot
@@ -263,6 +263,22 @@ curl --fail-with-body -sS -T build/main.pdf -H "Expect:" \
   -H "Authorization: Bearer $TOKEN" \
   --url-query "name=My paper.pdf" --url-query "page=12" http://localhost:8765/pdf
 ```
+
+On Android 13 or later, **Also over Wi-Fi Direct** (experimental) makes the tablet run its own
+Wi-Fi network while Notable is open, so the computer can push without a cable. Allow Nearby
+devices and open **Show password and commands**.
+
+On Linux, run the join commands once. They make a NetworkManager profile, `notable-direct`, on a
+second Wi-Fi interface, `notable0`, so the computer keeps its own Wi-Fi connection. The
+interface goes away at reboot; the commands show how to add it again. Without a second
+interface, replace `notable0` with your Wi-Fi interface in both commands, and the computer has
+no internet while joined. The push command is the USB one, sent only over `notable0` to the
+tablet's address. After a suspend, some Intel cards don't see the network until
+`nmcli radio wifi off; nmcli radio wifi on`.
+
+Keep Notable in the foreground while sending. The network can stay connected while the receiver
+is stopped, and another app on the tablet could accept a push and its token in that interval.
+Apps on the tablet that accept connections can also be reached from this network.
 
 The file is written as `Documents/notabledb/Received/<name>`, so a push can't touch anything else.
 That folder belongs to the receiver. Changes made by other apps are checked when the page reopens.
@@ -278,6 +294,7 @@ was open. The status code describes the outcome, and the response body gives a o
 | 202 | Written, but not shown: no notebook observes it (the import failed), or it couldn't be rendered; the line says which |
 | 400 | `name` missing or not a plain `.pdf` file name; `page` not a number from 1; or the upload isn't as long as its `Content-Length` |
 | 401 | Wrong or missing token |
+| 403 | Request from outside the listener's allowed network |
 | 404 | Unknown request: an older Notable |
 | 409 | A later push of the same name won; its file and page stay |
 | 411, 413, 415, 422 | No `Content-Length`; larger than 200 MB; not a PDF; a PDF with no readable page |

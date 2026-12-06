@@ -1,6 +1,7 @@
 package com.ethran.notable.receiver
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -20,23 +21,51 @@ class LaptopCommandsTest {
     }
 
     @Test
-    fun direct_checksTheInterfaceFirst_andPushesOverIt() {
-        val commands = directPushCommands(DirectCredentials("DIRECT-NT-abcd", "secret"), "tok", "192.168.49.1")
-        val lines = commands.lines()
-        // Stops with a message, before nmcli runs, when IFACE isn't set or isn't an interface.
-        assertTrue(lines.first(), lines.first().startsWith(": \"\${IFACE:?set IFACE="))
-        assertTrue(lines.first(), "ip link show \"\$IFACE\" >/dev/null && \\" in lines.first())
-        assertTrue("802-11-wireless.ssid DIRECT-NT-abcd" in commands)
+    fun joiningDirect_makesTheProfileOnTheSecondInterface() {
+        val commands = directJoinCommands(DirectCredentials("DIRECT-NT-abcd", "secret"))
+        val lines = commands.lines().filterNot { it.startsWith('#') }
+        assertTrue("sudo iw dev <wifi> interface add notable0 type managed" in commands)
+        // Stops before nmcli when the interface doesn't exist.
+        assertEquals("ip link show notable0 >/dev/null && \\", lines.first())
+        assertTrue("ifname notable0 con-name notable-direct ssid DIRECT-NT-abcd" in commands)
         assertTrue("wifi-sec.psk secret" in commands)
-        // Bound to the second interface, so the computer's other network keeps its routes.
-        assertTrue("--interface \"if!\$IFACE\"" in commands)
-        assertTrue(lines.last(), lines.last().endsWith("\"http://192.168.49.1:8765/pdf?name=paper.pdf\""))
-        // One command: every line but the last continues it.
+        // Never the default route, and the tablet can't connect to the computer.
+        assertTrue("ipv4.never-default yes" in commands)
+        assertTrue("connection.zone block" in commands)
+        assertEquals("nmcli --wait 15 con up notable-direct", lines.last())
+        // One command: every line but the last continues it, so a failed check stops the rest.
         assertTrue(lines.dropLast(1).all { it.endsWith("\\") })
+        assertFalse("curl" in commands)
     }
 
     @Test
-    fun direct_withoutCredentials_isNotRunnable() {
-        assertEquals("…", directPushCommands(null, "tok", DEFAULT_DIRECT_ADDRESS))
+    fun pushingDirect_isTheUsbPushOverTheSecondInterface() {
+        assertEquals(
+            """
+            curl -q --noproxy '*' --interface 'if!notable0' -T paper.pdf -H "Expect:" \
+              -H "Authorization: Bearer tok" \
+              "http://192.168.49.1:8765/pdf?name=paper.pdf"
+            """.trimIndent(),
+            directPushCommands("tok", "192.168.49.1"),
+        )
+    }
+
+    @Test
+    fun direct_noBangInDoubleQuotes() {
+        // An interactive Bash expands "!..." from its history, so the pasted command would change.
+        for (commands in listOf(
+            directJoinCommands(DirectCredentials("DIRECT-NT-abcd", "secret")),
+            directPushCommands("tok", "192.168.49.1"),
+        )) {
+            val doubleQuoted = commands.split('"').filterIndexed { i, _ -> i % 2 == 1 }
+            assertTrue(commands, doubleQuoted.none { '!' in it })
+        }
+    }
+
+    @Test
+    fun direct_commandsWaitForTheInputsTheyNeed() {
+        assertEquals("…", directJoinCommands(null))
+        assertEquals("…", directPushCommands(null, "192.168.49.1"))
+        assertEquals("…", directPushCommands("tok", null))
     }
 }

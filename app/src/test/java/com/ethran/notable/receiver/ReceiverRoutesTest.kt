@@ -90,7 +90,7 @@ class ReceiverRoutesTest {
         pushes: Pushes = Pushes(),
         test: suspend ApplicationTestBuilder.() -> Unit,
     ) = testApplication {
-        application { pdfReceiver(host, pushes) }
+        application { pdfReceiver(host, pushes) { true } }
         test()
     }
 
@@ -329,7 +329,7 @@ class ReceiverRoutesTest {
         testApplication {
             application {
                 intercept(ApplicationCallPipeline.Plugins) { calls += coroutineContext.job }
-                pdfReceiver(host, Pushes())
+                pdfReceiver(host, Pushes()) { true }
             }
             coroutineScope {
                 val request = async { runCatching { push("name=a.pdf&page=2") } }
@@ -357,7 +357,7 @@ class ReceiverRoutesTest {
         testApplication {
             application {
                 intercept(ApplicationCallPipeline.Plugins) { calls += coroutineContext.job }
-                pdfReceiver(host, pushes)
+                pdfReceiver(host, pushes) { true }
             }
             coroutineScope {
                 val request = async { runCatching { push("name=a.pdf&page=1", body = earlier) } }

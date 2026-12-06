@@ -8,7 +8,7 @@ data class DirectCredentials(val name: String, val passphrase: String) {
     override fun toString() = "DirectCredentials($name)"
 }
 
-/** What the Wi-Fi Direct side of the receiver is doing, for the settings screen. */
+/** Group status for settings. [PdfReceiver] adds listener readiness and its bind failure. */
 sealed interface DirectState {
     data object Off : DirectState
     data object NeedsPermission : DirectState
@@ -45,8 +45,8 @@ sealed interface GroupView {
     data class Seen(val group: SeenGroup) : GroupView
 }
 
-/** A P2P request under way. Its answer carries [id]; an answer with another id is stale. */
-data class GroupOp(val id: Long, val kind: Kind, val name: String? = null) {
+/** A P2P request under way. [createName] identifies the group whose broadcast completes a create. */
+data class GroupOp(val id: Long, val kind: Kind, val createName: String? = null) {
     enum class Kind { QUERY, CREATE, REMOVE }
 }
 
@@ -65,10 +65,15 @@ sealed interface GroupEvent {
 
     /** Android's broadcast: [group] is the group formed, null for none. */
     data class Connection(val group: SeenGroup?) : GroupEvent
-    data class Answer(val opId: Long, val group: SeenGroup?) : GroupEvent
-    data class Done(val opId: Long) : GroupEvent
-    data class Failed(val opId: Long, val error: P2pError) : GroupEvent
-    data class TimedOut(val opId: Long) : GroupEvent
+
+    sealed interface OpAnswer : GroupEvent {
+        val opId: Long
+    }
+
+    data class Answer(override val opId: Long, val group: SeenGroup?) : OpAnswer
+    data class Done(override val opId: Long) : OpAnswer
+    data class Failed(override val opId: Long, val error: P2pError) : OpAnswer
+    data class TimedOut(override val opId: Long) : OpAnswer
     data object RetryDue : GroupEvent
 }
 
@@ -150,7 +155,7 @@ data class GroupModel(
  */
 fun decideGroup(model: GroupModel, event: GroupEvent): Pair<GroupModel, List<GroupAction>> {
     val m = model
-    fun isAnswer(opId: Long) = m.op?.id == opId
+    if (event is GroupEvent.OpAnswer && m.op?.id != event.opId) return m to emptyList()
     val next = when (event) {
         is GroupEvent.Settings -> {
             val changed = event.wanted != m.wanted || event.permitted != m.permitted
@@ -183,7 +188,7 @@ fun decideGroup(model: GroupModel, event: GroupEvent): Pair<GroupModel, List<Gro
                 GroupOp.Kind.QUERY -> true
                 // A creation is answered by its group forming, not by its callback; not by another
                 // group, such as a retired one Android still reports.
-                GroupOp.Kind.CREATE -> formed != null && formed.isOwner && formed.name == op.name
+                GroupOp.Kind.CREATE -> formed != null && formed.isOwner && formed.name == op.createName
                 else -> false
             }
             m.copy(
@@ -193,44 +198,41 @@ fun decideGroup(model: GroupModel, event: GroupEvent): Pair<GroupModel, List<Gro
             ).let { if (formed != null && m.isOurs(formed)) it.copy(failures = 0, failure = null) else it }
         }
 
-        is GroupEvent.Answer -> if (!isAnswer(event.opId)) return m to emptyList()
-        else m.copy(op = null, recheck = false, group = event.group?.let { GroupView.Seen(it) } ?: GroupView.None)
+        is GroupEvent.Answer -> m.copy(op = null, recheck = false, group = event.group?.let { GroupView.Seen(it) } ?: GroupView.None)
 
         // Gone, without asking: Android may still report it for a moment. A broadcast corrects it.
-        is GroupEvent.Done -> if (!isAnswer(event.opId)) return m to emptyList()
-        else m.copy(op = null, group = GroupView.None)
+        is GroupEvent.Done -> m.copy(op = null, group = GroupView.None)
 
-        is GroupEvent.Failed -> if (!isAnswer(event.opId)) return m to emptyList()
-        else {
+        is GroupEvent.Failed -> {
             val creating = m.op?.kind == GroupOp.Kind.CREATE
-            return m.failed().let { failed ->
-                failed.copy(
-                    anyBand = m.anyBand || creating && event.error == P2pError.ERROR,
-                    // BUSY: P2P is still starting, and ENABLED comes next. Retried anyway, in case.
-                    failure = if (creating && event.error != P2pError.BUSY)
-                        DirectFailure.CannotStart(event.error) else m.failure,
-                ) to listOf(GroupAction.RetryIn(backoffMillis(failed.failures)))
-            }
+            m.failed().copy(
+                anyBand = m.anyBand || creating && event.error == P2pError.ERROR,
+                // BUSY can mean P2P is still starting. Give it a chance to finish.
+                failure = if (creating && event.error != P2pError.BUSY)
+                    DirectFailure.CannotStart(event.error) else m.failure,
+            )
         }
 
-        is GroupEvent.TimedOut -> if (!isAnswer(event.opId)) return m to emptyList()
-        else return m.failed().let { it to listOf(GroupAction.RetryIn(backoffMillis(it.failures))) }
+        is GroupEvent.TimedOut -> m.failed()
 
         GroupEvent.RetryDue -> m.copy(waiting = false)
     }
-    return step(next)
+    return when (event) {
+        is GroupEvent.Failed, is GroupEvent.TimedOut -> next to listOf(GroupAction.RetryIn(backoffMillis(next.failures)))
+        else -> step(next)
+    }
 }
 
 /** The request to make now, if any. */
 private fun step(m: GroupModel): Pair<GroupModel, List<GroupAction>> {
     if (!m.permitted || m.p2pOn != true || m.op != null || m.waiting) return m to emptyList()
     val id = m.lastOpId + 1
-    fun start(kind: GroupOp.Kind, name: String? = null, action: GroupAction) =
-        m.copy(op = GroupOp(id, kind, name), lastOpId = id) to listOf(action)
+    fun start(kind: GroupOp.Kind, action: GroupAction, createName: String? = null) =
+        m.copy(op = GroupOp(id, kind, createName), lastOpId = id) to listOf(action)
     val group = m.group
     if (group is GroupView.Seen && m.isOurs(group.group) && (!m.wanted || group.group.name in m.retired)) {
         val name = group.group.name
-        return start(GroupOp.Kind.REMOVE, name, GroupAction.Remove(id, name))
+        return start(GroupOp.Kind.REMOVE, GroupAction.Remove(id, name))
     }
     if (group == GroupView.Unknown || m.recheck) return start(GroupOp.Kind.QUERY, action = GroupAction.Query(id))
     return when (group) {
@@ -238,7 +240,7 @@ private fun step(m: GroupModel): Pair<GroupModel, List<GroupAction>> {
         GroupView.None -> {
             val credentials = m.credentials
             if (!m.wanted || credentials == null) m to emptyList()
-            else start(GroupOp.Kind.CREATE, credentials.name, GroupAction.Create(id, credentials, m.anyBand))
+            else start(GroupOp.Kind.CREATE, GroupAction.Create(id, credentials, m.anyBand), credentials.name)
         }
 
         // Up, or another app's: nothing to do until Android reports a change.

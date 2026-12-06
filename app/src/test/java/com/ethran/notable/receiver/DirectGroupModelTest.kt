@@ -251,11 +251,13 @@ class DirectGroupModelTest {
     }
 
     @Test
-    fun withoutPermission_nothingIsAsked() {
+    fun enablingWithoutPermission_waitsUntilPermissionIsGranted() {
         val group = Group()
         group.on(Settings(wanted = true, permitted = false, credentials))
         assertEquals(emptyList<GroupAction>(), group.on(P2p(true)))
         assertEquals(DirectState.NeedsPermission, group.model.state)
+        assertEquals(listOf(Query(1)), group.on(Settings(wanted = true, permitted = true, credentials)))
+        assertEquals(DirectState.Starting, group.model.state)
     }
 
     @Test

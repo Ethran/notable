@@ -101,6 +101,8 @@ fun SettingsView(
         "v${BuildConfig.VERSION_NAME}${if (isNext) " [NEXT]" else ""}"
     }
 
+    val directPasswordSaveFailed = stringResource(R.string.direct_password_save_failed)
+
     SettingsContent(
         versionString = versionString,
         settings = settings,
@@ -133,7 +135,8 @@ fun SettingsView(
         receiver = receiver,
         receiverCallbacks = ReceiverSettingsCallbacks(
             onNewToken = viewModel::onNewReceiverToken,
-            onNewDirectPassword = viewModel::onNewDirectPassword,
+            onNewDirectPassword = { viewModel.onNewDirectPassword(directPasswordSaveFailed) },
+            onDirectPermissionGranted = viewModel::onDirectPermissionGranted,
         ),
     )
 }

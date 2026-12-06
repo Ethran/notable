@@ -95,7 +95,7 @@ enum class Redrawn {
 internal fun Application.pdfReceiver(
     host: ReceiverHost,
     pushes: Pushes,
-    isAllowedPeer: (String) -> Boolean = { true },
+    isAllowedPeer: (String) -> Boolean,
 ) {
     // Before every route, GET / included: a listener bound to one address still gets packets sent
     // to that address over the tablet's other networks.
