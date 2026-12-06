@@ -5,6 +5,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.ethran.notable.BuildConfig
+import com.ethran.notable.data.BackgroundCommit
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.events.AppEvent
@@ -16,7 +17,6 @@ import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkResolver
 import com.ethran.notable.navigation.DeepLinkResolver.Target
 import com.ethran.notable.navigation.NavRequests
-import com.ethran.notable.utils.IfCurrent
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
@@ -168,14 +168,20 @@ class PdfReceiver @Inject constructor(
 
     override val scope: CoroutineScope get() = appScope
 
-    override suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Boolean {
-        val nextPage = (show as? Target.Editor)?.pageId
-        return pageDataManager.get().refreshBackgrounds(setOf(path), nextPage) { publish ->
-            // The navigation too, so that a push a later one replaced asks for none.
-            ifCurrent {
-                publish()
-                if (show != null) navRequests.show(show)
-            }
+    override suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Redrawn {
+        val pages = pageDataManager.get()
+        val prepared = pages.prepareBackgrounds(setOf(path), (show as? Target.Editor)?.pageId)
+        var commit: BackgroundCommit? = null
+        // The navigation too, so that a push a later one replaced asks for none.
+        val current = ifCurrent {
+            commit = pages.commitBackgrounds(prepared)
+            if (show != null) navRequests.show(show)
+        }
+        commit?.let { pages.finishCommit(it) }
+        return when {
+            !current -> Redrawn.SUPERSEDED
+            prepared.failed -> Redrawn.NOT_RENDERED
+            else -> Redrawn.SHOWN
         }
     }
 

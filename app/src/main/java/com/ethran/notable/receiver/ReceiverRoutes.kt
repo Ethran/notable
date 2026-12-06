@@ -3,7 +3,6 @@ package com.ethran.notable.receiver
 import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkResolver.Target
 import com.ethran.notable.navigation.parsePage
-import com.ethran.notable.utils.IfCurrent
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
@@ -53,16 +52,28 @@ interface ReceiverHost {
     /**
      * Shows the new version of the file at [path]: renders it for the pages on screen that show it
      * and for the page [show] opens, then, in [ifCurrent], puts it in place of the old one and asks
-     * to show [show]. False, with nothing changed, if [ifCurrent] didn't run that: a later push
-     * replaced the file meanwhile. Called for one push at a time, after each push whose file is in
-     * place, even when [findOrImport] failed.
+     * to show [show]. Changes nothing if [ifCurrent] doesn't run that: a later push replaced the file
+     * meanwhile. Called for one push at a time, after each push whose file is in place, even when
+     * [findOrImport] failed.
      */
-    suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Boolean
+    suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Redrawn
     fun log(message: String)
 }
 
 /** What a push did: [target] is its notebook, which this push created if [imported]. */
 data class Pushed(val target: Target, val imported: Boolean = false)
+
+/** What [ReceiverHost.redraw] did. */
+enum class Redrawn {
+    /** The new version is rendered and in place, and the page to show is asked for. */
+    SHOWN,
+
+    /** As [SHOWN], but a render came out empty, so a page shows no background. */
+    NOT_RENDERED,
+
+    /** Nothing: a later push replaced the file meanwhile. */
+    SUPERSEDED,
+}
 
 /**
  * The receiver's endpoints. Like links, an endpoint's meaning never changes: something new comes
@@ -160,7 +171,7 @@ internal fun Application.pdfReceiver(host: ReceiverHost, pushes: Pushes) {
  * Redraws [target], a file this push wrote, and shows its notebook when [page] is given or the
  * notebook is new; the answer, or null if a later push replaced the file meanwhile. A notebook
  * that can't be found or made is a 202, as a 500 would deny the write, and the file is redrawn all
- * the same.
+ * the same. So is a file that couldn't be rendered: the write stands, but it isn't shown.
  */
 private suspend fun ReceiverHost.openWritten(
     target: File,
@@ -177,7 +188,11 @@ private suspend fun ReceiverHost.openWritten(
         Pushed(Target.Failed(e.message ?: e.toString()))
     }
     val show = pushed.target.takeIf { page != null || pushed.imported }
-    return if (redraw(target.path, show, ifCurrent)) responseFor(pushed, page) else null
+    return when (redraw(target.path, show, ifCurrent)) {
+        Redrawn.SHOWN -> responseFor(pushed, page)
+        Redrawn.NOT_RENDERED -> HttpStatusCode.Accepted to "Written, but it couldn't be rendered"
+        Redrawn.SUPERSEDED -> null
+    }
 }
 
 /** The answer to a push that was refused. */

@@ -275,7 +275,7 @@ there are. The answer is one line, and its status code says what happened:
 | Code | Meaning |
 |---|---|
 | 200 | Written, and the notebook that observes it shows the new version |
-| 202 | Written, but no notebook observes it (the import failed; the line says why) |
+| 202 | Written, but not shown: no notebook observes it (the import failed), or it couldn't be rendered; the line says which |
 | 400 | `name` missing or not a plain `.pdf` file name; `page` not a number from 1; or the upload isn't as long as its `Content-Length` |
 | 401 | Wrong or missing token |
 | 404 | Unknown request: an older Notable |

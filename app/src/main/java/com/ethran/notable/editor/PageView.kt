@@ -461,6 +461,10 @@ class PageView(
                 logCache.d("All strokes loaded in $timeToLoad ms")
             }
             updateContentHeight()
+            // The redraw below draws the background on the main thread, at the zoom shown. The load
+            // renders it at zoom 1, and a page shown from its preview hasn't drawn it at all, so it
+            // is rendered here first, off the main thread, unless one as wide is cached.
+            openPage.takeIf { it.pageId == pageId }?.let { backgroundBitmap(it, viewport.value.zoom) }
             // TODO: If we put it in loadPage(…) sometimes it will try to refresh
             //  without seeing strokes, I have no idea why.
             coroutineScope.launch(Dispatchers.Main) {
@@ -1019,36 +1023,28 @@ class PageView(
 
     /** Draws the background of [shown] at [shownViewport] into [canvas]. */
     private fun drawBackground(canvas: Canvas, shown: OpenPage, shownViewport: PageViewport) {
-        val backgroundType = shown.backgroundType ?: BackgroundType.Native
-        val bg = shown.backgroundName
-        val pageNumber = shown.pageNumber
-        val scale = shownViewport.zoom
-        val bgImage: Bitmap? =
-            when (backgroundType) {
-                BackgroundType.Image, BackgroundType.CoverImage, BackgroundType.AutoPdf,
-                is BackgroundType.Pdf, BackgroundType.ImageRepeating -> {
-                    if (backgroundType is BackgroundType.Image && bg == "iris") {
-                        val resId = R.drawable.iris
-                        ImageBitmap.imageResource(context.resources, resId).asAndroidBitmap()
-                    } else {
-                        getOrLoadBackground(shown.pageId, bg, pageNumber, shown.sheet, scale)
-                    }
-                }
-
-                BackgroundType.Native -> {
-                    null
-                }
-            }
         drawBg(
             canvas = canvas,
-            backgroundType = backgroundType,
-            background = bg,
+            backgroundType = shown.backgroundType ?: BackgroundType.Native,
+            background = shown.backgroundName,
             scroll = shownViewport.scroll,
-            resourceBitmap = bgImage,
-            scale = scale,
+            resourceBitmap = backgroundBitmap(shown, shownViewport.zoom),
+            scale = shownViewport.zoom,
             sheet = shown.sheet,
             repeat = false,
         )
+    }
+
+    /** The bitmap of [shown]'s background at [scale], rendered unless cached; null for a template. */
+    private fun backgroundBitmap(shown: OpenPage, scale: Float): Bitmap? {
+        val backgroundType = shown.backgroundType ?: BackgroundType.Native
+        val bg = shown.backgroundName
+        return when {
+            backgroundType == BackgroundType.Native -> null
+            backgroundType is BackgroundType.Image && bg == "iris" ->
+                ImageBitmap.imageResource(context.resources, R.drawable.iris).asAndroidBitmap()
+            else -> getOrLoadBackground(shown.pageId, bg, shown.pageNumber, shown.sheet, scale)
+        }
     }
 
     @MainThread

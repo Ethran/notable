@@ -44,6 +44,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 // An image is decoded at its own size, whatever width it is asked for.
 private const val IMAGE_WIDTH = 1000
@@ -138,7 +139,8 @@ class BackgroundFileChangeTest {
         // Rewritten until the watcher, armed in the background, reports the change.
         assertTrue("change noticed", waitForCondition(10000) {
             writePdf(pdf, Color.BLUE)
-            waitForCondition(500) { pageDataManager.getBackground(watched).bitmap == null }
+            // The page not on screen gets the render made for the one on screen.
+            waitForCondition(500) { pageDataManager.getBackground(watched).bitmap?.center() == Color.BLUE }
         })
         assertTrue("page on screen repainted", waitForCondition(2000) { repainted.get() })
         repaints.cancel()
@@ -194,7 +196,7 @@ class BackgroundFileChangeTest {
         }
         writePdf(pdf, Color.BLUE)
 
-        assertTrue(pageDataManager.refreshBackgrounds(setOf(pdf.path)))
+        pageDataManager.refreshBackgrounds(setOf(pdf.path))
 
         assertEquals("background at the repaint", Color.BLUE, withTimeout(5000) { atRepaint.await() })
         repaints.cancel()
@@ -202,16 +204,19 @@ class BackgroundFileChangeTest {
     }
 
     @Test(timeout = 30000)
-    fun replacedFile_thatIsReplacedAgainMeanwhile_changesNothing() = runBlocking {
+    fun preparedRenders_changeNothing_untilCommitted() = runBlocking {
         val pdf = File(dir, "background.pdf").also { writePdf(it, Color.RED) }
         val pageId = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
         pageDataManager.requestPageLoadJoin(pageId)
         pageDataManager.hold(pageId)
         writePdf(pdf, Color.BLUE)
 
-        assertFalse(pageDataManager.refreshBackgrounds(setOf(pdf.path), publishIfCurrent = { false }))
-
+        // As for a push that a later one replaced: prepared, never committed.
+        val prepared = pageDataManager.prepareBackgrounds(setOf(pdf.path))
         assertEquals("old render kept", Color.RED, pageDataManager.getBackground(pageId).bitmap?.center())
+
+        pageDataManager.commitBackgrounds(prepared)
+        assertEquals("committed", Color.BLUE, pageDataManager.getBackground(pageId).bitmap?.center())
         pageDataManager.release(pageId)
     }
 
@@ -225,19 +230,15 @@ class BackgroundFileChangeTest {
         writePdf(pdf, Color.BLUE)
 
         // One render serves both pages; the page on screen is left before it is put in place.
-        assertTrue(pageDataManager.refreshBackgrounds(setOf(pdf.path), nextPageId = next) { publish ->
-            pageDataManager.release(onScreen)
-            publish()
-            true
-        })
-        // Unreadable, with its stamp kept: a render made now would come out empty.
-        assertTrue(pdf.setReadable(false, false))
-        val drawn = try {
+        val prepared = pageDataManager.prepareBackgrounds(setOf(pdf.path), nextPageId = next)
+        pageDataManager.release(onScreen)
+        pageDataManager.finishCommit(pageDataManager.commitBackgrounds(prepared))
+
+        val (drawn, renders) = rendering {
             pageDataManager.renderBackground(next, pdf.path, 0, backgroundRenderWidth(null, 1f))
-        } finally {
-            pdf.setReadable(true, false)
         }
         assertEquals("first draw of the next page", Color.BLUE, drawn?.center())
+        assertEquals("rendered again", 0, renders)
     }
 
     @Test(timeout = 30000)
@@ -264,21 +265,17 @@ class BackgroundFileChangeTest {
         writePdf(pdf, Color.BLUE)
         val width = backgroundRenderWidth(null, 1f)
 
-        assertTrue(pageDataManager.refreshBackgrounds(setOf(pdf.path), nextPageId = pageId))
-        // The page has no render of its own yet, so its first draw renders it, off the main thread
-        // (PageView.getOrLoadBackground), and its load does too; the bitmap drawn is that render.
-        assertFalse(pageDataManager.getBackground(pageId).matches(pdf.path, 0, width))
-        // Unreadable, with its stamp kept: a render made now would come out empty.
-        assertTrue(pdf.setReadable(false, false))
-        val drawn = try {
+        val prepared = pageDataManager.prepareBackgrounds(setOf(pdf.path), nextPageId = pageId)
+        pageDataManager.finishCommit(pageDataManager.commitBackgrounds(prepared))
+        // Its first draw (PageView.getOrLoadBackground) and its load.
+        val (drawn, renders) = rendering {
             pageDataManager.renderBackground(pageId, pdf.path, 0, width).also {
                 pageDataManager.requestPageLoadJoin(pageId)
             }
-        } finally {
-            pdf.setReadable(true, false)
         }
 
         assertEquals("first draw", Color.BLUE, drawn?.center())
+        assertEquals("rendered again", 0, renders)
         val background = pageDataManager.getBackground(pageId)
         assertEquals("after the load", Color.BLUE, background.bitmap?.center())
         // What drawing checks before it renders: this one is drawn as it is.
@@ -317,6 +314,17 @@ class BackgroundFileChangeTest {
 
         assertNotNull(drawn)
         assertTrue("drawn as cached", drawn === pageDataManager.getBackground(drawnNext).bitmap)
+    }
+
+    /** What [block] returns, with the number of backgrounds rendered meanwhile. */
+    private inline fun <T> rendering(block: () -> T): Pair<T, Int> {
+        val renders = AtomicInteger()
+        CachedBackground.onRender = { renders.incrementAndGet() }
+        try {
+            return block() to renders.get()
+        } finally {
+            CachedBackground.onRender = null
+        }
     }
 
     /** Changes [file] with [write], then moves its time on, so its stamp surely changes. */

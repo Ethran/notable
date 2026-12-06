@@ -2,7 +2,6 @@ package com.ethran.notable.receiver
 
 import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkResolver.Target
-import com.ethran.notable.utils.IfCurrent
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.put
@@ -59,6 +58,7 @@ class ReceiverRoutesTest {
 
         /** The calls to [redraw] that have returned, also those a later push replaced. */
         val redrawsEnded = AtomicInteger()
+        var renderFails = false
 
         override fun isAuthorized(authorization: String?) = authorization == "Bearer t0ken"
         override fun isReady() = ready
@@ -71,9 +71,15 @@ class ReceiverRoutesTest {
             return pushed
         }
 
-        override suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Boolean {
+        override suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Redrawn {
             beforeRedraw(path)
-            return ifCurrent { redrawn += path to show }.also { redrawsEnded.incrementAndGet() }
+            val current = ifCurrent { redrawn += path to show }
+            redrawsEnded.incrementAndGet()
+            return when {
+                !current -> Redrawn.SUPERSEDED
+                renderFails -> Redrawn.NOT_RENDERED
+                else -> Redrawn.SHOWN
+            }
         }
         override fun log(message: String) = Unit
     }
@@ -352,6 +358,17 @@ class ReceiverRoutesTest {
         val file = File(folder.root, "a.pdf")
         assertTrue(pdf.contentEquals(file.readBytes()))
         assertEquals(listOf(file.path to null), host.redrawn)
+    }
+
+    @Test
+    fun aPushThatCouldntBeRendered_saysTheFileIsWritten_butNotShown() {
+        val host = FakeHost().apply { renderFails = true }
+        receiver(host) {
+            val response = push("name=a.pdf&page=2")
+            assertEquals(HttpStatusCode.Accepted, response.status)
+            assertEquals("Written, but it couldn't be rendered\n", response.bodyAsText())
+        }
+        assertEquals(listOf(File(folder.root, "a.pdf").path to host.pushed.target), host.redrawn)
     }
 
     @Test
