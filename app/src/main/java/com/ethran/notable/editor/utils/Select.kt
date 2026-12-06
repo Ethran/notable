@@ -30,7 +30,12 @@ enum class SelectPointPosition {
     CENTER
 }
 
+/** Which strokes the lasso selects: any it touches, or only those mostly inside it. */
+enum class LassoMode { TOUCH, INSIDE }
+
 private val log = ShipBook.getLogger("Select")
+
+private const val LASSO_SELECT_THRESHOLD = 0.5f
 
 fun selectStrokesFromPath(strokes: List<Stroke>, path: Path): List<Stroke> {
     val bounds = RectF()
@@ -50,6 +55,16 @@ fun selectStrokesFromPath(strokes: List<Stroke>, path: Path): List<Stroke> {
                 (point.y - bounds.top).toInt()
             )
         }
+    }
+}
+
+/** Strokes with at least [LASSO_SELECT_THRESHOLD] of their length inside [lasso]. */
+fun selectStrokesInLasso(strokes: List<Stroke>, lasso: List<SimplePointF>): List<Stroke> {
+    val bounds = calculateBoundingBox(lasso) { Pair(it.x, it.y) }
+    val index = Lasso(lasso)
+    return strokes.filter {
+        RectF.intersects(strokeBounds(it), bounds) &&
+                insideFraction(splitByLasso(it.points, index)) >= LASSO_SELECT_THRESHOLD
     }
 }
 
@@ -244,7 +259,10 @@ fun handleSelect(
         selectionPath.close()
 
         // get the selected strokes and images
-        val selectedStrokes = selectStrokesFromPath(page.strokes, selectionPath)
+        val selectedStrokes = when (viewModel.toolbarState.value.lassoMode) {
+            LassoMode.TOUCH -> selectStrokesFromPath(page.strokes, selectionPath)
+            LassoMode.INSIDE -> selectStrokesInLasso(page.strokes, points)
+        }
         val selectedImages = selectImagesFromPath(page.images, selectionPath)
 
         if (selectedStrokes.isEmpty() && selectedImages.isEmpty()) return
