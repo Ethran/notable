@@ -186,6 +186,11 @@ class CanvasObserverRegistry(
                     inputHandler.updateActiveSurface()
                 }
         }
+        observerScope.launch {
+            viewModel.scrollIndicatorsActive.drop(1).collect {
+                inputHandler.updateActiveSurface()
+            }
+        }
     }
 
     private fun observeClearPage() {
@@ -295,6 +300,11 @@ class CanvasObserverRegistry(
                     // The session is rebuilt over the new area: it shows the page and arms the pen.
                     inputHandler.updateActiveSurface()
                 }
+        }
+        observerScope.launch {
+            viewModel.scrollIndicatorsActive.drop(1).collect {
+                inputHandler.updateActiveSurface()
+            }
         }
     }
 
