@@ -158,7 +158,7 @@ fun EditorView(
                 when (command) {
                     CanvasCommand.Undo -> editorControlTower.undo()
                     CanvasCommand.Redo -> editorControlTower.redo()
-                    CanvasCommand.Paste -> editorControlTower.pasteFromClipboard()
+                    is CanvasCommand.PasteAt -> editorControlTower.pasteFromClipboard(command.centre)
                     CanvasCommand.ResetView -> editorControlTower.resetZoomAndScroll()
                     is CanvasCommand.ChangeFit -> editorControlTower.setFit(command.fit)
                     CanvasCommand.ClearAllStrokes -> {
@@ -217,7 +217,9 @@ fun EditorView(
                 history = history
             )
             SelectedBitmap(
-                context = context, controlTower = editorControlTower
+                context = context,
+                controlTower = editorControlTower,
+                isToolbarOpen = toolbarState.isToolbarOpen,
             )
             Row(
                 modifier = Modifier

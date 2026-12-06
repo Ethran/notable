@@ -1,0 +1,92 @@
+package com.ethran.notable.editor.utils
+
+import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.model.SimplePointF
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StrokeSplitTest {
+
+    // x = 0, 10, … 100; dt = x, pressure = x / 100
+    private val line = (0..10).map {
+        StrokePoint(it * 10f, 0f, pressure = it / 10f, tiltX = it * 10, dt = (it * 10).toUShort())
+    }
+
+    private fun rect(left: Float, right: Float, top: Float = -5f, bottom: Float = 5f) = listOf(
+        SimplePointF(left, top), SimplePointF(right, top),
+        SimplePointF(right, bottom), SimplePointF(left, bottom),
+    )
+
+    private fun ranges(lasso: List<SimplePointF>, points: List<StrokePoint> = line) =
+        splitByLasso(points, lasso).map { Triple(it.from, it.to, it.inside) }
+
+    @Test
+    fun `through the middle`() {
+        val expected = listOf(
+            Triple(0f, 35f, false), Triple(35f, 60f, true), Triple(60f, 100f, false)
+        )
+        assertEquals(expected, ranges(rect(35f, 60f)))
+        assertEquals(0.25f, insideFraction(splitByLasso(line, rect(35f, 60f))), 0.001f)
+    }
+
+    @Test
+    fun `over one end, fully inside, fully outside`() {
+        assertEquals(
+            listOf(Triple(0f, 70f, false), Triple(70f, 100f, true)), ranges(rect(70f, 120f))
+        )
+        assertEquals(listOf(Triple(0f, 100f, true)), ranges(rect(-5f, 120f)))
+        assertEquals(listOf(Triple(0f, 100f, false)), ranges(rect(120f, 140f)))
+    }
+
+    @Test
+    fun `touching the outline does not cut`() {
+        val tip = listOf(SimplePointF(40f, -10f), SimplePointF(50f, 0f), SimplePointF(60f, -10f))
+        assertEquals(listOf(Triple(0f, 100f, false)), ranges(tip))
+        assertEquals(listOf(Triple(0f, 100f, false)), ranges(tip.take(2)))
+    }
+
+    @Test
+    fun `concave lasso cuts twice`() {
+        val u = listOf(
+            SimplePointF(20f, -5f), SimplePointF(80f, -5f), SimplePointF(80f, 5f),
+            SimplePointF(60f, 5f), SimplePointF(60f, -2f), SimplePointF(40f, -2f),
+            SimplePointF(40f, 5f), SimplePointF(20f, 5f),
+        )
+        assertEquals(listOf(false, true, false, true, false), ranges(u).map { it.third })
+        assertEquals(0.4f, insideFraction(splitByLasso(line, u)), 0.001f)
+    }
+
+    @Test
+    fun `lasso between two samples, far down the page`() {
+        val y = 40_000f
+        val sparse = listOf(StrokePoint(0f, y), StrokePoint(100f, y))
+        val lasso = rect(40f, 50f, y - 5f, y + 5f)
+        assertEquals(listOf(false, true, false), ranges(lasso, sparse).map { it.third })
+    }
+
+    @Test
+    fun `dot is inside or outside`() {
+        val dot = listOf(StrokePoint(1f, 1f))
+        assertEquals(1f, insideFraction(splitByLasso(dot, rect(0f, 5f))), 0f)
+        assertEquals(0f, insideFraction(splitByLasso(dot, rect(10f, 15f))), 0f)
+    }
+
+    @Test
+    fun `slice interpolates its ends and restarts dt`() {
+        val piece = line.slicePath(35f, 60f, line.cumulativeDistances())
+        assertEquals(listOf(35f, 40f, 50f, 60f), piece.map { it.x })
+        assertEquals(listOf(0, 5, 15, 25), piece.map { it.dt!!.toInt() })
+        assertEquals(0.35f, piece.first().pressure!!, 0.001f)
+        assertEquals(35, piece.first().tiltX)
+        assertNull(piece.first().tiltY)
+    }
+
+    @Test
+    fun `slice keeps absent channels absent`() {
+        val bare = line.map { StrokePoint(it.x, it.y) }
+        val piece = bare.slicePath(35f, 60f, bare.cumulativeDistances())
+        assertTrue(piece.all { it.pressure == null && it.tiltX == null && it.dt == null })
+    }
+}

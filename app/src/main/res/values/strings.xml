@@ -291,7 +291,7 @@
     <string name="toolbar_element_eraser">Eraser</string>
     <string name="toolbar_element_select">Lasso select</string>
     <string name="toolbar_element_image">Insert image</string>
-    <string name="toolbar_element_paste">Paste</string>
+    <string name="toolbar_element_clear_clipboard">Clear clipboard</string>
     <string name="toolbar_element_reset_view">Reset view</string>
     <string name="toolbar_element_undo">Undo</string>
     <string name="toolbar_element_redo">Redo</string>

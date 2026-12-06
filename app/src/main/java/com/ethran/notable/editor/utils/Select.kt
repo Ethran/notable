@@ -1,5 +1,6 @@
 package com.ethran.notable.editor.utils
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Path
 import android.graphics.Rect
@@ -30,7 +31,12 @@ enum class SelectPointPosition {
     CENTER
 }
 
+/** Which strokes the lasso selects: any it touches, or only those mostly inside it. */
+enum class LassoMode { TOUCH, INSIDE }
+
 private val log = ShipBook.getLogger("Select")
+
+private const val LASSO_SELECT_THRESHOLD = 0.5f
 
 fun selectStrokesFromPath(strokes: List<Stroke>, path: Path): List<Stroke> {
     val bounds = RectF()
@@ -53,6 +59,16 @@ fun selectStrokesFromPath(strokes: List<Stroke>, path: Path): List<Stroke> {
     }
 }
 
+/** Strokes with at least [LASSO_SELECT_THRESHOLD] of their length inside [lasso]. */
+fun selectStrokesInLasso(strokes: List<Stroke>, lasso: List<SimplePointF>): List<Stroke> {
+    val bounds = calculateBoundingBox(lasso) { Pair(it.x, it.y) }
+    val index = Lasso(lasso)
+    return strokes.filter {
+        RectF.intersects(strokeBounds(it), bounds) &&
+                insideFraction(splitByLasso(it.points, index)) >= LASSO_SELECT_THRESHOLD
+    }
+}
+
 fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
     val bounds = RectF()
     path.computeBounds(bounds, true)
@@ -72,6 +88,29 @@ fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
 
 
 // allows selection of all images and strokes in given rectangle
+/** Page bounds of a selection: tight around images, with room around strokes. */
+fun selectionBounds(images: List<Image>, strokes: List<Stroke>): Rect {
+    val bounds = Rect()
+    if (images.isNotEmpty()) bounds.union(imageBoundsInt(images))
+    if (strokes.isNotEmpty()) {
+        bounds.union(strokeBounds(strokes))
+        bounds.inset(-30, -30)
+    }
+    return bounds
+}
+
+/** The selection's preview: [images] and [strokes] drawn over [pageBounds], at the view's zoom. */
+fun selectionBitmap(page: PageView, pageBounds: Rect, images: List<Image>, strokes: List<Stroke>): Bitmap {
+    val viewport = page.viewport.value
+    val bitmap = viewport.toScreen(pageBounds).let { createBitmap(it.width(), it.height()) }
+    val canvas = Canvas(bitmap)
+    canvas.scale(viewport.zoom, viewport.zoom)
+    val origin = -pageBounds.takeTopLeftCornel().toOffset()
+    images.forEach { drawImage(page.context, canvas, it, origin) }
+    strokes.forEach { StrokeRenderers.current.drawStroke(canvas, it, origin) }
+    return bitmap
+}
+
 fun selectImagesAndStrokes(
     scope: CoroutineScope,
     page: PageView,
@@ -80,44 +119,9 @@ fun selectImagesAndStrokes(
     strokesToSelect: List<Stroke>
 ) {
     log.v("selectImagesAndStrokes: images=${imagesToSelect.size}, strokes=${strokesToSelect.size}")
-    //handle selection:
-    val pageBounds = Rect()
-
-    if (imagesToSelect.isNotEmpty())
-        pageBounds.union(imageBoundsInt(imagesToSelect))
-    if (strokesToSelect.isNotEmpty())
-        pageBounds.union(strokeBounds(strokesToSelect))
-
-    // padding inside the dashed selection square
-    // - if there are strokes selected, add some padding;
-    // - for image-only selections, use a tight fit.
-    val padding = if (strokesToSelect.isNotEmpty()) 30 else 0
-
-    pageBounds.inset(-padding, -padding)
-
-    // create bitmap and draw images and strokes
+    val pageBounds = selectionBounds(imagesToSelect, strokesToSelect)
+    val selectedBitmap = selectionBitmap(page, pageBounds, imagesToSelect, strokesToSelect)
     val viewport = page.viewport.value
-    val selectedBitmap = viewport.toScreen(pageBounds).let { boundsScreen ->
-        createBitmap(boundsScreen.width(), boundsScreen.height())
-    }
-    val selectedCanvas = Canvas(selectedBitmap)
-    selectedCanvas.scale(viewport.zoom, viewport.zoom)
-
-    imagesToSelect.forEach {
-        drawImage(
-            page.context,
-            selectedCanvas,
-            it,
-            -pageBounds.takeTopLeftCornel().toOffset()
-        )
-    }
-    strokesToSelect.forEach {
-        StrokeRenderers.current.drawStroke(
-            selectedCanvas,
-            it,
-            -pageBounds.takeTopLeftCornel().toOffset()
-        )
-    }
     val startOffset = IntOffset(pageBounds.left, pageBounds.top) - viewport.scroll.toIntOffset()
 
     viewModel.selectionState.selectedImages = imagesToSelect
@@ -244,7 +248,10 @@ fun handleSelect(
         selectionPath.close()
 
         // get the selected strokes and images
-        val selectedStrokes = selectStrokesFromPath(page.strokes, selectionPath)
+        val selectedStrokes = when (viewModel.toolbarState.value.lassoMode) {
+            LassoMode.TOUCH -> selectStrokesFromPath(page.strokes, selectionPath)
+            LassoMode.INSIDE -> selectStrokesInLasso(page.strokes, points)
+        }
         val selectedImages = selectImagesFromPath(page.images, selectionPath)
 
         if (selectedStrokes.isEmpty() && selectedImages.isEmpty()) return
