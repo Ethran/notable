@@ -15,6 +15,10 @@ import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import io.ktor.utils.io.ByteWriteChannel
 import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,6 +26,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
 
 class ReceiverRoutesTest {
     @get:Rule
@@ -35,13 +40,15 @@ class ReceiverRoutesTest {
         var ready = true
         var pushed = Pushed(Target.Editor("p-1", "b-1"))
         var openFails = false
-        val opened = mutableListOf<DeepLink.Pdf>()
+        val opened = CopyOnWriteArrayList<DeepLink.Pdf>()
+        var beforeOpen: suspend (DeepLink.Pdf) -> Unit = {}
 
         override fun isAuthorized(authorization: String?) = authorization == "Bearer t0ken"
         override fun isReady() = ready
         override fun countPages(file: File) = 1
         override suspend fun open(link: DeepLink.Pdf): Pushed {
             opened += link
+            beforeOpen(link)
             if (openFails) throw IllegalStateException("database is locked")
             return pushed
         }
@@ -62,6 +69,8 @@ class ReceiverRoutesTest {
     }
 
     private fun received() = folder.root.list()!!.toSet()
+
+    private fun contentOf(name: String) = File(folder.root, name).takeIf { it.exists() }?.readBytes()
 
     @Test
     fun healthCheck_needsNoToken() = receiver {
@@ -139,6 +148,64 @@ class ReceiverRoutesTest {
             val host = FakeHost().apply { this.pushed = pushed }
             receiver(host) { assertEquals(pushed.toString(), status, push("name=a.pdf").status) }
         }
+    }
+
+    @Test(timeout = 10_000)
+    fun anEarlierPushThatEndsLater_changesNothing() {
+        val host = FakeHost()
+        val earlier = "%PDF-1.5 earlier, and longer".encodeToByteArray()
+        val later = "%PDF-1.5 later".encodeToByteArray()
+        val rest = CompletableDeferred<Unit>()
+        receiver(host) {
+            coroutineScope {
+                // Still being received when the later push arrives and ends.
+                val first = async {
+                    client.put("/pdf?name=a.pdf&page=1") {
+                        header(HttpHeaders.Authorization, "Bearer t0ken")
+                        setBody(object : OutgoingContent.WriteChannelContent() {
+                            override val contentLength = earlier.size.toLong()
+                            override suspend fun writeTo(channel: ByteWriteChannel) {
+                                channel.writeFully(earlier, 0, 5)
+                                channel.flush()
+                                rest.await()
+                                channel.writeFully(earlier, 5, earlier.size)
+                            }
+                        })
+                    }
+                }
+                while (received().none { it.endsWith(".part") }) delay(10)
+                assertEquals(HttpStatusCode.OK, push("name=a.pdf&page=2", body = later).status)
+                rest.complete(Unit)
+                assertEquals(HttpStatusCode.Conflict, first.await().status)
+            }
+        }
+        assertTrue(later.contentEquals(File(folder.root, "a.pdf").readBytes()))
+        assertEquals(listOf(2), host.opened.map { it.page })
+    }
+
+    @Test(timeout = 10_000)
+    fun anEarlierPushReplacedBeforeItOpens_doesntShowItsPage() {
+        val host = FakeHost()
+        val earlier = "%PDF-1.5 earlier".encodeToByteArray()
+        val later = "%PDF-1.5 later".encodeToByteArray()
+        val otherOpened = CompletableDeferred<Unit>()
+        host.beforeOpen = { if (it.path.endsWith("other.pdf")) otherOpened.await() }
+        receiver(host) {
+            coroutineScope {
+                // While another push opens, both pushes of a.pdf rename and then wait to open.
+                val other = async { push("name=other.pdf") }
+                while (host.opened.isEmpty()) delay(10)
+                val first = async { push("name=a.pdf&page=1", body = earlier) }
+                while (!earlier.contentEquals(contentOf("a.pdf"))) delay(10)
+                val second = async { push("name=a.pdf&page=2", body = later) }
+                while (!later.contentEquals(contentOf("a.pdf"))) delay(10)
+                otherOpened.complete(Unit)
+                assertEquals(HttpStatusCode.OK, other.await().status)
+                assertEquals(HttpStatusCode.Conflict, first.await().status)
+                assertEquals(HttpStatusCode.OK, second.await().status)
+            }
+        }
+        assertEquals(listOf(null, 2), host.opened.map { it.page })
     }
 
     @Test
