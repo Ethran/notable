@@ -251,7 +251,7 @@ internal fun isInSubnet(peer: String, network: InetAddress, prefix: Int): Boolea
     if (!numeric) return false
     val a = try {
         InetAddress.getByName(peer).address
-    } catch (e: UnknownHostException) {
+    } catch (_: UnknownHostException) {
         return false
     }
     val b = network.address

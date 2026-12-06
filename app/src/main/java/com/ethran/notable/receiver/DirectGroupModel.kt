@@ -177,10 +177,19 @@ fun decideGroup(model: GroupModel, event: GroupEvent): Pair<GroupModel, List<Gro
 
         is GroupEvent.Connection -> {
             val formed = event.group
+            val op = m.op
+            val answered = when (op?.kind) {
+                // The query's own answer, coming later, may be older than this.
+                GroupOp.Kind.QUERY -> true
+                // A creation is answered by its group forming, not by its callback; not by another
+                // group, such as a retired one Android still reports.
+                GroupOp.Kind.CREATE -> formed != null && formed.isOwner && formed.name == op.name
+                else -> false
+            }
             m.copy(
                 group = formed?.let { GroupView.Seen(it) } ?: GroupView.None,
-                // A creation is answered by its group forming, not by its callback.
-                op = if (formed != null && m.op?.kind == GroupOp.Kind.CREATE) null else m.op,
+                op = if (answered) null else op,
+                recheck = if (answered && op?.kind == GroupOp.Kind.QUERY) false else m.recheck,
             ).let { if (formed != null && m.isOurs(formed)) it.copy(failures = 0, failure = null) else it }
         }
 
@@ -229,7 +238,7 @@ private fun step(m: GroupModel): Pair<GroupModel, List<GroupAction>> {
         GroupView.None -> {
             val credentials = m.credentials
             if (!m.wanted || credentials == null) m to emptyList()
-            else start(GroupOp.Kind.CREATE, action = GroupAction.Create(id, credentials, m.anyBand))
+            else start(GroupOp.Kind.CREATE, credentials.name, GroupAction.Create(id, credentials, m.anyBand))
         }
 
         // Up, or another app's: nothing to do until Android reports a change.
@@ -239,9 +248,17 @@ private fun step(m: GroupModel): Pair<GroupModel, List<GroupAction>> {
 
 private fun GroupModel.resetBackoff() = copy(failures = 0, waiting = false, failure = null)
 
-/** No request under way, a retry due, and the group to be asked about again. */
-private fun GroupModel.failed() =
-    copy(op = null, group = GroupView.Unknown, failures = failures + 1, waiting = true)
+/**
+ * No request under way, a retry due, and the group to be asked about again. A failed query keeps
+ * what was known, so that a recheck that times out doesn't stop the listener on a group still up;
+ * it stays to be rechecked.
+ */
+private fun GroupModel.failed() = copy(
+    op = null,
+    group = if (op?.kind == GroupOp.Kind.QUERY) group else GroupView.Unknown,
+    failures = failures + 1,
+    waiting = true,
+)
 
 private const val FIRST_RETRY_MILLIS = 2_000L
 private const val MAX_RETRY_MILLIS = 60_000L

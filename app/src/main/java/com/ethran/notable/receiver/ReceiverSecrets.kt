@@ -1,7 +1,6 @@
 package com.ethran.notable.receiver
 
 import android.content.Context
-import android.content.SharedPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +48,7 @@ class ReceiverSecrets @Inject constructor(
     /** The stored token, made first if there is none. */
     suspend fun loadToken(): String = mutex.withLock {
         _token.value ?: withContext(Dispatchers.IO) {
-            prefs.getString(TOKEN_KEY, null) ?: newToken().also { storeOrLog("token") { putString(TOKEN_KEY, it) } }
+            prefs.getString(TOKEN_KEY, null) ?: newToken().also { storeOrLog("token", mapOf(TOKEN_KEY to it)) }
         }.also { _token.value = it }
     }
 
@@ -59,7 +58,7 @@ class ReceiverSecrets @Inject constructor(
             val name = prefs.getString(NAME_KEY, null)
             val passphrase = prefs.getString(PASSPHRASE_KEY, null)
             if (name != null && passphrase != null) DirectCredentials(name, passphrase)
-            else if (create) newCredentials().also { storeOrLog("network password") { put(it) } }
+            else if (create) newCredentials().also { storeOrLog("network password", it.entries()) }
             else null
         }.also { _directCredentials.value = it }
     }
@@ -68,7 +67,7 @@ class ReceiverSecrets @Inject constructor(
     suspend fun renewToken(): Boolean = mutex.withLock {
         val token = newToken()
         // Published in the same block as the commit: a cancelled return can't separate them.
-        withContext(Dispatchers.IO) { store { putString(TOKEN_KEY, token) }.also { if (it) _token.value = token } }
+        withContext(Dispatchers.IO) { storeOrRevert(mapOf(TOKEN_KEY to token)).also { if (it) _token.value = token } }
     }
 
     /**
@@ -78,19 +77,30 @@ class ReceiverSecrets @Inject constructor(
     suspend fun renewDirectCredentials(): DirectCredentials? = mutex.withLock {
         val credentials = newCredentials()
         withContext(Dispatchers.IO) {
-            if (store { put(credentials) }) credentials.also { _directCredentials.value = it } else null
+            if (storeOrRevert(credentials.entries())) credentials.also { _directCredentials.value = it } else null
         }
     }
 
-    private fun SharedPreferences.Editor.put(credentials: DirectCredentials) =
-        putString(NAME_KEY, credentials.name).putString(PASSPHRASE_KEY, credentials.passphrase)
+    private fun DirectCredentials.entries() = mapOf(NAME_KEY to name, PASSPHRASE_KEY to passphrase)
 
-    /** False when it couldn't be written to disk. */
-    private fun store(edit: SharedPreferences.Editor.() -> Unit): Boolean =
-        prefs.edit().apply(edit).commit()
+    /** Writes [values] (null removes a key); false when they couldn't be written to disk. */
+    private fun store(values: Map<String, String?>): Boolean = prefs.edit().apply {
+        values.forEach { (key, value) -> if (value == null) remove(key) else putString(key, value) }
+    }.commit()
 
-    private fun storeOrLog(what: String, edit: SharedPreferences.Editor.() -> Unit) {
-        if (!store(edit)) logger.e("Can't store the receiver's $what; a new one is made at the next start")
+    /**
+     * [store], putting the previous values back when it fails: a failed commit still changes the
+     * values in memory, and the next write that succeeds would store them.
+     */
+    private fun storeOrRevert(values: Map<String, String?>): Boolean {
+        val previous = values.keys.associateWith { prefs.getString(it, null) }
+        if (store(values)) return true
+        store(previous)
+        return false
+    }
+
+    private fun storeOrLog(what: String, values: Map<String, String?>) {
+        if (!store(values)) logger.e("Can't store the receiver's $what; a new one is made at the next start")
     }
 
     companion object {

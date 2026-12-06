@@ -45,7 +45,7 @@ data class ReceiverSettingsCallbacks(
     val onNewDirectPassword: () -> Unit = {},
 )
 
-/** The switch for the PDF receiver and, while it is on, its token and how to reach it. */
+/** The switch for the PDF receiver and, while it is on, how to reach it over USB and Wi-Fi Direct. */
 @Composable
 fun PdfReceiverSettings(
     settings: AppSettings,
@@ -53,7 +53,22 @@ fun PdfReceiverSettings(
     receiver: ReceiverUiState,
     callbacks: ReceiverSettingsCallbacks,
 ) {
-    val token = receiver.token
+    Column {
+        UsbSettings(settings, onSettingsChange, receiver.token, callbacks.onNewToken)
+        if (!settings.receivePdfs) return@Column
+        DirectSettings(settings, onSettingsChange, receiver, callbacks.onNewDirectPassword)
+        SettingsDivider()
+    }
+}
+
+/** The receiver's switch and, while it is on, its token and how to reach it over USB. */
+@Composable
+private fun UsbSettings(
+    settings: AppSettings,
+    onSettingsChange: ((AppSettings) -> AppSettings) -> Unit,
+    token: String?,
+    onNewToken: () -> Unit,
+) {
     SettingToggleRow(
         label = stringResource(R.string.receive_pdfs),
         value = settings.receivePdfs,
@@ -96,11 +111,9 @@ fun PdfReceiverSettings(
             EInkButton(onClick = { token?.let { copy("Notable push commands", usbPushCommands(it)) } }) {
                 Text(stringResource(R.string.copy_commands))
             }
-            EInkButton(onClick = callbacks.onNewToken) { Text(stringResource(R.string.new_token)) }
+            EInkButton(onClick = onNewToken) { Text(stringResource(R.string.new_token)) }
         }
     }
-    DirectSettings(settings, onSettingsChange, receiver, callbacks.onNewDirectPassword)
-    SettingsDivider()
 }
 
 /** The experimental Wi-Fi Direct switch and, while it is on, the network and how to join it. */
@@ -111,15 +124,24 @@ private fun DirectSettings(
     receiver: ReceiverUiState,
     onNewPassword: () -> Unit,
 ) {
-    if (!DirectGroup.isSupported) {
-        Text(
-            text = stringResource(R.string.direct_needs_android_13),
-            style = MaterialTheme.typography.body2,
-            color = MaterialTheme.colors.onSurface,
-            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
-        )
-        return
+    Column {
+        if (!DirectGroup.isSupported) {
+            Text(
+                text = stringResource(R.string.direct_needs_android_13),
+                style = MaterialTheme.typography.body2,
+                color = MaterialTheme.colors.onSurface,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
+            )
+            return@Column
+        }
+        DirectSwitch(settings, onSettingsChange)
+        if (settings.receiveOverDirect) DirectNetwork(receiver, onNewPassword)
     }
+}
+
+/** The Wi-Fi Direct switch, which asks for the permission it needs first. */
+@Composable
+private fun DirectSwitch(settings: AppSettings, onSettingsChange: ((AppSettings) -> AppSettings) -> Unit) {
     val context = LocalContext.current
     var denied by remember { mutableStateOf(false) }
     val askPermission = rememberLauncherForActivityResult(
@@ -146,8 +168,12 @@ private fun DirectSettings(
         color = MaterialTheme.colors.onSurface,
         modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp)
     )
-    if (!settings.receiveOverDirect) return
+}
 
+/** Our network's state, and its name, password and commands, shown when asked for. */
+@Composable
+private fun DirectNetwork(receiver: ReceiverUiState, onNewPassword: () -> Unit) {
+    val context = LocalContext.current
     val state = receiver.direct
     val credentials = receiver.directCredentials
     val name = credentials?.name.orEmpty()
@@ -190,7 +216,8 @@ private fun DirectSettings(
                 is DirectState.Receiving -> state.address
                 else -> DEFAULT_DIRECT_ADDRESS
             }
-            val commands = directPushCommands(credentials, receiver.token ?: "…", address)
+            val token = receiver.token
+            val commands = directPushCommands(credentials, token ?: "…", address)
             Text(
                 text = withBold(commands, credentials?.passphrase),
                 fontFamily = FontFamily.Monospace,
@@ -202,7 +229,10 @@ private fun DirectSettings(
                     .padding(8.dp)
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                EInkButton(onClick = { copySecret(context, "Notable Wi-Fi Direct commands", commands) }) {
+                // Not before the token and the network are loaded: the commands would hold "…".
+                EInkButton(onClick = {
+                    if (token != null && credentials != null) copySecret(context, "Notable Wi-Fi Direct commands", commands)
+                }) {
                     Text(stringResource(R.string.copy_commands))
                 }
                 EInkButton(onClick = onNewPassword) { Text(stringResource(R.string.new_network_password)) }

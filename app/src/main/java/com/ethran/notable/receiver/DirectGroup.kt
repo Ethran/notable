@@ -21,6 +21,7 @@ import com.ethran.notable.utils.checkMainThread
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -94,12 +95,14 @@ class DirectGroup @Inject constructor(
      * on; the old group is removed and a new one made. False when they couldn't be stored, and the
      * old ones stay.
      */
-    suspend fun renewCredentials(): Boolean {
+    suspend fun renewCredentials(): Boolean = withContext(NonCancellable) {
+        // Not cancellable: once the new ones are stored, the group must hear of them, or the old
+        // network would stay up while the settings show the new password.
         val old = secrets.directCredentials.value
-        val credentials = secrets.renewDirectCredentials() ?: return false
+        val credentials = secrets.renewDirectCredentials() ?: return@withContext false
         logger.i("New network ${credentials.name}")
         withContext(Dispatchers.Main.immediate) { dispatch(GroupEvent.Renewed(old, credentials)) }
-        return true
+        true
     }
 
     @MainThread

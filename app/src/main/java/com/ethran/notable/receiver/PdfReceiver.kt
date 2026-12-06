@@ -17,9 +17,11 @@ import com.ethran.notable.navigation.DeepLinkResolver.Target
 import com.ethran.notable.navigation.NavRequests
 import com.ethran.notable.utils.IfCurrent
 import io.ktor.server.cio.CIO
+import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.connector
 import io.ktor.server.engine.embeddedServer
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -150,17 +152,21 @@ class PdfReceiver @Inject constructor(
         direct.address.collectLatest { address ->
             cannotListenOnDirect.value = false
             val host = address?.hostAddress ?: return@collectLatest
-            // Retried for a while: Android reports the group formed shortly before its address can
-            // be bound, or read from its interface. No listener while the subnet is unknown, rather
-            // than a guess at who is in it.
+            // Retried: Android reports the group formed shortly before its address can be bound,
+            // or read from its interface. No listener while the subnet is unknown, rather than a
+            // guess at who is in it. After the first tries the settings say it failed, and it is
+            // retried more slowly, until the address changes or the receiver stops.
             var error: Exception? = null
-            repeat(DIRECT_BIND_TRIES) {
+            var tries = 0
+            while (true) {
                 val prefix = withContext(Dispatchers.IO) { prefixLength(address) }
                 if (prefix != null) error = serve(host) { peer -> isInSubnet(peer, address, prefix) }
-                delay(DIRECT_RETRY_MILLIS)
+                if (++tries == DIRECT_BIND_TRIES) {
+                    logger.w("Can't receive PDFs on $host: ${error?.message ?: "the address is on no interface"}")
+                    cannotListenOnDirect.value = true
+                }
+                delay(if (tries < DIRECT_BIND_TRIES) DIRECT_RETRY_MILLIS else DIRECT_SLOW_RETRY_MILLIS)
             }
-            logger.w("Can't receive PDFs on $host: ${error?.message ?: "the address is on no interface"}")
-            cannotListenOnDirect.value = true
         }
     }
 
@@ -170,33 +176,41 @@ class PdfReceiver @Inject constructor(
      */
     private suspend fun serve(host: String, isAllowedPeer: (String) -> Boolean): Exception {
         secrets.loadToken()
-        val server = try {
-            // Not cancellable: a server started while this was cancelled would be lost, and keep
-            // the port. Cancellation is seen by awaitCancellation below, which stops it.
-            withContext(NonCancellable + Dispatchers.IO) {
-                // reuseAddress: connections of a computer that left the Wi-Fi Direct group without
-                // closing them (it went to sleep) stay in CLOSING until the tablet restarts, and
-                // would keep the next listener on that address from binding.
-                embeddedServer(
-                    CIO,
-                    configure = {
-                        connector { this.host = host; port = PORT }
-                        reuseAddress = true
-                    }
-                ) { pdfReceiver(this@PdfReceiver, pushes, isAllowedPeer) }
-                    .start(wait = false)
-            }
-        } catch (e: Exception) {
-            return e
-        }
-        logger.i("Receiving PDFs on $host:$PORT")
-        listeningOn.update { it + host }
+        // Kept as soon as it exists, and stopped on every way out: a start that fails leaves the
+        // application and its shutdown hook behind, and withContext throws away the server it
+        // started if this was cancelled meanwhile.
+        var server: EmbeddedServer<*, *>? = null
         try {
+            try {
+                // Not cancellable: a start cut off halfway could keep the port.
+                withContext(NonCancellable + Dispatchers.IO) {
+                    // reuseAddress: connections of a computer that left the Wi-Fi Direct group
+                    // without closing them (it went to sleep) stay in CLOSING until the tablet
+                    // restarts, and would keep the next listener on that address from binding.
+                    embeddedServer(
+                        CIO,
+                        configure = {
+                            connector { this.host = host; port = PORT }
+                            reuseAddress = true
+                        }
+                    ) { pdfReceiver(this@PdfReceiver, pushes, isAllowedPeer) }
+                        .also { server = it }
+                        .start(wait = false)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                return e
+            }
+            logger.i("Receiving PDFs on $host:$PORT")
+            listeningOn.update { it + host }
             awaitCancellation()
         } finally {
             listeningOn.update { it - host }
-            withContext(NonCancellable + Dispatchers.IO) { server.stop(100, 1000) }
-            logger.i("Stopped receiving PDFs on $host")
+            server?.let {
+                withContext(NonCancellable + Dispatchers.IO) { it.stop(100, 1000) }
+                logger.i("Stopped the PDF receiver on $host")
+            }
         }
     }
 
@@ -245,6 +259,7 @@ class PdfReceiver @Inject constructor(
         private const val USB_HOST = "127.0.0.1"
         private const val DIRECT_RETRY_MILLIS = 500L
         private const val DIRECT_BIND_TRIES = 10
+        private const val DIRECT_SLOW_RETRY_MILLIS = 5_000L
         private val LOOPBACK: InetAddress = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
 
         /**
@@ -255,7 +270,7 @@ class PdfReceiver @Inject constructor(
         private fun prefixLength(address: InetAddress): Int? = try {
             NetworkInterface.getByInetAddress(address)?.interfaceAddresses
                 ?.firstOrNull { it.address == address }?.networkPrefixLength?.toInt()
-        } catch (e: SocketException) {
+        } catch (_: SocketException) {
             null
         }
     }

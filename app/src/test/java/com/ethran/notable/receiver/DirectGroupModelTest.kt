@@ -121,9 +121,43 @@ class DirectGroupModelTest {
         assertEquals(listOf(Remove(3, credentials.name)), group.on(Connection(ours)))
         assertNull("the old network isn't listened on", group.model.address)
         assertEquals(listOf(Create(4, renewed, anyBand = false)), group.on(Done(3)))
-        // Still reported for a moment after its removal: ours, not another app's.
-        group.on(Connection(ours))
+        // Still reported for a moment after its removal: ours, not another app's, and the
+        // creation of the new one goes on.
+        assertEquals(emptyList<GroupAction>(), group.on(Connection(ours)))
+        assertEquals(4L, group.opId)
         assertEquals(DirectState.Starting, group.model.state)
+        assertEquals(emptyList<GroupAction>(), group.on(Connection(ours.copy(name = renewed.name))))
+        assertEquals(DirectState.Up("192.168.49.1"), group.model.state)
+        assertNull(group.model.op)
+    }
+
+    @Test
+    fun aBroadcastWhileAsking_answersTheQuery_andItsLateAnswerIsIgnored() {
+        val group = Group().enabled()
+        val query = group.opId
+        assertEquals(emptyList<GroupAction>(), group.on(Connection(ours)))
+        assertEquals(DirectState.Up("192.168.49.1"), group.model.state)
+        assertEquals(emptyList<GroupAction>(), group.on(Answer(query, null)))
+        assertEquals(DirectState.Up("192.168.49.1"), group.model.state)
+    }
+
+    @Test
+    fun disabledWhileAsking_removesTheGroupABroadcastReports() {
+        val group = Group().enabled()
+        val query = group.opId
+        group.on(Settings(false, true, credentials))
+        assertEquals(listOf(Remove(query + 1, credentials.name)), group.on(Connection(ours)))
+    }
+
+    @Test
+    fun recheckTimingOut_keepsTheGroupUp_andAsksAgainAfterTheBackoff() {
+        val group = Group().enabled()
+        group.on(Answer(group.opId, ours))
+        val query = group.on(Settings(true, true, credentials)).single() as Query
+        assertEquals(listOf(RetryIn(2_000)), group.on(TimedOut(query.opId)))
+        assertEquals(address, group.model.address)
+        assertEquals(DirectState.Up("192.168.49.1"), group.model.state)
+        assertEquals(listOf(Query(query.opId + 1)), group.on(RetryDue))
     }
 
     @Test
