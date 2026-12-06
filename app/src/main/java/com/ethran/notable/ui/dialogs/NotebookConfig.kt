@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowCircleRight
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -167,10 +168,6 @@ private fun NotebookConfigContent(
     var title by remember { mutableStateOf(book.title) }
     val formattedCreatedAt = remember(book.createdAt) { DateFormat.format("dd MMM yyyy HH:mm", book.createdAt) }
     val formattedUpdatedAt = remember(book.updatedAt) { DateFormat.format("dd MMM yyyy HH:mm", book.updatedAt) }
-    // Resolves paths, so off the main thread.
-    val receivedPdf by produceState(false, book.defaultBackground) {
-        value = withContext(Dispatchers.IO) { isReceivedFile(book.defaultBackground) }
-    }
 
     val preview = @Composable {
         Box(
@@ -249,10 +246,20 @@ private fun NotebookConfigContent(
                 ) {
                     val typeName =
                         when (BackgroundType.fromKey(book.defaultBackgroundType)) {
-                            BackgroundType.AutoPdf -> stringResource(
-                                if (receivedPdf) R.string.notebook_type_received_pdf
-                                else R.string.notebook_type_observed_pdf
-                            )
+                            BackgroundType.AutoPdf -> {
+                                val receivedPdf by key(book.defaultBackground) {
+                                    produceState<Boolean?>(null) {
+                                        value = withContext(Dispatchers.IO) { isReceivedFile(book.defaultBackground) }
+                                    }
+                                }
+                                stringResource(
+                                    when (receivedPdf) {
+                                        true -> R.string.notebook_type_received_pdf
+                                        false -> R.string.notebook_type_observed_pdf
+                                        null -> R.string.notebook_type_pdf
+                                    }
+                                )
+                            }
                             BackgroundType.CoverImage -> "Cover Image"
                             BackgroundType.Image -> "Image"
                             BackgroundType.ImageRepeating -> "Repeating Image"

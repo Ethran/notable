@@ -10,7 +10,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ethran.notable.R
@@ -47,10 +53,7 @@ fun PdfImportChoiceDialog(
                     text = stringResource(R.string.pdf_import_observe_how),
                     fontSize = 14.sp
                 )
-                Text(
-                    text = stringResource(R.string.observing_deprecated),
-                    fontSize = 14.sp
-                )
+                ObservingDeprecatedNotice()
                 // Add a warning if the file path is too long
                 if (pathTooLong) {
                     Spacer(modifier = Modifier.height(4.dp))
@@ -80,5 +83,30 @@ fun PdfImportChoiceDialog(
         onDismiss = { onDismiss() },
         confirmButtonText = stringResource(R.string.pdf_import_copy_button),
         cancelButtonText = stringResource(R.string.pdf_import_observe_button)
+    )
+}
+
+@Composable
+internal fun ObservingDeprecatedNotice() {
+    val message = stringResource(
+        R.string.observing_deprecated,
+        stringResource(R.string.settings_title),
+        stringResource(R.string.settings_tab_general_name),
+        stringResource(R.string.receive_pdfs),
+    )
+    val feedback = stringResource(R.string.observing_deprecated_feedback)
+    Text(
+        text = buildAnnotatedString {
+            appendLine(message)
+            withLink(
+                LinkAnnotation.Url(
+                    url = "https://github.com/Ethran/notable/issues/new/choose",
+                    styles = TextLinkStyles(style = SpanStyle(textDecoration = TextDecoration.Underline)),
+                )
+            ) {
+                append(feedback)
+            }
+        },
+        fontSize = 14.sp,
     )
 }

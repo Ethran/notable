@@ -23,7 +23,7 @@ import javax.inject.Singleton
  * writes the file and redraws its pages itself. Kept while notebooks that observe a file exist.
  */
 const val OBSERVING_FILES_DEPRECATED =
-    "Observing background files is replaced by the PDF receiver; kept for notebooks that observe a file"
+    "Use the PDF receiver for updates. File watching is kept for notebooks that observe a file."
 
 /**
  * Watches the image/PDF files that pages use as backgrounds and reports which of them changed on

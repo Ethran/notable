@@ -131,7 +131,7 @@ Storage access is required to manage notes, assets, and to observe PDF backgroun
 
 The app supports the following formats:
 
-- **PDF** — export and import supported. A computer can also push a PDF to the tablet, and the notebook shows each new version (see [Receiving PDFs from a computer](#receiving-pdfs-from-a-computer)).  
+- **PDF** — export and import supported. A computer can also push a PDF to the tablet, and the notebook shows each new version (see [Receiving PDFs from a computer](#receiving-pdfs-from-a-computer)).
 - **PNG** — export supported for handwriting selections, individual pages, and entire books.  
 - **JPEG** — export supported for individual pages.  
 - **XOPP** — export and import partially supported. Only stroke and image data are preserved; tool information for strokes may be lost when files are opened and saved with [Xournal++](https://xournalpp.github.io/). Backgrounds are not exported.  
@@ -230,17 +230,16 @@ curl --fail-with-body -sS -T build/main.pdf -H "Expect:" \
 
 The file is written as `Documents/notabledb/Received/<name>`, so a push can't touch anything else.
 That folder belongs to the receiver. Changes made by other apps are checked when the page reopens.
-The first push of a name imports it as a new notebook that observes the file, and shows it; later
-pushes redraw that notebook. A push moves you only when it gives `page`, which means what it
-means in a [link](#links): page N of the PDF. Without it you stay where you are, also in another
-notebook. A `page` past the end of the notebook opens its last open page, or its first page if none
+The first push of a name imports it as a new notebook and opens it. Later pushes redraw that
+notebook. To navigate on a later push, provide `page` with the PDF page number, as in a [link](#links).
+A `page` past the end of the notebook opens its last open page, or its first page if none
 was open; a 200 then says how many pages there are. The answer is one line, and its status code
 says what happened:
 
 | Code | Meaning |
 |---|---|
 | 200 | Written; the pages showing it on screen and the page it opens are rendered anew |
-| 202 | Written, but no notebook observes it (the import failed), or a page couldn't be rendered; the line says which |
+| 202 | Written. The response indicates whether the notebook import failed or a page failed to render |
 | 400 | `name` missing or not a plain `.pdf` file name; `page` not a number from 1; or the upload isn't as long as its `Content-Length` |
 | 401 | Wrong or missing token |
 | 404 | Unknown request: an older Notable |
@@ -277,7 +276,7 @@ reports it. Notebooks that already observe a file keep following it.
       postprocess();
   }
   ```
-  
+
   It was also tested with `adb push`, instead of `cp`.
 
   </details>
@@ -305,7 +304,7 @@ Notable opens `notable://` links, from a notes app such as Obsidian or Logseq, a
 |---|---|
 | `notable://page/<pageId>` | the page |
 | `notable://book/<bookId>` | the notebook, at the page last open |
-| `notable://pdf?path=<absolute path>&page=<N>` | the notebook that observes this PDF, at page N of the PDF (counted from 1; `page` is optional). If several notebooks observe it, the one edited last |
+| `notable://pdf?path=<absolute path>&page=<N>` | The notebook linked to this PDF, including PDFs sent through the receiver. The optional `page` parameter starts at 1. If several notebooks link to the same file, the most recently edited one opens |
 
 To get a link, use **Copy link to page** or **Copy link to book** in the editor menu, **Copy link**
 in a page's menu, or **Copy link** in the notebook's settings. The link is copied as Markdown,

@@ -22,7 +22,7 @@
     <ID>CyclomaticComplexMethod:BackgroundSelector.kt:@Composable fun PageNumberSelector</ID>
     <ID>CyclomaticComplexMethod:ConflictResolutionDialog.kt:@Composable fun ConflictResolutionDialog</ID>
     <ID>CyclomaticComplexMethod:EditorGestureReceiver.kt:private suspend fun AwaitPointerEventScope.trackGesture: TrackResult</ID>
-    <ID>CyclomaticComplexMethod:FileUtils.kt:fun fileObserverEventNames: String</ID>
+    <ID>CyclomaticComplexMethod:FileUtils.kt:@Deprecated(OBSERVING_FILES_DEPRECATED) fun fileObserverEventNames: String</ID>
     <ID>CyclomaticComplexMethod:FileUtils.kt:fun getFilePathFromUri: String?</ID>
     <ID>CyclomaticComplexMethod:GestureClassifier.kt:fun classifyGesture: List&lt;GestureEvent&gt;</ID>
     <ID>CyclomaticComplexMethod:MemorySettings.kt:private fun breakdownText: String</ID>
