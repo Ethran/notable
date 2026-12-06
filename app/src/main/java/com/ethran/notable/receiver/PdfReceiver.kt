@@ -14,7 +14,7 @@ import com.ethran.notable.io.getReceivedFilesDir
 import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkResolver
 import com.ethran.notable.navigation.DeepLinkResolver.Target
-import com.ethran.notable.navigation.LinkRequests
+import com.ethran.notable.navigation.NavRequests
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.embeddedServer
@@ -53,7 +53,7 @@ class PdfReceiver @Inject constructor(
     // Lazy: the receiver is created at app start, before storage access is granted, and this opens
     // the database.
     private val deepLinkResolver: dagger.Lazy<DeepLinkResolver>,
-    private val linkRequests: LinkRequests,
+    private val navRequests: NavRequests,
     private val appEventBus: AppEventBus,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) : DefaultLifecycleObserver, ReceiverHost {
@@ -159,7 +159,7 @@ class PdfReceiver @Inject constructor(
         // Turning the receiver on is the consent a link asks for: a received file is followed. The
         // import runs on the application scope, so a server stopping now doesn't cut it off.
         val target = if (imported) deepLinkResolver.get().import(link) else found
-        if (link.page != null || imported) linkRequests.show(target)
+        if (link.page != null || imported) navRequests.show(target)
         Pushed(target, imported)
     }
 

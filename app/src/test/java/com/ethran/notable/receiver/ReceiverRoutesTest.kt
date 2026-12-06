@@ -45,7 +45,7 @@ class ReceiverRoutesTest {
             if (openFails) throw IllegalStateException("database is locked")
             return pushed
         }
-        override fun log(message: String) {}
+        override fun log(message: String) = Unit
     }
 
     private fun receiver(host: FakeHost = FakeHost(), test: suspend ApplicationTestBuilder.() -> Unit) =
@@ -68,6 +68,17 @@ class ReceiverRoutesTest {
         val response = client.get("/")
         assertEquals(HttpStatusCode.OK, response.status)
         assertEquals("Notable 1.2.3\n", response.bodyAsText())
+    }
+
+    @Test
+    fun aRepeatedNameOrPage_isRefused() {
+        val host = FakeHost()
+        receiver(host) {
+            assertEquals(HttpStatusCode.BadRequest, push("name=a.pdf&name=b.pdf").status)
+            assertEquals(HttpStatusCode.BadRequest, push("name=a.pdf&page=1&page=2").status)
+        }
+        assertTrue(received().isEmpty())
+        assertTrue(host.opened.isEmpty())
     }
 
     @Test

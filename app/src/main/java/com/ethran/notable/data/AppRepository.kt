@@ -41,6 +41,10 @@ class AppRepository @Inject constructor(
     val kvProxy: KvProxy,
     private val db: AppDatabase
 ) {
+    fun recordLastOpenedPage(pageId: String) {
+        kvProxy.updateAppSettings { it.withLastOpenedPage(pageId) }
+    }
+
     /**
      * The atomic sync commit point, at page granularity. In one Room
      * transaction: mark the notebook synced, upsert the freshly transferred pages' [PageSyncState]

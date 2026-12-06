@@ -6,15 +6,21 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Where to go next, from intents and from the PDF receiver. Only the latest one waits for the UI. */
+/**
+ * Where to go next: links from intents, the PDF receiver's pages, the last page at launch.
+ * Only the latest one waits for the UI.
+ */
 @Singleton
-class LinkRequests @Inject constructor() {
+class NavRequests @Inject constructor() {
     sealed interface Request {
         /** A link to resolve, asking before a PDF is imported. */
         data class Open(val link: DeepLink) : Request
 
         /** A target already resolved, by the PDF receiver. */
         data class Show(val target: DeepLinkResolver.Target) : Request
+
+        /** The page open when the app was last used, if reopening it is on. */
+        data object ReopenLastPage : Request
     }
 
     private val channel = Channel<Request>(Channel.CONFLATED)
@@ -29,8 +35,11 @@ class LinkRequests @Inject constructor() {
         channel.trySend(Request.Show(target))
     }
 
-    /** Forgets what waits, when the user leaves the app: it shouldn't open at the next launch. */
-    fun drop() {
-        while (channel.tryReceive().isSuccess) Unit
+    /**
+     * A fresh start of the activity: the launching [link], or else the last page. It replaces what
+     * waited for the activity the user left, and a link opened while starting replaces it.
+     */
+    fun startFresh(link: DeepLink?) {
+        channel.trySend(if (link != null) Request.Open(link) else Request.ReopenLastPage)
     }
 }
