@@ -295,5 +295,23 @@
     <string name="page_orientation">Orientation</string>
     <string name="page_orientation_portrait">Portrait</string>
     <string name="page_orientation_landscape">Landscape</string>
+    <string name="observing_deprecated">File watching is deprecated. To send PDF updates, go to %1$s → %2$s → %3$s. Existing notebooks that watch a file still update.</string>
+    <string name="observing_deprecated_feedback">If you rely on file watching, please open an issue and tell us how you use it.</string>
+    <string name="pdf_import_title">Import PDF Background</string>
+    <string name="pdf_import_question">Do you want to copy or observe the PDF?</string>
+    <string name="pdf_import_observe">• Observe (deprecated):</string>
+    <string name="pdf_import_observe_how">The app links to the original file and shows its changes.</string>
+    <string name="pdf_import_path_too_long">Warning: The file path is very long (%1$d characters). Observing may fail on some systems.</string>
+    <string name="pdf_import_copy">• Copy:</string>
+    <string name="pdf_import_copy_how">The app will make its own copy of the file. Use this for safe, static storage.</string>
+    <string name="pdf_import_copy_button">Copy</string>
+    <string name="pdf_import_observe_button">Observe</string>
+    <string name="pdf_link_import_title">Import PDF</string>
+    <string name="pdf_link_first_page">First page</string>
+    <string name="pdf_link_import_button">Import</string>
+    <string name="pdf_link_received_how">Notable updates this notebook when you send a new version of the PDF.</string>
+    <string name="notebook_type_pdf" translatable="false">PDF</string>
+    <string name="notebook_type_observed_pdf">Observed PDF (deprecated)</string>
+    <string name="notebook_type_received_pdf">Received PDF</string>
 
 </resources>

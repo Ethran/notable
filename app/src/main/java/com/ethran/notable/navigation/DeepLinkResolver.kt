@@ -12,6 +12,7 @@ import com.ethran.notable.io.ImportOptions
 import com.ethran.notable.io.ThumbnailBackfillQueue
 import com.ethran.notable.io.canonicalPath
 import com.ethran.notable.io.getPdfPageCount
+import com.ethran.notable.io.isReceivedFile
 import com.ethran.notable.io.renderPdfPageAndroid
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
@@ -42,7 +43,7 @@ class DeepLinkResolver @Inject constructor(
         data class Pages(val bookId: String) : Target
 
         /** No notebook links this PDF yet; importing it needs the user's consent. */
-        data class AskToImport(val link: DeepLink.Pdf) : Target
+        data class AskToImport(val link: DeepLink.Pdf, val isReceived: Boolean) : Target
         data class Failed(val message: String) : Target
     }
 
@@ -74,7 +75,7 @@ class DeepLinkResolver @Inject constructor(
                 when {
                     book != null -> openBook(book, link.page)
                     !isReadablePdf(link.path) -> Target.Failed("No PDF at ${link.path}")
-                    else -> Target.AskToImport(link)
+                    else -> Target.AskToImport(link, isReceivedFile(link.path))
                 }
             }
         }

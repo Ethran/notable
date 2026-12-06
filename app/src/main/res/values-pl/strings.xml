@@ -283,5 +283,22 @@
     <string name="page_orientation">Orientacja</string>
     <string name="page_orientation_portrait">Pionowa</string>
     <string name="page_orientation_landscape">Pozioma</string>
+    <string name="observing_deprecated">Obserwowanie plików jest wycofywane. Aby przesłać nową wersję PDF, wybierz %1$s → %2$s → %3$s. Istniejące notatniki, które obserwują plik, nadal się aktualizują.</string>
+    <string name="observing_deprecated_feedback">Jeśli korzystasz z obserwowania plików, otwórz zgłoszenie i opisz, jak używasz tej funkcji.</string>
+    <string name="pdf_import_title">Importuj tło PDF</string>
+    <string name="pdf_import_question">Skopiować PDF czy go obserwować?</string>
+    <string name="pdf_import_observe">• Obserwuj (przestarzałe):</string>
+    <string name="pdf_import_observe_how">Aplikacja łączy się z oryginalnym plikiem i pokazuje jego zmiany.</string>
+    <string name="pdf_import_path_too_long">Uwaga: ścieżka pliku jest bardzo długa (%1$d znaków). Obserwowanie może nie działać na niektórych systemach.</string>
+    <string name="pdf_import_copy">• Kopiuj:</string>
+    <string name="pdf_import_copy_how">Aplikacja zrobi własną kopię pliku. Wybierz to, aby bezpiecznie przechowywać plik, który się nie zmienia.</string>
+    <string name="pdf_import_copy_button">Kopiuj</string>
+    <string name="pdf_import_observe_button">Obserwuj</string>
+    <string name="pdf_link_import_title">Importuj PDF</string>
+    <string name="pdf_link_first_page">Pierwsza strona</string>
+    <string name="pdf_link_import_button">Importuj</string>
+    <string name="pdf_link_received_how">Notable zaktualizuje ten notatnik, gdy wyślesz nową wersję PDF.</string>
+    <string name="notebook_type_observed_pdf">Obserwowany PDF (przestarzałe)</string>
+    <string name="notebook_type_received_pdf">Odebrany PDF</string>
 
 </resources>

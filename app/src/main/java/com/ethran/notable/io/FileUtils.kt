@@ -17,6 +17,7 @@ import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
+import com.ethran.notable.data.OBSERVING_FILES_DEPRECATED
 import com.ethran.notable.data.dbDirPath
 import com.onyx.android.sdk.utils.UriUtils.getDataColumn
 import io.shipbook.shipbooksdk.ShipBook
@@ -275,6 +276,7 @@ fun getPdfPageCount(path: String): Int {
     return readPdf(path) { it.pageCount } ?: 0
 }
 
+@Deprecated(OBSERVING_FILES_DEPRECATED)
 suspend fun waitForFileAvailable(
     filePath: String,
     timeoutMs: Long = 5000
@@ -431,6 +433,8 @@ fun getFilePathFromUri(context: Context, uri: Uri): String? {
 }
 
 const val IN_IGNORED = 32768
+
+@Deprecated(OBSERVING_FILES_DEPRECATED)
 fun fileObserverEventNames(event: Int): String {
     val names = mutableListOf<String>()
     if (event and FileObserver.ACCESS != 0) names += "ACCESS"

@@ -189,6 +189,8 @@ class AppRepository @Inject constructor(
         return id
     }
 
+    /** Whether [notebookId]'s pages follow its PDF. The page loader checks separately whether to watch the file. */
+    @Deprecated(OBSERVING_FILES_DEPRECATED)
     suspend fun isObservable(notebookId: String?): Boolean {
         if (notebookId == null) return false
         val book = bookRepository.getById(notebookId = notebookId) ?: return false

@@ -193,7 +193,7 @@ class ReceiverRoutesTest {
             Pushed(Target.Editor("p-1", "b-1", note = "X has 2 pages")) to HttpStatusCode.OK,
             Pushed(Target.Pages("b-1")) to HttpStatusCode.OK,
             Pushed(Target.Failed("Import failed: no pages"), imported = true) to HttpStatusCode.Accepted,
-            Pushed(Target.AskToImport(DeepLink.Pdf("/x.pdf"))) to HttpStatusCode.Accepted,
+            Pushed(Target.AskToImport(DeepLink.Pdf("/x.pdf"), isReceived = false)) to HttpStatusCode.Accepted,
         )
         for ((pushed, status) in cases) {
             val host = FakeHost().apply { this.pushed = pushed }
