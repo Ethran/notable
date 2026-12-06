@@ -79,9 +79,7 @@ private const val MAX_SCALE = 10f
 private const val MAX_PREVIEW_SIDE = 4096f
 
 private enum class Corner(val right: Boolean, val bottom: Boolean) {
-    TopLeft(false, false), TopRight(true, false), BottomLeft(false, true), BottomRight(true, true);
-
-    val opposite get() = entries.single { it.right != right && it.bottom != bottom }
+    TopLeft(false, false), TopRight(true, false), BottomLeft(false, true), BottomRight(true, true)
 }
 
 private fun IntRect.corner(corner: Corner) = Offset(
@@ -89,13 +87,14 @@ private fun IntRect.corner(corner: Corner) = Offset(
     (if (corner.bottom) bottom else top).toFloat(),
 )
 
-/** This box scaled by [factor], with the corner opposite [corner] kept in place. */
-private fun IntRect.scaledFrom(corner: Corner, factor: Float): IntRect {
-    val anchor = corner(corner.opposite)
-    val moved = anchor + (corner(corner) - anchor) * factor
-    return Rect(
-        min(anchor.x, moved.x), min(anchor.y, moved.y), max(anchor.x, moved.x), max(anchor.y, moved.y)
-    ).roundToIntRect()
+private fun IntRect.centre() = Offset(center.x.toFloat(), center.y.toFloat())
+
+/** This box scaled by [factor] around its centre. */
+private fun IntRect.scaled(factor: Float): IntRect {
+    val centre = centre()
+    val a = centre + (Offset(left.toFloat(), top.toFloat()) - centre) * factor
+    val b = centre + (Offset(right.toFloat(), bottom.toFloat()) - centre) * factor
+    return Rect(a.x, a.y, b.x, b.y).roundToIntRect()
 }
 
 private fun Modifier.centredOn(point: Offset, side: Dp) = this
@@ -169,11 +168,7 @@ fun SelectedBitmap(
                 .drawWithContent {
                     val drag = handleDrag
                     val factor = drag?.factor ?: 1f
-                    val fixed = drag?.corner?.opposite
-                    val pivot = Offset(
-                        if (fixed?.right == true) size.width else 0f,
-                        if (fixed?.bottom == true) size.height else 0f,
-                    )
+                    val pivot = Offset(size.width / 2, size.height / 2)
                     withTransform({ scale(factor, factor, pivot) }) {
                         this@drawWithContent.drawContent()
                     }
@@ -216,13 +211,13 @@ fun SelectedBitmap(
         if (scalable) {
             // The touch areas stay at the box's corners for the whole drag (a moving target would
             // turn the finger's motion into its own); the squares drawn follow the preview.
-            val shown = handleDrag?.let { box.scaledFrom(it.corner, it.factor) } ?: box
+            val shown = handleDrag?.let { box.scaled(it.factor) } ?: box
             Corner.entries.forEach { corner ->
                 Box(
                     Modifier
                         .centredOn(box.corner(corner), HANDLE_SIZE)
                         .pointerInput(corner, box) {
-                            val anchor = box.corner(corner.opposite)
+                            val anchor = box.centre()
                             val reach = box.corner(corner) - anchor
                             val reachSquared = reach.x * reach.x + reach.y * reach.y
                             val maxFactor = min(MAX_SCALE, MAX_PREVIEW_SIDE / max(box.width, box.height))
@@ -237,16 +232,15 @@ fun SelectedBitmap(
                                     val factor = handleDrag?.factor
                                     handleDrag = null
                                     if (factor != null && abs(factor - 1f) > 0.01f)
-                                        controlTower.scaleSelection(
-                                            factor, corner.opposite.right, corner.opposite.bottom
-                                        )
+                                        controlTower.scaleSelection(factor)
                                 },
                                 onDragCancel = { handleDrag = null },
                             ) { change, dragAmount ->
                                 change.consume()
                                 pointer += dragAmount
-                                // The finger's reach along the box's diagonal: one scale for both
-                                // axes, so the strokes keep their shape.
+                                // The finger's reach along the centre-to-corner diagonal: one scale
+                                // for both axes, so the strokes keep their shape, and the corner
+                                // stays under the finger.
                                 val along = pointer - anchor
                                 val factor = (along.x * reach.x + along.y * reach.y) / reachSquared
                                 handleDrag = HandleDrag(corner, factor.coerceIn(MIN_SCALE, maxFactor))

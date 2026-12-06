@@ -387,8 +387,8 @@ class EditorControlTower(
         }
     }
 
-    fun scaleSelection(factor: Float, anchorRight: Boolean, anchorBottom: Boolean) {
-        viewModel.selectionState.scaleStrokes(factor, anchorRight, anchorBottom, page)
+    fun scaleSelection(factor: Float) {
+        viewModel.selectionState.scaleStrokes(factor, page)
         scope.launch {
             CanvasEventBus.refreshUi.emit(Unit)
         }

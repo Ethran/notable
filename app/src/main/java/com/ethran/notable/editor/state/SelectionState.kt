@@ -222,18 +222,17 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     }
 
     /**
-     * Scales the selected strokes by [factor], keeping the corner of their bounds given by
-     * [anchorRight]/[anchorBottom] in place, and redraws the preview around them. That corner is
-     * also the selection box's corner (the box is the bounds plus a fixed margin), so the box
-     * grows from the handle the user dragged.
+     * Scales the selected strokes by [factor] around the centre of their bounds, which is also
+     * the selection box's centre (the box is the bounds plus the same margin on every side), and
+     * redraws the preview around them. The selection grows or shrinks without moving.
      */
-    fun scaleStrokes(factor: Float, anchorRight: Boolean, anchorBottom: Boolean, page: PageView) {
+    fun scaleStrokes(factor: Float, page: PageView) {
         log.v("scaleStrokes: factor=$factor")
         val strokes = selectedStrokes?.takeIf { it.isNotEmpty() } ?: return
         if (factor <= 0f || factor == 1f) return
         val anchor = Offset(
-            if (anchorRight) strokes.maxOf { it.right } else strokes.minOf { it.left },
-            if (anchorBottom) strokes.maxOf { it.bottom } else strokes.minOf { it.top },
+            (strokes.minOf { it.left } + strokes.maxOf { it.right }) / 2,
+            (strokes.minOf { it.top } + strokes.maxOf { it.bottom }) / 2,
         )
         val now = Date()
         val scaledStrokes = strokes.map { scaleStroke(it, factor, anchor).copy(updatedAt = now) }
