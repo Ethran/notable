@@ -20,6 +20,7 @@ import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.ui.SnackState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -149,6 +150,32 @@ class BackgroundFileChangeTest {
                 pageDataManager.getBackground(pageId).bitmap?.center(),
             )
         }
+    }
+
+    @Test(timeout = 30000)
+    fun changedFile_isRenderedForThePageOnScreen_beforeTheRepaint() = runBlocking {
+        val pdf = File(dir, "background.pdf")
+        writePdf(pdf, Color.RED)
+        val pageId = createPage(followingNotebook(pdf), pdf, BackgroundType.Pdf(0))
+        pageDataManager.requestPageLoadJoin(pageId)
+        pageDataManager.hold(pageId)
+        // What the repaint finds, with no load in between: without a render, the drawing would
+        // make one on the main thread.
+        val atRepaint = CompletableDeferred<Int?>()
+        val repaints = viewScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            CanvasEventBus.forceUpdate.collect {
+                atRepaint.complete(pageDataManager.getBackground(pageId).bitmap?.center())
+            }
+        }
+
+        // Rewritten until the watcher, armed in the background, reports the change.
+        assertTrue("repainted", waitForCondition(10000) {
+            writePdf(pdf, Color.BLUE)
+            waitForCondition(500) { atRepaint.isCompleted }
+        })
+        repaints.cancel()
+        pageDataManager.release(pageId)
+        assertEquals("background at the repaint", Color.BLUE, atRepaint.await())
     }
 
     @Test(timeout = 30000)
