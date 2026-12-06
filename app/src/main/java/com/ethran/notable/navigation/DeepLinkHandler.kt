@@ -42,7 +42,7 @@ private val log = ShipBook.getLogger("DeepLinkHandler")
 /** Opens each of [requests], asking before a linked PDF is imported. */
 @Composable
 fun DeepLinkHandler(
-    requests: Flow<LinkRequests.Request>,
+    requests: Flow<NavRequests.Request>,
     resolver: DeepLinkResolver,
     navigator: NotableNavigator,
     snackDispatcher: SnackDispatcher,
@@ -73,11 +73,11 @@ fun DeepLinkHandler(
             if (navigator.isOnWelcome) {
                 log.i("Ignoring $request until setup is finished")
                 // Reopening the last page wasn't asked for now: no reason to tell.
-                if (request != LinkRequests.Request.ReopenLastPage) snack("Finish setting up Notable first")
+                if (request != NavRequests.Request.ReopenLastPage) snack("Finish setting up Notable first")
             } else when (request) {
-                is LinkRequests.Request.Open -> go(resolver.resolve(request.link))
-                is LinkRequests.Request.Show -> go(request.target)
-                LinkRequests.Request.ReopenLastPage -> resolver.lastOpenedPage()?.let(::go)
+                is NavRequests.Request.Open -> go(resolver.resolve(request.link))
+                is NavRequests.Request.Show -> go(request.target)
+                NavRequests.Request.ReopenLastPage -> resolver.lastOpenedPage()?.let(::go)
             }
         }
     }

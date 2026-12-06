@@ -25,7 +25,10 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Finds what a [DeepLink] points at in the database, and imports the PDF of a [DeepLink.Pdf]. */
+/**
+ * Finds what a [DeepLink] points at in the database, and the page to reopen at launch. Imports the
+ * PDF of a [DeepLink.Pdf].
+ */
 @Singleton
 class DeepLinkResolver @Inject constructor(
     private val appRepository: AppRepository,

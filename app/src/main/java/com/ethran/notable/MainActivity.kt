@@ -42,7 +42,7 @@ import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.io.ExportEngine
 import com.ethran.notable.navigation.DeepLinkResolver
-import com.ethran.notable.navigation.LinkRequests
+import com.ethran.notable.navigation.NavRequests
 import com.ethran.notable.navigation.parseDeepLink
 import com.ethran.notable.sync.SyncScheduler
 import com.ethran.notable.ui.AppEventUiBridge
@@ -120,7 +120,7 @@ class MainActivity : ComponentActivity() {
     lateinit var syncWorkUiBridge: SyncWorkUiBridge
 
     @Inject
-    lateinit var linkRequests: LinkRequests
+    lateinit var navRequests: NavRequests
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -141,12 +141,10 @@ class MainActivity : ComponentActivity() {
 
         trackSystemGestureBlocking()
 
-        // A recreated activity gets its launching intent again; that link was already opened.
+        // A recreated activity restores its back stack and gets its launching intent again: the page
+        // or link it opened at the start is already open.
         if (savedInstanceState == null) {
-            // A fresh start: what waited for the activity the user left shouldn't open now.
-            linkRequests.drop()
-            // Sent first, so a link replaces it: the launching one or one opened while starting.
-            linkRequests.reopenLastPage()
+            navRequests.startFresh()
             receiveDeepLink(intent)
         }
 
@@ -194,7 +192,7 @@ class MainActivity : ComponentActivity() {
                             snackState = snackState,
                             snackDispatcher = snackDispatcher,
                             appRepository = appRepositoryLazy.get(),
-                            linkRequests = linkRequests.requests,
+                            navRequests = navRequests.requests,
                             deepLinkResolver = deepLinkResolver.get(),
                         )
                     } else {
@@ -250,7 +248,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         Log.i(TAG, "Received link $link")
-        linkRequests.open(link)
+        navRequests.open(link)
     }
 
     private fun triggerInitialSync() {

@@ -11,7 +11,7 @@ import javax.inject.Singleton
  * Only the latest one waits for the UI.
  */
 @Singleton
-class LinkRequests @Inject constructor() {
+class NavRequests @Inject constructor() {
     sealed interface Request {
         /** A link to resolve, asking before a PDF is imported. */
         data class Open(val link: DeepLink) : Request
@@ -35,12 +35,11 @@ class LinkRequests @Inject constructor() {
         channel.trySend(Request.Show(target))
     }
 
-    fun reopenLastPage() {
+    /**
+     * A fresh start of the activity. What waited for the one the user left is replaced by the last
+     * page, and a link sent after this, the launching one or one opened while starting, replaces that.
+     */
+    fun startFresh() {
         channel.trySend(Request.ReopenLastPage)
-    }
-
-    /** Forgets what waits, when the user leaves the app: it shouldn't open at the next launch. */
-    fun drop() {
-        while (channel.tryReceive().isSuccess) Unit
     }
 }
