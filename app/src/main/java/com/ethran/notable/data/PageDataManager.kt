@@ -26,6 +26,7 @@ import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.io.canonicalPath
 import com.ethran.notable.io.isReceivedFile
+import com.ethran.notable.receiver.IfCurrent
 import com.ethran.notable.utils.ensureNotMainThread
 import com.ethran.notable.utils.logCallStack
 import io.shipbook.shipbooksdk.ShipBook
@@ -49,13 +50,9 @@ import kotlin.math.max
 
 
 /** What a page wants to draw, independently of whether it has a bitmap in the pool. */
-private data class BackgroundRender(val path: String, val pageNumber: Int, val width: Int) {
-    fun samePage(path: String, pageNumber: Int): Boolean = this.path == path && this.pageNumber == pageNumber
-}
+private data class BackgroundRender(val path: String, val pageNumber: Int, val width: Int)
 
-private typealias CommitIfCurrent = (() -> Unit) -> Boolean
-
-private class BackgroundVersion(val number: Long, val publishIfCurrent: CommitIfCurrent? = null) {
+private class BackgroundVersion(val number: Long, val publishIfCurrent: IfCurrent? = null) {
     fun publish(block: () -> Unit): Boolean = publishIfCurrent?.invoke(block) ?: run { block(); true }
 }
 
@@ -1204,7 +1201,7 @@ class PageDataManager @Inject constructor(
         keep: IntRange = width..Int.MAX_VALUE,
     ): BackgroundRender {
         val previous = entry.backgroundRequest
-        if (previous != null && previous.samePage(path, pageNumber)) {
+        if (previous != null && previous.path == path && previous.pageNumber == pageNumber) {
             if (previous.width in keep) return previous
         } else {
             clearBackgroundRequestLocked(entry)
@@ -1223,8 +1220,10 @@ class PageDataManager @Inject constructor(
         clearBitmapLocked(entry)
     }
 
-    private fun wantsBackgroundLocked(entry: PageCacheEntry, request: BackgroundRender): Boolean =
-        entries[entry.pageId] === entry && entry.backgroundRequest?.samePage(request.path, request.pageNumber) == true
+    private fun wantsBackgroundLocked(entry: PageCacheEntry, request: BackgroundRender): Boolean {
+        val wanted = entry.backgroundRequest ?: return false
+        return entries[entry.pageId] === entry && wanted.path == request.path && wanted.pageNumber == request.pageNumber
+    }
 
     private fun versionOfLocked(path: String): BackgroundVersion = backgroundVersions[path] ?: initialBackgroundVersion
 
@@ -1241,22 +1240,36 @@ class PageDataManager @Inject constructor(
             entry.followsBackgroundFile
         } && !isReceivedFile(source.path)
         val watched = follows && backgroundFileWatcher.watch(entry.pageId, request.path)
+        val render = renderCurrentVersion(entry, request, source, expectedVersion)
+        // A file that was missing when the load started is watched once it renders.
+        if (follows && !watched && render?.bitmap != null) backgroundFileWatcher.watch(entry.pageId, request.path)
+        render
+    }
+
+    /**
+     * Renders [source] at its file's current version, and again if the file changes meanwhile. Null
+     * once the page wants another background, when the version isn't [expectedVersion], when the
+     * push that replaced the file was superseded, or when the file keeps changing.
+     */
+    private suspend fun renderCurrentVersion(
+        entry: PageCacheEntry,
+        request: BackgroundRender,
+        source: BackgroundPage,
+        expectedVersion: BackgroundVersion?,
+    ): CachedBackground? {
         repeat(MAX_BACKGROUND_RENDERS) {
             val version = synchronized(lock) { versionOfLocked(source.path) }
-            if (expectedVersion != null && version !== expectedVersion) return@withContext null
-            if (!version.publish {}) return@withContext null
+            if (expectedVersion != null && version !== expectedVersion) return null
+            if (!version.publish {}) return null
             val render = decodeBackground(source, request.width, version, entry)
-            val stillWanted = synchronized(lock) {
-                if (versionOfLocked(source.path) !== version) return@synchronized null
-                wantsBackgroundLocked(entry, request).also { wanted ->
-                    if (wanted) entry.failedBackground = render?.takeIf { it.bitmap == null }
-                }
-            } ?: return@repeat
-            if (!stillWanted) return@withContext null
-            if (follows && !watched && render?.bitmap != null) backgroundFileWatcher.watch(entry.pageId, request.path)
-            return@withContext render
+            synchronized(lock) {
+                if (versionOfLocked(source.path) !== version) return@repeat
+                if (!wantsBackgroundLocked(entry, request)) return null
+                entry.failedBackground = render?.takeIf { it.bitmap == null }
+            }
+            return render
         }
-        null
+        return null
     }
 
     private suspend fun decodeBackground(
@@ -1264,17 +1277,10 @@ class PageDataManager @Inject constructor(
         width: Int,
         version: BackgroundVersion,
         entry: PageCacheEntry,
+        joinWider: Boolean = true,
     ): CachedBackground? {
-        // A render that failed at most this wide fails again while the file is unchanged. A wider one
-        // may only have run out of memory, so this width is tried.
-        val failure = synchronized(lock) {
-            entry.failedBackground?.takeIf { it.frame.revision == version.number && it.renderWidth <= width }
-                ?: backgroundCache[source]?.takeIf {
-                    it.bitmap == null && it.frame.revision == version.number && it.renderWidth <= width
-                }
-        }
+        val failure = synchronized(lock) { failedRenderLocked(entry, source, width, version) }
         if (failure != null && !failure.fileChanged()) return failure
-        val request = BackgroundDecode(source, width, version)
         val job = synchronized(lock) {
             backgroundCache[source]?.takeIf {
                 it.frame.revision == version.number && it.isWideEnough(width)
@@ -1283,24 +1289,46 @@ class PageDataManager @Inject constructor(
                 return it
             }
             // A decode of this revision at least as wide serves this one too.
-            val running = backgroundDecodes.entries.firstOrNull { (decode, _) ->
-                decode.source == source && decode.version === version && decode.width >= width
-            }
-            running?.value ?: dataLoadingScope.async(Dispatchers.IO) {
-                val rendered = CachedBackground(source.path, source.pageNumber, width, version.number)
-                var result: CachedBackground? = null
-                version.publish {
-                    synchronized(lock) {
-                        if (versionOfLocked(source.path) === version) result = poolBackgroundLocked(source, rendered)
-                    }
-                }
-                result
-            }.also { decoding ->
-                backgroundDecodes[request] = decoding
-                decoding.invokeOnCompletion { synchronized(lock) { backgroundDecodes.remove(request, decoding) } }
-            }
+            val joinable = if (joinWider) width..Int.MAX_VALUE else width..width
+            backgroundDecodes.entries.firstOrNull { (decode, _) ->
+                decode.source == source && decode.version === version && decode.width in joinable
+            }?.value ?: startDecodeLocked(BackgroundDecode(source, width, version))
         }
-        return job.await()
+        val result = job.await()
+        // A wider render that failed may only have run out of memory, so this width is tried on its own.
+        val widerFailed = result != null && result.bitmap == null && result.renderWidth > width
+        return if (joinWider && widerFailed) decodeBackground(source, width, version, entry, joinWider = false) else result
+    }
+
+    /**
+     * A render of [source] that failed at most [width] wide at [version], which fails again while the
+     * file is unchanged. A wider one may only have run out of memory, so it doesn't count.
+     */
+    private fun failedRenderLocked(
+        entry: PageCacheEntry,
+        source: BackgroundPage,
+        width: Int,
+        version: BackgroundVersion,
+    ): CachedBackground? = listOfNotNull(entry.failedBackground, backgroundCache[source]).firstOrNull {
+        it.bitmap == null && it.frame.revision == version.number && it.renderWidth <= width
+    }
+
+    /** Decodes [decode] on a worker, and pools the render if its file is still at its version. */
+    private fun startDecodeLocked(decode: BackgroundDecode): Deferred<CachedBackground?> {
+        val (source, width, version) = decode
+        return dataLoadingScope.async(Dispatchers.IO) {
+            val rendered = CachedBackground(source.path, source.pageNumber, width, version.number)
+            var result: CachedBackground? = null
+            version.publish {
+                synchronized(lock) {
+                    if (versionOfLocked(source.path) === version) result = poolBackgroundLocked(source, rendered)
+                }
+            }
+            result
+        }.also { decoding ->
+            backgroundDecodes[decode] = decoding
+            decoding.invokeOnCompletion { synchronized(lock) { backgroundDecodes.remove(decode, decoding) } }
+        }
     }
 
     private fun poolBackgroundLocked(source: BackgroundPage, rendered: CachedBackground): CachedBackground {
@@ -1352,7 +1380,7 @@ class PageDataManager @Inject constructor(
     internal suspend fun refreshReceivedBackground(
         path: String,
         nextPageId: String?,
-        ifCurrent: CommitIfCurrent,
+        ifCurrent: IfCurrent,
     ): Boolean = withContext(Dispatchers.IO) {
         val file = canonicalPath(path)
         var visible = emptyList<Pair<PageCacheEntry, BackgroundRender>>()
@@ -1427,7 +1455,7 @@ class PageDataManager @Inject constructor(
 
     private fun invalidateBackgroundsLocked(
         files: Set<String>,
-        ifCurrent: CommitIfCurrent? = null,
+        ifCurrent: IfCurrent? = null,
     ): List<Pair<PageCacheEntry, BackgroundRender>> {
         val version = BackgroundVersion(++backgroundRevision, ifCurrent)
         for (file in files) backgroundVersions[file] = version

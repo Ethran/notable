@@ -39,6 +39,7 @@ import java.security.SecureRandom
 import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.coroutines.cancellation.CancellationException
 
 /**
  * Receives PDFs pushed from a computer over HTTP ([pdfReceiver] has the endpoints), so that a
@@ -51,10 +52,9 @@ import javax.inject.Singleton
 @Singleton
 class PdfReceiver @Inject constructor(
     @param:ApplicationContext private val context: Context,
-    // Lazy: the receiver is created at app start, before storage access is granted, and this opens
-    // the database.
+    // These two are lazy: the receiver is created at app start, before storage access is granted,
+    // and they open the database.
     private val deepLinkResolver: dagger.Lazy<DeepLinkResolver>,
-    // Lazy for the same reason.
     private val pageDataManager: dagger.Lazy<PageDataManager>,
     private val navRequests: NavRequests,
     private val appEventBus: AppEventBus,
@@ -168,7 +168,14 @@ class PdfReceiver @Inject constructor(
     override val scope: CoroutineScope get() = appScope
 
     override suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Redrawn {
-        val rendered = pageDataManager.get().refreshReceivedBackground(path, (show as? Target.Editor)?.pageId, ifCurrent)
+        val rendered = try {
+            pageDataManager.get().refreshReceivedBackground(path, (show as? Target.Editor)?.pageId, ifCurrent)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.e("Redrawing $path failed", e)
+            false
+        }
         // Asked for even if a render failed: the push asked for it, and the answer says what failed.
         val current = ifCurrent { if (show != null) navRequests.show(show) }
         return when {

@@ -6,6 +6,7 @@ import com.ethran.notable.navigation.parsePage
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.request.contentLength
 import io.ktor.server.request.header
 import io.ktor.server.request.receiveChannel
@@ -127,30 +128,7 @@ internal fun Application.pdfReceiver(host: ReceiverHost, pushes: Pushes) {
             if (!host.isReady())
                 return@put refuse(HttpStatusCode.ServiceUnavailable, "Finish setting up Notable on the tablet first")
 
-            val push = pushes.next()
-            val target = File(host.receiveDir, name)
-            // Started once the file is in place, with nothing between that the request's
-            // cancellation could stop, so the pages showing the file get it all the same.
-            var opening: Deferred<Pair<HttpStatusCode, String>?>? = null
-            val written = withContext(Dispatchers.IO) {
-                call.receiveStream().use { body ->
-                    writeReceivedPdf(body, length, target, host::countPages) { rename ->
-                        pushes.renameIfLatest(name, push, rename).also { renamed ->
-                            if (renamed) opening = host.scope.async {
-                                pushes.openIfLatest(name, push) { host.openWritten(target, page, it) }
-                            }
-                        }
-                    }.also {
-                        // Refused partway: read the rest, so the client sees the answer.
-                        if (it == WriteResult.NotPdf || it is WriteResult.Failed) body.skipRest()
-                    }
-                }
-            }
-            val (status, text) = when (written) {
-                is WriteResult.Refused -> refusalFor(written)
-                WriteResult.Written -> checkNotNull(opening) { "Written, but what follows wasn't started" }
-                    .await() ?: refusalFor(WriteResult.Superseded)
-            }
+            val (status, text) = call.receivePush(host, pushes, name, page, length)
             reply(status, text)
         }
 
@@ -162,6 +140,43 @@ internal fun Application.pdfReceiver(host: ReceiverHost, pushes: Pushes) {
                 )
             }
         }
+    }
+}
+
+/**
+ * Writes this request's body, [length] bytes, as [name] in the receive folder, then redraws it and
+ * opens [page]; the answer. Of two pushes of [name], the later one's file and page win.
+ */
+private suspend fun ApplicationCall.receivePush(
+    host: ReceiverHost,
+    pushes: Pushes,
+    name: String,
+    page: Int?,
+    length: Long,
+): Pair<HttpStatusCode, String> {
+    val push = pushes.next()
+    val target = File(host.receiveDir, name)
+    // Started once the file is in place, with nothing between that the request's cancellation
+    // could stop, so the pages showing the file get it all the same.
+    var opening: Deferred<Pair<HttpStatusCode, String>?>? = null
+    val written = withContext(Dispatchers.IO) {
+        receiveStream().use { body ->
+            writeReceivedPdf(body, length, target, host::countPages) { rename ->
+                pushes.renameIfLatest(name, push, rename).also { renamed ->
+                    if (renamed) opening = host.scope.async {
+                        pushes.openIfLatest(name, push) { host.openWritten(target, page, it) }
+                    }
+                }
+            }.also {
+                // Refused partway: read the rest, so the client sees the answer.
+                if (it == WriteResult.NotPdf || it is WriteResult.Failed) body.skipRest()
+            }
+        }
+    }
+    return when (written) {
+        is WriteResult.Refused -> refusalFor(written)
+        WriteResult.Written -> checkNotNull(opening) { "Written, but what follows wasn't started" }
+            .await() ?: refusalFor(WriteResult.Superseded)
     }
 }
 
