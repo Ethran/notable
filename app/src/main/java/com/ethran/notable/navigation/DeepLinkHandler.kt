@@ -24,9 +24,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.ethran.notable.R
 import com.ethran.notable.navigation.DeepLinkResolver.PdfPreview
 import com.ethran.notable.navigation.DeepLinkResolver.Target
 import com.ethran.notable.ui.SnackConf
@@ -116,6 +118,7 @@ fun DeepLinkHandler(
                             Text(if (it.pageCount == 1) "1 page" else "${it.pageCount} pages", fontSize = 16.sp)
                         }
                         Text("Notable will observe this file and show its changes.", fontSize = 16.sp)
+                        Text(stringResource(R.string.observing_deprecated), fontSize = 16.sp)
                     }
                 }
             },

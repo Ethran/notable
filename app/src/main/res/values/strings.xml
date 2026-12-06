@@ -295,5 +295,17 @@
     <string name="page_orientation">Orientation</string>
     <string name="page_orientation_portrait">Portrait</string>
     <string name="page_orientation_landscape">Landscape</string>
+    <string name="observing_deprecated">Observing a file is deprecated. Send the PDF from your computer instead: Settings → General → Receive PDFs from a computer. Notebooks that observe a file keep working.</string>
+    <string name="pdf_import_title">Import PDF Background</string>
+    <string name="pdf_import_question">Do you want to copy or observe the PDF?</string>
+    <string name="pdf_import_observe">• Observe (deprecated):</string>
+    <string name="pdf_import_observe_how">The app links to the original file and shows its changes.</string>
+    <string name="pdf_import_path_too_long">Warning: The file path is very long (%1$d characters). Observing may fail on some systems.</string>
+    <string name="pdf_import_copy">• Copy:</string>
+    <string name="pdf_import_copy_how">The app will make its own copy of the file. Use this for safe, static storage.</string>
+    <string name="pdf_import_copy_button">Copy</string>
+    <string name="pdf_import_observe_button">Observe (deprecated)</string>
+    <string name="notebook_type_observed_pdf">Observe PDF (deprecated)</string>
+    <string name="notebook_type_received_pdf">Received PDF</string>
 
 </resources>

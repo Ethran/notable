@@ -123,7 +123,7 @@ Default gestures in the editor. Most can be changed in **Settings → Gestures**
 ## System Requirements and Permissions
 The app targets Onyx BOOX devices and requires Android 10 (SDK 29) or higher. Limited support for Android 9 (SDK 28) may be possible if [issue #93](https://github.com/Ethran/notable/issues/93) is resolved. Handwriting functionality is currently not available on non-Onyx devices. Enabling handwriting on other devices may be possible in the future but is not supported at the moment.
 
-Storage access is required to manage notes, assets, and to observe PDF backgrounds, which need “all files access”. The database is stored at `Documents/notabledb` to simplify backups and reduce the risk of accidental deletion. Exports are written to `Documents/notable`.
+Storage access is required to manage notes, assets, and to observe PDF backgrounds (deprecated), which need “all files access”. The database is stored at `Documents/notabledb` to simplify backups and reduce the risk of accidental deletion. Exports are written to `Documents/notable`.
 
 ---
 
@@ -131,7 +131,7 @@ Storage access is required to manage notes, assets, and to observe PDF backgroun
 
 The app supports the following formats:
 
-- **PDF** — export and import supported. You can also link a page to an external PDF so that changes on your computer are reflected live on the tablet (see [Working with LaTeX](#working-with-latex)).  
+- **PDF** — export and import supported. A computer can also push a PDF to the tablet, and the notebook shows each new version (see [Receiving PDFs from a computer](#receiving-pdfs-from-a-computer)).  
 - **PNG** — export supported for handwriting selections, individual pages, and entire books.  
 - **JPEG** — export supported for individual pages.  
 - **XOPP** — export and import partially supported. Only stroke and image data are preserved; tool information for strokes may be lost when files are opened and saved with [Xournal++](https://xournalpp.github.io/). Backgrounds are not exported.  
@@ -211,44 +211,8 @@ If the app crashes, attach the log from **Settings → Debug → Crash logs**.
 ## Working with LaTeX
 
 The app can be used as a **primitive second monitor** for LaTeX editing — previewing compiled PDFs
-in real time on your tablet.
-
-### Steps:
-
-- Connect your device to your computer via USB (MTP).
-- Set up automatic copying of the compiled PDF to the tablet:
-  <details>
-  <summary>Example using a custom <code>latexmkrc</code>:</summary>
-
-  ```perl
-  $pdf_mode = 1;
-  $out_dir = 'build';
-
-  sub postprocess {
-      system("cp build/main.pdf '/run/user/1000/gvfs/mtp:host=DEVICE/Internal shared storage/Documents/Filename.pdf'");
-  }
-
-  END {
-      postprocess();
-  }
-  ```
-  
-  It was also tested with `adb push`, instead of `cp`.
-
-  </details>
-- Compile, and test if it copies the file to the tablet.
-- Import your compiled PDF document into Notable, and choose to observe the PDF file.
-
-> After each recompilation, Notable will detect the updated PDF and automatically refresh the view.
-
-Instead of importing by hand, you can open the PDF with a [link](#links). The first time Notable
-asks to import it and observes the file; after that the same link jumps to the page.
-
-```sh
-adb push build/main.pdf /sdcard/Documents/main.pdf
-adb shell am start -a android.intent.action.VIEW \
-  -d "'notable://pdf?path=/sdcard/Documents/main.pdf&page=12'"
-```
+in real time on your tablet. Push each build with the receiver below. Copying the PDF to the tablet
+and letting Notable observe it still works, but is deprecated.
 
 ### Receiving PDFs from a computer
 
@@ -289,6 +253,47 @@ A 409 can also follow a write that was replaced by a later push. `GET /` answers
 fails, the receiver is off, Notable is in the background, or the tablet is asleep. Like links,
 requests that work now keep working in later versions, and parameters Notable doesn't know are
 ignored. In the query a `+` is a space, as curl and other HTTP clients write it.
+
+### Observing a copied PDF (deprecated)
+
+Deprecated: use the receiver above instead. Observing needs Notable to read any file on the tablet
+("all files access") and to watch the file for changes, and it shows a change only once the watcher
+reports it. Notebooks that already observe a file keep following it.
+
+- Connect your device to your computer via USB (MTP).
+- Set up automatic copying of the compiled PDF to the tablet:
+  <details>
+  <summary>Example using a custom <code>latexmkrc</code>:</summary>
+
+  ```perl
+  $pdf_mode = 1;
+  $out_dir = 'build';
+
+  sub postprocess {
+      system("cp build/main.pdf '/run/user/1000/gvfs/mtp:host=DEVICE/Internal shared storage/Documents/Filename.pdf'");
+  }
+
+  END {
+      postprocess();
+  }
+  ```
+  
+  It was also tested with `adb push`, instead of `cp`.
+
+  </details>
+- Compile, and test if it copies the file to the tablet.
+- Import your compiled PDF document into Notable, and choose to observe the PDF file.
+
+> After each recompilation, Notable will detect the updated PDF and automatically refresh the view.
+
+Instead of importing by hand, you can open the PDF with a [link](#links). The first time Notable
+asks to import it and observes the file; after that the same link jumps to the page.
+
+```sh
+adb push build/main.pdf /sdcard/Documents/main.pdf
+adb shell am start -a android.intent.action.VIEW \
+  -d "'notable://pdf?path=/sdcard/Documents/main.pdf&page=12'"
+```
 
 ---
 

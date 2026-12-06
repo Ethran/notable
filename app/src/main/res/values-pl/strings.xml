@@ -283,5 +283,17 @@
     <string name="page_orientation">Orientacja</string>
     <string name="page_orientation_portrait">Pionowa</string>
     <string name="page_orientation_landscape">Pozioma</string>
+    <string name="observing_deprecated">Obserwowanie pliku jest przestarzałe. Zamiast tego wyślij PDF z komputera: Ustawienia → General → Odbieraj pliki PDF z komputera. Notatniki, które obserwują plik, nadal działają.</string>
+    <string name="pdf_import_title">Importuj tło PDF</string>
+    <string name="pdf_import_question">Skopiować PDF czy go obserwować?</string>
+    <string name="pdf_import_observe">• Obserwuj (przestarzałe):</string>
+    <string name="pdf_import_observe_how">Aplikacja łączy się z oryginalnym plikiem i pokazuje jego zmiany.</string>
+    <string name="pdf_import_path_too_long">Uwaga: ścieżka pliku jest bardzo długa (%1$d znaków). Obserwowanie może nie działać na niektórych systemach.</string>
+    <string name="pdf_import_copy">• Kopiuj:</string>
+    <string name="pdf_import_copy_how">Aplikacja zrobi własną kopię pliku. Wybierz to, aby bezpiecznie przechowywać plik, który się nie zmienia.</string>
+    <string name="pdf_import_copy_button">Kopiuj</string>
+    <string name="pdf_import_observe_button">Obserwuj (przestarzałe)</string>
+    <string name="notebook_type_observed_pdf">Obserwowany PDF (przestarzałe)</string>
+    <string name="notebook_type_received_pdf">Odebrany PDF</string>
 
 </resources>
