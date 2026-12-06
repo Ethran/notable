@@ -37,7 +37,8 @@ interface ReceiverHost {
     /**
      * Finds the notebook observing [link]'s file, importing the file as a notebook that observes it
      * if there is none, and shows it when [link] asks for a page or the notebook is new. A notebook
-     * that observes the file redraws it on its own, as for any change to the file.
+     * that observes the file redraws it on its own, as for any change to the file. Called for one
+     * push at a time.
      */
     suspend fun open(link: DeepLink.Pdf): Pushed
     fun log(message: String)
@@ -59,7 +60,7 @@ data class Pushed(val target: Target, val imported: Boolean = false)
  *   an earlier one that ends after it answers 409, and leaves the later one's file and page.
  */
 fun Application.pdfReceiver(host: ReceiverHost) {
-    val order = PushOrder()
+    val pushes = Pushes()
     routing {
         get("/") { call.respondText("Notable ${host.version}\n") }
 
@@ -98,12 +99,12 @@ fun Application.pdfReceiver(host: ReceiverHost) {
             if (!host.isReady())
                 return@put refuse(HttpStatusCode.ServiceUnavailable, "Finish setting up Notable on the tablet first")
 
-            val push = order.arrive()
+            val push = pushes.next()
             val target = File(host.receiveDir, name)
             val written = withContext(Dispatchers.IO) {
                 call.receiveStream().use { body ->
                     writeReceivedPdf(body, length, target, host::countPages) { rename ->
-                        order.replace(name, push, rename)
+                        pushes.renameIfLatest(name, push, rename)
                     }.also {
                         // Refused partway: read the rest, so the client sees the answer.
                         if (it == WriteResult.NotPdf || it is WriteResult.Failed) body.skipRest()
@@ -111,7 +112,10 @@ fun Application.pdfReceiver(host: ReceiverHost) {
                 }
             }
             val (status, text) = refusalFor(written)
-                ?: responseFor(host.openWritten(DeepLink.Pdf(target.path, page)), page)
+                ?: pushes.openIfLatest(name, push) {
+                    responseFor(host.openWritten(DeepLink.Pdf(target.path, page)), page)
+                }
+                ?: SUPERSEDED
             reply(status, text)
         }
 
@@ -148,8 +152,11 @@ internal fun refusalFor(result: WriteResult): Pair<HttpStatusCode, String>? = wh
     WriteResult.Unreadable -> HttpStatusCode.UnprocessableEntity to "Not a readable PDF; the old one is kept"
     is WriteResult.Failed ->
         HttpStatusCode.InternalServerError to "Writing failed, the old file is kept: ${result.error.message}"
-    WriteResult.Superseded -> HttpStatusCode.Conflict to "Not written: a later push of the same name came first"
+    WriteResult.Superseded -> SUPERSEDED
 }
+
+/** The answer to a push that a later push of the same name won over. */
+private val SUPERSEDED = HttpStatusCode.Conflict to "Superseded by a later push of the same name"
 
 /**
  * The answer to a PDF that was written: 200 when a notebook observes it, so that it shows the new

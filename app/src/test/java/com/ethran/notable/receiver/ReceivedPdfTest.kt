@@ -66,7 +66,7 @@ class ReceivedPdfTest {
     }
 
     @Test
-    fun aPushALaterOneReplaced_keepsItsFile_andLeavesNoTemporaryFile() {
+    fun aDeclinedRename_keepsWhatIsThere_andLeavesNoTemporaryFile() {
         val target = folder.newFile("a.pdf").apply { writeText("later") }
         val result = writeReceivedPdf(pdf.inputStream(), pdf.size.toLong(), target, { 1 }) { false }
         assertEquals(WriteResult.Superseded, result)

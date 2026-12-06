@@ -70,9 +70,6 @@ class PdfReceiver @Inject constructor(
     // apps with storage access, and copies made by sync tools, could read it.
     private val prefs by lazy { context.getSharedPreferences("pdf_receiver", Context.MODE_PRIVATE) }
 
-    /** Pushes go one at a time from finding their notebook to showing it. */
-    private val openMutex = Mutex()
-
     /** Held by [serve] until its server has stopped, so the next one binds the port only then. */
     private val serveMutex = Mutex()
 
@@ -153,14 +150,14 @@ class PdfReceiver @Inject constructor(
 
     override fun countPages(file: File): Int = getPdfPageCount(file.path)
 
-    override suspend fun open(link: DeepLink.Pdf): Pushed = openMutex.withLock {
+    override suspend fun open(link: DeepLink.Pdf): Pushed {
         val found = deepLinkResolver.get().resolve(link)
         val imported = found is Target.AskToImport
         // Turning the receiver on is the consent a link asks for: a received file is followed. The
         // import runs on the application scope, so a server stopping now doesn't cut it off.
         val target = if (imported) deepLinkResolver.get().import(link) else found
         if (link.page != null || imported) navRequests.show(target)
-        Pushed(target, imported)
+        return Pushed(target, imported)
     }
 
     override fun log(message: String) = logger.i(message)
