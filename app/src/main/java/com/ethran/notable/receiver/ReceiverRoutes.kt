@@ -70,7 +70,7 @@ enum class Redrawn {
     /** The new version is rendered and in place, and the page to show is asked for. */
     UPDATED,
 
-    /** The replacement was written, but a required render failed. */
+    /** As [UPDATED], but a render failed, so a page shows no background or the old one. */
     NOT_RENDERED,
 
     /** Nothing: a later push replaced the file meanwhile. */
@@ -188,7 +188,7 @@ internal fun Application.pdfReceiver(
  * Redraws [target], a file this push wrote, and shows its notebook when [page] is given or the
  * notebook is new; the answer, or null if a later push replaced the file meanwhile. A notebook
  * that can't be found or made is a 202, as a 500 would deny the write, and the file is redrawn all
- * the same. So is a file that couldn't be rendered: the write stands, but it isn't shown.
+ * the same. So is a file that couldn't be rendered: the write stands.
  */
 private suspend fun ReceiverHost.openWritten(
     target: File,

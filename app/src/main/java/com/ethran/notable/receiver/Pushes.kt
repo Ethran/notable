@@ -45,7 +45,9 @@ internal class Pushes {
      * Runs [open] once no other push is opening, unless a later push of [name] has replaced
      * [push]'s file by then; null if so. A later push may rename while [open] runs, so [open] is
      * given `ifCurrent` for its steps that must not outlast the file: it runs a block only if
-     * [push]'s file is in place, holding off renames while the block runs.
+     * [push]'s file is in place, holding off renames while the block runs. It stays valid after
+     * [open] returns: the page cache keeps it, to publish renders of the file only while it is the
+     * one in place.
      */
     suspend fun <T : Any> openIfLatest(
         name: String,

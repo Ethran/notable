@@ -106,8 +106,8 @@ class BackgroundFileWatcher @Inject constructor(
      *
      * Unlike [watch] / [unwatch] this **is** safe to call while holding another lock: it only
      * dispatches. Page eviction happens under the cache lock and must not stop an inotify watch
-     * inline; dropping the watch is pure cleanup, ordered against nothing, so deferring it changes
-     * nothing observable.
+     * inline. It isn't ordered against [watch]: a page watched again before it runs loses that watch
+     * until the page's next background load watches it again. Rare enough to accept.
      */
     fun unwatchAsync(pageId: String) {
         scope.launch { unwatch(pageId) }

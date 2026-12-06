@@ -242,7 +242,8 @@ class PdfReceiver @Inject constructor(
 
     override suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Redrawn {
         val rendered = pageDataManager.get().refreshReceivedBackground(path, (show as? Target.Editor)?.pageId, ifCurrent)
-        val current = ifCurrent { if (show != null && rendered) navRequests.show(show) }
+        // Asked for even if a render failed: the push asked for it, and the answer says what failed.
+        val current = ifCurrent { if (show != null) navRequests.show(show) }
         return when {
             !current -> Redrawn.SUPERSEDED
             !rendered -> Redrawn.NOT_RENDERED

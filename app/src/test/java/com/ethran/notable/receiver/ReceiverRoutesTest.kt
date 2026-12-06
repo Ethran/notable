@@ -74,7 +74,7 @@ class ReceiverRoutesTest {
 
         override suspend fun redraw(path: String, show: Target?, ifCurrent: IfCurrent): Redrawn {
             beforeRedraw(path)
-            val current = ifCurrent { redrawn += path to show.takeUnless { renderFails } }
+            val current = ifCurrent { redrawn += path to show }
             redrawsEnded.incrementAndGet()
             return when {
                 !current -> Redrawn.SUPERSEDED
@@ -408,7 +408,6 @@ class ReceiverRoutesTest {
             }
             val file = File(folder.root, "a.pdf")
             assertTrue(pdf.contentEquals(file.readBytes()))
-            assertTrue(host.redrawn.none { it.second != null })
         }
     }
 
