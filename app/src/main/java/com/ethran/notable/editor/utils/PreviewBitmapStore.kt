@@ -19,6 +19,7 @@ import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.framedOnSheet
 import com.ethran.notable.io.deleteThumbnails
 import com.ethran.notable.io.latestThumbnail
+import com.ethran.notable.io.thumbnailFile
 import com.ethran.notable.utils.ensureNotMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
@@ -194,7 +195,8 @@ fun loadHQPagePreview(
 
 /**
  * A picture of [pageIdToLoad] of the given size: its preview at whatever scroll, if fresh, or else
- * its newest thumbnail, current or not, scaled; or a placeholder if it has neither.
+ * its thumbnail, scaled: the one of [pageUpdatedAtMs] if there is one, or else the newest; or a
+ * placeholder if it has neither.
  */
 suspend fun loadPagePreviewOrFallback(
     context: Context,
@@ -208,7 +210,7 @@ suspend fun loadPagePreviewOrFallback(
         .filter { it.name.endsWith(".webp") && isCacheFresh(it, pageUpdatedAtMs) }
         .maxByOrNull { it.lastModified() }
     val bitmapFromDisk = preview?.let(::decodeBitmapFromFile)
-        ?: latestThumbnail(context.filesDir, pageIdToLoad)?.let(::decodeBitmapFromFile)
+        ?: thumbnailToShow(context.filesDir, pageIdToLoad, pageUpdatedAtMs)?.let(::decodeBitmapFromFile)
 
     when {
         bitmapFromDisk == null -> {
@@ -241,6 +243,10 @@ suspend fun loadPagePreviewOrFallback(
     }
 }
 
+// The thumbnail of the page at [revision] if it exists: the newest file can be another revision's.
+private fun thumbnailToShow(filesDir: File, pageId: String, revision: Long?): File? =
+    revision?.let { thumbnailFile(filesDir, pageId, it) }?.takeIf { it.exists() }
+        ?: latestThumbnail(filesDir, pageId)
 
 private fun createPlaceholderPreview(
     width: Int, height: Int, pageNumber: Int?

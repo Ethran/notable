@@ -21,24 +21,24 @@ class ThumbnailFilesTest {
     @Test
     fun theNewestRevisionIsTheGuess_andTheRevisionIsReadBackFromTheName() {
         val dir = tmp.root
-        write(thumbnailFile(dir, page, 1_000))
-        write(thumbnailFile(dir, page, 3_000))
-        write(thumbnailFile(dir, page, 2_000))
-        write(thumbnailFile(dir, other, 9_000))
+        write(thumbnailFile(dir, page, 1_000)!!)
+        write(thumbnailFile(dir, page, 3_000)!!)
+        write(thumbnailFile(dir, page, 2_000)!!)
+        write(thumbnailFile(dir, other, 9_000)!!)
 
         val file = latestThumbnail(dir, page)!!
-        assertEquals(thumbnailFile(dir, page, 3_000), file)
+        assertEquals(thumbnailFile(dir, page, 3_000)!!, file)
         assertEquals(3_000L, thumbnailRevision(file))
     }
 
     @Test
     fun aWriteInProgress_isNoThumbnail_butGoesWithThePage() {
         val dir = tmp.root
-        val temp = write(File(thumbnailFile(dir, page, 5_000).parentFile, "5000.webp.123.tmp"))
+        val temp = write(File(thumbnailFile(dir, page, 5_000)!!.parentFile, "5000.webp.123.tmp"))
         assertNull(thumbnailRevision(temp))
         assertNull(latestThumbnail(dir, page))
 
-        write(thumbnailFile(dir, page, 4_000))
+        write(thumbnailFile(dir, page, 4_000)!!)
         deleteThumbnails(dir, page)
         assertFalse(temp.exists())
         assertNull(latestThumbnail(dir, page))
@@ -47,10 +47,10 @@ class ThumbnailFilesTest {
     @Test
     fun publishing_keepsOnlyThatRevision_ofThatPage() {
         val dir = tmp.root
-        val old = write(thumbnailFile(dir, page, 1_000))
-        val shown = write(thumbnailFile(dir, page, 2_000))
-        val newer = write(thumbnailFile(dir, page, 3_000))
-        val elsewhere = write(thumbnailFile(dir, other, 1_000))
+        val old = write(thumbnailFile(dir, page, 1_000)!!)
+        val shown = write(thumbnailFile(dir, page, 2_000)!!)
+        val newer = write(thumbnailFile(dir, page, 3_000)!!)
+        val elsewhere = write(thumbnailFile(dir, other, 1_000)!!)
 
         deleteThumbnailsExcept(dir, page, 2_000)
         assertFalse(old.exists())
@@ -64,17 +64,17 @@ class ThumbnailFilesTest {
     @Test
     fun aRevisionGoingBack_leavesOnlyItsThumbnail() {
         val dir = tmp.root
-        write(thumbnailFile(dir, page, 200))
-        write(thumbnailFile(dir, page, 100))
+        write(thumbnailFile(dir, page, 200)!!)
+        write(thumbnailFile(dir, page, 100)!!)
         deleteThumbnailsExcept(dir, page, 100)
-        assertEquals(thumbnailFile(dir, page, 100), latestThumbnail(dir, page))
+        assertEquals(thumbnailFile(dir, page, 100)!!, latestThumbnail(dir, page))
     }
 
     @Test
     fun thumbnailsOfTheOldLayout_areDeleted() {
         val dir = tmp.root
         val legacy = write(File(dir, "pages/previews/thumbs/$page.webp"))
-        val current = write(thumbnailFile(dir, page, 1_000))
+        val current = write(thumbnailFile(dir, page, 1_000)!!)
         deleteLegacyThumbnails(dir)
         assertFalse(legacy.exists())
         assertTrue(current.exists())
@@ -85,5 +85,33 @@ class ThumbnailFilesTest {
         assertNull(latestThumbnail(tmp.root, page))
         deleteThumbnails(tmp.root, page)
         deleteThumbnailsExcept(tmp.root, page, 1)
+    }
+
+    @Test
+    fun aStagedThumbnail_isNoRevision_untilPublished() {
+        val dir = tmp.root
+        val file = thumbnailFile(dir, page, 7_000)!!
+        write(stagingFile(file))
+        assertNull(latestThumbnail(dir, page))
+        assertTrue(publish(file))
+        assertEquals(file, latestThumbnail(dir, page))
+    }
+
+    // Page ids come from sync: one that isn't a plain name gets no folder, so nothing outside the
+    // page's own folder is ever read or deleted.
+    @Test
+    fun anIdThatIsNoPlainName_namesNoFolder_andDeletesNothing() {
+        val dir = tmp.root
+        val sibling = write(File(thumbnailsDir(dir).parentFile, "full/keep.webp"))
+        val other = write(thumbnailFile(dir, page, 1_000)!!)
+        for (id in listOf("", ".", "..", "../full", "a/b", "a\\b", "x\u0000y", "/abs")) {
+            assertNull(id, thumbnailFile(dir, id, 1))
+            deleteThumbnails(dir, id)
+            deleteThumbnailsExcept(dir, id, 1)
+            assertNull(id, latestThumbnail(dir, id))
+        }
+        assertTrue(sibling.exists())
+        assertTrue(other.exists())
+        assertTrue(thumbnailsDir(dir).exists())
     }
 }

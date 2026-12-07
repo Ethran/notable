@@ -32,7 +32,7 @@ enum class ThumbnailResult {
     /** A thumbnail of the page as it is was written. */
     PUBLISHED,
 
-    /** A thumbnail was written, but the page changed while it was rendered: render it again. */
+    /** The page changed while it was rendered: the render was dropped, render it again. */
     SUPERSEDED,
 
     /** The page doesn't exist (any more); its files are gone. */
@@ -75,6 +75,10 @@ class ThumbnailGenerator @Inject constructor(
     private val shown = ConcurrentHashMap<String, MutableStateFlow<Thumbnail?>>()
     private val versions = AtomicLong()
 
+    // Held while a thumbnail is put in place and shown, and while a broken one is discarded, so a
+    // discard can't delete a repair that has just replaced the broken file.
+    private val publishing = Any()
+
     init {
         applicationScope.launch(ioDispatcher) { deleteLegacyThumbnails(filesDir) }
     }
@@ -97,41 +101,68 @@ class ThumbnailGenerator @Inject constructor(
     /**
      * Makes sure [pageId] has a thumbnail of its committed content, rendering one if not. Throws if
      * rendering or writing fails; what is shown doesn't change then.
+     *
+     * A thumbnail is shown only if the page still has its revision once it is written: a render
+     * the page changed under is dropped (a later one shows the change), and never replaces what
+     * is shown or deletes another revision's file.
      */
     suspend fun ensureThumbnail(pageId: String): ThumbnailResult = withContext(ioDispatcher) {
         val page = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
         val current = thumbnailFile(filesDir, pageId, page.updatedAt.time)
+            ?: return@withContext ThumbnailResult.PAGE_GONE.also { log.w("Page id $pageId names no folder") }
         if (current.exists()) {
-            if (stateOf(pageId).value?.file != current) show(pageId, current)
+            synchronized(publishing) {
+                if (stateOf(pageId).value?.file != current) {
+                    // A write interrupted before its cleanup can leave other revisions behind.
+                    deleteThumbnailsExcept(filesDir, pageId, page.updatedAt.time)
+                    show(pageId, current)
+                }
+            }
             return@withContext ThumbnailResult.CURRENT
         }
 
         // One snapshot gives both the pixels and the revision they show.
         val data = pageContentRenderer.loadPageContent(pageId) ?: return@withContext gone(pageId)
         val revision = data.page.updatedAt.time
-        val file = thumbnailFile(filesDir, pageId, revision)
+        val file = thumbnailFile(filesDir, pageId, revision) ?: return@withContext ThumbnailResult.PAGE_GONE
+        val staged = stagingFile(file)
         val bitmap = pageContentRenderer.renderPageBitmap(data, RenderTarget.Thumbnail(THUMBNAIL_WIDTH))
         val written = try {
-            writeThumbnail(bitmap, file)
+            writeThumbnail(bitmap, staged)
         } finally {
             bitmap.recycle()
         }
         check(written) { "Writing the thumbnail of page $pageId failed" }
 
+        val now = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
+        if (now.updatedAt.time != revision) {
+            staged.delete()
+            return@withContext ThumbnailResult.SUPERSEDED
+        }
+        // In place, pruned and shown at once with respect to [discard].
+        synchronized(publishing) {
+            check(publish(file)) { "Publishing the thumbnail of page $pageId failed" }
+            deleteThumbnailsExcept(filesDir, pageId, revision)
+            show(pageId, file)
+        }
         // A page deleted meanwhile has its files removed after its record. Checked after the file
         // is in place, so whichever comes second removes it.
-        val now = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
-        deleteThumbnailsExcept(filesDir, pageId, revision)
-        show(pageId, file)
+        if (pageRepository.getById(pageId) == null) return@withContext gone(pageId)
         log.d("Thumbnail of page $pageId written at revision $revision")
-        if (now.updatedAt.time == revision) ThumbnailResult.PUBLISHED else ThumbnailResult.SUPERSEDED
+        ThumbnailResult.PUBLISHED
     }
 
-    /** Deletes [file], a thumbnail of [pageId] that could not be decoded, so it is rendered again. */
-    fun discard(pageId: String, file: File) {
+    /**
+     * Deletes the file of [failed], a thumbnail of [pageId] that could not be decoded, so it is
+     * rendered again; unless something else is shown by now, such as its repair at the same path.
+     */
+    fun discard(pageId: String, failed: Thumbnail) {
         ensureNotMainThread("ThumbnailGenerator.discard")
-        file.delete()
-        if (stateOf(pageId).value?.file == file) show(pageId, null)
+        synchronized(publishing) {
+            if (stateOf(pageId).value != failed) return
+            failed.file.delete()
+            show(pageId, null)
+        }
     }
 
     private fun gone(pageId: String): ThumbnailResult {

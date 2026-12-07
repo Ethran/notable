@@ -63,7 +63,7 @@ fun PagePreview(modifier: Modifier = Modifier, pageId: String) {
             if (shown != null && !repaired) {
                 repaired = true
                 scope.launch(Dispatchers.IO) {
-                    generator.discard(pageId, shown.file)
+                    generator.discard(pageId, shown)
                     queue.request(pageId)
                 }
             }

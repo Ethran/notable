@@ -13,11 +13,26 @@ private const val EXTENSION = ".webp"
 
 internal fun thumbnailsDir(filesDir: File): File = File(filesDir, THUMBNAILS_DIR)
 
-private fun pageDir(filesDir: File, pageId: String): File = File(thumbnailsDir(filesDir), pageId)
+// Page ids come from sync too, so an id is a folder name only if it is one plain name inside the
+// thumbnails folder; any other id has no folder, and nothing is read or deleted for it.
+private fun pageDir(filesDir: File, pageId: String): File? {
+    val plainName = pageId.isNotEmpty() && pageId != "." && pageId != ".." &&
+        pageId.none { it == '/' || it == '\\' || it == '\u0000' }
+    if (!plainName) return null
+    val root = thumbnailsDir(filesDir)
+    val dir = File(root, pageId)
+    return dir.takeIf { it.canonicalFile.parentFile == root.canonicalFile }
+}
 
-/** The thumbnail of [pageId] showing the page at [revision]. */
-fun thumbnailFile(filesDir: File, pageId: String, revision: Long): File =
-    File(pageDir(filesDir, pageId), "$revision$EXTENSION")
+/** The thumbnail of [pageId] showing the page at [revision]; null for an id that names no folder. */
+fun thumbnailFile(filesDir: File, pageId: String, revision: Long): File? =
+    pageDir(filesDir, pageId)?.let { File(it, "$revision$EXTENSION") }
+
+/** Where a thumbnail is written before [publish] puts it in place; it counts as no revision. */
+internal fun stagingFile(file: File): File = File(file.parentFile, "${file.name}.new")
+
+/** Puts the thumbnail written to [stagingFile] in place as [file]. Returns whether it did. */
+internal fun publish(file: File): Boolean = stagingFile(file).renameTo(file)
 
 /** The revision a thumbnail file shows; null for any other file, such as a write in progress. */
 internal fun thumbnailRevision(file: File): Long? {
@@ -31,21 +46,21 @@ internal fun thumbnailRevision(file: File): Long? {
  * the page's revision is checked: a page's revision can also go back (a sync restoring it).
  */
 fun latestThumbnail(filesDir: File, pageId: String): File? =
-    pageDir(filesDir, pageId).listFiles()
+    pageDir(filesDir, pageId)?.listFiles()
         ?.mapNotNull { file -> thumbnailRevision(file)?.let { file to it } }
         ?.maxByOrNull { it.second }
         ?.first
 
 /** Deletes [pageId]'s thumbnails other than the one of [revision]. */
 internal fun deleteThumbnailsExcept(filesDir: File, pageId: String, revision: Long) {
-    pageDir(filesDir, pageId).listFiles()
+    pageDir(filesDir, pageId)?.listFiles()
         ?.filter { file -> thumbnailRevision(file).let { it != null && it != revision } }
         ?.forEach { it.delete() }
 }
 
 /** Deletes every file of [pageId]'s, a write in progress included. */
 fun deleteThumbnails(filesDir: File, pageId: String) {
-    pageDir(filesDir, pageId).deleteRecursively()
+    pageDir(filesDir, pageId)?.deleteRecursively()
 }
 
 /** Deletes the thumbnails of the old layout; they are rendered again in the new one as shown. */

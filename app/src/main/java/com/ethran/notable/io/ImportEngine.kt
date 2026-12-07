@@ -173,7 +173,10 @@ class ImportEngine @Inject constructor(
                 try {
                     pageRepo.touchUpdatedAt(pageId)
                 } catch (e: Exception) {
-                    log.w("Marking imported page $pageId changed failed: ${e.message}")
+                    val errMessage = "Failed to finish importing page $pageId: ${e.message}"
+                    appEventBus.emit(AppEvent.LogMessage("importBook", errMessage))
+                    val error = DomainError.DatabaseError(errMessage)
+                    persistentError = persistentError?.let { it + error } ?: error
                 }
             }
         )
