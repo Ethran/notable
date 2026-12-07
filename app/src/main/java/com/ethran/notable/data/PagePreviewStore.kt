@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -45,6 +46,14 @@ class PagePreviewStore @Inject constructor(
     // Pages left since the last writes, in the order they were left. Guarded by itself.
     private val requests = LinkedHashSet<String>()
     private val requested = Channel<Unit>(Channel.CONFLATED)
+    private val _pagesLeft = Channel<List<String>>(Channel.UNLIMITED)
+
+    /**
+     * The pages left, in batches, once the editor has settled on another page ([SAVE_DELAY_MS]),
+     * for one consumer, the thumbnail queue: a page's thumbnail is rendered once it is left, not
+     * at every save while it is edited. Kept until taken, so none is lost however late it starts.
+     */
+    val pagesLeft: ReceiveChannel<List<String>> = _pagesLeft
 
     init {
         scope.launch { writeRequestedPreviews() }
@@ -62,6 +71,7 @@ class PagePreviewStore @Inject constructor(
             delay(SAVE_DELAY_MS.milliseconds)
             val pageIds = synchronized(requests) { requests.toList().also { requests.clear() } }
             for (pageId in pageIds) write(pageId)
+            _pagesLeft.trySend(pageIds)
         }
     }
 

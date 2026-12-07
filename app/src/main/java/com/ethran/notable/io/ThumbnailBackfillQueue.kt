@@ -1,5 +1,6 @@
 package com.ethran.notable.io
 
+import com.ethran.notable.data.PagePreviewStore
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
@@ -21,7 +22,7 @@ import javax.inject.Singleton
  * while it is rendered is rendered once more afterwards, as is one that changed meanwhile
  * ([ThumbnailResult.SUPERSEDED]), so the last request always gets the newest content.
  *
- * [request] is silent: cards and saves use it all the time, and a current thumbnail costs only a
+ * [request] is silent: cards and page leaves use it all the time, and a current thumbnail costs only a
  * check. [enqueue] is for asks the user made or waits on (a whole notebook, an import) and shows
  * progress for them.
  */
@@ -32,6 +33,7 @@ class ThumbnailBackfillQueue @Inject constructor(
     private val thumbnailGenerator: ThumbnailGenerator,
     private val appEventBus: AppEventBus,
     pageSaver: PageSaver,
+    pagePreviewStore: PagePreviewStore,
 ) {
     private val log = ShipBook.getLogger("ThumbnailBackfillQueue")
 
@@ -55,8 +57,21 @@ class ThumbnailBackfillQueue @Inject constructor(
                 while (true) process(takeNext() ?: break)
             }
         }
-        // A page's thumbnail follows its edits once they are committed, whether or not it is shown.
-        applicationScope.launch { for (pageId in pageSaver.savedPages) request(pageId) }
+        // A page's thumbnail is rendered once it is left, after its edits are committed: once per
+        // visit rather than at every save while it is edited.
+        applicationScope.launch(ioDispatcher) {
+            for (pageIds in pagePreviewStore.pagesLeft) {
+                // On a failure the committed content is rendered; a card's check catches up later.
+                try {
+                    pageSaver.saveAll()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.w("Saving before rendering thumbnails failed: ${e.message}")
+                }
+                add(pageIds, track = false)
+            }
+        }
     }
 
     /** Makes sure [pageId]'s thumbnail shows its committed content, without showing progress. */
