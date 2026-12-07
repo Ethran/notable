@@ -53,6 +53,7 @@ private val HANDLE_LENGTH = 72.dp
 
 /** The handle's distance from the screen edge, out of the way of the system's edge gestures. */
 private val HANDLE_INSET = 20.dp
+private val SIDE_HANDLE_INSET = 36.dp
 private val GAP = 8.dp
 
 /**
@@ -119,7 +120,7 @@ private fun IndicatorTrack(
             scale = scale,
             startPad = startPad,
             range = trackDp - startPad - endPad - HANDLE_LENGTH,
-            inset = insetFrom(edge),
+            inset = insetFrom(vertical, edge),
             onHoldChange = onHoldChange,
             actions = actions,
             modifier = Modifier.align(edge),
@@ -139,14 +140,17 @@ private fun sheetLengthAlong(page: PageView, vertical: Boolean) =
     page.sheet?.let { if (vertical) it.height else it.width }
 
 /** The handle's offset across its track: [HANDLE_INSET] in from [edge]. */
-private fun insetFrom(edge: Alignment) = if (edge == Alignment.TopStart) HANDLE_INSET else -HANDLE_INSET
+private fun insetFrom(vertical: Boolean, edge: Alignment) =
+    if (edge == Alignment.TopStart) insetOf(vertical) else -insetOf(vertical)
+
+private fun insetOf(vertical: Boolean) = if (vertical) SIDE_HANDLE_INSET else HANDLE_INSET
 
 /**
  * The room a handle leaves at the start and the end of its track: clear of the open toolbar on
  * one end, and of the other handle on the other.
  */
 private fun handlePads(vertical: Boolean, toolbarAtTop: Boolean, toolbarOpen: Boolean): Pair<Dp, Dp> {
-    val corner = HANDLE_INSET + HANDLE_THICKNESS + GAP
+    val corner = insetOf(!vertical) + HANDLE_THICKNESS + GAP
     val toolbarEnd = if (toolbarOpen) TOOLBAR_HEIGHT + GAP else GAP
     return when {
         !vertical -> GAP to corner
