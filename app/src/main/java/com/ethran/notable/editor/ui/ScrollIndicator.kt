@@ -43,6 +43,7 @@ import kotlin.math.roundToInt
 private val SIDE_BAR = 5.dp
 private val STRIP = 8.dp
 private val STRIP_INSET = 24.dp
+private val SIDE_STRIP_INSET = 40.dp
 private val FINGER_HIT = 48.dp
 private val MIN_THUMB = 72.dp
 private const val STRIP_LENGTH = 0.7f
@@ -198,7 +199,7 @@ private fun Modifier.alongAxis(vertical: Boolean, start: Dp, length: Dp, thickne
  * the right edge, or, horizontally, from the edge away from the toolbar.
  */
 fun stripRect(vertical: Boolean, width: Int, height: Int, density: Float, toolbarAtTop: Boolean): IntRect {
-    val inset = (STRIP_INSET.value * density).roundToInt()
+    val inset = ((if (vertical) SIDE_STRIP_INSET else STRIP_INSET).value * density).roundToInt()
     val thickness = (STRIP.value * density).roundToInt()
     return if (vertical) {
         val margin = (height * (1 - STRIP_LENGTH) / 2).roundToInt()
