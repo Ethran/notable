@@ -6,7 +6,6 @@ import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.di.ApplicationScope
-import com.ethran.notable.editor.utils.PreviewSaveMode
 import com.ethran.notable.io.ImportEngine
 import com.ethran.notable.io.ImportOptions
 import com.ethran.notable.io.ThumbnailBackfillQueue
@@ -117,7 +116,7 @@ class DeepLinkResolver @Inject constructor(
         )) {
             is AppResult.Error -> result
             is AppResult.Success -> {
-                thumbnailBackfillQueue.enqueue(result.data, PreviewSaveMode.STRICT_BW)
+                thumbnailBackfillQueue.enqueue(result.data)
                 result.data.firstOrNull()
                     ?.let { appRepository.pageRepository.getById(it)?.notebookId }
                     ?.let { appRepository.bookRepository.getById(it) }

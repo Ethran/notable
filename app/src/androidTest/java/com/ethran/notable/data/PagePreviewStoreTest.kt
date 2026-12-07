@@ -10,7 +10,6 @@ import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.utils.deletePagePreviews
-import com.ethran.notable.editor.utils.getThumbnailFile
 import com.ethran.notable.editor.utils.loadHQPagePreview
 import com.ethran.notable.editor.utils.saveHQPagePreview
 import com.ethran.notable.testing.PageDataTestHarness
@@ -27,7 +26,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -104,15 +102,12 @@ class PagePreviewStoreTest {
         showAndClose(store, edited) { it.addStrokes(listOf(testStroke(edited, y = 300f))) }
 
         for (pageId in listOf(untouched, edited)) {
-            assertTrue("preview and thumbnail of $pageId", waitForCondition(10000) {
-                preview(pageId) != null && getThumbnailFile(app, pageId).exists()
-            })
+            assertTrue("preview of $pageId", waitForCondition(10000) { preview(pageId) != null })
         }
         // Pages are written in the order they were left.
-        assertFalse("thumbnail of page deleted right away", getThumbnailFile(app, deletedRightAway).exists())
         assertEquals("preview of page deleted right away", null, preview(deletedRightAway))
         // Only an unzoomed view at the page's left edge shows what the page opens at.
-        assertFalse("thumbnail of page left scrolled sideways", getThumbnailFile(app, sideways).exists())
+        assertEquals("preview of page left scrolled sideways", null, preview(sideways))
 
         // Nothing has saved the edit yet: the harness creates its PageSaver on first use. Saving it
         // stamps the page with the time of the edit, which the preview, captured after it, is newer
@@ -122,7 +117,6 @@ class PagePreviewStoreTest {
         assertNotNull("preview fresh after the save", preview(edited, updatedAt))
 
         deletePage(data.appRepository, edited, app.filesDir)
-        assertFalse("thumbnail of deleted page", getThumbnailFile(app, edited).exists())
         assertEquals("preview of deleted page", null, preview(edited))
         assertNotNull("preview of the other page", preview(untouched))
     }

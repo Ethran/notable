@@ -45,7 +45,12 @@ class PageContentRenderer @Inject constructor(
     suspend fun renderPageBitmap(pageId: String, target: RenderTarget): Bitmap {
         ensureNotMainThread("PageContentRenderer")
         val data = loadPageContent(pageId) ?: throw IllegalArgumentException("Page with id $pageId not found")
+        return renderPageBitmap(data, target)
+    }
 
+    /** Renders [data], a page as loaded at one moment, so the result shows exactly that. */
+    suspend fun renderPageBitmap(data: PageWithData, target: RenderTarget): Bitmap {
+        ensureNotMainThread("PageContentRenderer")
         return withContext(Dispatchers.Default) {
             val (pageWidth, pageHeight) = exportSize(data)
             val size = when (target) {

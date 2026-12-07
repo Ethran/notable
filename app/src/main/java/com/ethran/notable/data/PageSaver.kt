@@ -12,6 +12,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,10 +38,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * Code that reads page content from the database — export, sync, duplicating a page — calls
  * [saveAll] first, so it sees every edit made so far, and stops if it returns an error. The editor
  * never needs to: [PageDataManager] lays unsaved edits over whatever it loads. Thumbnails don't call
- * it. They miss the edits not saved yet — usually those of the last [IDLE_DELAY_MS], up to
- * [MAX_DELAY_MS] of them during continuous editing, more while writes fail. A thumbnail counts as
- * stale until a margin after the page's edit timestamp, so one rendered before an edit was saved is
- * rendered again, unless the save came more than that margin after the edit.
+ * it: they show committed content, and [savedPages] tells when a page's edits were committed.
  *
  * A failed write keeps its changes unsaved and is retried, at most a minute apart, for as long as
  * the app runs. Until a save succeeds a warning stays on screen: edits still unsaved when the process
@@ -64,6 +64,11 @@ class PageSaver @Inject constructor(
     // Whether the warning that edits can't be saved is up. Guarded by [saveMutex].
     private var warningShown = false
 
+    private val _savedPages = MutableSharedFlow<String>(extraBufferCapacity = 256)
+
+    /** Ids of pages whose edits (not only a new position) have just been committed. */
+    val savedPages: SharedFlow<String> = _savedPages.asSharedFlow()
+
     init {
         scope.launch { saveAfterEdits() }
     }
@@ -82,6 +87,10 @@ class PageSaver @Inject constructor(
             throw e
         }
         pageDataManager.finishSaving(failed.keys)
+        // Deleted pages were dropped from [failed] too; announcing them is harmless.
+        changes.forEach { (pageId, pageChanges) ->
+            if (pageChanges.hasEdits && pageId !in failed) _savedPages.tryEmit(pageId)
+        }
 
         val cause = failed.values.firstOrNull()
         if (cause == null) {

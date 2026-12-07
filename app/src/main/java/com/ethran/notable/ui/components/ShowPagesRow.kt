@@ -45,7 +45,6 @@ fun ShowPagesRow(
     onSelectPage: (String) -> Unit,
     showAddQuickPage: Boolean = false,
     onCreateNewQuickPage: () -> Unit = {},
-    onPreviewMissing: (String) -> Unit = {},
 ) {
 
     if (title != null) {
@@ -105,7 +104,6 @@ fun ShowPagesRow(
                                 RectangleShape
                             ),
                         pageId = pageId,
-                        onPreviewMissing = onPreviewMissing
                     )
                     if (isPageSelected) PageMenu(
                         appRepository = appRepository,

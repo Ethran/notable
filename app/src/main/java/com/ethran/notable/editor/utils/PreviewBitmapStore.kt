@@ -17,6 +17,8 @@ import com.ethran.notable.R
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.framedOnSheet
+import com.ethran.notable.io.deleteThumbnails
+import com.ethran.notable.io.latestThumbnail
 import com.ethran.notable.utils.ensureNotMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
@@ -35,11 +37,6 @@ const val THUMBNAIL_WIDTH = 500
 private const val THUMBNAIL_QUALITY = 60
 private const val PREVIEW_QUALITY = 85
 
-enum class PreviewSaveMode {
-    STRICT_BW,  // Threshold to black & white, lossless max compression (WebP Lossless effort 100)
-    REGULAR     // Grayscale or Color depending on device
-}
-
 private data class StorageOptimization(
     val bitmap: Bitmap,
     val format: Bitmap.CompressFormat,
@@ -48,15 +45,9 @@ private data class StorageOptimization(
 
 private fun optimizeBitmapForStorage(
     bitmap: Bitmap,
-    mode: PreviewSaveMode,
     isThumbnail: Boolean
 ): StorageOptimization {
-    if (mode == PreviewSaveMode.STRICT_BW) {
-        // Apply threshold for absolute B&W. WebP Lossless scale factor (effort) is passed via quality: 100 is max effort.
-        return StorageOptimization(bitmap.toThresholded(), webpLosslessFormat, 100)
-    }
-
-    // REGULAR mode
+    // Grayscale or color depending on the device.
     val isColor = DeviceCompat.isColorDevice()
     val isOnyx = DeviceCompat.isOnyxDevice
 
@@ -84,11 +75,6 @@ private fun optimizeBitmapForStorage(
     return StorageOptimization(bitmap, webpLossyFormat, quality)
 }
 
-fun getThumbnailFile(context: Context, pageID: String): File = thumbnailFile(context.filesDir, pageID)
-
-private fun thumbnailFile(filesDir: File, pageID: String): File =
-    File(filesDir, "pages/previews/thumbs/$pageID.webp")
-
 private fun previewsDir(filesDir: File): File = File(filesDir, "pages/previews/full")
 
 // [pageID]'s previews in [dir], whatever scroll they were captured at, with a write in progress.
@@ -105,7 +91,7 @@ private fun previewFileName(pageID: String, viewport: PageViewport): String =
 
 /** Deletes [pageID]'s thumbnail and previews, whatever scroll they were captured at. */
 fun deletePagePreviews(filesDir: File, pageID: String) {
-    thumbnailFile(filesDir, pageID).delete()
+    deleteThumbnails(filesDir, pageID)
     previewFiles(previewsDir(filesDir), pageID).forEach { it.delete() }
 }
 
@@ -139,6 +125,7 @@ private val webpLosslessFormat get() = if (Build.VERSION.SDK_INT >= Build.VERSIO
  * made while it was written is not in it. Returns whether it was written.
  */
 private fun writeWebp(file: File, optimized: StorageOptimization, capturedAtMs: Long? = null): Boolean {
+    file.parentFile?.mkdirs()
     var tempFile: File? = null
     try {
         tempFile = File.createTempFile("${file.name}.", ".tmp", file.parentFile)
@@ -168,7 +155,7 @@ fun saveHQPagePreview(
 
     val dir = previewsDir(context.filesDir).apply { mkdirs() }
     val fileName = previewFileName(pageID, viewport)
-    val optimized = optimizeBitmapForStorage(bitmap, PreviewSaveMode.REGULAR, isThumbnail = false)
+    val optimized = optimizeBitmapForStorage(bitmap, isThumbnail = false)
     try {
         if (writeWebp(File(dir, fileName), optimized, capturedAtMs)) {
             log.d("saveHQPagePreview: saved $fileName")
@@ -207,7 +194,7 @@ fun loadHQPagePreview(
 
 /**
  * A picture of [pageIdToLoad] of the given size: its preview at whatever scroll, if fresh, or else
- * its thumbnail, scaled; or a placeholder if it has neither.
+ * its newest thumbnail, current or not, scaled; or a placeholder if it has neither.
  */
 suspend fun loadPagePreviewOrFallback(
     context: Context,
@@ -221,7 +208,7 @@ suspend fun loadPagePreviewOrFallback(
         .filter { it.name.endsWith(".webp") && isCacheFresh(it, pageUpdatedAtMs) }
         .maxByOrNull { it.lastModified() }
     val bitmapFromDisk = preview?.let(::decodeBitmapFromFile)
-        ?: getThumbnailFile(context, pageIdToLoad).takeIf { it.exists() }?.let(::decodeBitmapFromFile)
+        ?: latestThumbnail(context.filesDir, pageIdToLoad)?.first?.let(::decodeBitmapFromFile)
 
     when {
         bitmapFromDisk == null -> {
@@ -302,51 +289,18 @@ private fun decodeBitmapFromFile(file: File): Bitmap? {
 }
 
 /**
- * Persist a thumbnail for a page.
+ * Writes [bitmap] scaled to [THUMBNAIL_WIDTH] wide to [file], replacing it whole or not at all.
+ * Returns whether it was written.
  */
-fun savePageThumbnail(
-    context: Context,
-    bitmap: Bitmap,
-    pageID: String,
-    mode: PreviewSaveMode = PreviewSaveMode.REGULAR,
-    capturedAtMs: Long? = null,
-) {
-    ensureNotMainThread("savePageThumbnail")
-    val finalFile = getThumbnailFile(context, pageID)
-    finalFile.parentFile?.mkdirs()
-
+fun writeThumbnail(bitmap: Bitmap, file: File): Boolean {
+    ensureNotMainThread("writeThumbnail")
     val ratio = bitmap.height.toFloat() / bitmap.width.toFloat()
-    val scaledBitmap = bitmap.scale(THUMBNAIL_WIDTH, (THUMBNAIL_WIDTH * ratio).toInt(), false)
-    val optimized = optimizeBitmapForStorage(scaledBitmap, mode, isThumbnail = true)
+    val scaledBitmap = bitmap.scale(THUMBNAIL_WIDTH, (THUMBNAIL_WIDTH * ratio).toInt().coerceAtLeast(1), false)
+    val optimized = optimizeBitmapForStorage(scaledBitmap, isThumbnail = true)
     try {
-        if (writeWebp(finalFile, optimized, capturedAtMs)) log.d("savePageThumbnail: thumbnail saved for $pageID")
+        return writeWebp(file, optimized)
     } finally {
         if (optimized.bitmap != scaledBitmap) optimized.bitmap.recycle()
         if (scaledBitmap != bitmap) scaledBitmap.recycle()
     }
-}
-
-
-private fun Bitmap.toThresholded(threshold: Int = 180): Bitmap {
-    val result = createBitmap(width, height, Bitmap.Config.RGB_565)
-    val canvas = Canvas(result)
-    val paint = Paint().apply {
-        colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
-            // R output = 0.299R + 0.587G + 0.114B (luminance)
-            0.299f, 0.587f, 0.114f, 0f, 0f,
-            0.299f, 0.587f, 0.114f, 0f, 0f,
-            0.299f, 0.587f, 0.114f, 0f, 0f,
-            0f,     0f,     0f,     1f, 0f
-        )))
-    }
-    canvas.drawBitmap(this, 0f, 0f, paint)
-    // now threshold: push every pixel to pure black or white
-    val pixels = IntArray(width * height)
-    result.getPixels(pixels, 0, width, 0, 0, width, height)
-    for (i in pixels.indices) {
-        val lum = Color.red(pixels[i]) // R=G=B after desaturate
-        pixels[i] = if (lum < threshold) Color.BLACK else Color.WHITE
-    }
-    result.setPixels(pixels, 0, width, 0, 0, width, height)
-    return result
 }

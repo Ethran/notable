@@ -4,7 +4,6 @@ import android.content.Context
 import com.ethran.notable.editor.utils.canSavePreview
 import com.ethran.notable.editor.utils.deletePagePreviews
 import com.ethran.notable.editor.utils.saveHQPagePreview
-import com.ethran.notable.editor.utils.savePageThumbnail
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
@@ -19,9 +18,11 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
- * Writes the preview and thumbnail of each page the editor leaves, from the screen bitmap it left
- * on [PageDataManager]'s shelf. Only a view unzoomed and at the page's left edge is written; its
- * vertical scroll is the one the page opens at.
+ * Writes the preview of each page the editor leaves, from the screen bitmap it left on
+ * [PageDataManager]'s shelf, for the editor's first paint when the page is opened again. Only a view
+ * unzoomed and at the page's left edge is written; its vertical scroll is the one the page opens at.
+ * Thumbnails are not made here: [com.ethran.notable.io.ThumbnailGenerator] renders them from the
+ * database, whatever the view.
  *
  * It waits [SAVE_DELAY_MS] after the first page left since its last writes, then writes every page
  * left meanwhile, one at a time, each once however often it was left. So a page the user goes
@@ -73,7 +74,6 @@ class PagePreviewStore @Inject constructor(
             val sheet = appRepository.pageRepository.getById(pageId)?.sheet
             if (canSavePreview(viewport, sheet, bitmap.width, bitmap.height)) {
                 saveHQPagePreview(context, bitmap, pageId, viewport, capturedAtMs)
-                savePageThumbnail(context, bitmap, pageId, capturedAtMs = capturedAtMs)
             }
         } catch (e: CancellationException) {
             throw e
