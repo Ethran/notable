@@ -221,7 +221,8 @@ class LibraryViewModel @Inject constructor(
             try {
                 val result = importEngine.import(uri, ImportOptions(folderId = _folderId.value))
                 result.fold(
-                    onSuccess = { _ -> 
+                    onSuccess = { importedPageIds ->
+                        if (importedPageIds.isNotEmpty()) thumbnailBackfillQueue.enqueue(importedPageIds)
                         snackDispatcher.showOrUpdateSnack(SnackConf(text = "XOPP Import Successful", duration = 3000))
                     },
                     onError = { error ->

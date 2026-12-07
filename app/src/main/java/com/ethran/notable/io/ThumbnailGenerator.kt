@@ -6,6 +6,7 @@ import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.di.IoDispatcher
 import com.ethran.notable.editor.utils.THUMBNAIL_WIDTH
 import com.ethran.notable.editor.utils.writeThumbnail
+import com.ethran.notable.utils.ensureNotMainThread
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -13,11 +14,13 @@ import dagger.hilt.components.SingletonComponent
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -36,6 +39,12 @@ enum class ThumbnailResult {
     PAGE_GONE,
 }
 
+/**
+ * A thumbnail to show: [file], told apart from an earlier showing of the same path by [version],
+ * which a file rendered again at the same path (a repair) gets anew.
+ */
+data class Thumbnail(val file: File, val version: Long)
+
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface ThumbnailGeneratorEntryPoint {
@@ -47,6 +56,9 @@ interface ThumbnailGeneratorEntryPoint {
  * Renders page thumbnails from the database. Each shows the page as committed at one revision, its
  * edit time in the snapshot rendered ([thumbnailFile]), so it is current exactly when the page
  * still has that revision. Called by [ThumbnailBackfillQueue] only, one page at a time.
+ *
+ * What to show for a page is [thumbnail]: the newest file on disk until the page has been checked,
+ * then the one of the revision the check confirmed.
  */
 @Singleton
 class ThumbnailGenerator @Inject constructor(
@@ -59,25 +71,40 @@ class ThumbnailGenerator @Inject constructor(
     private val log = ShipBook.getLogger("ThumbnailGenerator")
     private val filesDir: File get() = context.filesDir
 
-    private val _thumbnailUpdated = MutableSharedFlow<String>(extraBufferCapacity = 64)
-
-    /** Ids of pages whose thumbnail was written or deleted. */
-    val thumbnailUpdated = _thumbnailUpdated.asSharedFlow()
+    // What to show, per page asked about. Pages are few enough to keep for the process's life.
+    private val shown = ConcurrentHashMap<String, MutableStateFlow<Thumbnail?>>()
+    private val versions = AtomicLong()
 
     init {
         applicationScope.launch(ioDispatcher) { deleteLegacyThumbnails(filesDir) }
     }
 
-    /** The newest thumbnail of [pageId], current or not. */
-    fun latest(pageId: String): File? = latestThumbnail(filesDir, pageId)?.first
+    /** The thumbnail to show for [pageId]; null while it has none. Reads the disk the first time. */
+    fun thumbnail(pageId: String): StateFlow<Thumbnail?> {
+        ensureNotMainThread("ThumbnailGenerator.thumbnail")
+        return stateOf(pageId)
+    }
+
+    private fun stateOf(pageId: String): MutableStateFlow<Thumbnail?> =
+        shown.computeIfAbsent(pageId) { id ->
+            MutableStateFlow(latestThumbnail(filesDir, id)?.let { Thumbnail(it, versions.incrementAndGet()) })
+        }
+
+    private fun show(pageId: String, file: File?) {
+        stateOf(pageId).value = file?.let { Thumbnail(it, versions.incrementAndGet()) }
+    }
 
     /**
      * Makes sure [pageId] has a thumbnail of its committed content, rendering one if not. Throws if
-     * rendering or writing fails; nothing is announced then.
+     * rendering or writing fails; what is shown doesn't change then.
      */
     suspend fun ensureThumbnail(pageId: String): ThumbnailResult = withContext(ioDispatcher) {
         val page = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
-        if (thumbnailFile(filesDir, pageId, page.updatedAt.time).exists()) return@withContext ThumbnailResult.CURRENT
+        val current = thumbnailFile(filesDir, pageId, page.updatedAt.time)
+        if (current.exists()) {
+            if (stateOf(pageId).value?.file != current) show(pageId, current)
+            return@withContext ThumbnailResult.CURRENT
+        }
 
         // One snapshot gives both the pixels and the revision they show.
         val data = pageContentRenderer.loadPageContent(pageId) ?: return@withContext gone(pageId)
@@ -94,20 +121,22 @@ class ThumbnailGenerator @Inject constructor(
         // A page deleted meanwhile has its files removed after its record. Checked after the file
         // is in place, so whichever comes second removes it.
         val now = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
-        deleteThumbnailsBefore(filesDir, pageId, revision)
-        _thumbnailUpdated.tryEmit(pageId)
+        deleteThumbnailsExcept(filesDir, pageId, revision)
+        show(pageId, file)
         log.d("Thumbnail of page $pageId written at revision $revision")
         if (now.updatedAt.time == revision) ThumbnailResult.PUBLISHED else ThumbnailResult.SUPERSEDED
     }
 
-    /** Deletes [file], a thumbnail that could not be decoded, so the next ensure renders it again. */
+    /** Deletes [file], a thumbnail of [pageId] that could not be decoded, so it is rendered again. */
     fun discard(pageId: String, file: File) {
-        if (file.delete()) _thumbnailUpdated.tryEmit(pageId)
+        ensureNotMainThread("ThumbnailGenerator.discard")
+        file.delete()
+        if (stateOf(pageId).value?.file == file) show(pageId, null)
     }
 
     private fun gone(pageId: String): ThumbnailResult {
         deleteThumbnails(filesDir, pageId)
-        _thumbnailUpdated.tryEmit(pageId)
+        show(pageId, null)
         return ThumbnailResult.PAGE_GONE
     }
 }

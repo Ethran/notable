@@ -11,10 +11,9 @@ import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
-import kotlinx.coroutines.flow.SharedFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -64,10 +63,13 @@ class PageSaver @Inject constructor(
     // Whether the warning that edits can't be saved is up. Guarded by [saveMutex].
     private var warningShown = false
 
-    private val _savedPages = MutableSharedFlow<String>(extraBufferCapacity = 256)
+    private val _savedPages = Channel<String>(Channel.UNLIMITED)
 
-    /** Ids of pages whose edits (not only a new position) have just been committed. */
-    val savedPages: SharedFlow<String> = _savedPages.asSharedFlow()
+    /**
+     * Ids of pages whose edits (not only a new position) have been committed, for one consumer,
+     * the thumbnail queue. Kept until it takes them, so none is lost, however late it starts.
+     */
+    val savedPages: ReceiveChannel<String> = _savedPages
 
     init {
         scope.launch { saveAfterEdits() }
@@ -89,7 +91,7 @@ class PageSaver @Inject constructor(
         pageDataManager.finishSaving(failed.keys)
         // Deleted pages were dropped from [failed] too; announcing them is harmless.
         changes.forEach { (pageId, pageChanges) ->
-            if (pageChanges.hasEdits && pageId !in failed) _savedPages.tryEmit(pageId)
+            if (pageChanges.hasEdits && pageId !in failed) _savedPages.trySend(pageId)
         }
 
         val cause = failed.values.firstOrNull()

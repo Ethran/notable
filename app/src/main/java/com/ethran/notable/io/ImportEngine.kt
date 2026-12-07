@@ -159,7 +159,7 @@ class ImportEngine @Inject constructor(
                     persistentError = persistentError?.let { it + error } ?: error
                 }
             },
-            onPageFinalized = { _, images ->
+            onPageFinalized = { pageId, images ->
                 try {
                     imageRepo.create(images)
                 } catch (e: Exception) {
@@ -167,6 +167,13 @@ class ImportEngine @Inject constructor(
                     appEventBus.emit(AppEvent.LogMessage("importBook", errMessage))
                     val error = DomainError.DatabaseError(errMessage)
                     persistentError = persistentError?.let { it + error } ?: error
+                }
+                // The page is in the notebook, and may have been shown, since it was created; its
+                // content came after. A new revision makes a thumbnail rendered meanwhile stale.
+                try {
+                    pageRepo.touchUpdatedAt(pageId)
+                } catch (e: Exception) {
+                    log.w("Marking imported page $pageId changed failed: ${e.message}")
                 }
             }
         )

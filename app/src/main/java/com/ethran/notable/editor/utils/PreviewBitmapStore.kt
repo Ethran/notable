@@ -208,7 +208,7 @@ suspend fun loadPagePreviewOrFallback(
         .filter { it.name.endsWith(".webp") && isCacheFresh(it, pageUpdatedAtMs) }
         .maxByOrNull { it.lastModified() }
     val bitmapFromDisk = preview?.let(::decodeBitmapFromFile)
-        ?: latestThumbnail(context.filesDir, pageIdToLoad)?.first?.let(::decodeBitmapFromFile)
+        ?: latestThumbnail(context.filesDir, pageIdToLoad)?.let(::decodeBitmapFromFile)
 
     when {
         bitmapFromDisk == null -> {

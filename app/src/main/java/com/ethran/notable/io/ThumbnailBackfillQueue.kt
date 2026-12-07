@@ -56,7 +56,7 @@ class ThumbnailBackfillQueue @Inject constructor(
             }
         }
         // A page's thumbnail follows its edits once they are committed, whether or not it is shown.
-        applicationScope.launch { pageSaver.savedPages.collect { request(it) } }
+        applicationScope.launch { for (pageId in pageSaver.savedPages) request(pageId) }
     }
 
     /** Makes sure [pageId]'s thumbnail shows its committed content, without showing progress. */
