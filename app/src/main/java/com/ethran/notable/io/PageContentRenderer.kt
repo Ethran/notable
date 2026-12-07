@@ -81,13 +81,15 @@ class PageContentRenderer @Inject constructor(
         pageRepo.getWithDataById(pageId)
     }
 
+    /**
+     * The background [data]'s page is drawn with. A page outside a notebook keeps its own (an image,
+     * a PDF page), as in the editor; only an automatic PDF page needs a notebook to pick its page.
+     */
     suspend fun resolveExportBackgroundType(data: PageWithData): BackgroundType {
-        return data.page.notebookId?.let { bookId ->
-            val pageNumber = withContext(Dispatchers.IO) {
-                appRepository.getPageNumber(bookId, data.page.id)
-            }
-            data.page.getBackgroundType().resolveForExport(pageNumber)
-        } ?: Native
+        val pageNumber = data.page.notebookId?.let { bookId ->
+            withContext(Dispatchers.IO) { appRepository.getPageNumber(bookId, data.page.id) }
+        }
+        return data.page.getBackgroundType().resolveForExport(pageNumber)
     }
 
     suspend fun drawPage(
