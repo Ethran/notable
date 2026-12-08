@@ -6,9 +6,9 @@ import com.ethran.notable.data.db.getBackgroundType
 import java.io.File
 
 /**
- * What a picture of a page (its thumbnail, its screen preview) shows: the page at [revision], its
- * edit time (Page.updatedAt), drawn with [background], a stamp of the background file's page, date
- * and size, or null for a page without a background file. A picture is current while the page has
+ * What a picture of a page (its thumbnail, its picture at the screen's width) shows: the page at
+ * [revision], its edit time (Page.updatedAt), drawn with [background], a stamp of the background
+ * file's page, date and size, or null for a page without a background file. A picture is current while the page has
  * the same key: an edit changes the revision; a notebook reorder changes the PDF page an automatic
  * PDF page shows, and a new version of the file its date or size, though neither edits the page.
  */

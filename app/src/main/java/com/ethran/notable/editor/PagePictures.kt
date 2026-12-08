@@ -20,8 +20,7 @@ import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawBg
 import com.ethran.notable.editor.drawing.drawStrips
-import com.ethran.notable.editor.utils.loadScreenPreview
-import com.ethran.notable.editor.utils.loadThumbnail
+import com.ethran.notable.editor.utils.loadPagePicture
 import com.ethran.notable.io.PictureKey
 import com.ethran.notable.screenShortSide
 import com.ethran.notable.utils.ensureNotMainThread
@@ -59,56 +58,43 @@ class PagePictures(private val context: Context, private val pageDataManager: Pa
 
     /**
      * Draws [page] at [viewport] into an unscaled [canvas] the view's size, fast, to show until its
-     * strokes are drawn: its screen preview of that viewport and of its key now ([PictureKey]) if
-     * there is one, or else its background with its thumbnail over it, and the strips around its
-     * sheet.
+     * strokes are drawn: its background, its best picture of its key now over it ([loadPagePicture]:
+     * at the screen's width, sharp, or else its thumbnail), and the strips around its sheet. Without
+     * a picture of its key now, only its background: an outdated picture would show what the page
+     * no longer has.
      */
     fun drawFirst(canvas: Canvas, page: OpenPage, viewport: PageViewport) {
-        val canUsePreview = page.backgroundFilePage == null || pageDataManager.canUseBackgroundPreview(page.backgroundName)
+        val canUsePictures = page.backgroundFilePage == null || pageDataManager.canUseBackgroundPreview(page.backgroundName)
         val key = page.record?.let { PictureKey.of(it.updatedAt.time, page.backgroundFilePage, page.backgroundName) }
-        val preview = if (canUsePreview) {
-            loadScreenPreview(context.filesDir, page.pageId, key, viewport, page.sheet, canvas.width, canvas.height)
-        } else null
-        if (preview != null) {
-            // A preview from a view of another size (rotated) doesn't fit.
-            val fits = preview.width == canvas.width && preview.height == canvas.height
-            if (fits) canvas.drawBitmap(preview, 0f, 0f, Paint())
-            preview.recycle()
-            if (fits) {
-                log.d("first picture of page ${page.pageId}: its screen preview")
-                return
-            }
-        }
-
         if (page.backgroundType == BackgroundType.Native) {
             // Native backgrounds are drawn in page units, scaled by the canvas.
             canvas.withScale(viewport.zoom, viewport.zoom) { drawBackground(this, page, viewport) }
         } else
             canvas.drawColor(Color.WHITE)
-        val thumbnail = if (canUsePreview) loadThumbnail(context.filesDir, page.pageId, key) else null
-        thumbnail?.let { drawThumbnail(canvas, it, page.sheet, viewport) }
+        val picture = if (canUsePictures) loadPagePicture(context.filesDir, page.pageId, key) else null
+        val width = picture?.width
+        picture?.let { drawPicture(canvas, it, page.sheet, viewport) }
         val area = sheetAreaFor(page.sheet, viewport, canvas.width, canvas.height)
         if (area != IntRect(0, 0, canvas.width, canvas.height))
             drawStrips(canvas, Rect(0, 0, canvas.width, canvas.height), area, canvas.width, canvas.height)
-        val from = if (thumbnail != null) "background and thumbnail" else "background"
-        log.d("first picture of page ${page.pageId}: $from")
+        log.d("first picture of page ${page.pageId}: " + if (width != null) "its picture, $width px wide" else "its background")
     }
 
     /**
-     * Draws [thumbnail] where it lies on the page at [viewport] (into an unscaled [canvas]), and
-     * recycles it. A thumbnail shows the page from its origin, as wide as its export: its sheet, or
+     * Draws [picture] where it lies on the page at [viewport] (into an unscaled [canvas]), and
+     * recycles it. A picture shows the page from its origin, as wide as its export: its sheet, or
      * on an infinite page the upright screen's short side, wider with ink within the export border
      * of that edge or past it ([com.ethran.notable.io.exportSize]). The file doesn't tell, so such
      * a page is drawn a little too small until its strokes are.
      */
-    private fun drawThumbnail(canvas: Canvas, thumbnail: Bitmap, sheet: SheetSize?, viewport: PageViewport) {
+    private fun drawPicture(canvas: Canvas, picture: Bitmap, sheet: SheetSize?, viewport: PageViewport) {
         val pageWidth = (sheet?.width ?: screenShortSide).toFloat()
-        val onPage = RectF(0f, 0f, pageWidth, pageWidth * thumbnail.height / thumbnail.width)
+        val onPage = RectF(0f, 0f, pageWidth, pageWidth * picture.height / picture.width)
         canvas.withScale(viewport.zoom, viewport.zoom) {
             translate(-viewport.scroll.x, -viewport.scroll.y)
-            drawBitmap(thumbnail, null, onPage, Paint(Paint.FILTER_BITMAP_FLAG))
+            drawBitmap(picture, null, onPage, Paint(Paint.FILTER_BITMAP_FLAG))
         }
-        thumbnail.recycle()
+        picture.recycle()
     }
 
     /** Draws the background of [page] at [viewport] into [canvas], scaled to the viewport's zoom. */

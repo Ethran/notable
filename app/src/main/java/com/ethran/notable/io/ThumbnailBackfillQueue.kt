@@ -21,9 +21,10 @@ import javax.inject.Singleton
  * while it is rendered is rendered once more afterwards, as is one that changed meanwhile
  * ([ThumbnailResult.SUPERSEDED]), so the last request always gets the newest content.
  *
- * [request] is silent: cards and page leaves use it all the time, and a current thumbnail costs only a
- * check. [enqueue] is for asks the user made or waits on (a whole notebook, an import) and shows
- * progress for them.
+ * [request] is silent: cards use it all the time, and a current thumbnail costs only a check.
+ * [enqueue] is for asks the user made or waits on (a whole notebook, an import) and shows progress
+ * for them. A page left in the editor gets its picture at the screen's width too
+ * ([ThumbnailGenerator.ensureThumbnail]), for the editor's first paint when it is opened again.
  */
 @Singleton
 class ThumbnailBackfillQueue @Inject constructor(
@@ -37,8 +38,10 @@ class ThumbnailBackfillQueue @Inject constructor(
 
     // All guarded by [lock].
     private val lock = Any()
-    private val pending = LinkedHashSet<String>()
+    // Pages waiting, each with whether its picture is wanted too.
+    private val pending = LinkedHashMap<String, Boolean>()
     private var running: String? = null
+    private var runningWithPicture = false
     private var runAgain = false
     // Pages of [enqueue] not done yet, and the progress shown for them.
     private val tracked = HashSet<String>()
@@ -52,14 +55,17 @@ class ThumbnailBackfillQueue @Inject constructor(
         applicationScope.launch(ioDispatcher) {
             while (true) {
                 wake.receive()
-                while (true) process(takeNext() ?: break)
+                while (true) {
+                    val (pageId, withPicture) = takeNext() ?: break
+                    process(pageId, withPicture)
+                }
             }
         }
         // A page's thumbnail is rendered once it is left, after its edits are committed: once per
         // visit rather than at every save while it is edited. If saving failed, the committed
         // content is rendered; a card's check catches up later.
         applicationScope.launch(ioDispatcher) {
-            for (pageIds in pagePreviewStore.pagesLeft) add(pageIds, track = false)
+            for (pageIds in pagePreviewStore.pagesLeft) add(pageIds, track = false, withPicture = true)
         }
     }
 
@@ -73,7 +79,7 @@ class ThumbnailBackfillQueue @Inject constructor(
         add(pageIds, track = true)
     }
 
-    private fun add(pageIds: List<String>, track: Boolean) {
+    private fun add(pageIds: List<String>, track: Boolean, withPicture: Boolean = false) {
         synchronized(lock) {
             if (track && tracked.isEmpty()) {
                 trackedTotal = 0
@@ -82,7 +88,12 @@ class ThumbnailBackfillQueue @Inject constructor(
             var added = false
             for (pageId in pageIds) {
                 if (pageId.isBlank()) continue
-                if (pageId == running) runAgain = true else pending += pageId
+                if (pageId == running) {
+                    runAgain = true
+                    runningWithPicture = runningWithPicture || withPicture
+                } else {
+                    pending[pageId] = pending[pageId] == true || withPicture
+                }
                 if (track && tracked.add(pageId)) {
                     trackedTotal++
                     added = true
@@ -93,17 +104,18 @@ class ThumbnailBackfillQueue @Inject constructor(
         wake.trySend(Unit)
     }
 
-    private fun takeNext(): String? = synchronized(lock) {
-        val next = pending.firstOrNull() ?: return null
-        pending.remove(next)
-        running = next
+    private fun takeNext(): Pair<String, Boolean>? = synchronized(lock) {
+        val next = pending.entries.firstOrNull() ?: return null
+        pending.remove(next.key)
+        running = next.key
+        runningWithPicture = next.value
         runAgain = false
-        next
+        next.key to next.value
     }
 
-    private suspend fun process(pageId: String) {
+    private suspend fun process(pageId: String, withPicture: Boolean) {
         val result = try {
-            thumbnailGenerator.ensureThumbnail(pageId)
+            thumbnailGenerator.ensureThumbnail(pageId, withPicture)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -115,7 +127,7 @@ class ThumbnailBackfillQueue @Inject constructor(
         synchronized(lock) {
             running = null
             if (runAgain || result == ThumbnailResult.SUPERSEDED) {
-                pending += pageId
+                pending[pageId] = pending[pageId] == true || runningWithPicture
                 return
             }
             if (tracked.remove(pageId)) {

@@ -99,9 +99,9 @@ class ThumbnailFilesTest {
     fun theFoldersOfMissingPages_areDeleted() {
         val dir = tmp.root
         val kept = write(thumbnailFile(dir, page, key(1_000))!!)
-        val keptPreview = write(screenPreviewFile(dir, page, key(1_000), 0, 0)!!)
+        val keptPreview = write(pagePictureFile(dir, page, key(1_000))!!)
         val gone = write(thumbnailFile(dir, other, key(1_000))!!)
-        val gonePreview = write(screenPreviewFile(dir, other, key(1_000), 0, 0)!!)
+        val gonePreview = write(pagePictureFile(dir, other, key(1_000))!!)
 
         deleteFoldersOfMissingPages(pagePreviewFolders(dir), existingPageIds = setOf(page))
         assertTrue(kept.exists())

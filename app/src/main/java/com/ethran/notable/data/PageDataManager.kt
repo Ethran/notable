@@ -851,8 +851,8 @@ class PageDataManager @Inject constructor(
     }
 
     // A page's screen bitmap sits on a shelf here while no one uses it. A view takes it to draw
-    // into, and the preview save to read it; each puts it back when done. So no one draws into a
-    // bitmap someone else is reading.
+    // into, and a reader to read it; each puts it back when done. So no one draws into a bitmap
+    // someone else is reading.
 
     /**
      * A screen bitmap taken off the shelf, showing [viewport]. It goes back with [putBack], or, once
@@ -899,8 +899,8 @@ class PageDataManager @Inject constructor(
     }
 
     /**
-     * Takes [pageId]'s bitmap off the shelf, with the viewport it shows, to write its preview; the
-     * caller puts it back with [putBack]. Null if there is none.
+     * Takes [pageId]'s bitmap off the shelf, with the viewport it shows, to read it; the caller puts
+     * it back with [putBack]. Null if there is none.
      */
     internal fun takeBitmapToSave(pageId: String): BorrowedBitmap? = synchronized(lock) {
         val entry = entries[pageId] ?: return null
@@ -1486,7 +1486,7 @@ class PageDataManager @Inject constructor(
 
     /**
      * Puts [windowedBitmap], showing [targetPageId] at [viewport], on the shelf for the page's next
-     * showing and its preview, if the page's data is loaded. The view no longer draws into it.
+     * showing, if the page's data is loaded. The view no longer draws into it.
      */
     internal fun onExit(targetPageId: String, windowedBitmap: Bitmap, viewport: PageViewport, frame: BackgroundFrame?) {
         if (frame == null || !validatePageDataLoaded(targetPageId)) return

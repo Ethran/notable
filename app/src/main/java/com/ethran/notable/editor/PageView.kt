@@ -305,7 +305,8 @@ class PageView(
     /**
      * Reads [pageId]'s record and gets its bitmap for the viewport it will be shown at: the one on
      * [PageDataManager]'s shelf if that shows this viewport at the view's size, or else a new one
-     * drawn from its preview or background. Returns null once the view is disposed.
+     * drawn from its picture or background ([PagePictures.drawFirst]). Returns null once the view is
+     * disposed.
      *
      * The bitmap taken off the shelf is the view's until it leaves the page and [showPrepared] puts
      * it back with [PageDataManager.onExit].
@@ -419,7 +420,7 @@ class PageView(
         createBitmap(viewWidth, viewHeight).also { pictures.drawFirst(Canvas(it), page, viewport) }
 
     /**
-     * Puts the shown page's bitmap on the shelf for its next showing and its preview, closes its
+     * Puts the shown page's bitmap on the shelf for its next showing, closes its
      * lease and marks the view disposed, then stops loading the page. A disposed view shows, draws
      * and loads nothing more; [openPage] keeps the last page it showed.
      */
@@ -475,7 +476,7 @@ class PageView(
             }
             updateContentHeight()
             // The redraw below draws the background on the main thread, at the zoom shown. The load
-            // renders it at zoom 1, and a page shown from its preview hasn't drawn it at all, so it
+            // renders it at zoom 1, and a page shown from its picture hasn't drawn it at all, so it
             // is rendered here first, off the main thread, unless one as wide is cached.
             val shown = openPage
             val filePage = shown.backgroundFilePage

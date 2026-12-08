@@ -63,7 +63,7 @@ internal fun createEditorViewModelForTest(
         pageDataManager = pageDataManager,
         pageLeases = PageLeases(pageDataManager),
         pageSaver = pageSaver,
-        pagePreviewStore = PagePreviewStore(context, pageDataManager, appRepository, pageSaver),
+        pagePreviewStore = PagePreviewStore(context, appRepository, pageSaver),
         syncOrchestrator = syncOrchestrator,
         snackDispatcher = snackDispatcher,
         historyFactory = historyFactory,

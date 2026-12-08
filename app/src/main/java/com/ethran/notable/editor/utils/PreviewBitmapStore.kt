@@ -11,204 +11,93 @@ import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
 import com.ethran.notable.R
-import com.ethran.notable.data.model.SheetSize
-import com.ethran.notable.editor.PageViewport
-import com.ethran.notable.editor.framedOnSheet
 import com.ethran.notable.io.PictureKey
-import com.ethran.notable.io.deleteScreenPreviews
-import com.ethran.notable.io.deleteScreenPreviewsExcept
+import com.ethran.notable.io.deletePagePictures
 import com.ethran.notable.io.deleteThumbnails
-import com.ethran.notable.io.latestThumbnail
-import com.ethran.notable.io.screenPreviewFile
+import com.ethran.notable.io.pagePictureFile
 import com.ethran.notable.io.thumbnailFile
 import com.ethran.notable.utils.ensureNotMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import java.io.File
-import kotlin.math.abs
-import kotlin.math.roundToInt
 
 private val log = ShipBook.getLogger("bitmapUtils")
 
 class Provider : FileProvider(R.xml.file_paths)
 
-private const val EQUALITY_THRESHOLD = 0.01f
 const val THUMBNAIL_WIDTH = 500
-private const val THUMBNAIL_QUALITY = 60
-private const val PREVIEW_QUALITY = 85
 
-private data class StorageOptimization(
-    val bitmap: Bitmap,
-    val format: Bitmap.CompressFormat,
-    val quality: Int
-)
-
-private fun optimizeBitmapForStorage(
-    bitmap: Bitmap,
-    isThumbnail: Boolean
-): StorageOptimization {
-    // Grayscale or color depending on the device.
-    val isColor = DeviceCompat.isColorDevice()
-    val isOnyx = DeviceCompat.isOnyxDevice
-
-    if (!isColor || isOnyx) {
-        val config = Bitmap.Config.RGB_565
-        val optimized = createBitmap(bitmap.width, bitmap.height, config)
-        val canvas = Canvas(optimized)
-        val paint = Paint().apply {
-            if (!isColor) {
-                colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
-            }
-        }
-        canvas.drawBitmap(bitmap, 0f, 0f, paint)
-
-        // WebP Lossless generates excellent small files for UI/grayscale handwriting.
-        // When choosing lossless WEBP, the compression effort uses exactly `100` to yield smallest file.
-        val format = if (!isThumbnail) webpLosslessFormat else webpLossyFormat
-        val quality = if (!isThumbnail) 100 else THUMBNAIL_QUALITY
-
-        return StorageOptimization(optimized, format, quality)
-    }
-
-    // Standard color saves
-    val quality = if (isThumbnail) THUMBNAIL_QUALITY else PREVIEW_QUALITY
-    return StorageOptimization(bitmap, webpLossyFormat, quality)
-}
+// Lossless WebP effort, from 0 (fast) to 100 (small). On a NoteAir4C, at screen width, 75 gave the
+// files of 100 in about half the encode time (190-400 ms against up to 820 ms); 50 and below grew
+// some files to twice the size. Lossless keeps thin and pale lines that lossy WebP softens.
+private const val LOSSLESS_EFFORT = 75
 
 /**
- * The file of [pageID]'s screen preview at [key] captured at [viewport]. It carries the scroll,
- * rounded to whole pixels, since the page opens at the scroll it was left at, which on a sheet
- * wider than the view may be any x within it.
+ * [bitmap] as stored: desaturated on a monochrome screen, as it is shown there. The caller recycles
+ * the result if it is not [bitmap].
  */
-private fun screenPreviewFile(filesDir: File, pageID: String, key: PictureKey, viewport: PageViewport): File? =
-    screenPreviewFile(filesDir, pageID, key, viewport.scroll.x.roundToInt(), viewport.scroll.y.roundToInt())
+private fun forStorage(bitmap: Bitmap): Bitmap {
+    if (DeviceCompat.isColorDevice()) return bitmap
+    return createBitmap(bitmap.width, bitmap.height).also {
+        val paint = Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }) }
+        Canvas(it).drawBitmap(bitmap, 0f, 0f, paint)
+    }
+}
 
-/** Deletes [pageID]'s thumbnails and screen previews. */
+/** Deletes [pageID]'s thumbnails and pictures. */
 fun deletePagePreviews(filesDir: File, pageID: String) {
     deleteThumbnails(filesDir, pageID)
-    deleteScreenPreviews(filesDir, pageID)
+    deletePagePictures(filesDir, pageID)
 }
 
-private fun isEqApprox(a: Float, b: Float): Boolean = abs(a - b) <= EQUALITY_THRESHOLD
-
 /**
- * Whether a view [viewWidth] x [viewHeight] at [viewport] makes the page's preview: unzoomed, where
- * the page opens. That is its left edge, or, on a page with a [sheet], the sheet framed
- * ([framedOnSheet]).
+ * Writes [bitmap] to [file] as lossless WebP through a temporary file of its own, so no reader
+ * sees it half written. Returns whether it was written.
  */
-fun canSavePreview(viewport: PageViewport, sheet: SheetSize?, viewWidth: Int, viewHeight: Int): Boolean {
-    if (!isEqApprox(viewport.zoom, 1f)) return false
-    if (sheet == null) return isEqApprox(viewport.scroll.x, 0f)
-    val framed = framedOnSheet(viewport, sheet, viewWidth, viewHeight).scroll
-    return isEqApprox(viewport.scroll.x, framed.x) && isEqApprox(viewport.scroll.y, framed.y)
-}
-
-private val webpLossyFormat get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-    Bitmap.CompressFormat.WEBP_LOSSY else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
-
-private val webpLosslessFormat get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
-    Bitmap.CompressFormat.WEBP_LOSSLESS else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
-
-/**
- * Writes [optimized] to [file] through a temporary file of its own, so no reader sees it half
- * written. Returns whether it was written.
- */
-private fun writeWebp(file: File, optimized: StorageOptimization): Boolean {
+private fun writeWebp(file: File, bitmap: Bitmap): Boolean {
+    // Before API 30 the one WebP encoder is lossless at quality 100 only.
+    val (format, quality) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
+        Bitmap.CompressFormat.WEBP_LOSSLESS to LOSSLESS_EFFORT
+    else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP to 100
+    val stored = forStorage(bitmap)
     file.parentFile?.mkdirs()
     var tempFile: File? = null
     try {
         tempFile = File.createTempFile("${file.name}.", ".tmp", file.parentFile)
-        val compressed = tempFile.outputStream().buffered().use {
-            optimized.bitmap.compress(optimized.format, optimized.quality, it)
-        }
+        val compressed = tempFile.outputStream().buffered().use { stored.compress(format, quality, it) }
         if (compressed && tempFile.length() > 0 && tempFile.renameTo(file)) return true
         // Deleted with its page meanwhile: not an error, the caller finds the page gone.
         if (!tempFile.exists()) return false
         log.e("Writing ${file.name} failed")
     } catch (e: Exception) {
         log.e("Writing ${file.name} failed: ${e.message}", e)
+    } finally {
+        if (stored !== bitmap) stored.recycle()
     }
     tempFile?.delete()
     return false
 }
 
 /**
- * Saves [bitmap], the view of [pageID] at [viewport] showing the page at [key], as the page's
- * screen preview in place of any other. The caller checks [canSavePreview].
+ * The best picture of [pageId] at [key], the page's key now, to paint the page with until its
+ * strokes are drawn: its picture at the screen's width, or else its thumbnail. Never one of
+ * another key: an outdated picture would show what the page no longer has. Null if there is none,
+ * or the file can't be decoded; a broken thumbnail is left to
+ * [com.ethran.notable.io.ThumbnailGenerator], which renders it again when a card shows it.
  */
-fun saveScreenPreview(filesDir: File, bitmap: Bitmap, pageID: String, viewport: PageViewport, key: PictureKey) {
-    ensureNotMainThread("saveScreenPreview")
-    val file = screenPreviewFile(filesDir, pageID, key, viewport) ?: return
-    val optimized = optimizeBitmapForStorage(bitmap, isThumbnail = false)
-    try {
-        if (writeWebp(file, optimized)) {
-            log.d("saveScreenPreview: saved ${file.name} of page $pageID")
-            deleteScreenPreviewsExcept(filesDir, pageID, file)
-        }
-    } finally {
-        if (optimized.bitmap != bitmap) optimized.bitmap.recycle()
-    }
-}
-
-/**
- * [pageID]'s screen preview at [viewport], if a view of it there makes one ([canSavePreview]) and
- * one was saved there of the page at [key], the page's key now.
- */
-fun loadScreenPreview(
-    filesDir: File,
-    pageID: String,
-    key: PictureKey?,
-    viewport: PageViewport,
-    sheet: SheetSize?,
-    viewWidth: Int,
-    viewHeight: Int,
-): Bitmap? {
-    if (key == null || !canSavePreview(viewport, sheet, viewWidth, viewHeight)) return null
-    val file = screenPreviewFile(filesDir, pageID, key, viewport)?.takeIf { it.exists() }
-    if (file == null) {
-        log.i("loadScreenPreview: none of page $pageID at ${key.stem}")
-        return null
-    }
-    return decodeBitmapFromFile(file)
-}
-
-/**
- * The thumbnail of [pageId] to paint the page with until its strokes are drawn: the one of [key]
- * if there is one, or else the newest. Null if it has none, or the file can't be decoded; a broken
- * file is left to [com.ethran.notable.io.ThumbnailGenerator], which renders it again when a card
- * shows it.
- */
-fun loadThumbnail(filesDir: File, pageId: String, key: PictureKey?): Bitmap? {
-    ensureNotMainThread("loadThumbnail")
-    val file = key?.let { thumbnailFile(filesDir, pageId, it) }?.takeIf { it.exists() }
-        ?: latestThumbnail(filesDir, pageId)
-        ?: return null
+fun loadPagePicture(filesDir: File, pageId: String, key: PictureKey?): Bitmap? {
+    ensureNotMainThread("loadPagePicture")
+    if (key == null) return null
+    val file = listOfNotNull(pagePictureFile(filesDir, pageId, key), thumbnailFile(filesDir, pageId, key))
+        .firstOrNull { it.exists() } ?: return null
     val bitmap = BitmapFactory.decodeFile(file.path)
-    if (bitmap == null) log.w("loadThumbnail: ${file.name} of page $pageId can't be decoded")
+    if (bitmap == null) log.w("loadPagePicture: ${file.name} of page $pageId can't be decoded")
     return bitmap
 }
 
-// Decodes [file], deleting it if it is empty or can't be decoded.
-private fun decodeBitmapFromFile(file: File): Bitmap? {
-    if (file.length() == 0L) {
-        log.w("decodeBitmapFromFile: file is zero bytes, deleting: ${file.name}")
-        file.delete()
-        return null
-    }
-    return try {
-        val imgBitmap = BitmapFactory.decodeFile(file.absolutePath)
-        if (imgBitmap != null) {
-            log.d("decodeBitmapFromFile: loaded cached preview '${file.name}'")
-            imgBitmap
-        } else {
-            log.w("decodeBitmapFromFile: failed to decode bitmap from ${file.name}, deleting")
-            file.delete()
-            null
-        }
-    } catch (e: Exception) {
-        log.e("decodeBitmapFromFile: Exception while loading bitmap: ${e.message}")
-        file.delete()
-        null
-    }
+/** Writes [bitmap], a page rendered at the screen's width, to [file]. Returns whether it was written. */
+fun writePagePicture(bitmap: Bitmap, file: File): Boolean {
+    ensureNotMainThread("writePagePicture")
+    return writeWebp(file, bitmap)
 }
 
 /**
@@ -218,12 +107,10 @@ private fun decodeBitmapFromFile(file: File): Bitmap? {
 fun writeThumbnail(bitmap: Bitmap, file: File): Boolean {
     ensureNotMainThread("writeThumbnail")
     val ratio = bitmap.height.toFloat() / bitmap.width.toFloat()
-    val scaledBitmap = bitmap.scale(THUMBNAIL_WIDTH, (THUMBNAIL_WIDTH * ratio).toInt().coerceAtLeast(1), false)
-    val optimized = optimizeBitmapForStorage(scaledBitmap, isThumbnail = true)
+    val scaled = bitmap.scale(THUMBNAIL_WIDTH, (THUMBNAIL_WIDTH * ratio).toInt().coerceAtLeast(1), true)
     try {
-        return writeWebp(file, optimized)
+        return writeWebp(file, scaled)
     } finally {
-        if (optimized.bitmap != scaledBitmap) optimized.bitmap.recycle()
-        if (scaledBitmap != bitmap) scaledBitmap.recycle()
+        if (scaled !== bitmap) scaled.recycle()
     }
 }

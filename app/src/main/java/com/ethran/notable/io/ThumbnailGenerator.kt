@@ -6,7 +6,9 @@ import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.di.IoDispatcher
 import com.ethran.notable.editor.utils.THUMBNAIL_WIDTH
+import com.ethran.notable.editor.utils.writePagePicture
 import com.ethran.notable.editor.utils.writeThumbnail
+import com.ethran.notable.screenShortSide
 import com.ethran.notable.utils.ensureNotMainThread
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
@@ -102,19 +104,22 @@ class ThumbnailGenerator @Inject constructor(
     }
 
     /**
-     * Makes sure [pageId] has a thumbnail of its committed content, rendering one if not. Throws if
+     * Makes sure [pageId] has a thumbnail of its committed content, and with [withPicture] its
+     * picture at the screen's width too ([pagePictureFile]), rendering them if not. Both come from
+     * one render: at the screen's width if the picture is wanted, else at the thumbnail's. Throws if
      * rendering or writing fails; what is shown doesn't change then.
      *
-     * A thumbnail is shown only if the page still has its key once it is written: a render the
-     * page or its background file changed under is dropped (a later one shows the change), and
+     * They are put in place only if the page still has their key once they are written: a render
+     * the page or its background file changed under is dropped (a later one shows the change), and
      * never replaces what is shown or deletes another key's file.
      */
-    suspend fun ensureThumbnail(pageId: String): ThumbnailResult = withContext(ioDispatcher) {
+    suspend fun ensureThumbnail(pageId: String, withPicture: Boolean = false): ThumbnailResult = withContext(ioDispatcher) {
         val page = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
         val currentKey = pictureKeyOf(page, bookRepository)
         val current = thumbnailFile(filesDir, pageId, currentKey)
             ?: return@withContext ThumbnailResult.PAGE_GONE.also { log.w("Page id $pageId names no folder") }
-        if (current.exists()) {
+        val pictureCurrent = !withPicture || pagePictureFile(filesDir, pageId, currentKey)?.exists() == true
+        if (current.exists() && pictureCurrent) {
             synchronized(publishing) {
                 if (stateOf(pageId).value?.file != current) {
                     // A process that died mid-write can leave other keys or partial writes behind.
@@ -130,26 +135,33 @@ class ThumbnailGenerator @Inject constructor(
         val data = pageContentRenderer.loadPageContent(pageId) ?: return@withContext gone(pageId)
         val key = pictureKeyOf(data.page, bookRepository)
         val file = thumbnailFile(filesDir, pageId, key) ?: return@withContext ThumbnailResult.PAGE_GONE
-        val staged = stagingFile(file)
-        val bitmap = pageContentRenderer.renderPageBitmap(data, RenderTarget.Thumbnail(THUMBNAIL_WIDTH))
+        val picture = if (withPicture) pagePictureFile(filesDir, pageId, key) else null
+        val width = if (withPicture) screenShortSide else THUMBNAIL_WIDTH
+        val bitmap = pageContentRenderer.renderPageBitmap(data, RenderTarget.Thumbnail(width))
         val written = try {
-            writeThumbnail(bitmap, staged)
+            (picture == null || writePagePicture(bitmap, stagingFile(picture))) && writeThumbnail(bitmap, stagingFile(file))
         } finally {
             bitmap.recycle()
         }
         if (!written) {
             // A page deleted meanwhile takes its files, the write in progress included.
             if (pageRepository.getById(pageId) == null) return@withContext gone(pageId)
+            picture?.let { stagingFile(it).delete() }
             error("Writing the thumbnail of page $pageId failed")
         }
 
         val now = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
         if (pictureKeyOf(now, bookRepository) != key) {
-            staged.delete()
+            stagingFile(file).delete()
+            picture?.let { stagingFile(it).delete() }
             return@withContext ThumbnailResult.SUPERSEDED
         }
         // In place, pruned and shown at once with respect to [discard].
         synchronized(publishing) {
+            if (picture != null) {
+                check(publish(picture)) { "Publishing the picture of page $pageId failed" }
+                deletePagePicturesExcept(filesDir, pageId, key)
+            }
             check(publish(file)) { "Publishing the thumbnail of page $pageId failed" }
             deleteThumbnailsExcept(filesDir, pageId, key)
             show(pageId, file)
@@ -159,7 +171,7 @@ class ThumbnailGenerator @Inject constructor(
         // is rendered again.
         val after = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
         if (pictureKeyOf(after, bookRepository) != key) return@withContext ThumbnailResult.SUPERSEDED
-        log.d("Thumbnail of page $pageId written at ${key.stem}")
+        log.d("Thumbnail${if (picture != null) " and picture" else ""} of page $pageId written at ${key.stem}")
         ThumbnailResult.PUBLISHED
     }
 
@@ -178,6 +190,7 @@ class ThumbnailGenerator @Inject constructor(
 
     private fun gone(pageId: String): ThumbnailResult {
         deleteThumbnails(filesDir, pageId)
+        deletePagePictures(filesDir, pageId)
         show(pageId, null)
         return ThumbnailResult.PAGE_GONE
     }
