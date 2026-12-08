@@ -1,5 +1,6 @@
 package com.ethran.notable.data.datastore
 
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.snapshots.Snapshot
 import com.ethran.notable.data.model.FitMode
@@ -21,16 +22,48 @@ object GlobalAppSettings {
     val current: AppSettings
         get() = _current.value
 
+    // Updates made before the stored value is published; replayed on top of it. Null once loaded.
+    private var pending: MutableList<(AppSettings) -> AppSettings>? = mutableListOf()
+
+    private val _loaded = mutableStateOf(false)
+
+    /** Whether [current] holds the saved settings yet; until then it holds the defaults. */
+    val loaded: Boolean
+        get() = _loaded.value
+
     /**
-     * Updates the globally observed settings. This is a Compose snapshot state read all over the UI
-     * during composition, yet [update] is called from background coroutines (e.g. when persisting
-     * settings on Dispatchers.IO). Writing the snapshot state directly from a non-composition thread
-     * can race the recomposer and throw "Unsupported concurrent change during composition", so the
-     * write is committed inside its own global mutable snapshot.
+     * Atomically applies [transform] to the latest settings; any thread, but not inside a Compose
+     * snapshot. Memory only: app code changes settings through `KvProxy.updateAppSettings`, which
+     * also saves.
      */
-    fun update(settings: AppSettings) {
+    @Synchronized
+    fun updateInMemory(transform: (AppSettings) -> AppSettings) {
+        pending?.add(transform)
+        // Own snapshot: writing from a background thread can race the recomposer.
         Snapshot.withMutableSnapshot {
-            _current.value = settings
+            _current.value = transform(_current.value)
+        }
+    }
+
+    /** Starts a test from default settings, as if they were [loaded] or not yet. */
+    @VisibleForTesting
+    @Synchronized
+    internal fun resetForTest(loaded: Boolean = true) {
+        pending = if (loaded) null else mutableListOf()
+        Snapshot.withMutableSnapshot {
+            _current.value = AppSettings(version = 1)
+            _loaded.value = loaded
+        }
+    }
+
+    /** Publishes [stored] with the updates recorded so far applied on top. */
+    @Synchronized
+    fun publishLoaded(stored: AppSettings) {
+        val replay = pending.orEmpty()
+        pending = null
+        Snapshot.withMutableSnapshot {
+            _current.value = replay.fold(stored) { settings, transform -> transform(settings) }
+            _loaded.value = true
         }
     }
 }
@@ -82,6 +115,10 @@ data class AppSettings(
     val blockSystemGestures: Boolean = false,
     val linkFormat: LinkFormat = LinkFormat.Markdown,
     val receivePdfs: Boolean = false,
+    // Experimental, Android 13+: also receive over Notable's own Wi-Fi Direct network.
+    val receiveOverDirect: Boolean = false,
+    val reopenLastNoteOnLaunch: Boolean = false,
+    val lastOpenedPageId: String? = null,
 
     // Debug
     val showWelcome: Boolean = true,

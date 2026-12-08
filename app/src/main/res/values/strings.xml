@@ -18,6 +18,7 @@
     <string name="enable_smooth_scrolling">Enable smooth scrolling</string>
     <string name="pinch_to_zoom">Pinch to zoom</string>
     <string name="continuous_stroke_slider">Continuous Stroke Slider</string>
+    <string name="reopen_last_note_on_launch">Reopen last note on launch</string>
     <string name="paginate_pdf">Paginate PDF</string>
     <string name="preview_pdf_pagination">Preview PDF Pagination</string>
     <string name="write_beside_sheet">Write beside the page</string>
@@ -92,11 +93,33 @@
     <string name="link_format">Copied link format</string>
     <string name="add_page">Add Page</string>
     <string name="receive_pdfs">Receive PDFs from a computer</string>
-    <string name="receive_pdfs_how">To send a PDF from a computer, connect the tablet over USB and run these on the computer (adb comes with Android platform-tools). The token in the command lets only your computer send files.</string>
-    <string name="receive_pdfs_after">The first PDF sent under a name becomes a new notebook that follows the file. Sending that name again updates the notebook and keeps what you wrote. Add &amp;page=3 to the address to turn to page 3. New token makes the old one stop working; run adb forward again after reconnecting.</string>
+    <string name="receive_pdfs_how">Connect the tablet over USB and run this on the computer (needs adb):</string>
+    <string name="receive_pdfs_after">A new file name becomes a notebook that follows the file. Sending it again updates it and keeps your notes. Add &amp;page=3 to the address to open page 3.</string>
     <string name="copy_token">Copy token</string>
     <string name="copy_commands">Copy commands</string>
     <string name="new_token">New token</string>
+    <string name="receive_over_direct">Also over Wi-Fi Direct (experimental)</string>
+    <string name="direct_needs_android_13">Receiving over Wi-Fi Direct needs Android 13 or newer.</string>
+    <string name="direct_starting">Starting Notable\'s Wi-Fi network…</string>
+    <string name="direct_needs_permission">Allow Notable to find nearby devices to use Wi-Fi Direct (in Android settings, if it doesn\'t ask).</string>
+    <string name="direct_allow_permission">Allow nearby devices</string>
+    <string name="direct_wifi_off">Turn Wi-Fi on to start Notable\'s Wi-Fi network.</string>
+    <string name="direct_network_name">Notable Wi-Fi Direct</string>
+    <string name="direct_network_up">Network %1$s is up; starting to receive…</string>
+    <string name="direct_up">Network %1$s is up; receiving on %2$s.</string>
+    <string name="direct_failed_no_direct">This tablet has no Wi-Fi Direct.</string>
+    <string name="direct_failed_foreign_group">Another Wi-Fi Direct connection is active; Notable\'s network starts once it ends.</string>
+    <string name="direct_failed_start">Can\'t start Notable\'s Wi-Fi network (error %1$d); trying again.</string>
+    <string name="direct_failed_listen">Notable\'s Wi-Fi network is up, but Notable can\'t receive on it.</string>
+    <string name="direct_how">The tablet runs its own Wi-Fi network; the computer joins it like any other.</string>
+    <string name="direct_trust">Keep Notable open while sending: in the background, another app could receive the PDF and its token. Keep the password private, and decline unknown Wi-Fi Direct invitations.</string>
+    <string name="direct_join_title">On Linux, once:</string>
+    <string name="direct_push_title">For each PDF:</string>
+    <string name="direct_copy_join">Copy join commands</string>
+    <string name="direct_copy_push">Copy push command</string>
+    <string name="show_network_details">Show password and commands</string>
+    <string name="direct_icon_on">Receiving over Wi-Fi Direct: on</string>
+    <string name="direct_icon_off">Receiving over Wi-Fi Direct: off</string>
     <string name="clean_all_strokes">Clean all strokes</string>
     <string name="change_background">Change Background</string>
     <string name="bug_report">Bug Report</string>
@@ -294,5 +317,23 @@
     <string name="page_orientation">Orientation</string>
     <string name="page_orientation_portrait">Portrait</string>
     <string name="page_orientation_landscape">Landscape</string>
+    <string name="observing_deprecated">File watching is deprecated. To send PDF updates, go to %1$s → %2$s → %3$s. Existing notebooks that watch a file still update.</string>
+    <string name="observing_deprecated_feedback">If you rely on file watching, please open an issue and tell us how you use it.</string>
+    <string name="pdf_import_title">Import PDF Background</string>
+    <string name="pdf_import_question">Do you want to copy or observe the PDF?</string>
+    <string name="pdf_import_observe">• Observe (deprecated):</string>
+    <string name="pdf_import_observe_how">The app links to the original file and shows its changes.</string>
+    <string name="pdf_import_path_too_long">Warning: The file path is very long (%1$d characters). Observing may fail on some systems.</string>
+    <string name="pdf_import_copy">• Copy:</string>
+    <string name="pdf_import_copy_how">The app will make its own copy of the file. Use this for safe, static storage.</string>
+    <string name="pdf_import_copy_button">Copy</string>
+    <string name="pdf_import_observe_button">Observe</string>
+    <string name="pdf_link_import_title">Import PDF</string>
+    <string name="pdf_link_first_page">First page</string>
+    <string name="pdf_link_import_button">Import</string>
+    <string name="pdf_link_received_how">Notable updates this notebook when you send a new version of the PDF.</string>
+    <string name="notebook_type_pdf" translatable="false">PDF</string>
+    <string name="notebook_type_observed_pdf">Observed PDF (deprecated)</string>
+    <string name="notebook_type_received_pdf">Received PDF</string>
 
 </resources>

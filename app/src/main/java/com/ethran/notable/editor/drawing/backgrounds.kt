@@ -254,53 +254,25 @@ fun drawBitmapToCanvas(
     canvas: Canvas, imageBitmap: Bitmap, width: Int, scroll: Offset, scale: Float, repeat: Boolean
 ) {
     canvas.drawColor(Color.WHITE)
-    val imageWidth = imageBitmap.width
-    val imageHeight = imageBitmap.height
-
-    val canvasHeight = canvas.height
-
-    val scaleFactor = width.toFloat() / imageWidth
-    // At least a pixel, so the repeating tiles advance even for an image thinner than that.
-    val scaledHeight = (imageHeight * scaleFactor).toInt().coerceAtLeast(1)
-
-    // TODO: It's working, but its not nice -- do it in better style.
-    // Draw the first image, considering the scroll offset
-    val srcTop = Offset(
-        (scroll.x / scaleFactor).coerceAtLeast(0f),
-        ((scroll.y / scaleFactor) % imageHeight).coerceAtLeast(0f)
-    )
-    val rectOnImage = Rect(0, srcTop.y.toInt(), imageWidth, imageHeight)
-    // Below the top of the view when the page starts lower, as a sheet centred down the view does.
-    val topOnCanvas = (-scroll.y).coerceAtLeast(0f).toInt()
-    val rectOnCanvas = Rect(
-        -scroll.x.toInt(),
-        topOnCanvas,
-        width - scroll.x.toInt(),
-        topOnCanvas + ((imageHeight - srcTop.y) * scaleFactor).toInt()
-    )
-
-    var filledHeight = 0
-    if (repeat || scroll.y < canvasHeight) {
-        canvas.drawBitmap(imageBitmap, rectOnImage, rectOnCanvas, bgBitmapPaint)
-        filledHeight = rectOnCanvas.bottom
+    // One tile's height on the page; at least a pixel, so the tiles advance even for an image
+    // thinner than that.
+    val period = (imageBitmap.height * width.toFloat() / imageBitmap.width).coerceAtLeast(1f)
+    val viewBottom = canvas.height / scale
+    // Tile k covers [k * period, (k + 1) * period) on the page. Its edges are rounded only after
+    // the scroll is taken off, so a strip drawn later meets the tiles already on the screen.
+    // Tiles start at the page's top, which is below the view's when a sheet is centred down it.
+    var k = floor(scroll.y / period).toInt().coerceAtLeast(0)
+    // Unless repeated, only the first tile, while the view's top is above its bottom.
+    val lastTile = if (repeat) Int.MAX_VALUE else 0
+    val dstRect = Rect(-scroll.x.toInt(), 0, width - scroll.x.toInt(), 0)
+    while (k <= lastTile) {
+        dstRect.top = (k * period - scroll.y).roundToInt()
+        if (dstRect.top >= viewBottom) break
+        dstRect.bottom = ((k + 1) * period - scroll.y).roundToInt()
+        canvas.drawBitmap(imageBitmap, null, dstRect, bgBitmapPaint)
+        k++
     }
     // TODO: Should we also repeat horizontally?
-
-    if (repeat) {
-        var currentTop = filledHeight
-        val srcRect = Rect(0, 0, imageWidth, imageHeight)
-        while (currentTop < canvasHeight / scale) {
-
-            val dstRect = Rect(
-                -scroll.x.toInt(),
-                currentTop,
-                width - scroll.x.toInt(),
-                currentTop + scaledHeight
-            )
-            canvas.drawBitmap(imageBitmap, srcRect, dstRect, bgBitmapPaint)
-            currentTop += scaledHeight
-        }
-    }
 }
 
 /** How wide a background image is drawn on a page with [sheet], in page pixels. */

@@ -1,0 +1,157 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:History.kt:History$undoList != null &amp;&amp; open != null &amp;&amp; undoList.lastOrNull()?.singleOrNull() === open &amp;&amp; now - lastDrawnAt &lt; GROUP_DRAWN_STROKES_MS</ID>
+    <ID>ComplexCondition:PageDataManager.kt:PageDataManager$entry != null &amp;&amp; entry.loadJob === job &amp;&amp; !entry.loaded &amp;&amp; pageId !in held</ID>
+    <ID>ComplexCondition:PageDataManager.kt:PageDataManager$existing == null || existing.bitmap == null || background.scale &gt; existing.scale &amp;&amp; background.bitmap != null</ID>
+    <ID>ComplexCondition:ReorderableGridItem.kt:id != null &amp;&amp; from &gt;= 0 &amp;&amp; to &gt;= 0 &amp;&amp; to != from &amp;&amp; to != from + 1</ID>
+    <ID>ComplexCondition:SyncOrchestrator.kt:SyncOrchestrator$!settings.syncEnabled || !settings.checkOnOpen || settings.username.isBlank() || settings.password.isBlank()</ID>
+    <ID>ComplexCondition:XoppFile.kt:XoppFile$(stroke.pen == Pen.FOUNTAIN) || (stroke.pen == Pen.BRUSH) || (stroke.pen == Pen.PENCIL) || (stroke.pen == Pen.CHARCOAL) || (stroke.pen == Pen.CALLIGRAPHY)</ID>
+    <ID>ComplexCondition:renderPdf.kt:rect.left == 0 &amp;&amp; rect.top == 0 &amp;&amp; rect.width() == width &amp;&amp; rect.height() == height</ID>
+    <ID>ComposableNaming:Toolbar.kt:@Composable fun renderZone</ID>
+    <ID>ComposableNaming:ToolbarSettings.kt:@Composable fun previewEntry</ID>
+    <ID>ComposableNaming:ToolbarSettings.kt:@Composable fun previewIcon</ID>
+    <ID>CompositionLocalAllowlist:SnackBar.kt:val LocalSnackContext = staticCompositionLocalOf { SnackState() }</ID>
+    <ID>ConstructorParameterNaming:eraser.kt:Eraser$val _name: String</ID>
+    <ID>ConstructorParameterNaming:versionChecker.kt:GitHubRelease$val html_url: String</ID>
+    <ID>ConstructorParameterNaming:versionChecker.kt:GitHubRelease.Asset$val updated_at: String</ID>
+    <ID>ContentTrailingLambda:ConfirmationDialog.kt:content: @Composable (() -&gt; Unit)</ID>
+    <ID>CyclomaticComplexMethod:AppEventUiBridge.kt:AppEventUiBridge$private fun handleEvent</ID>
+    <ID>CyclomaticComplexMethod:BackgroundSelector.kt:@Composable fun BackgroundSelectorContent</ID>
+    <ID>CyclomaticComplexMethod:BackgroundSelector.kt:@Composable fun PageNumberSelector</ID>
+    <ID>CyclomaticComplexMethod:ConflictResolutionDialog.kt:@Composable fun ConflictResolutionDialog</ID>
+    <ID>CyclomaticComplexMethod:EditorGestureReceiver.kt:private suspend fun AwaitPointerEventScope.trackGesture: TrackResult</ID>
+    <ID>CyclomaticComplexMethod:FileUtils.kt:@Deprecated(OBSERVING_FILES_DEPRECATED) fun fileObserverEventNames: String</ID>
+    <ID>CyclomaticComplexMethod:FileUtils.kt:fun getFilePathFromUri: String?</ID>
+    <ID>CyclomaticComplexMethod:GestureClassifier.kt:fun classifyGesture: List&lt;GestureEvent&gt;</ID>
+    <ID>CyclomaticComplexMethod:MemorySettings.kt:private fun breakdownText: String</ID>
+    <ID>CyclomaticComplexMethod:NotebookReconciliationService.kt:NotebookReconciliationService$private suspend fun reconcileNotebook: AppResult&lt;Unit, DomainError&gt;</ID>
+    <ID>CyclomaticComplexMethod:NotebookSyncService.kt:NotebookSyncService$suspend fun applyRemoteDeletions: AppResult&lt;Set&lt;String&gt;, DomainError&gt;</ID>
+    <ID>CyclomaticComplexMethod:PageDataManager.kt:PageDataManager$private suspend fun getOrStartLoadingJob: Job?</ID>
+    <ID>CyclomaticComplexMethod:PageScrubber.kt:@Composable fun PageHorizontalSliderWithReturn</ID>
+    <ID>CyclomaticComplexMethod:PagesView.kt:@OptIn(ExperimentalFoundationApi::class) @Composable fun PagesContent</ID>
+    <ID>CyclomaticComplexMethod:SelectionState.kt:SelectionState$fun applySelectionDisplace: List&lt;Operation&gt;?</ID>
+    <ID>CyclomaticComplexMethod:StrokePointConverter.kt:fun decodeStrokePoints: List&lt;StrokePoint&gt;</ID>
+    <ID>CyclomaticComplexMethod:StrokePointConverter.kt:fun encodeStrokePoints: ByteArray</ID>
+    <ID>CyclomaticComplexMethod:StrokeReencoding.kt:StrokeMigrationHelper$fun reencodeStrokePointsToBinary</ID>
+    <ID>CyclomaticComplexMethod:SyncForceService.kt:SyncForceService$suspend fun forceDownloadAll: AppResult&lt;Unit, DomainError&gt;</ID>
+    <ID>CyclomaticComplexMethod:SyncOrchestrator.kt:SyncOrchestrator$suspend fun syncAllNotebooks: AppResult&lt;Unit, DomainError&gt;</ID>
+    <ID>CyclomaticComplexMethod:SyncWorker.kt:SyncWorker$override suspend fun doWork: Result</ID>
+    <ID>CyclomaticComplexMethod:ToolbarSettings.kt:@Composable fun ToolbarSettings</ID>
+    <ID>CyclomaticComplexMethod:ToolbarSettings.kt:@Composable private fun PenEditDialog</ID>
+    <ID>CyclomaticComplexMethod:ToolbarSettings.kt:@Composable private fun ReorderableElementList</ID>
+    <ID>CyclomaticComplexMethod:ToolbarSettings.kt:@Composable private fun ToolbarPreview</ID>
+    <ID>CyclomaticComplexMethod:WebDavXml.kt:WebDavXml$fun parseEntries: List&lt;DavEntry&gt;</ID>
+    <ID>CyclomaticComplexMethod:XoppFile.kt:XoppFile$private suspend fun writePage</ID>
+    <ID>CyclomaticComplexMethod:pageDrawing.kt:fun drawOnCanvasFromPage: AppResult&lt;Unit, DomainError&gt;</ID>
+    <ID>CyclomaticComplexMethod:renderPdf.kt:@WorkerThread fun renderPdfPageAndroid: Bitmap?</ID>
+    <ID>CyclomaticComplexMethod:renderPdf.kt:@WorkerThread fun renderPdfPageMuPdf: Bitmap?</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:BugReportGenerator.kt:BugReportGenerator$val (datetime, _, _, level, tag, message) = match.destructured</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:PageChangeTest.kt:PageChangeTest$val (first, slow, skipped, last, after) = seedPages(5)</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:PagePreviewStoreTest.kt:PagePreviewStoreTest$val (deletedRightAway, sideways, untouched, edited) = TestNotebookSeeder.seedNotebook(data.db, pageCount = 4, strokesPerPage = 5).pageIds</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:PageScopedInputTest.kt:PageScopedInputTest$val (a, b, c, d) = pages</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:versionChecker.kt:Version.Companion$val (major, minor, patch, dateStr) = match.destructured</ID>
+    <ID>EmptyElseBlock:PageView.kt:PageView$if (disposed) return</ID>
+    <ID>EmptyFunctionBlock:OnyxInputHandler.kt:OnyxInputHandler.&lt;no name provided&gt;${ }</ID>
+    <ID>EmptyKotlinFile:page.kt:com.ethran.notable.editor.utils.page.kt</ID>
+    <ID>LambdaParameterEventTrailing:BreadCrumb.kt:onSelectFolderId: (String?) -&gt; Unit</ID>
+    <ID>LambdaParameterEventTrailing:ConflictResolutionDialog.kt:onClick: () -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:EditorView.kt:goToBugReport: () -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:EditorView.kt:goToLibrary: (folderId: String?) -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:EditorView.kt:goToPages: (bookId: String) -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:EditorView.kt:onPageChange: (String) -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:FolderConfig.kt:onClose: () -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:PagePreview.kt:onPreviewMissing: (String) -&gt; Unit = {}</ID>
+    <ID>LambdaParameterInRestartableEffect:PagesView.kt:goToLibrary: (String?) -&gt; Unit</ID>
+    <ID>LambdaParameterInRestartableEffect:SnackBar.kt:onDismiss: (String) -&gt; Unit</ID>
+    <ID>LargeClass:NotebookSyncService.kt:NotebookSyncService</ID>
+    <ID>LargeClass:PageDataManager.kt:PageDataManager</ID>
+    <ID>LargeClass:PageView.kt:PageView</ID>
+    <ID>LongMethod:AppEventUiBridge.kt:AppEventUiBridge$private fun handleEvent</ID>
+    <ID>LongMethod:BackgroundSelector.kt:@Composable fun BackgroundSelectorContent</ID>
+    <ID>LongMethod:BackgroundSelector.kt:@Composable fun PageNumberSelector</ID>
+    <ID>LongMethod:BackgroundSelector.kt:@Composable fun ShowImageOption</ID>
+    <ID>LongMethod:BackgroundSelector.kt:@Composable fun ShowNativeOption</ID>
+    <ID>LongMethod:ConflictResolutionDialog.kt:@Composable fun ConflictResolutionDialog</ID>
+    <ID>LongMethod:EditorView.kt:@Composable fun EditorView</ID>
+    <ID>LongMethod:FileUtils.kt:fun getFilePathFromUri: String?</ID>
+    <ID>LongMethod:FolderConfig.kt:@Composable fun FolderConfigDialog</ID>
+    <ID>LongMethod:HomeView.kt:@Composable fun NotebookImportPanel</ID>
+    <ID>LongMethod:NotableNavHost.kt:@Composable fun NotableNavHost</ID>
+    <ID>LongMethod:NotebookConfig.kt:@Composable private fun NotebookConfigContent</ID>
+    <ID>LongMethod:NotebookReconciliationService.kt:NotebookReconciliationService$private suspend fun reconcileNotebook: AppResult&lt;Unit, DomainError&gt;</ID>
+    <ID>LongMethod:NotebookSerializer.kt:NotebookSerializer$fun deserializePage: AppResult&lt;Triple&lt;Page, List&lt;Stroke&gt;, List&lt;Image&gt;&gt;, DomainError&gt;</ID>
+    <ID>LongMethod:NotebookSyncService.kt:NotebookSyncService$private suspend fun downloadNotebookInternal: AppResult&lt;Unit, DomainError&gt;</ID>
+    <ID>LongMethod:NotebookSyncService.kt:NotebookSyncService$private suspend fun uploadNotebookInternal: AppResult&lt;Unit, DomainError&gt;</ID>
+    <ID>LongMethod:OnyxInputHandler.kt:OnyxInputHandler$private fun onRawDrawingList</ID>
+    <ID>LongMethod:PageMenu.kt:@Composable fun PageMenu</ID>
+    <ID>LongMethod:PageScrubber.kt:@Composable fun PageHorizontalSliderWithReturn</ID>
+    <ID>LongMethod:PagesView.kt:@OptIn(ExperimentalFoundationApi::class) @Composable fun PagesContent</ID>
+    <ID>LongMethod:SelectorBitmap.kt:@Composable fun SelectedBitmap</ID>
+    <ID>LongMethod:StrokeMenu.kt:@Composable private fun DiscreteThicknessSlider</ID>
+    <ID>LongMethod:StrokePointConverter.kt:fun decodeStrokePoints: List&lt;StrokePoint&gt;</ID>
+    <ID>LongMethod:StrokeReencoding.kt:StrokeMigrationHelper$fun reencodeStrokePointsToBinary</ID>
+    <ID>LongMethod:SyncForceService.kt:SyncForceService$suspend fun forceDownloadAll: AppResult&lt;Unit, DomainError&gt;</ID>
+    <ID>LongMethod:SyncOrchestrator.kt:SyncOrchestrator$suspend fun syncAllNotebooks: AppResult&lt;Unit, DomainError&gt;</ID>
+    <ID>LongMethod:SyncSettingsTab.kt:@Composable private fun SyncBehaviorSection</ID>
+    <ID>LongMethod:SyncWorker.kt:SyncWorker$override suspend fun doWork: Result</ID>
+    <ID>LongMethod:SystemInformation.kt:@Composable fun SystemInformationContent</ID>
+    <ID>LongMethod:SystemInformationViewModel.kt:SystemInformationViewModel$@Suppress("UsePropertyAccessSyntax") fun collectDeviceSnapshot: DeviceSnapshot</ID>
+    <ID>LongMethod:ToolbarElementView.kt:@Composable private fun EraserSubmenu</ID>
+    <ID>LongMethod:ToolbarSettings.kt:@Composable fun ToolbarSettings</ID>
+    <ID>LongMethod:ToolbarSettings.kt:@Composable private fun PenEditDialog</ID>
+    <ID>LongMethod:ToolbarSettings.kt:@Composable private fun ReorderableElementList</ID>
+    <ID>ModifierClickableOrder:ShowPagesRow.kt:combinedClickable( onClick = { onSelectPage(pageId) }, onLongClick = { isPageSelected = true }, )</ID>
+    <ID>ModifierComposed:einkHelper.kt:fun Modifier.autoEInkAnimationOnScroll: Modifier</ID>
+    <ID>ModifierComposed:uiUtils.kt:fun Modifier.noRippleClickable: Modifier</ID>
+    <ID>MultipleEmitters:Anchor.kt:@Composable private fun DrawAnchorLabel</ID>
+    <ID>MultipleEmitters:BackgroundSelector.kt:@Composable fun ShowImageOption</ID>
+    <ID>MultipleEmitters:BackgroundSelector.kt:@Composable fun ShowNativeOption</ID>
+    <ID>MultipleEmitters:BackgroundSelector.kt:@Composable fun ShowPdfOption</ID>
+    <ID>MultipleEmitters:HomeView.kt:@Composable fun NotebookGrid</ID>
+    <ID>MultipleEmitters:MemorySettings.kt:@Composable private fun JavaHeapSection</ID>
+    <ID>MultipleEmitters:MemorySettings.kt:@Composable private fun NativeHeapSection</ID>
+    <ID>MultipleEmitters:MemorySettings.kt:@Composable private fun SectionHeader</ID>
+    <ID>MultipleEmitters:NotableApp.kt:@Composable fun NotableApp</ID>
+    <ID>MultipleEmitters:SettingsUIElements.kt:@Composable fun &lt;T&gt; SelectorRow</ID>
+    <ID>MultipleEmitters:SettingsUIElements.kt:@Composable fun SettingSliderRow</ID>
+    <ID>MultipleEmitters:SettingsUIElements.kt:@Composable fun SettingToggleRow</ID>
+    <ID>MultipleEmitters:ShowPagesRow.kt:@Composable fun ShowPagesRow</ID>
+    <ID>MultipleEmitters:StrokeMenu.kt:@Composable private fun ColorPicker</ID>
+    <ID>MultipleEmitters:SyncSettingsTab.kt:@Composable fun SyncCredentialFields</ID>
+    <ID>MultipleEmitters:selectionVisualCues.kt:@Composable private fun DrawCross</ID>
+    <ID>NestedBlockDepth:EditorGestureReceiver.kt:private suspend fun AwaitPointerEventScope.trackGesture: TrackResult</ID>
+    <ID>NestedBlockDepth:FileUtils.kt:fun getFilePathFromUri: String?</ID>
+    <ID>NestedBlockDepth:StrokeReencoding.kt:StrokeMigrationHelper$fun reencodeStrokePointsToBinary</ID>
+    <ID>NestedBlockDepth:WebDavXml.kt:WebDavXml$fun parseEntries: List&lt;DavEntry&gt;</ID>
+    <ID>NestedBlockDepth:XoppFile.kt:XoppFile$private fun writeImageBase64ToWriter: Boolean</ID>
+    <ID>NestedBlockDepth:XoppFile.kt:XoppFile$private suspend fun parsePageContentStreaming: List&lt;Image&gt;</ID>
+    <ID>NestedBlockDepth:renderPdf.kt:@WorkerThread fun renderPdfPageMuPdf: Bitmap?</ID>
+    <ID>SwallowedException:BugReportGenerator.kt:BugReportGenerator$e: Exception</ID>
+    <ID>SwallowedException:LogView.kt:e: Exception</ID>
+    <ID>SwallowedException:einkHelper.kt:DeviceCompat$e: ClassNotFoundException</ID>
+    <ID>SwallowedException:versionChecker.kt:Version.Companion$e: Exception</ID>
+    <ID>TooGenericExceptionThrown:BackgroundSelector.kt:throw Exception("Unknown BackgroundType for selection $selectedBackgroundMode")</ID>
+    <ID>TooGenericExceptionThrown:versionChecker.kt:throw Exception( "One of the version doesn't match simple semantic - comparison is impossible" )</ID>
+    <ID>TooGenericExceptionThrown:versionChecker.kt:throw Exception("One of the version is null - comparison is impossible")</ID>
+    <ID>TopLevelPropertyNaming:EditorSettingCacheManager.kt:// v3: pen identified by ToolbarPen preset id; per-pen settings live in // AppSettings.toolbarPens (the preset is the setting), no longer cached here. // Older versions are discarded on init (users just land on the default pen once). const val persistVersion = 3</ID>
+    <ID>TopLevelPropertyNaming:ThumbnailGenerator.kt:const val thumbnailGeneratorStaleMs = 60000 // 1 min</ID>
+    <ID>TopLevelPropertyNaming:backgrounds.kt:const val dotSize = 6f</ID>
+    <ID>TopLevelPropertyNaming:backgrounds.kt:const val hexVerticalCount = 26</ID>
+    <ID>TopLevelPropertyNaming:backgrounds.kt:const val lineHeight = 80</ID>
+    <ID>TopLevelPropertyNaming:backgrounds.kt:const val padding = 0</ID>
+    <ID>TopLevelPropertyNaming:versionChecker.kt:const val isNext = BuildConfig.IS_NEXT</ID>
+    <ID>UnusedParameter:DebugSettings.kt:goToWelcome: () -&gt; Unit</ID>
+    <ID>UnusedParameter:ImportEngine.kt:ImportEngine$fileData: PageWithData</ID>
+    <ID>UnusedParameter:NotableNavHost.kt:exportEngine: ExportEngine</ID>
+    <ID>VariableNaming:SyncWorkUiBridge.kt:SyncWorkUiBridge$// SyncWorker writes the human-readable DomainError.userMessage into OUTPUT_KEY_ERROR for real // failures, and only the class simpleName for the informational SyncInProgress case matched here. private val SYNC_IN_PROGRESS_ERROR = DomainError.SyncInProgress::class.simpleName</ID>
+    <ID>ViewModelForwarding:EditorSurface.kt:DrawCanvas( context = ctx, coroutineScope = coroutineScope, viewModel = viewModel, page = page, history = history )</ID>
+    <ID>ViewModelForwarding:EditorView.kt:EditorControlTower( scope = scope, page = page, history = history, viewModel = viewModel, clipboardStore = ClipboardStore, )</ID>
+    <ID>ViewModelForwarding:EditorView.kt:EditorSurface( viewModel = viewModel, page = page, history = history )</ID>
+    <ID>ViewModelForwarding:EditorView.kt:HorizontalScrollIndicator(viewModel = viewModel, page = page)</ID>
+    <ID>ViewModelForwarding:EditorView.kt:PositionedToolbar(viewModel = viewModel)</ID>
+    <ID>ViewModelForwarding:EditorView.kt:ScrollIndicator(viewModel = viewModel, page = page)</ID>
+    <ID>ViewModelInjection:QuickNav.kt:val viewModel: QuickNavViewModel = viewModel(factory = object : ViewModelProvider.Factory { @Suppress("UNCHECKED_CAST") override fun &lt;T : ViewModel&gt; create(modelClass: Class&lt;T&gt;): T { return QuickNavViewModel( appRepository = appRepository, thumbnailBackfillQueue = thumbnailBackfillQueue, snackDispatcher = entryPoint.snackDispatcher() ) as T } })</ID>
+  </CurrentIssues>
+</SmellBaseline>

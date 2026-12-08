@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?><!--
    Backup on Android 11 and older. Everything is backed up except the PDF receiver's secrets
-   (its token): a restored Notable starts with new ones.
+   (token, Wi-Fi Direct name and password; ReceiverSecrets): a restored Notable starts with new ones.
    See https://developer.android.com/guide/topics/data/autobackup
 -->
 <full-backup-content>

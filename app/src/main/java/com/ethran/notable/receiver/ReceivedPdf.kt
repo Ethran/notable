@@ -29,31 +29,42 @@ fun isAllowedName(name: String): Boolean =
 sealed interface WriteResult {
     data object Written : WriteResult
 
+    /** Refused: the file in place, if any, isn't this push's. */
+    sealed interface Refused : WriteResult
+
     /** Refused after reading part of the body: the rest may still be coming. */
-    data object NotPdf : WriteResult
+    data object NotPdf : Refused
 
     /**
      * The body ended before its announced length (the sender stopped, or the link broke), or went
      * on past it, and may still be going: it is not read further.
      */
-    data object WrongLength : WriteResult
-    data object Unreadable : WriteResult
+    data object WrongLength : Refused
+    data object Unreadable : Refused
 
     /** May have happened partway through the body. */
-    data class Failed(val error: IOException) : WriteResult
+    data class Failed(val error: IOException) : Refused
+
+    /**
+     * A later push of the same name replaced the file first: before the rename (`renameIf`
+     * declined), or the open.
+     */
+    data object Superseded : Refused
 }
 
 /**
  * Writes [body], announced as [length] bytes, over [target] so that nothing ever reads half a
  * file: into a temporary file next to it, checked to be exactly [length] bytes and a PDF of at
- * least one page ([countPages]), then renamed over [target]. On any failure [target] is left as it
- * was. [length] is the only limit on what is read, so the caller bounds it.
+ * least one page ([countPages]), then renamed over [target] if [renameIf] runs the rename it is
+ * given. On any failure [target] is left as it was. [length] is the only limit on what is read, so
+ * the caller bounds it.
  */
 fun writeReceivedPdf(
     body: InputStream,
     length: Long,
     target: File,
     countPages: (File) -> Int,
+    renameIf: (rename: () -> Unit) -> Boolean = { rename -> rename(); true },
 ): WriteResult {
     val dir = requireNotNull(target.absoluteFile.parentFile) { "No folder for $target" }
     var temp: File? = null
@@ -80,11 +91,14 @@ fun writeReceivedPdf(
             out.fd.sync()
         }
         if (countPages(temp) <= 0) return WriteResult.Unreadable
-        Files.move(
-            temp.toPath(), target.toPath(),
-            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE
-        )
-        return WriteResult.Written
+        val checked = temp.toPath()
+        val renamed = renameIf {
+            Files.move(
+                checked, target.toPath(),
+                StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE
+            )
+        }
+        return if (renamed) WriteResult.Written else WriteResult.Superseded
     } catch (e: IOException) {
         return WriteResult.Failed(e)
     } finally {

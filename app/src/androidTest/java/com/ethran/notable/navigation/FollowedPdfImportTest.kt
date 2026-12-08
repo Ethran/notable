@@ -122,7 +122,7 @@ class FollowedPdfImportTest {
         failingWrite = 3
         assertTrue(resolver.import(link(1)) is Target.Failed)
         assertEquals(emptyList<Any>(), db.notebookDao().getAll())
-        assertEquals(Target.AskToImport(link(1)), resolver.resolve(link(1)))
+        assertEquals(Target.AskToImport(link(1), isReceived = false), resolver.resolve(link(1)))
 
         failingWrite = 0
         val target = resolver.import(link(1))

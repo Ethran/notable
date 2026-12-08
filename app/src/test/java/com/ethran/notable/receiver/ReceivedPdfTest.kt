@@ -66,6 +66,15 @@ class ReceivedPdfTest {
     }
 
     @Test
+    fun aDeclinedRename_keepsWhatIsThere_andLeavesNoTemporaryFile() {
+        val target = folder.newFile("a.pdf").apply { writeText("later") }
+        val result = writeReceivedPdf(pdf.inputStream(), pdf.size.toLong(), target, { 1 }) { false }
+        assertEquals(WriteResult.Superseded, result)
+        assertEquals("later", target.readText())
+        assertEquals(listOf("a.pdf"), folder.root.list()!!.toList())
+    }
+
+    @Test
     fun aFailedRename_keepsWhatIsThere_andLeavesNoTemporaryFile() {
         // A non-empty directory can't be replaced by a file.
         val target = folder.newFolder("a.pdf")
