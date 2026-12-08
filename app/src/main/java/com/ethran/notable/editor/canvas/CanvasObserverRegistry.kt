@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -330,15 +331,20 @@ class CanvasObserverRegistry(
                     endPreview(scrub)
                     return@collectLatest
                 }
-                // A page without a current thumbnail gets one for next time.
-                EntryPoints.get(drawCanvas.context.applicationContext, ThumbnailQueueEntryPoint::class.java)
-                    .thumbnailQueue().request(pageId)
-
-                // What the page opens with, so letting go on it changes nothing on the screen.
-                val preview = withContext(Dispatchers.IO) { page.firstBitmap(pageId) }
-                if (!CanvasEventBus.quickNav.isCurrent(scrub)) return@collectLatest
-                log.d("QuickNav preview: scrub=$scrub, page=$pageId, bitmap=${preview.hashCode()}")
-                showPreview(scrub, preview)
+                // What the page opens with, so letting go on it changes nothing on the screen. Drawn
+                // again each time the page's thumbnail changes while the scrub stays on it: a page
+                // without a current one has it rendered, ahead of other pages, and shows it.
+                val queue = EntryPoints.get(drawCanvas.context.applicationContext, ThumbnailQueueEntryPoint::class.java)
+                    .thumbnailQueue()
+                queue.requestForeground(pageId)
+                val thumbnails = queue.thumbnail(pageId)
+                combine(thumbnails, CanvasEventBus.quickNav.active) { _, active -> active == scrub }
+                    .takeWhile { it }
+                    .collect {
+                        val preview = withContext(Dispatchers.IO) { page.firstBitmap(pageId) }
+                        log.d("QuickNav preview: scrub=$scrub, page=$pageId, bitmap=${preview.hashCode()}")
+                        showPreview(scrub, preview)
+                    }
             }
         }
     }
