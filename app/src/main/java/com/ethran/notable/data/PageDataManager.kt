@@ -24,6 +24,7 @@ import com.ethran.notable.data.model.BackgroundType.AutoPdf.getPage
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
+import com.ethran.notable.editor.utils.strokeTouchesRect
 import com.ethran.notable.io.canonicalPath
 import com.ethran.notable.io.isReceivedFile
 import com.ethran.notable.receiver.IfCurrent
@@ -1105,14 +1106,23 @@ class PageDataManager @Inject constructor(
         }
     }
 
-    fun getStrokesInRectangle(inPageCoordinates: Rect, id: String): List<Stroke>? {
+    /**
+     * Strokes whose path enters [inPageCoordinates], or with [byBounds] those whose bounding box
+     * overlaps it.
+     */
+    fun getStrokesInRectangle(inPageCoordinates: Rect, id: String, byBounds: Boolean): List<Stroke>? {
         synchronized(lock) {
             if (!isUsableLocked(id)) return null
             val entry = entries[id] ?: return emptyList()
             touchLocked(entry)
             val strokeList = entry.strokes ?: return emptyList()
+            val r = inPageCoordinates
             return strokeList.filter { stroke ->
-                stroke.right > inPageCoordinates.left && stroke.left < inPageCoordinates.right && stroke.bottom > inPageCoordinates.top && stroke.top < inPageCoordinates.bottom
+                if (byBounds) {
+                    stroke.right > r.left && stroke.left < r.right && stroke.bottom > r.top && stroke.top < r.bottom
+                } else {
+                    strokeTouchesRect(stroke, r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat())
+                }
             }
         }
     }
