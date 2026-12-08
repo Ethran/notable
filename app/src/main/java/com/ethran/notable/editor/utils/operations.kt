@@ -21,8 +21,6 @@ fun pointsToPath(points: List<SimplePointF>): Path {
     path.moveTo(prePoint.x, prePoint.y)
 
     for (point in points) {
-        // skip strange jump point.
-        //if (abs(prePoint.y - point.y) >= 30) continue
         path.quadTo(prePoint.x, prePoint.y, point.x, point.y)
         prePoint.x = point.x
         prePoint.y = point.y

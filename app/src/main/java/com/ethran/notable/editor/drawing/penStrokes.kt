@@ -14,7 +14,6 @@ import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.utils.pointsToPath
 import io.shipbook.shipbooksdk.ShipBook
-import kotlin.math.abs
 
 private val penStrokesLog = ShipBook.getLogger("PenStrokesLog")
 
@@ -36,8 +35,6 @@ fun drawBallPenStroke(
     path.moveTo(prePoint.x, prePoint.y)
 
     for (point in points) {
-        // skip strange jump point.
-        if (abs(prePoint.y - point.y) >= 30) continue
         path.quadTo(prePoint.x, prePoint.y, point.x, point.y)
         prePoint.x = point.x
         prePoint.y = point.y
@@ -69,7 +66,6 @@ fun drawEraserStroke(canvas: Canvas, points: List<StrokePoint>, strokeSize: Floa
 
     for (i in 1 until points.size) {
         val point = points[i]
-        if (abs(prePoint.y - point.y) >= 30) continue
         reusablePath.quadTo(prePoint.x, prePoint.y, point.x, point.y)
         prePoint.x = point.x
         prePoint.y = point.y
