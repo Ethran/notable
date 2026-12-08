@@ -2,6 +2,7 @@ package com.ethran.notable.editor.canvas
 
 import android.graphics.Color
 import android.graphics.Rect
+import androidx.annotation.MainThread
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toRect
 import com.ethran.notable.editor.EditorViewModel
@@ -25,6 +26,7 @@ import com.ethran.notable.editor.utils.penToStroke
 import com.ethran.notable.editor.utils.rawDrawingArea
 import com.ethran.notable.editor.utils.transformToLine
 import com.ethran.notable.ui.convertDpToPixel
+import com.ethran.notable.utils.checkMainThread
 import com.onyx.android.sdk.data.note.TouchPoint
 import com.onyx.android.sdk.extension.isNullOrEmpty
 import com.onyx.android.sdk.pen.RawInputCallback
@@ -340,7 +342,9 @@ class OnyxInputHandler(
      * @param sideButton from the pen's eraser button: the firmware drew its eraser marker, not a
      *   toolbar-eraser stroke.
      */
+    @MainThread
     private fun onRawErasingList(plist: TouchPointList?, pageId: String, sideButton: Boolean) {
+        checkMainThread("onRawErasingList")
         if (plist == null) return
         // The side button's marker is ERASER_SWATH_WIDTH wide, so its area reaches half of that, plus
         // a margin, beyond the track: the push and the GC then cover the marker's edges.
@@ -352,15 +356,10 @@ class OnyxInputHandler(
             val viewport = page.viewport.value
             val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
             val zoneEffected = handleErase(drawCanvas.page, history, points, eraser = toolbarState.eraser)
-            // Single atomic commit of the whole touched region: the native eraser indicator
-            // track spans the track area, the erased strokes' bounds are zoneEffected, so repainting
-            // their union both wipes the indicator and shows the erased result in one pass.
-            // commitErase blocks input, draws synchronously, then drops the firmware overlay so
-            // indicator + strokes disappear together (no double refresh, no gap to draw into).
             if (zoneEffected != null) dirty.union(zoneEffected)
         }
-        // Area (lasso/select) erase needs the longer 500ms settle; the
-        // pen/marker erase uses the 150ms stroke settle.
+        // One commit over the eraser's track and the erased strokes: both disappear in one
+        // refresh. A lasso erase settles longer (500 ms vs 150 ms).
         rawDrawing.commitErase(
             dirty.toScreenArea(), areaErase = toolbarState.eraser == Eraser.SELECT, sideButton = sideButton,
         )

@@ -90,7 +90,8 @@ class DrawCanvas(
         eraseSettleMillis = DeviceCompat::eraseSettleMillis,
         clearMarkerGhost = { area ->
             // Under Regal the GC shows as a black flash.
-            if (!isRegalRefreshMode(context)) refreshScreenRegion(this, area.toRect(), UpdateMode.GC)
+            if (isRegalRefreshMode(context)) log.d("Marker GC skipped under Regal")
+            else refreshScreenRegion(this, area.toRect(), UpdateMode.GC)
         },
     )
 

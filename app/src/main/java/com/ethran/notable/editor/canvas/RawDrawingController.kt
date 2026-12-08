@@ -132,7 +132,8 @@ class RawDrawingController<P : Any>(
         sessionOpen = false
         enabled = false
         newSurface()
-        // A rebuild keeps it: the marker's trace stays on the panel until the GC.
+        // Only a closed session drops it; a rebuild keeps it, since the trace stays on the panel
+        // until the GC.
         markerGhost = null
         steps += "session closed"
         applyState("session closed")
@@ -289,7 +290,8 @@ class RawDrawingController<P : Any>(
         if (!pushed) markPage(Stale.of(area))
         exitRawDrawing()
         holdPenFor(erase.settleMillis)
-        if (erase.sideButton && area != null) addMarkerGhost(area)
+        // Only the marker's area: the firmware ink the push also covered left no trace to clear.
+        if (erase.sideButton) erase.area?.let { addMarkerGhost(it) }
         steps += "erase commit ${area ?: "whole"} " +
             "(${if (pushed) "pushed" else "push FAILED"}), settle ${erase.settleMillis} ms"
     }
