@@ -7,6 +7,7 @@ import com.ethran.notable.editor.utils.saveScreenPreview
 import com.ethran.notable.io.deleteFoldersOfMissingPages
 import com.ethran.notable.io.deleteLegacyScreenPreviews
 import com.ethran.notable.io.pagePreviewFolders
+import com.ethran.notable.io.pictureKeyOf
 import com.ethran.notable.utils.onError
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
@@ -31,8 +32,9 @@ import kotlin.time.Duration.Companion.milliseconds
  *
  * It waits [SAVE_DELAY_MS] after the first page left since its last writes, saves every edit, then
  * writes every page left meanwhile, one at a time, each once however often it was left. A preview
- * is named after the page's revision once saved, which its bitmap shows: no edit is made to a page
- * while it is not shown. If saving fails, no preview is written, as its revision would be wrong. So a page the user goes
+ * is named after the page's key once saved ([com.ethran.notable.io.PictureKey]), which its bitmap
+ * shows: no edit is made to a page while it is not shown. If saving fails, no preview is written,
+ * as its revision would be wrong. So a page the user goes
  * straight back to is usually shown from its bitmap rather than wait for the write; the view has
  * taken the bitmap off the shelf by then, and nothing is written. While a page is written its
  * bitmap is off the shelf, so no view draws into it. The files of a page deleted meanwhile are
@@ -124,7 +126,7 @@ class PagePreviewStore @Inject constructor(
             // The page as saved: the bitmap, off the shelf, is drawn into no more.
             val page = appRepository.pageRepository.getById(pageId)
             if (page != null && canSavePreview(viewport, page.sheet, bitmap.width, bitmap.height)) {
-                saveScreenPreview(context.filesDir, bitmap, pageId, viewport, page.updatedAt.time)
+                saveScreenPreview(context.filesDir, bitmap, pageId, viewport, pictureKeyOf(page, appRepository.bookRepository))
             }
         } catch (e: CancellationException) {
             throw e

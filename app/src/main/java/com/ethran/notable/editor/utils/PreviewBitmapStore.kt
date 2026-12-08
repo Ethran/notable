@@ -14,6 +14,7 @@ import com.ethran.notable.R
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.framedOnSheet
+import com.ethran.notable.io.PictureKey
 import com.ethran.notable.io.deleteScreenPreviews
 import com.ethran.notable.io.deleteScreenPreviewsExcept
 import com.ethran.notable.io.deleteThumbnails
@@ -74,12 +75,12 @@ private fun optimizeBitmapForStorage(
 }
 
 /**
- * The file of [pageID]'s screen preview at [revision] captured at [viewport]. It carries the
- * scroll, rounded to whole pixels, since the page opens at the scroll it was left at, which on a
- * sheet wider than the view may be any x within it.
+ * The file of [pageID]'s screen preview at [key] captured at [viewport]. It carries the scroll,
+ * rounded to whole pixels, since the page opens at the scroll it was left at, which on a sheet
+ * wider than the view may be any x within it.
  */
-private fun screenPreviewFile(filesDir: File, pageID: String, revision: Long, viewport: PageViewport): File? =
-    screenPreviewFile(filesDir, pageID, revision, viewport.scroll.x.roundToInt(), viewport.scroll.y.roundToInt())
+private fun screenPreviewFile(filesDir: File, pageID: String, key: PictureKey, viewport: PageViewport): File? =
+    screenPreviewFile(filesDir, pageID, key, viewport.scroll.x.roundToInt(), viewport.scroll.y.roundToInt())
 
 /** Deletes [pageID]'s thumbnails and screen previews. */
 fun deletePagePreviews(filesDir: File, pageID: String) {
@@ -131,12 +132,12 @@ private fun writeWebp(file: File, optimized: StorageOptimization): Boolean {
 }
 
 /**
- * Saves [bitmap], the view of [pageID] at [viewport] showing the page at [revision], as the page's
+ * Saves [bitmap], the view of [pageID] at [viewport] showing the page at [key], as the page's
  * screen preview in place of any other. The caller checks [canSavePreview].
  */
-fun saveScreenPreview(filesDir: File, bitmap: Bitmap, pageID: String, viewport: PageViewport, revision: Long) {
+fun saveScreenPreview(filesDir: File, bitmap: Bitmap, pageID: String, viewport: PageViewport, key: PictureKey) {
     ensureNotMainThread("saveScreenPreview")
-    val file = screenPreviewFile(filesDir, pageID, revision, viewport) ?: return
+    val file = screenPreviewFile(filesDir, pageID, key, viewport) ?: return
     val optimized = optimizeBitmapForStorage(bitmap, isThumbnail = false)
     try {
         if (writeWebp(file, optimized)) {
@@ -150,35 +151,35 @@ fun saveScreenPreview(filesDir: File, bitmap: Bitmap, pageID: String, viewport: 
 
 /**
  * [pageID]'s screen preview at [viewport], if a view of it there makes one ([canSavePreview]) and
- * one was saved there of the page at [revision], the page's revision now.
+ * one was saved there of the page at [key], the page's key now.
  */
 fun loadScreenPreview(
     filesDir: File,
     pageID: String,
-    revision: Long?,
+    key: PictureKey?,
     viewport: PageViewport,
     sheet: SheetSize?,
     viewWidth: Int,
     viewHeight: Int,
 ): Bitmap? {
-    if (revision == null || !canSavePreview(viewport, sheet, viewWidth, viewHeight)) return null
-    val file = screenPreviewFile(filesDir, pageID, revision, viewport)?.takeIf { it.exists() }
+    if (key == null || !canSavePreview(viewport, sheet, viewWidth, viewHeight)) return null
+    val file = screenPreviewFile(filesDir, pageID, key, viewport)?.takeIf { it.exists() }
     if (file == null) {
-        log.i("loadScreenPreview: none of page $pageID at revision $revision")
+        log.i("loadScreenPreview: none of page $pageID at ${key.stem}")
         return null
     }
     return decodeBitmapFromFile(file)
 }
 
 /**
- * The thumbnail of [pageId] to paint the page with until its strokes are drawn: the one of
- * [revision] if there is one, or else the newest. Null if it has none, or the file can't be
- * decoded; a broken file is left to [com.ethran.notable.io.ThumbnailGenerator], which renders it
- * again when a card shows it.
+ * The thumbnail of [pageId] to paint the page with until its strokes are drawn: the one of [key]
+ * if there is one, or else the newest. Null if it has none, or the file can't be decoded; a broken
+ * file is left to [com.ethran.notable.io.ThumbnailGenerator], which renders it again when a card
+ * shows it.
  */
-fun loadThumbnail(filesDir: File, pageId: String, revision: Long?): Bitmap? {
+fun loadThumbnail(filesDir: File, pageId: String, key: PictureKey?): Bitmap? {
     ensureNotMainThread("loadThumbnail")
-    val file = revision?.let { thumbnailFile(filesDir, pageId, it) }?.takeIf { it.exists() }
+    val file = key?.let { thumbnailFile(filesDir, pageId, it) }?.takeIf { it.exists() }
         ?: latestThumbnail(filesDir, pageId)
         ?: return null
     val bitmap = BitmapFactory.decodeFile(file.path)

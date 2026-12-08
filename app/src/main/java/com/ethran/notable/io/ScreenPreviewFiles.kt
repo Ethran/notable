@@ -4,20 +4,20 @@ import java.io.File
 
 // Where screen previews are kept: the screen a page was left with, at the view it opens at, for
 // the editor's first paint. A folder per page, as for thumbnails, holding at most one file, named
-// after the page's revision (Page.updatedAt) it shows and the scroll it was captured at:
-// "<revision>-sx<x>-sy<y>.webp". It is used only while the page has that revision and opens at that
-// scroll. The folder replaced "full", whose files were dated by when they were written.
+// after the page's key it shows ([PictureKey]) and the scroll it was captured at:
+// "<key>-sx<x>-sy<y>.webp". It is used only while the page has that key and opens at that scroll.
+// The folder replaced "full", whose files were dated by when they were written.
 private const val SCREEN_PREVIEWS_DIR = "pages/previews/screens"
 private const val LEGACY_SCREEN_PREVIEWS_DIR = "pages/previews/full"
 
 private fun screenPreviewsDir(filesDir: File): File = File(filesDir, SCREEN_PREVIEWS_DIR)
 
 /**
- * The screen preview of [pageId] at [revision], captured at the scroll [scrollX], [scrollY] (page
- * pixels, rounded); null for an id that names no folder.
+ * The screen preview of [pageId] at [key], captured at the scroll [scrollX], [scrollY] (page pixels,
+ * rounded); null for an id that names no folder.
  */
-fun screenPreviewFile(filesDir: File, pageId: String, revision: Long, scrollX: Int, scrollY: Int): File? =
-    pageFolder(screenPreviewsDir(filesDir), pageId)?.let { File(it, "$revision-sx$scrollX-sy$scrollY.webp") }
+fun screenPreviewFile(filesDir: File, pageId: String, key: PictureKey, scrollX: Int, scrollY: Int): File? =
+    pageFolder(screenPreviewsDir(filesDir), pageId)?.let { File(it, "${key.stem}-sx$scrollX-sy$scrollY.webp") }
 
 /** Deletes every file of [pageId]'s but [keep]: older previews and writes left over. */
 internal fun deleteScreenPreviewsExcept(filesDir: File, pageId: String, keep: File) {

@@ -2,11 +2,12 @@ package com.ethran.notable.io
 
 import java.io.File
 
-// Where page thumbnails are kept: a folder per page, holding files named after the revision of
-// the page they show, the page's edit time (Page.updatedAt) in the snapshot rendered. A thumbnail
-// is current when that revision is the page's revision now. A folder per page keeps every lookup
-// and cleanup to that page's few files. The folder replaced "thumbs", whose files were dated by
-// when they were written, which says nothing about the content they show.
+// Where page thumbnails are kept: a folder per page, holding files named after the key of the page
+// they show ([PictureKey]): its revision, the page's edit time (Page.updatedAt) in the snapshot
+// rendered, and a stamp of its background file. A thumbnail is current when that key is the page's
+// key now. A folder per page keeps every lookup and cleanup to that page's few files. The folder
+// replaced "thumbs", whose files were dated by when they were written, which says nothing about the
+// content they show.
 private const val THUMBNAILS_DIR = "pages/previews/thumbnails"
 private const val LEGACY_THUMBNAILS_DIR = "pages/previews/thumbs"
 private const val EXTENSION = ".webp"
@@ -25,9 +26,9 @@ internal fun pageFolder(root: File, pageId: String): File? {
 
 private fun pageDir(filesDir: File, pageId: String): File? = pageFolder(thumbnailsDir(filesDir), pageId)
 
-/** The thumbnail of [pageId] showing the page at [revision]; null for an id that names no folder. */
-fun thumbnailFile(filesDir: File, pageId: String, revision: Long): File? =
-    pageDir(filesDir, pageId)?.let { File(it, "$revision$EXTENSION") }
+/** The thumbnail of [pageId] showing the page at [key]; null for an id that names no folder. */
+fun thumbnailFile(filesDir: File, pageId: String, key: PictureKey): File? =
+    pageDir(filesDir, pageId)?.let { File(it, "${key.stem}$EXTENSION") }
 
 /** Where a thumbnail is written before [publish] puts it in place; it counts as no revision. */
 internal fun stagingFile(file: File): File = File(file.parentFile, "${file.name}.new")
@@ -39,7 +40,7 @@ internal fun publish(file: File): Boolean = stagingFile(file).renameTo(file)
 internal fun thumbnailRevision(file: File): Long? {
     val name = file.name
     if (!name.endsWith(EXTENSION)) return null
-    return name.removeSuffix(EXTENSION).toLongOrNull()
+    return revisionOfStem(name.removeSuffix(EXTENSION))
 }
 
 /**
@@ -53,12 +54,12 @@ fun latestThumbnail(filesDir: File, pageId: String): File? =
         ?.first
 
 /**
- * Deletes every file of [pageId]'s but the thumbnail of [revision]: other revisions, and writes
- * left over by a process that died mid-write. Only while no write for the page is in progress.
+ * Deletes every file of [pageId]'s but the thumbnail of [key]: other keys, and writes left over by
+ * a process that died mid-write. Only while no write for the page is in progress.
  */
-internal fun deleteThumbnailsExcept(filesDir: File, pageId: String, revision: Long) {
+internal fun deleteThumbnailsExcept(filesDir: File, pageId: String, key: PictureKey) {
     val dir = pageDir(filesDir, pageId) ?: return
-    val keep = File(dir, "$revision$EXTENSION")
+    val keep = File(dir, "${key.stem}$EXTENSION")
     dir.listFiles()?.filter { it != keep }?.forEach { it.delete() }
 }
 

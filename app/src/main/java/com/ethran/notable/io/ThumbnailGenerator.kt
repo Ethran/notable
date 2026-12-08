@@ -1,6 +1,7 @@
 package com.ethran.notable.io
 
 import android.content.Context
+import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.di.IoDispatcher
@@ -54,17 +55,19 @@ interface ThumbnailGeneratorEntryPoint {
 
 /**
  * Renders page thumbnails from the database. Each shows the page as committed at one revision, its
- * edit time in the snapshot rendered ([thumbnailFile]), so it is current exactly when the page
- * still has that revision. Called by [ThumbnailBackfillQueue] only, one page at a time.
+ * edit time in the snapshot rendered, with one version of its background file ([PictureKey],
+ * [thumbnailFile]), so it is current exactly when the page still has that key. Called by
+ * [ThumbnailBackfillQueue] only, one page at a time.
  *
  * What to show for a page is [thumbnail]: the newest file on disk until the page has been checked,
- * then the one of the revision the check confirmed.
+ * then the one of the key the check confirmed.
  */
 @Singleton
 class ThumbnailGenerator @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val pageContentRenderer: PageContentRenderer,
     private val pageRepository: PageRepository,
+    private val bookRepository: BookRepository,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @param:ApplicationScope applicationScope: CoroutineScope,
 ) {
@@ -102,29 +105,31 @@ class ThumbnailGenerator @Inject constructor(
      * Makes sure [pageId] has a thumbnail of its committed content, rendering one if not. Throws if
      * rendering or writing fails; what is shown doesn't change then.
      *
-     * A thumbnail is shown only if the page still has its revision once it is written: a render
-     * the page changed under is dropped (a later one shows the change), and never replaces what
-     * is shown or deletes another revision's file.
+     * A thumbnail is shown only if the page still has its key once it is written: a render the
+     * page or its background file changed under is dropped (a later one shows the change), and
+     * never replaces what is shown or deletes another key's file.
      */
     suspend fun ensureThumbnail(pageId: String): ThumbnailResult = withContext(ioDispatcher) {
         val page = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
-        val current = thumbnailFile(filesDir, pageId, page.updatedAt.time)
+        val currentKey = pictureKeyOf(page, bookRepository)
+        val current = thumbnailFile(filesDir, pageId, currentKey)
             ?: return@withContext ThumbnailResult.PAGE_GONE.also { log.w("Page id $pageId names no folder") }
         if (current.exists()) {
             synchronized(publishing) {
                 if (stateOf(pageId).value?.file != current) {
-                    // A process that died mid-write can leave other revisions or partial writes behind.
-                    deleteThumbnailsExcept(filesDir, pageId, page.updatedAt.time)
+                    // A process that died mid-write can leave other keys or partial writes behind.
+                    deleteThumbnailsExcept(filesDir, pageId, currentKey)
                     show(pageId, current)
                 }
             }
             return@withContext ThumbnailResult.CURRENT
         }
 
-        // One snapshot gives both the pixels and the revision they show.
+        // One snapshot gives both the pixels and the revision they show. The background file is
+        // stamped before it is read, so a change during the render shows below.
         val data = pageContentRenderer.loadPageContent(pageId) ?: return@withContext gone(pageId)
-        val revision = data.page.updatedAt.time
-        val file = thumbnailFile(filesDir, pageId, revision) ?: return@withContext ThumbnailResult.PAGE_GONE
+        val key = pictureKeyOf(data.page, bookRepository)
+        val file = thumbnailFile(filesDir, pageId, key) ?: return@withContext ThumbnailResult.PAGE_GONE
         val staged = stagingFile(file)
         val bitmap = pageContentRenderer.renderPageBitmap(data, RenderTarget.Thumbnail(THUMBNAIL_WIDTH))
         val written = try {
@@ -139,20 +144,20 @@ class ThumbnailGenerator @Inject constructor(
         }
 
         val now = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
-        if (now.updatedAt.time != revision) {
+        if (pictureKeyOf(now, bookRepository) != key) {
             staged.delete()
             return@withContext ThumbnailResult.SUPERSEDED
         }
         // In place, pruned and shown at once with respect to [discard].
         synchronized(publishing) {
             check(publish(file)) { "Publishing the thumbnail of page $pageId failed" }
-            deleteThumbnailsExcept(filesDir, pageId, revision)
+            deleteThumbnailsExcept(filesDir, pageId, key)
             show(pageId, file)
         }
         // A page deleted meanwhile has its files removed after its record. Checked after the file
         // is in place, so whichever comes second removes it.
         if (pageRepository.getById(pageId) == null) return@withContext gone(pageId)
-        log.d("Thumbnail of page $pageId written at revision $revision")
+        log.d("Thumbnail of page $pageId written at ${key.stem}")
         ThumbnailResult.PUBLISHED
     }
 

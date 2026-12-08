@@ -12,6 +12,8 @@ import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.utils.deletePagePreviews
 import com.ethran.notable.editor.utils.loadScreenPreview
 import com.ethran.notable.editor.utils.saveScreenPreview
+import com.ethran.notable.io.PictureKey
+import com.ethran.notable.io.pictureKeyOf
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.moveViewBy
@@ -56,10 +58,10 @@ class PagePreviewStoreTest {
         data.close()
     }
 
-    // The preview of [pageId] at the top of the page, if one of its revision now is on disk.
+    // The preview of [pageId] at the top of the page, if one of its key now is on disk.
     private fun preview(pageId: String) = runBlocking {
-        val revision = data.db.pageDao().getById(pageId)?.updatedAt?.time
-        loadScreenPreview(app.filesDir, pageId, revision, PageViewport(), sheet = null, viewWidth = 0, viewHeight = 0)
+        val key = data.db.pageDao().getById(pageId)?.let { pictureKeyOf(it, data.appRepository.bookRepository) }
+        loadScreenPreview(app.filesDir, pageId, key, PageViewport(), sheet = null, viewWidth = 0, viewHeight = 0)
     }
 
     // Opens an editor view on [pageId], waits until the page is loaded, lets [edit] change it, and
@@ -131,10 +133,11 @@ class PagePreviewStoreTest {
         pageIds += pageId
         val wide = SheetSize(800, 1200)
         val captured = PageViewport(Offset(300f, 0f))
-        saveScreenPreview(app.filesDir, createBitmap(400, 600), pageId, captured, revision = 1L)
+        val key = PictureKey(1L, null)
+        saveScreenPreview(app.filesDir, createBitmap(400, 600), pageId, captured, key)
 
-        assertNotNull(loadScreenPreview(app.filesDir, pageId, 1L, captured, wide, 400, 600))
-        assertNull(loadScreenPreview(app.filesDir, pageId, 1L, PageViewport(), wide, 400, 600))
-        assertNull(loadScreenPreview(app.filesDir, pageId, 2L, captured, wide, 400, 600))
+        assertNotNull(loadScreenPreview(app.filesDir, pageId, key, captured, wide, 400, 600))
+        assertNull(loadScreenPreview(app.filesDir, pageId, key, PageViewport(), wide, 400, 600))
+        assertNull(loadScreenPreview(app.filesDir, pageId, PictureKey(2L, null), captured, wide, 400, 600))
     }
 }

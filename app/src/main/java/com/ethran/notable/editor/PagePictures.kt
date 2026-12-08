@@ -22,6 +22,7 @@ import com.ethran.notable.editor.drawing.drawBg
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.utils.loadScreenPreview
 import com.ethran.notable.editor.utils.loadThumbnail
+import com.ethran.notable.io.PictureKey
 import com.ethran.notable.screenShortSide
 import com.ethran.notable.utils.ensureNotMainThread
 import io.shipbook.shipbooksdk.ShipBook
@@ -58,14 +59,15 @@ class PagePictures(private val context: Context, private val pageDataManager: Pa
 
     /**
      * Draws [page] at [viewport] into an unscaled [canvas] the view's size, fast, to show until its
-     * strokes are drawn: its screen preview of that viewport and its revision if there is one, or
-     * else its background with its thumbnail over it, and the strips around its sheet.
+     * strokes are drawn: its screen preview of that viewport and of its key now ([PictureKey]) if
+     * there is one, or else its background with its thumbnail over it, and the strips around its
+     * sheet.
      */
     fun drawFirst(canvas: Canvas, page: OpenPage, viewport: PageViewport) {
         val canUsePreview = page.backgroundFilePage == null || pageDataManager.canUseBackgroundPreview(page.backgroundName)
-        val revision = page.record?.updatedAt?.time
+        val key = page.record?.let { PictureKey.of(it.updatedAt.time, page.backgroundFilePage, page.backgroundName) }
         val preview = if (canUsePreview) {
-            loadScreenPreview(context.filesDir, page.pageId, revision, viewport, page.sheet, canvas.width, canvas.height)
+            loadScreenPreview(context.filesDir, page.pageId, key, viewport, page.sheet, canvas.width, canvas.height)
         } else null
         if (preview != null) {
             // A preview from a view of another size (rotated) doesn't fit.
@@ -83,7 +85,7 @@ class PagePictures(private val context: Context, private val pageDataManager: Pa
             canvas.withScale(viewport.zoom, viewport.zoom) { drawBackground(this, page, viewport) }
         } else
             canvas.drawColor(Color.WHITE)
-        val thumbnail = if (canUsePreview) loadThumbnail(context.filesDir, page.pageId, revision) else null
+        val thumbnail = if (canUsePreview) loadThumbnail(context.filesDir, page.pageId, key) else null
         thumbnail?.let { drawThumbnail(canvas, it, page.sheet, viewport) }
         val area = sheetAreaFor(page.sheet, viewport, canvas.width, canvas.height)
         if (area != IntRect(0, 0, canvas.width, canvas.height))
