@@ -219,9 +219,8 @@ class RawDrawingController<P : Any>(
         if (enabled) {
             applyState("erase commit", PendingErase(area, eraseSettleMillis(areaErase), sideButton))
         } else {
-            // A side-button erase with the pen already off (the first one still settling): its
-            // marker gets the GC too, after its own settle.
-            if (sideButton && area != null) {
+            // A side-button erase with the pen off: its marker gets the GC too, after its settle.
+            if (sideButton && area != null && sessionOpen) {
                 addMarkerGhost(area)
                 holdPenFor(eraseSettleMillis(areaErase))
             }
@@ -305,7 +304,7 @@ class RawDrawingController<P : Any>(
      */
     private fun clearMarkerGhostIfSettled() {
         val ghost = markerGhost ?: return
-        if (enabled || preview != null || pageStale != null || timer.nowMillis < penOffUntil) return
+        if (enabled || preview != null || pageMoving || pageStale != null || timer.nowMillis < penOffUntil) return
         markerGhost = null
         clearMarkerGhost(ghost)
         steps += "marker ghost cleared $ghost"

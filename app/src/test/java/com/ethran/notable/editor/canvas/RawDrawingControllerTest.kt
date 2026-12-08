@@ -674,6 +674,20 @@ class RawDrawingControllerTest {
     }
 
     @Test
+    fun aPanDuringTheSettleDelaysTheGcUntilThePageSettles() {
+        val h = Harness()
+        h.rebuildSession()
+        h.commitErase(box, areaErase = false, sideButton = true)
+        h.timer.advanceBy(50)
+        h.pageMoving(true)
+        h.timer.advanceUntilIdle()
+        assertTrue("not while the page moves", h.ghostRefreshes.isEmpty())
+        h.pageMoving(false)
+        h.timer.advanceUntilIdle()
+        assertEquals(listOf(box), h.ghostRefreshes)
+    }
+
+    @Test
     fun aClosedSessionDropsTheGcRefresh() {
         val h = Harness()
         h.rebuildSession()
