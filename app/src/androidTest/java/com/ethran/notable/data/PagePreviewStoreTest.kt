@@ -10,8 +10,8 @@ import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.utils.deletePagePreviews
-import com.ethran.notable.editor.utils.loadHQPagePreview
-import com.ethran.notable.editor.utils.saveHQPagePreview
+import com.ethran.notable.editor.utils.loadScreenPreview
+import com.ethran.notable.editor.utils.saveScreenPreview
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.moveViewBy
@@ -56,10 +56,11 @@ class PagePreviewStoreTest {
         data.close()
     }
 
-    // The preview of [pageId] at the top of the page, if it is on disk and not older than
-    // [updatedAtMs].
-    private fun preview(pageId: String, updatedAtMs: Long? = null) =
-        loadHQPagePreview(app, pageId, PageViewport(), sheet = null, viewWidth = 0, viewHeight = 0, pageUpdatedAtMs = updatedAtMs)
+    // The preview of [pageId] at the top of the page, if one of its revision now is on disk.
+    private fun preview(pageId: String) = runBlocking {
+        val revision = data.db.pageDao().getById(pageId)?.updatedAt?.time
+        loadScreenPreview(app.filesDir, pageId, revision, PageViewport(), sheet = null, viewWidth = 0, viewHeight = 0)
+    }
 
     // Opens an editor view on [pageId], waits until the page is loaded, lets [edit] change it, and
     // closes the view and its scope, as closing the editor does.
@@ -87,7 +88,7 @@ class PagePreviewStoreTest {
 
     @Test(timeout = 60000)
     fun previewsOfPagesLeft_areWrittenAfterTheEditorCloses_stayFresh_andGoWithThePage() = runBlocking {
-        val store = PagePreviewStore(app, data.pageDataManager, data.appRepository)
+        val store = PagePreviewStore(app, data.pageDataManager, data.appRepository, data.pageSaver)
         val (deletedRightAway, sideways, untouched, edited) =
             TestNotebookSeeder.seedNotebook(data.db, pageCount = 4, strokesPerPage = 5).pageIds
         pageIds += listOf(deletedRightAway, sideways, untouched, edited)
@@ -109,12 +110,11 @@ class PagePreviewStoreTest {
         // Only an unzoomed view at the page's left edge shows what the page opens at.
         assertEquals("preview of page left scrolled sideways", null, preview(sideways))
 
-        // Nothing has saved the edit yet: the harness creates its PageSaver on first use. Saving it
-        // stamps the page with the time of the edit, which the preview, captured after it, is newer
-        // than.
+        // The store saved the edit before writing, so the preview is of the page's revision now;
+        // once the page changes again, it is no longer used.
         assertEquals(AppResult.Success(Unit), data.pageSaver.saveAll())
-        val updatedAt = data.db.pageDao().getById(edited)!!.updatedAt.time
-        assertNotNull("preview fresh after the save", preview(edited, updatedAt))
+        data.db.pageDao().touchUpdatedAt(edited, System.currentTimeMillis())
+        assertEquals("preview of an older revision", null, preview(edited))
 
         deletePage(data.appRepository, edited, app.filesDir)
         assertEquals("preview of deleted page", null, preview(edited))
@@ -131,9 +131,10 @@ class PagePreviewStoreTest {
         pageIds += pageId
         val wide = SheetSize(800, 1200)
         val captured = PageViewport(Offset(300f, 0f))
-        saveHQPagePreview(app, createBitmap(400, 600), pageId, captured, System.currentTimeMillis())
+        saveScreenPreview(app.filesDir, createBitmap(400, 600), pageId, captured, revision = 1L)
 
-        assertNotNull(loadHQPagePreview(app, pageId, captured, wide, 400, 600, pageUpdatedAtMs = null))
-        assertNull(loadHQPagePreview(app, pageId, PageViewport(), wide, 400, 600, pageUpdatedAtMs = null))
+        assertNotNull(loadScreenPreview(app.filesDir, pageId, 1L, captured, wide, 400, 600))
+        assertNull(loadScreenPreview(app.filesDir, pageId, 1L, PageViewport(), wide, 400, 600))
+        assertNull(loadScreenPreview(app.filesDir, pageId, 2L, captured, wide, 400, 600))
     }
 }

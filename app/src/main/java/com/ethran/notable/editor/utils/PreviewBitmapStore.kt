@@ -1,6 +1,5 @@
 package com.ethran.notable.editor.utils
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -15,8 +14,11 @@ import com.ethran.notable.R
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.framedOnSheet
+import com.ethran.notable.io.deleteScreenPreviews
+import com.ethran.notable.io.deleteScreenPreviewsExcept
 import com.ethran.notable.io.deleteThumbnails
 import com.ethran.notable.io.latestThumbnail
+import com.ethran.notable.io.screenPreviewFile
 import com.ethran.notable.io.thumbnailFile
 import com.ethran.notable.utils.ensureNotMainThread
 import io.shipbook.shipbooksdk.ShipBook
@@ -71,24 +73,18 @@ private fun optimizeBitmapForStorage(
     return StorageOptimization(bitmap, webpLossyFormat, quality)
 }
 
-private fun previewsDir(filesDir: File): File = File(filesDir, "pages/previews/full")
-
-// [pageID]'s previews in [dir], whatever scroll they were captured at, with a write in progress.
-private fun previewFiles(dir: File, pageID: String): List<File> =
-    dir.listFiles { f -> f.name.startsWith("$pageID-") }?.toList().orEmpty()
-
 /**
- * The name of [pageID]'s preview captured at [viewport]. It carries the scroll, rounded to whole
- * pixels, since the page opens at the scroll it was left at, which on a sheet wider than the view
- * may be any x within it.
+ * The file of [pageID]'s screen preview at [revision] captured at [viewport]. It carries the
+ * scroll, rounded to whole pixels, since the page opens at the scroll it was left at, which on a
+ * sheet wider than the view may be any x within it.
  */
-private fun previewFileName(pageID: String, viewport: PageViewport): String =
-    "$pageID-sx${viewport.scroll.x.roundToInt()}-sy${viewport.scroll.y.roundToInt()}.webp"
+private fun screenPreviewFile(filesDir: File, pageID: String, revision: Long, viewport: PageViewport): File? =
+    screenPreviewFile(filesDir, pageID, revision, viewport.scroll.x.roundToInt(), viewport.scroll.y.roundToInt())
 
-/** Deletes [pageID]'s thumbnail and previews, whatever scroll they were captured at. */
+/** Deletes [pageID]'s thumbnails and screen previews. */
 fun deletePagePreviews(filesDir: File, pageID: String) {
     deleteThumbnails(filesDir, pageID)
-    previewFiles(previewsDir(filesDir), pageID).forEach { it.delete() }
+    deleteScreenPreviews(filesDir, pageID)
 }
 
 private fun isEqApprox(a: Float, b: Float): Boolean = abs(a - b) <= EQUALITY_THRESHOLD
@@ -105,10 +101,6 @@ fun canSavePreview(viewport: PageViewport, sheet: SheetSize?, viewWidth: Int, vi
     return isEqApprox(viewport.scroll.x, framed.x) && isEqApprox(viewport.scroll.y, framed.y)
 }
 
-private fun isCacheFresh(file: File, pageUpdatedAtMs: Long?): Boolean {
-    return pageUpdatedAtMs == null || pageUpdatedAtMs <= 0 || file.lastModified() >= pageUpdatedAtMs
-}
-
 private val webpLossyFormat get() = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R)
     Bitmap.CompressFormat.WEBP_LOSSY else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
 
@@ -117,10 +109,9 @@ private val webpLosslessFormat get() = if (Build.VERSION.SDK_INT >= Build.VERSIO
 
 /**
  * Writes [optimized] to [file] through a temporary file of its own, so no reader sees it half
- * written. The file is dated [capturedAtMs] if given: freshness is judged by its date, and an edit
- * made while it was written is not in it. Returns whether it was written.
+ * written. Returns whether it was written.
  */
-private fun writeWebp(file: File, optimized: StorageOptimization, capturedAtMs: Long? = null): Boolean {
+private fun writeWebp(file: File, optimized: StorageOptimization): Boolean {
     file.parentFile?.mkdirs()
     var tempFile: File? = null
     try {
@@ -128,10 +119,7 @@ private fun writeWebp(file: File, optimized: StorageOptimization, capturedAtMs: 
         val compressed = tempFile.outputStream().buffered().use {
             optimized.bitmap.compress(optimized.format, optimized.quality, it)
         }
-        if (compressed && tempFile.length() > 0 && tempFile.renameTo(file)) {
-            capturedAtMs?.let(file::setLastModified)
-            return true
-        }
+        if (compressed && tempFile.length() > 0 && tempFile.renameTo(file)) return true
         // Deleted with its page meanwhile: not an error, the caller finds the page gone.
         if (!tempFile.exists()) return false
         log.e("Writing ${file.name} failed")
@@ -143,21 +131,17 @@ private fun writeWebp(file: File, optimized: StorageOptimization, capturedAtMs: 
 }
 
 /**
- * Saves [bitmap], the view of [pageID] at [viewport] as it was at [capturedAtMs], as the page's
- * preview in place of the ones captured at other scrolls. The caller checks [canSavePreview].
+ * Saves [bitmap], the view of [pageID] at [viewport] showing the page at [revision], as the page's
+ * screen preview in place of any other. The caller checks [canSavePreview].
  */
-fun saveHQPagePreview(
-    context: Context, bitmap: Bitmap, pageID: String, viewport: PageViewport, capturedAtMs: Long
-) {
-    ensureNotMainThread("saveHQPagePreview")
-
-    val dir = previewsDir(context.filesDir).apply { mkdirs() }
-    val fileName = previewFileName(pageID, viewport)
+fun saveScreenPreview(filesDir: File, bitmap: Bitmap, pageID: String, viewport: PageViewport, revision: Long) {
+    ensureNotMainThread("saveScreenPreview")
+    val file = screenPreviewFile(filesDir, pageID, revision, viewport) ?: return
     val optimized = optimizeBitmapForStorage(bitmap, isThumbnail = false)
     try {
-        if (writeWebp(File(dir, fileName), optimized, capturedAtMs)) {
-            log.d("saveHQPagePreview: saved $fileName")
-            previewFiles(dir, pageID).filter { it.name != fileName }.forEach { it.delete() }
+        if (writeWebp(file, optimized)) {
+            log.d("saveScreenPreview: saved ${file.name} of page $pageID")
+            deleteScreenPreviewsExcept(filesDir, pageID, file)
         }
     } finally {
         if (optimized.bitmap != bitmap) optimized.bitmap.recycle()
@@ -165,26 +149,22 @@ fun saveHQPagePreview(
 }
 
 /**
- * [pageID]'s preview captured at [viewport], if a view of it there makes one ([canSavePreview]), it
- * exists, and it is newer than [pageUpdatedAtMs].
+ * [pageID]'s screen preview at [viewport], if a view of it there makes one ([canSavePreview]) and
+ * one was saved there of the page at [revision], the page's revision now.
  */
-fun loadHQPagePreview(
-    context: Context,
+fun loadScreenPreview(
+    filesDir: File,
     pageID: String,
+    revision: Long?,
     viewport: PageViewport,
     sheet: SheetSize?,
     viewWidth: Int,
     viewHeight: Int,
-    pageUpdatedAtMs: Long?,
 ): Bitmap? {
-    if (!canSavePreview(viewport, sheet, viewWidth, viewHeight)) return null
-    val file = File(previewsDir(context.filesDir), previewFileName(pageID, viewport))
-    if (!file.exists()) {
-        log.i("loadHQPagePreview: no preview ${file.name}")
-        return null
-    }
-    if (!isCacheFresh(file, pageUpdatedAtMs)) {
-        log.i("loadHQPagePreview: preview ${file.name} is stale")
+    if (revision == null || !canSavePreview(viewport, sheet, viewWidth, viewHeight)) return null
+    val file = screenPreviewFile(filesDir, pageID, revision, viewport)?.takeIf { it.exists() }
+    if (file == null) {
+        log.i("loadScreenPreview: none of page $pageID at revision $revision")
         return null
     }
     return decodeBitmapFromFile(file)

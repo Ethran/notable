@@ -13,16 +13,17 @@ private const val EXTENSION = ".webp"
 
 internal fun thumbnailsDir(filesDir: File): File = File(filesDir, THUMBNAILS_DIR)
 
-// Page ids come from sync too, so an id is a folder name only if it is one plain name inside the
-// thumbnails folder; any other id has no folder, and nothing is read or deleted for it.
-private fun pageDir(filesDir: File, pageId: String): File? {
+// Page ids come from sync too, so an id is a folder name only if it is one plain name inside
+// [root]; any other id has no folder, and nothing is read or deleted for it.
+internal fun pageFolder(root: File, pageId: String): File? {
     val plainName = pageId.isNotEmpty() && pageId != "." && pageId != ".." &&
         pageId.none { it == '/' || it == '\\' || it == '\u0000' }
     if (!plainName) return null
-    val root = thumbnailsDir(filesDir)
     val dir = File(root, pageId)
     return dir.takeIf { it.canonicalFile.parentFile == root.canonicalFile }
 }
+
+private fun pageDir(filesDir: File, pageId: String): File? = pageFolder(thumbnailsDir(filesDir), pageId)
 
 /** The thumbnail of [pageId] showing the page at [revision]; null for an id that names no folder. */
 fun thumbnailFile(filesDir: File, pageId: String, revision: Long): File? =

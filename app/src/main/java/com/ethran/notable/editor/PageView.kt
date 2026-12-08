@@ -42,7 +42,7 @@ import com.ethran.notable.editor.drawing.stripsAround
 import com.ethran.notable.editor.drawing.drawBg
 import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
 import com.ethran.notable.editor.utils.divideStrokesFromCut
-import com.ethran.notable.editor.utils.loadHQPagePreview
+import com.ethran.notable.editor.utils.loadScreenPreview
 import com.ethran.notable.editor.utils.loadThumbnail
 import com.ethran.notable.editor.utils.minus
 import com.ethran.notable.editor.utils.strokeBounds
@@ -622,16 +622,9 @@ class PageView(
     // over it. Good before perfect: the strokes, drawn later, then change few pixels.
     private fun drawInitialBitmap(canvas: Canvas, page: OpenPage, viewport: PageViewport) {
         val canUsePreview = page.backgroundFilePage == null || pageDataManager.canUseBackgroundPreview(page.backgroundName)
+        val revision = page.record?.updatedAt?.time
         val bitmapFromDisc = if (canUsePreview) {
-            loadHQPagePreview(
-                context = context,
-                pageID = page.pageId,
-                viewport = viewport,
-                sheet = page.sheet,
-                viewWidth = canvas.width,
-                viewHeight = canvas.height,
-                pageUpdatedAtMs = page.record?.updatedAt?.time,
-            )
+            loadScreenPreview(context.filesDir, page.pageId, revision, viewport, page.sheet, canvas.width, canvas.height)
         } else null
         if (bitmapFromDisc != null) {
             // let's control that the last preview fits the present orientation. Otherwise we'll ask for a redraw.
@@ -654,7 +647,7 @@ class PageView(
         } else
             canvas.drawColor(Color.WHITE)
         val thumbnail = if (canUsePreview) {
-            loadThumbnail(context.filesDir, page.pageId, page.record?.updatedAt?.time)
+            loadThumbnail(context.filesDir, page.pageId, revision)
         } else null
         thumbnail?.let { drawThumbnail(canvas, it, page.sheet, viewport) }
         drawWholeStrips(canvas, page.sheet, viewport)
