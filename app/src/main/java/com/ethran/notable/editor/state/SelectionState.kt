@@ -266,7 +266,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         val selectedStrokesCopy = selectedStrokes
         val selectedImagesCopy = selectedImages
         val offset = selectionDisplaceOffset!!
-        val finalZone = selectionRect!!
+        val finalZone = Rect(selectionRect!!)
         finalZone.offset(offset.x, offset.y)
 
         // collect undo operations for strokes and images together, as a single change
