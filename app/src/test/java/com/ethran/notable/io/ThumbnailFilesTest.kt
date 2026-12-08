@@ -75,6 +75,22 @@ class ThumbnailFilesTest {
         assertEquals(thumbnailFile(dir, page, 100)!!, latestThumbnail(dir, page))
     }
 
+    // Pages deleted with their notebook or by a sync leave their folders; only those go.
+    @Test
+    fun theFoldersOfMissingPages_areDeleted() {
+        val dir = tmp.root
+        val kept = write(thumbnailFile(dir, page, 1_000)!!)
+        val keptPreview = write(screenPreviewFile(dir, page, 1_000, 0, 0)!!)
+        val gone = write(thumbnailFile(dir, other, 1_000)!!)
+        val gonePreview = write(screenPreviewFile(dir, other, 1_000, 0, 0)!!)
+
+        deleteFoldersOfMissingPages(pagePreviewFolders(dir), existingPageIds = setOf(page))
+        assertTrue(kept.exists())
+        assertTrue(keptPreview.exists())
+        assertFalse(gone.parentFile!!.exists())
+        assertFalse(gonePreview.parentFile!!.exists())
+    }
+
     @Test
     fun thumbnailsOfTheOldLayout_areDeleted() {
         val dir = tmp.root

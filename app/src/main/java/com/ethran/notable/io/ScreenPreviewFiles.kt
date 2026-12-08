@@ -34,3 +34,20 @@ fun deleteScreenPreviews(filesDir: File, pageId: String) {
 internal fun deleteLegacyScreenPreviews(filesDir: File) {
     File(filesDir, LEGACY_SCREEN_PREVIEWS_DIR).deleteRecursively()
 }
+
+/**
+ * The folders of thumbnails and screen previews, one per page, whatever pages exist. List them
+ * before reading which pages exist: a page created after the listing then has no folder in it.
+ */
+internal fun pagePreviewFolders(filesDir: File): List<File> =
+    listOf(thumbnailsDir(filesDir), screenPreviewsDir(filesDir)).flatMap { root ->
+        root.listFiles()?.filter { it.isDirectory }.orEmpty()
+    }
+
+/**
+ * Deletes those of [folders] ([pagePreviewFolders]) whose page is not in [existingPageIds]: the
+ * files of pages deleted however they were, a notebook, a folder or a sync taking them along.
+ */
+internal fun deleteFoldersOfMissingPages(folders: List<File>, existingPageIds: Set<String>) {
+    folders.filter { it.name !in existingPageIds }.forEach { it.deleteRecursively() }
+}

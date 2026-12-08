@@ -4,7 +4,9 @@ import android.content.Context
 import com.ethran.notable.editor.utils.canSavePreview
 import com.ethran.notable.editor.utils.deletePagePreviews
 import com.ethran.notable.editor.utils.saveScreenPreview
+import com.ethran.notable.io.deleteFoldersOfMissingPages
 import com.ethran.notable.io.deleteLegacyScreenPreviews
+import com.ethran.notable.io.pagePreviewFolders
 import com.ethran.notable.utils.onError
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
@@ -64,6 +66,7 @@ class PagePreviewStore @Inject constructor(
     init {
         scope.launch {
             deleteLegacyScreenPreviews(context.filesDir)
+            deleteFilesOfMissingPages()
             writeRequestedPreviews()
         }
     }
@@ -82,6 +85,19 @@ class PagePreviewStore @Inject constructor(
             val saved = saveAll()
             for (pageId in pageIds) write(pageId, saved)
             _pagesLeft.trySend(pageIds)
+        }
+    }
+
+    // Deleting pages along with their notebook, folder or by a sync leaves their files; they go here,
+    // once per process.
+    private suspend fun deleteFilesOfMissingPages() {
+        try {
+            val folders = pagePreviewFolders(context.filesDir)
+            deleteFoldersOfMissingPages(folders, appRepository.pageRepository.getAllIds().toHashSet())
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.w("Deleting the previews of deleted pages failed: ${e.message}")
         }
     }
 
