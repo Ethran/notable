@@ -878,6 +878,19 @@ class PageDataManager @Inject constructor(
             if (bitmap != null && background != null) BorrowedBitmap(bitmap, shown, background) else null
         }
 
+    /**
+     * [pageId]'s bitmap on the shelf, left there, if [takeBitmapToShow] would give it for
+     * [viewport]: to read without taking it from a page about to be shown, as a preview does. No
+     * one draws into a bitmap on the shelf; one taken off it while it is read can be drawn into,
+     * which only the picture read then shows.
+     */
+    internal fun shelvedBitmapToShow(pageId: String, viewport: PageViewport): Bitmap? = synchronized(lock) {
+        val entry = entries[pageId] ?: return null
+        if (entry.bitmapViewport?.matches(viewport) != true) return null
+        if (entry.bitmapBackground?.let { isCurrentFrameLocked(entry, it) } != true) return null
+        entry.bitmap?.get()?.takeIf { !it.isRecycled && it.isMutable }
+    }
+
     /** [pageId]'s bitmap on the shelf, with the viewport it shows, left there. For tests. */
     fun peekCachedBitmap(pageId: String): Pair<Bitmap, PageViewport>? = synchronized(lock) {
         val entry = entries[pageId] ?: return null
@@ -1120,10 +1133,6 @@ class PageDataManager @Inject constructor(
     /** The page record for [pageId]. */
     suspend fun getPageRecord(pageId: String): Page? =
         appRepository.pageRepository.getById(pageId)
-
-    suspend fun getPageUpdatedAt(pageId: String): Long? {
-        return appRepository.pageRepository.getById(pageId)?.updatedAt?.time
-    }
 
     /** Records what the view is opening before it tries to reuse a screen bitmap. */
     internal fun setBackgroundRequest(pageId: String, path: String, pageNumber: Int?, width: Int) {

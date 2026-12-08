@@ -7,6 +7,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import androidx.annotation.MainThread
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
@@ -21,6 +22,7 @@ import androidx.core.graphics.withScale
 import com.ethran.notable.R
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
+import com.ethran.notable.screenShortSide
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.BackgroundFrame
 import com.ethran.notable.data.PageDataManager
@@ -41,12 +43,14 @@ import com.ethran.notable.editor.drawing.drawBg
 import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
 import com.ethran.notable.editor.utils.divideStrokesFromCut
 import com.ethran.notable.editor.utils.loadHQPagePreview
+import com.ethran.notable.editor.utils.loadThumbnail
 import com.ethran.notable.editor.utils.minus
 import com.ethran.notable.editor.utils.strokeBounds
 import com.ethran.notable.editor.utils.toIntOffset
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.checkMainThread
+import com.ethran.notable.utils.ensureNotMainThread
 import com.ethran.notable.utils.onError
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
@@ -58,9 +62,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -148,7 +152,13 @@ class PageView(
         get() = pageDataManager.getImages(currentPageId)
 
     // Until the first page is shown, the initial page without its record.
-    private val openPageRef = AtomicReference(OpenPage(initialPageId))
+    private val openPageFlow = MutableStateFlow(OpenPage(initialPageId))
+
+    /**
+     * [openPage] as it changes: a page shown (from the moment it is in the view with its bitmap),
+     * or the shown page's data loaded.
+     */
+    val openPages: StateFlow<OpenPage> = openPageFlow.asStateFlow()
 
     // The page [changePage] last asked for. Only the latest request is shown: one superseded while
     // a page change runs is skipped.
@@ -161,7 +171,7 @@ class PageView(
 
     /** Current snapshot of this view's page. Read it once into a local to use several fields together. */
     val openPage: OpenPage
-        get() = openPageRef.get()
+        get() = openPageFlow.value
 
     val currentPageId: String
         get() = openPage.pageId
@@ -331,6 +341,26 @@ class PageView(
         return PreparedPage(page, viewport, shelved?.bitmap ?: newBitmap(page, viewport), shelved)
     }
 
+    /**
+     * The picture [pageId] opens with in this view, for a preview (QuickNav): what [preparePage]
+     * gets, so the page shown right after shows the same pixels. A copy of its bitmap on the shelf,
+     * read where it lies so that opening the page meanwhile still finds it, or else a new bitmap
+     * drawn by [drawInitialBitmap]. Unlike [preparePage], it requests nothing for the page.
+     */
+    suspend fun firstPicture(pageId: String): Bitmap {
+        ensureNotMainThread("PageView.firstPicture")
+        val page = OpenPage.load(appRepository, pageId, pageDataManager.getPageRecord(pageId))
+        val viewport = viewportToShow(page)
+        val shelved = pageDataManager.shelvedBitmapToShow(pageId, viewport)
+            ?.takeIf { it.width == viewWidth && it.height == viewHeight }
+        // The copy is null if there is no memory for it: then drawn below.
+        shelved?.copy(shelved.config ?: Bitmap.Config.ARGB_8888, false)?.let {
+            log.d("first picture of page $pageId: its bitmap on the shelf")
+            return it
+        }
+        return newBitmap(page, viewport)
+    }
+
     private fun viewportToShow(page: OpenPage): PageViewport = openingViewport(
         left = synchronized(pageLock) { leftPages[page.pageId] },
         saved = Offset((page.record?.positionX ?: 0).toFloat(), (page.record?.positionY ?: 0).toFloat()),
@@ -386,7 +416,7 @@ class PageView(
             viewportBackBuffer = null
             transformPreview = null
 
-            openPageRef.set(page)
+            openPageFlow.value = page
             shownSheetFlow.value = page.sheet
             viewportFlow.value = shown
             // Under the lock, so no page is reported after [disposeOldPage] returns.
@@ -582,8 +612,9 @@ class PageView(
         pageDataManager.getImages(imageIds, currentPageId)
 
 
-    // Draws [page] at [viewport] into [canvas], fast: from its preview if it is accurate enough,
-    // or else just its background.
+    // Draws [page] at [viewport] into [canvas], fast, to show until its strokes are drawn: from its
+    // preview of that viewport if it is accurate enough, or else its background with its thumbnail
+    // over it. Good before perfect: the strokes, drawn later, then change few pixels.
     private fun drawInitialBitmap(canvas: Canvas, page: OpenPage, viewport: PageViewport) {
         val canUsePreview = page.backgroundFilePage == null || pageDataManager.canUseBackgroundPreview(page.backgroundName)
         val bitmapFromDisc = if (canUsePreview) {
@@ -617,8 +648,30 @@ class PageView(
             canvas.restore()
         } else
             canvas.drawColor(Color.WHITE)
+        val thumbnail = if (canUsePreview) {
+            loadThumbnail(context.filesDir, page.pageId, page.record?.updatedAt?.time)
+        } else null
+        thumbnail?.let { drawThumbnail(canvas, it, page.sheet, viewport) }
         drawWholeStrips(canvas, page.sheet, viewport)
-        log.d("loaded initial bitmap from background, page: ${page.pageId}")
+        val from = if (thumbnail != null) "background and thumbnail" else "background"
+        log.d("loaded initial bitmap from $from, page: ${page.pageId}")
+    }
+
+    /**
+     * Draws [thumbnail] where it lies on the page at [viewport] (into an unscaled [canvas]), and
+     * recycles it. A thumbnail shows the page from its origin, as wide as its export: its sheet, or
+     * on an infinite page the upright screen's short side, wider with ink within the export border
+     * of that edge or past it ([com.ethran.notable.io.exportSize]). The file doesn't tell, so such
+     * a page is drawn a little too small until its strokes are.
+     */
+    private fun drawThumbnail(canvas: Canvas, thumbnail: Bitmap, sheet: SheetSize?, viewport: PageViewport) {
+        val pageWidth = (sheet?.width ?: screenShortSide).toFloat()
+        val onPage = RectF(0f, 0f, pageWidth, pageWidth * thumbnail.height / thumbnail.width)
+        canvas.withScale(viewport.zoom, viewport.zoom) {
+            translate(-viewport.scroll.x, -viewport.scroll.y)
+            drawBitmap(thumbnail, null, onPage, Paint(Paint.FILTER_BITMAP_FLAG))
+        }
+        thumbnail.recycle()
     }
 
 
@@ -1029,7 +1082,7 @@ class PageView(
         val loaded = OpenPage.load(appRepository, pageId, pageDataManager.getPageRecord(pageId))
         // Dropped if this view has moved to another page meanwhile.
         withContext(Dispatchers.Main) {
-            val shown = openPageRef.updateAndGet { it.withLoaded(loaded) }
+            val shown = openPageFlow.updateAndGet { it.withLoaded(loaded) }
             if (shown.pageId != pageId) return@withContext
             requestBackgroundFor(shown, viewport.value)
             log.i("Refreshed page $pageId, background: ${shown.backgroundName}")

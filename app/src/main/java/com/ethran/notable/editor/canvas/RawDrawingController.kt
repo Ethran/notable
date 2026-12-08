@@ -179,8 +179,9 @@ class RawDrawingController<P : Any>(
     }
 
     /**
-     * [owner]'s preview ends and the whole page is shown again. Returns false, doing nothing, if
-     * no preview of [owner] owns the surface (none was shown, or a later owner's is).
+     * [owner]'s preview ends and the whole page is shown again; a later [showPreview] by the same
+     * owner shows one again. Returns false, doing nothing, if no preview of [owner] owns the surface
+     * (none was shown, or a later owner's is).
      */
     fun endPreview(owner: Int): Boolean {
         checkThread()

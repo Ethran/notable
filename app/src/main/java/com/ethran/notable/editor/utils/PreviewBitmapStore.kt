@@ -4,11 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
-import android.graphics.Rect
 import android.os.Build
 import androidx.core.content.FileProvider
 import androidx.core.graphics.createBitmap
@@ -22,11 +20,8 @@ import com.ethran.notable.io.latestThumbnail
 import com.ethran.notable.io.thumbnailFile
 import com.ethran.notable.utils.ensureNotMainThread
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.abs
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 private val log = ShipBook.getLogger("bitmapUtils")
@@ -196,80 +191,19 @@ fun loadHQPagePreview(
 }
 
 /**
- * A picture of [pageIdToLoad] of the given size: its preview at whatever scroll, if fresh, or else
- * its thumbnail, scaled: the one of [pageUpdatedAtMs] if there is one, or else the newest; or a
- * placeholder if it has neither.
+ * The thumbnail of [pageId] to paint the page with until its strokes are drawn: the one of
+ * [revision] if there is one, or else the newest. Null if it has none, or the file can't be
+ * decoded; a broken file is left to [com.ethran.notable.io.ThumbnailGenerator], which renders it
+ * again when a card shows it.
  */
-suspend fun loadPagePreviewOrFallback(
-    context: Context,
-    pageIdToLoad: String,
-    expectedWidth: Int,
-    expectedHeight: Int,
-    pageNumber: Int?,
-    pageUpdatedAtMs: Long?
-): Bitmap = withContext(Dispatchers.IO) {
-    val preview = previewFiles(previewsDir(context.filesDir), pageIdToLoad)
-        .filter { it.name.endsWith(".webp") && isCacheFresh(it, pageUpdatedAtMs) }
-        .maxByOrNull { it.lastModified() }
-    val bitmapFromDisk = preview?.let(::decodeBitmapFromFile)
-        ?: thumbnailToShow(context.filesDir, pageIdToLoad, pageUpdatedAtMs)?.let(::decodeBitmapFromFile)
-
-    when {
-        bitmapFromDisk == null -> {
-            log.d("No persisted preview for $pageIdToLoad. Creating placeholder.")
-            createPlaceholderPreview(expectedWidth, expectedHeight, pageNumber)
-        }
-
-        bitmapFromDisk.width == expectedWidth && bitmapFromDisk.height == expectedHeight -> {
-            log.d("Loaded preview for page $pageIdToLoad (fits view).")
-            bitmapFromDisk
-        }
-
-        else -> {
-            log.i("Preview size mismatch -> scaling to ${expectedWidth}x${expectedHeight}")
-            val scaled = createBitmap(
-                expectedWidth, expectedHeight, bitmapFromDisk.config ?: Bitmap.Config.ARGB_8888
-            )
-            val canvas = Canvas(scaled)
-            val paint = Paint().apply {
-                isAntiAlias = true
-                isFilterBitmap = true
-                isDither = true
-            }
-            val srcRect = Rect(0, 0, bitmapFromDisk.width, bitmapFromDisk.height)
-            val destRect = Rect(0, 0, expectedWidth, expectedHeight)
-            canvas.drawBitmap(bitmapFromDisk, srcRect, destRect, paint)
-            bitmapFromDisk.recycle()
-            scaled
-        }
-    }
-}
-
-// The thumbnail of the page at [revision] if it exists: the newest file can be another revision's.
-private fun thumbnailToShow(filesDir: File, pageId: String, revision: Long?): File? =
-    revision?.let { thumbnailFile(filesDir, pageId, it) }?.takeIf { it.exists() }
+fun loadThumbnail(filesDir: File, pageId: String, revision: Long?): Bitmap? {
+    ensureNotMainThread("loadThumbnail")
+    val file = revision?.let { thumbnailFile(filesDir, pageId, it) }?.takeIf { it.exists() }
         ?: latestThumbnail(filesDir, pageId)
-
-private fun createPlaceholderPreview(
-    width: Int, height: Int, pageNumber: Int?
-): Bitmap {
-    val bmp = createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1))
-    val canvas = Canvas(bmp)
-    canvas.drawColor(Color.WHITE)
-
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.DKGRAY
-        textAlign = Paint.Align.CENTER
-        textSize = (min(width, height) * 0.05f).coerceAtLeast(16f)
-    }
-    val msg = pageNumber?.let { "Page $it — No Preview" } ?: "No Preview"
-
-    val fm = paint.fontMetrics
-    val x = width / 2f
-    val y = height / 2f - (fm.ascent + fm.descent) / 2f
-    canvas.drawText(msg, x, y, paint)
-
-    return bmp
+        ?: return null
+    val bitmap = BitmapFactory.decodeFile(file.path)
+    if (bitmap == null) log.w("loadThumbnail: ${file.name} of page $pageId can't be decoded")
+    return bitmap
 }
 
 // Decodes [file], deleting it if it is empty or can't be decoded.

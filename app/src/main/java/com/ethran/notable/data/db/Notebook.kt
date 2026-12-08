@@ -244,13 +244,6 @@ class BookRepository @Inject constructor(
         notebookDao.setPageIds(id, pageIds, Date())
     }
 
-    suspend fun getPageIndex(id: String, pageId: String): Int? {
-        val notebook = notebookDao.getById(id) ?: return null
-        val pageIds = notebook.pageIds
-        val index = pageIds.indexOf(pageId)
-        return if (index != -1) index else null
-    }
-
     suspend fun getPageAtIndex(id: String, index: Int): String? {
         val notebook = notebookDao.getById(id) ?: return null
         val pageIds = notebook.pageIds
