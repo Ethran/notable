@@ -5,12 +5,18 @@ import java.io.File
 // Where page thumbnails are kept: a folder per page, holding files named after the key of the page
 // they show ([PictureKey]): its revision, the page's edit time (Page.updatedAt) in the snapshot
 // rendered, and a stamp of its background file. A thumbnail is current when that key is the page's
-// key now. A folder per page keeps every lookup and cleanup to that page's few files. The folder
-// replaced "thumbs", whose files were dated by when they were written, which says nothing about the
-// content they show.
-private const val THUMBNAILS_DIR = "pages/previews/thumbnails"
-private const val LEGACY_THUMBNAILS_DIR = "pages/previews/thumbs"
-private const val EXTENSION = ".webp"
+// key now. A folder per page keeps every lookup and cleanup to that page's few files.
+//
+// A page has one thumbnail, shown on cards and as the editor's first paint: at half the screen's
+// width, or at its full width once the page was visited nearby ([ThumbnailGenerator]), in a few
+// colours as a PNG with a palette. It covers a sheet whole, an infinite page one screen, held
+// upright, from where the page was left scrolled to: what the page opens at.
+private const val THUMBNAILS_DIR = "pages/previews/pictures"
+private const val EXTENSION = ".png"
+
+// Earlier layouts: "thumbs", dated by when they were written, which says nothing about the content
+// they show; the screen captures "full" and "screens"; "thumbnails" in WebP.
+private val LEGACY_DIRS = listOf("thumbs", "full", "screens", "thumbnails").map { "pages/previews/$it" }
 
 internal fun thumbnailsDir(filesDir: File): File = File(filesDir, THUMBNAILS_DIR)
 
@@ -68,7 +74,22 @@ fun deleteThumbnails(filesDir: File, pageId: String) {
     pageDir(filesDir, pageId)?.deleteRecursively()
 }
 
-/** Deletes the thumbnails of the old layout; they are rendered again in the new one as shown. */
-internal fun deleteLegacyThumbnails(filesDir: File) {
-    File(filesDir, LEGACY_THUMBNAILS_DIR).deleteRecursively()
+/** Deletes the previews of the old layouts; they are rendered again in the new one as shown. */
+internal fun deleteLegacyPreviews(filesDir: File) {
+    LEGACY_DIRS.forEach { File(filesDir, it).deleteRecursively() }
+}
+
+/**
+ * The thumbnail folders, one per page, whatever pages exist. List them before reading which pages
+ * exist: a page created after the listing then has no folder in it.
+ */
+internal fun thumbnailFolders(filesDir: File): List<File> =
+    thumbnailsDir(filesDir).listFiles()?.filter { it.isDirectory }.orEmpty()
+
+/**
+ * Deletes those of [folders] ([thumbnailFolders]) whose page is not in [existingPageIds]: the
+ * files of pages deleted however they were, a notebook, a folder or a sync taking them along.
+ */
+internal fun deleteFoldersOfMissingPages(folders: List<File>, existingPageIds: Set<String>) {
+    folders.filter { it.name !in existingPageIds }.forEach { it.deleteRecursively() }
 }

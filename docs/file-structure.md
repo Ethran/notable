@@ -19,7 +19,7 @@ com.ethran.notable/
     - PageCache.kt — Cache sizing and eviction policy for PageDataManager.
     - PageMemoryReport.kt — Memory snapshot types for PageDataManager, shown in the debug memory view.
     - PageSaver.kt — Writes unsaved page edits to the database.
-    - PagePreviewStore.kt — Writes the previews and thumbnails of the pages the editor leaves.
+    - PagePreviewStore.kt — Hands the pages the editor leaves, and those next to the one shown, to the thumbnail queue once their edits are saved.
     - BackgroundFileWatcher.kt — Watches the image/PDF files pages use as backgrounds and reports changes.
     - dbUtils.kt — Location of the database directory.
 
@@ -41,7 +41,7 @@ com.ethran.notable/
         - EditorTypes.kt — Basic editor enums (Mode, PlacementMode, Shape).
     - ui/ — Editor-specific UI components (EditorSurface, Topbar, PageMenu, ScrollIndicator, selection bitmap and cues, Select dropdown).
         - toolbar/ — The data-driven toolbar (see `docs/toolbar-architecture.md`); model/ holds its elements, layout and pen presets.
-    - utils/ — Internal editor utilities: drawing and erasing (draw.kt, eraser.kt), lasso selection (Select.kt), input conversion (handleInput.kt), pens (pen.kt), images (ImageHandler.kt), page previews and thumbnails (PreviewBitmapStore.kt), e-ink refresh modes (einkHelper.kt, EpdRefreshArbiter.kt), geometry and operations.
+    - utils/ — Internal editor utilities: drawing and erasing (draw.kt, eraser.kt), lasso selection (Select.kt), input conversion (handleInput.kt), pens (pen.kt), images (ImageHandler.kt), page pictures: reading and writing them (PreviewBitmapStore.kt), their colours (PicturePalette.kt) and PNG format (PalettePng.kt), e-ink refresh modes (einkHelper.kt, EpdRefreshArbiter.kt), geometry and operations.
     - EditorView.kt — The editor screen (navigation destination); creates the PageView, History and EditorControlTower.
     - EditorViewModel.kt — Editor UI state (`ToolbarUiState`) and the actions on it.
     - EditorControlTower.kt — High-level coordination of editor components; the gesture actions.

@@ -331,7 +331,7 @@ class CanvasObserverRegistry(
                     endPreview(scrub)
                     return@collectLatest
                 }
-                // The picture may come from the thumbnail; a stale one is rendered again for next time.
+                // A page without a current thumbnail gets one for next time.
                 EntryPoints.get(drawCanvas.context.applicationContext, ThumbnailGeneratorEntryPoint::class.java)
                     .thumbnailQueue().request(pageId)
 

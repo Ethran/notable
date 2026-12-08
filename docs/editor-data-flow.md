@@ -166,10 +166,14 @@ editor and the code around it.
   failed and tried again once its size or modification time changes, which each draw checks.
 - **Memory signals.** `onTrimMemory` shrinks the cache back to its budget, or drops every
   unpinned page when the app is hidden; `onLowMemory` drops every unpinned page.
-- **Previews.** `PagePreviewStore` (`data/PagePreviewStore.kt`, app-wide) writes the thumbnail and
-  page preview of each page left, from the bitmap put on the shelf, within about 2 s after the page
-  is left, one page at a time and even after the editor closes. A page shown again by then is not
-  written; the view has its bitmap. Both are written only for an unzoomed page scrolled to its
-  left edge, and the preview's file name carries the vertical scroll it was captured at. It counts as fresh
-  while it is newer than the page's `updatedAt`, which `PageSaver` sets to the time of the page's
-  last edit. Deleting a page deletes its previews, including those written after it was deleted.
+- **Previews.** A page has one picture, its thumbnail (`io/ThumbnailFiles.kt`), rendered from the
+  database by `ThumbnailGenerator` through `ThumbnailBackfillQueue`, one page at a time. It is
+  named after the page's key (`io/PictureKey.kt`: its `updatedAt`, a stamp of its background
+  file's page, date and size, and on an infinite page the scroll it was left at, where the picture
+  starts), so it is current exactly while the page has that key. It is stored in
+  a few colours as a PNG with a palette (`editor/utils/PicturePalette.kt`, `PalettePng.kt`), at half
+  the screen's width, or at the full width once the page was visited nearby: `PagePreviewStore`
+  (`data/PagePreviewStore.kt`, app-wide) hands over the pages left and those next to the one
+  shown, about 2 s after the editor settles and once their edits are saved. Cards show the
+  picture; the editor paints a page with it until its strokes are drawn (`PagePictures.drawFirst`).
+  Deleting a page deletes its picture, including one written after it was deleted.

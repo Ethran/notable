@@ -10,13 +10,16 @@ import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.testStroke
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.ui.SnackState
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -67,19 +70,29 @@ class PagePreviewStoreTest {
     }
 
     @Test(timeout = 60000)
-    fun pagesLeft_areHandedOver_onceTheirEditsAreSaved() = runBlocking {
+    fun pagesLeft_areHandedOver_onlyOnceTheirEditsAreSaved() = runBlocking {
         val store = PagePreviewStore(app, data.appRepository, data.pageSaver)
         val (untouched, edited) = TestNotebookSeeder.seedNotebook(data.db, pageCount = 2, strokesPerPage = 5).pageIds
-        val before = data.db.pageDao().getById(edited)!!.updatedAt.time
+        // Every stroke write waits until released, whoever saves: the store, or the saver on its own.
+        val release = CompletableDeferred<Unit>()
+        data.beforeStrokeWrite = { release.await() }
+        val stroke = testStroke(edited, y = 300f)
 
         showAndClose(store, untouched)
-        showAndClose(store, edited) { it.addStrokes(listOf(testStroke(edited, y = 300f))) }
+        showAndClose(store, edited) { it.addStrokes(listOf(stroke)) }
 
+        // Well past the store's delay (2 s) with the edit unsaved: nothing is handed over.
         val handedOver = mutableSetOf<String>()
+        withTimeoutOrNull(5000) {
+            while (true) handedOver += store.pagesLeft.receive()
+        }
+        assertFalse("handed over before its edit was saved", edited in handedOver)
+
+        release.complete(Unit)
         withTimeout(20000) {
             while (edited !in handedOver) handedOver += store.pagesLeft.receive()
         }
         assertTrue("untouched page handed over", untouched in handedOver)
-        assertTrue("edit saved before the hand-over", data.db.pageDao().getById(edited)!!.updatedAt.time > before)
+        assertTrue("edit saved by the hand-over", data.storedStrokes(edited).any { it.id == stroke.id })
     }
 }

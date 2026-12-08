@@ -2,8 +2,8 @@ package com.ethran.notable.data
 
 import android.content.Context
 import com.ethran.notable.io.deleteFoldersOfMissingPages
-import com.ethran.notable.io.deleteLegacyScreenPreviews
-import com.ethran.notable.io.pagePreviewFolders
+import com.ethran.notable.io.deleteLegacyPreviews
+import com.ethran.notable.io.thumbnailFolders
 import com.ethran.notable.utils.onError
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
@@ -21,7 +21,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Hands the pages the editor leaves to the thumbnail queue, once their edits are saved: the queue
- * renders a page's thumbnail and its picture at the screen's width once it is left
+ * renders a page's thumbnail at the screen's width once it is left
  * ([com.ethran.notable.io.ThumbnailBackfillQueue]), not at every save while it is edited. The pages
  * next to the one shown go along ([requestAhead]), so a page turn starts from a sharp picture;
  * only pages near those visited get one, not every page of a notebook.
@@ -52,14 +52,14 @@ class PagePreviewStore @Inject constructor(
     /**
      * The pages left and those next to the one shown, in batches, once the editor has settled on
      * another page ([SAVE_DELAY_MS]) and their edits are saved, for one consumer, the thumbnail
-     * queue: a page's thumbnail and picture are rendered once it is left, not at every save while
+     * queue: a page's thumbnail is rendered once it is left, not at every save while
      * it is edited. Kept until taken, so none is lost however late it starts.
      */
     val pagesLeft: ReceiveChannel<List<String>> = _pagesLeft
 
     init {
         scope.launch {
-            deleteLegacyScreenPreviews(context.filesDir)
+            deleteLegacyPreviews(context.filesDir)
             deleteFilesOfMissingPages()
             handOverPagesLeft()
         }
@@ -69,8 +69,9 @@ class PagePreviewStore @Inject constructor(
     fun request(pageId: String) = requestAll(listOf(pageId))
 
     /**
-     * Reports [pageIds], the pages next to the one shown, to get their picture by the time they
-     * are turned to. One whose picture is current costs only a check.
+     * Reports [pageIds], the pages next to the one shown, to get their thumbnail at the screen's
+     * width by the time they are turned to. One whose thumbnail is current at that width costs
+     * only a check.
      */
     fun requestAhead(pageIds: List<String>) = requestAll(pageIds)
 
@@ -94,7 +95,7 @@ class PagePreviewStore @Inject constructor(
     // once per process.
     private suspend fun deleteFilesOfMissingPages() {
         try {
-            val folders = pagePreviewFolders(context.filesDir)
+            val folders = thumbnailFolders(context.filesDir)
             deleteFoldersOfMissingPages(folders, appRepository.pageRepository.getAllIds().toHashSet())
         } catch (e: CancellationException) {
             throw e

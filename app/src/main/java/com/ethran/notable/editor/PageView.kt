@@ -621,7 +621,11 @@ class PageView(
         // A disposed view has put its bitmap on the shelf, so it draws nothing more into it.
         val activeCanvas = canvas ?: synchronized(pageLock) { if (disposed) return; windowedCanvas }
         if (canvas == null) {
-            if (screenArea.contains(0, 0, viewWidth, viewHeight)) {
+            if (ignoredStrokeIds.isNotEmpty() || ignoredImageIds.isNotEmpty()) {
+                // Ink left out (lifted by a selection) is missing from the screen, even once the
+                // selection is dropped, until the whole screen is drawn again: it isn't shelved.
+                windowedBackground = null
+            } else if (screenArea.contains(0, 0, viewWidth, viewHeight)) {
                 // Checked before drawing: data loaded by then is what this draw reads. A screen drawn
                 // without it gets no frame, so it isn't shelved ([showPrepared]).
                 windowedBackground = when {

@@ -1,5 +1,6 @@
 package com.ethran.notable.io
 
+import com.ethran.notable.data.model.SheetSize
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -94,29 +95,39 @@ class ThumbnailFilesTest {
         assertEquals(file, latestThumbnail(tmp.root, page))
     }
 
+    // An infinite page's picture starts where it was left scrolled to; a sheet's at its top.
+    @Test
+    fun theKey_followsTheScrollOfAnInfinitePage() {
+        val pdf = tmp.newFile("background.pdf").apply { writeText("v1") }
+        assertEquals(0, pictureTop(SheetSize(1000, 1400), 500))
+        assertEquals(500, pictureTop(null, 500))
+        assertEquals(0, pictureTop(null, -40))
+        assertTrue(PictureKey(1_000, null, 500) != PictureKey(1_000, null, 0))
+        for (key in listOf(PictureKey(1_000, null, 500), PictureKey.of(1_000, 3, pdf.path, 500))) {
+            val file = write(thumbnailFile(tmp.root, page, key)!!)
+            assertEquals(1_000L, thumbnailRevision(file))
+        }
+    }
+
     // Pages deleted with their notebook or by a sync leave their folders; only those go.
     @Test
     fun theFoldersOfMissingPages_areDeleted() {
         val dir = tmp.root
         val kept = write(thumbnailFile(dir, page, key(1_000))!!)
-        val keptPreview = write(pagePictureFile(dir, page, key(1_000))!!)
         val gone = write(thumbnailFile(dir, other, key(1_000))!!)
-        val gonePreview = write(pagePictureFile(dir, other, key(1_000))!!)
 
-        deleteFoldersOfMissingPages(pagePreviewFolders(dir), existingPageIds = setOf(page))
+        deleteFoldersOfMissingPages(thumbnailFolders(dir), existingPageIds = setOf(page))
         assertTrue(kept.exists())
-        assertTrue(keptPreview.exists())
         assertFalse(gone.parentFile!!.exists())
-        assertFalse(gonePreview.parentFile!!.exists())
     }
 
     @Test
-    fun thumbnailsOfTheOldLayout_areDeleted() {
+    fun previewsOfTheOldLayouts_areDeleted() {
         val dir = tmp.root
-        val legacy = write(File(dir, "pages/previews/thumbs/$page.webp"))
+        val legacy = listOf("thumbs", "full", "screens", "thumbnails").map { write(File(dir, "pages/previews/$it/$page/1000.webp")) }
         val current = write(thumbnailFile(dir, page, key(1_000))!!)
-        deleteLegacyThumbnails(dir)
-        assertFalse(legacy.exists())
+        deleteLegacyPreviews(dir)
+        legacy.forEach { assertFalse(it.path, it.exists()) }
         assertTrue(current.exists())
     }
 

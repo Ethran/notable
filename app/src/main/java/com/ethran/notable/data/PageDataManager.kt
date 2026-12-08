@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.IntOffset
 import com.ethran.notable.BuildConfig
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.Stroke
@@ -103,6 +104,8 @@ private class PageCacheEntry(val pageId: String) {
     // The viewport [bitmap] shows.
     var bitmapViewport: PageViewport? = null
     var bitmapBackground: BackgroundFrame? = null
+    // Whether [bitmap] shows ink beside the sheet (the setting when it was shelved).
+    var bitmapBesideSheet = false
 
     // LRU stamp; bumped on genuine access.
     var lastAccessSeq: Long = 0L
@@ -875,7 +878,7 @@ class PageDataManager @Inject constructor(
         synchronized(lock) {
             val entry = entries[pageId] ?: return null
             val shown = entry.bitmapViewport?.takeIf { it.matches(viewport) } ?: return null
-            val bitmap = entry.bitmap?.get()?.takeIf { !it.isRecycled && it.isMutable }
+            val bitmap = entry.bitmap?.get()?.takeIf { !it.isRecycled && it.isMutable && drawnAsSetNowLocked(entry) }
             val background = entry.bitmapBackground?.takeIf { isCurrentFrameLocked(entry, it) }
             clearBitmapLocked(entry)
             if (bitmap != null && background != null) BorrowedBitmap(bitmap, shown, background) else null
@@ -891,8 +894,14 @@ class PageDataManager @Inject constructor(
         val entry = entries[pageId] ?: return null
         if (entry.bitmapViewport?.matches(viewport) != true) return null
         if (entry.bitmapBackground?.let { isCurrentFrameLocked(entry, it) } != true) return null
+        if (!drawnAsSetNowLocked(entry)) return null
         entry.bitmap?.get()?.takeIf { !it.isRecycled && it.isMutable }
     }
+
+    // A bitmap shelved before writing beside the sheet was turned on or off shows the ink beside
+    // its sheet as it was then.
+    private fun drawnAsSetNowLocked(entry: PageCacheEntry) =
+        entry.bitmapBesideSheet == GlobalAppSettings.current.writeBesideSheet
 
     /** [pageId]'s bitmap on the shelf, with the viewport it shows, left there. For tests. */
     fun peekCachedBitmap(pageId: String): Pair<Bitmap, PageViewport>? = synchronized(lock) {
@@ -934,6 +943,7 @@ class PageDataManager @Inject constructor(
         entry.bitmap = SoftReference(bitmap)
         entry.bitmapViewport = viewport
         entry.bitmapBackground = background
+        entry.bitmapBesideSheet = GlobalAppSettings.current.writeBesideSheet
     }
 
     /** The background the next full canvas draw can use, including a previous version while loading. */
@@ -1454,6 +1464,19 @@ class PageDataManager @Inject constructor(
                 if (versionOfLocked(source.path) === version && backgroundCache[source] === cached)
                     invalidateBackgroundsLocked(setOf(source.path), version.publishIfCurrent)
             }
+        }
+    }
+
+    /**
+     * The render of page [pageNumber] of the background file at [path] in its current version, at
+     * whatever width it is ready, without asking for one; null if there is none.
+     */
+    @WorkerThread
+    internal fun readyBackground(path: String, pageNumber: Int): Bitmap? {
+        ensureNotMainThread("readyBackground")
+        val source = BackgroundPage(canonicalPath(path), pageNumber)
+        return synchronized(lock) {
+            backgroundCache[source]?.takeIf { it.frame.revision == versionOfLocked(source.path).number }?.bitmap
         }
     }
 
