@@ -22,6 +22,8 @@ import com.ethran.notable.editor.drawing.drawBg
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.utils.loadPagePicture
 import com.ethran.notable.io.PictureKey
+import com.ethran.notable.io.ThumbnailGeneratorEntryPoint
+import dagger.hilt.EntryPoints
 import com.ethran.notable.io.pictureTop
 import com.ethran.notable.screenShortSide
 import com.ethran.notable.utils.ensureNotMainThread
@@ -39,6 +41,9 @@ private const val BACKGROUND_ZOOM_HEADROOM = 1.2f
  */
 class PagePictures(private val context: Context, private val pageDataManager: PageDataManager) {
     private val log = ShipBook.getLogger("PagePictures")
+    private val thumbnails by lazy {
+        EntryPoints.get(context.applicationContext, ThumbnailGeneratorEntryPoint::class.java).thumbnailGenerator()
+    }
 
     /**
      * The picture [page] opens with at [viewport] in a view [width] x [height]: a copy of its bitmap
@@ -70,7 +75,9 @@ class PagePictures(private val context: Context, private val pageDataManager: Pa
             PictureKey.of(it.updatedAt.time, page.backgroundFilePage, page.backgroundName, pictureTop(page.sheet, it.positionY))
         }
         val start = System.currentTimeMillis()
-        val picture = if (canUsePictures) loadPagePicture(context.filesDir, page.pageId, key) else null
+        val picture = if (canUsePictures) loadPagePicture(context.filesDir, page.pageId, key) { file, modified ->
+            thumbnails.discardBroken(page.pageId, file, modified)
+        } else null
         canvas.drawColor(Color.WHITE)
         // A picture covers a file background (a native one only where the page is), so that is
         // drawn only without one. Backgrounds are drawn in page units, scaled by the canvas.

@@ -181,6 +181,19 @@ class ThumbnailGenerator @Inject constructor(
         }
     }
 
+    /**
+     * Deletes [file], a thumbnail of [pageId] that could not be decoded, so it is rendered again;
+     * unless it was replaced since it was read, at [modified] (its date then), as by its repair.
+     */
+    fun discardBroken(pageId: String, file: File, modified: Long) {
+        ensureNotMainThread("ThumbnailGenerator.discardBroken")
+        synchronized(publishing) {
+            if (file.lastModified() != modified) return
+            file.delete()
+            if (stateOf(pageId).value?.file == file) show(pageId, null)
+        }
+    }
+
     // At the screen's width; an unreadable file is rendered again.
     private fun isFullWidth(file: File): Boolean = (storedPictureWidth(file) ?: 0) >= screenShortSide
 

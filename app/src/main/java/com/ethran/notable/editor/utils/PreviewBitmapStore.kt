@@ -60,16 +60,23 @@ private fun writePicture(file: File, bitmap: Bitmap): Boolean {
  * The picture of [pageId] at [key], the page's key now, to paint the page with until its strokes
  * are drawn ([com.ethran.notable.io.thumbnailFile]): at the screen's width, or at half of it if the
  * page was not visited nearby. Never one of another key: an outdated picture would show what the
- * page no longer has. Null if there is none that can be decoded; a broken one is deleted, so the
- * page's next check renders it again.
+ * page no longer has. Null if there is none that can be decoded; a broken one goes to [discard]
+ * with its date before the read, to be deleted unless it was replaced since, so the page's next
+ * check renders it again.
  */
-fun loadPagePicture(filesDir: File, pageId: String, key: PictureKey?): Bitmap? {
+fun loadPagePicture(
+    filesDir: File,
+    pageId: String,
+    key: PictureKey?,
+    discard: (file: File, modified: Long) -> Unit,
+): Bitmap? {
     ensureNotMainThread("loadPagePicture")
     if (key == null) return null
     val file = thumbnailFile(filesDir, pageId, key)?.takeIf { it.exists() } ?: return null
+    val modified = file.lastModified()
     BitmapFactory.decodeFile(file.path)?.let { return it }
     log.w("loadPagePicture: ${file.name} of page $pageId can't be decoded")
-    file.delete()
+    discard(file, modified)
     return null
 }
 
