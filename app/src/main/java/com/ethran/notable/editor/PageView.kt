@@ -43,7 +43,6 @@ import com.ethran.notable.editor.utils.divideStrokesFromCut
 import com.ethran.notable.editor.utils.loadHQPagePreview
 import com.ethran.notable.editor.utils.minus
 import com.ethran.notable.editor.utils.strokeBounds
-import com.ethran.notable.editor.utils.toIntOffset
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.checkMainThread
@@ -778,15 +777,27 @@ class PageView(
     private val fitZoom: Float
         get() = fitZoomFor(fitFlow.value, sheet, viewWidth)
 
+    // The part of a scroll step under a screen pixel, carried to the next step. Under half a pixel,
+    // whatever is left over from another transform or page only nudges a later step.
+    private var scrollRemainder = Offset.Zero
+
     /**
-     * Moves [pageId]'s view from [start] to [target], at the same zoom, as [commitViewport] fits it:
-     * the screen is shifted and only the strips it exposes are drawn.
+     * Moves [pageId]'s view from [start] towards [target], at the same zoom, as [commitViewport]
+     * fits it: the screen is shifted and only the strips it exposes are drawn. It moves by whole
+     * screen pixels, as the screen does, so the screen stays at its viewport; the rest of a step is
+     * carried to the next.
      */
     private fun shiftTo(pageId: String, start: PageViewport, target: PageViewport) {
+        val wanted = (target.scroll - start.scroll) * start.zoom + scrollRemainder
+        val whole = Offset(wanted.x.roundToInt().toFloat(), wanted.y.roundToInt().toFloat())
+        scrollRemainder = wanted - whole
+        if (whole == Offset.Zero) return
         // The move is cut to what the sheet allows: half a view past its edges at most.
-        val next = commitViewport(pageId, target) ?: return
-        val movement = (next.scroll - start.scroll) * start.zoom
-        if (movement.toIntOffset() == IntOffset.Zero) return
+        val next = commitViewport(pageId, PageViewport(start.scroll + whole / start.zoom, start.zoom)) ?: return
+        // Rounded, not truncated: a whole step comes back a hair under it in floats.
+        val moved = (next.scroll - start.scroll) * start.zoom
+        val movement = IntOffset(moved.x.roundToInt(), moved.y.roundToInt())
+        if (movement == IntOffset.Zero) return
 
         val width = windowedBitmap.width
         val height = windowedBitmap.height
@@ -796,7 +807,7 @@ class PageView(
             it.width == width && it.height == height && it.config == windowedBitmap.config
         } ?: createBitmap(width, height, windowedBitmap.config!!)
         val shiftedCanvas = Canvas(shiftedBitmap)
-        shiftedCanvas.drawBitmap(windowedBitmap, -movement.x, -movement.y, null)
+        shiftedCanvas.drawBitmap(windowedBitmap, -movement.x.toFloat(), -movement.y.toFloat(), null)
 
         // Swap in the shifted bitmap; the old live buffer becomes the next spare.
         viewportBackBuffer = windowedBitmap
@@ -805,7 +816,7 @@ class PageView(
         windowedCanvas.scale(start.zoom, start.zoom)
 
         redrawOutsideRect(
-            alreadyDrawnRectAfterShift(movement.toIntOffset(), width, height),
+            alreadyDrawnRectAfterShift(movement, width, height),
             width,
             height
         )
@@ -1051,7 +1062,7 @@ class PageView(
             resourceBitmap = backgroundBitmap(shown, shownViewport.zoom),
             scale = shownViewport.zoom,
             sheet = shown.sheet,
-            repeat = false,
+            repeat = shown.backgroundType is BackgroundType.ImageRepeating,
         )
     }
 
@@ -1068,7 +1079,7 @@ class PageView(
         val bg = shown.backgroundName
         return when {
             backgroundType == BackgroundType.Native -> null
-            backgroundType is BackgroundType.Image && bg == "iris" ->
+            backgroundType.isBuiltInImage(bg) ->
                 ImageBitmap.imageResource(context.resources, R.drawable.iris).asAndroidBitmap()
             else -> shown.backgroundFilePage?.let { getOrRequestBackground(shown.pageId, bg, it, shown.sheet, scale) }
         }

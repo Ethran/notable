@@ -128,6 +128,7 @@ fun selectImagesAndStrokes(
     viewModel.selectionState.initialSelectedStrokes = strokesToSelect
     viewModel.selectionState.selectedBitmap = selectedBitmap
     viewModel.selectionState.selectionRect = pageBounds
+    viewModel.selectionState.liftedZone = Rect(pageBounds)
     viewModel.selectionState.selectionStartOffset = startOffset
     viewModel.selectionState.selectionDisplaceOffset = IntOffset(0, 0)
     viewModel.selectionState.placementMode = PlacementMode.Move
