@@ -6,6 +6,7 @@ import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.di.IoDispatcher
+import com.ethran.notable.utils.onError
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -62,8 +63,11 @@ class ThumbnailBackfillQueue @Inject constructor(
         applicationScope.launch(ioDispatcher) {
             for (pageIds in pagePreviewStore.pagesLeft) {
                 // On a failure the committed content is rendered; a card's check catches up later.
+                // A failed save is returned; only an unexpected one is thrown.
                 try {
-                    pageSaver.saveAll()
+                    pageSaver.saveAll().onError {
+                        log.w("Saving before rendering thumbnails failed: ${it.userMessage}")
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

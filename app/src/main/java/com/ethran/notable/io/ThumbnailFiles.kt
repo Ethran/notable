@@ -51,11 +51,14 @@ fun latestThumbnail(filesDir: File, pageId: String): File? =
         ?.maxByOrNull { it.second }
         ?.first
 
-/** Deletes [pageId]'s thumbnails other than the one of [revision]. */
+/**
+ * Deletes every file of [pageId]'s but the thumbnail of [revision]: other revisions, and writes
+ * left over by a process that died mid-write. Only while no write for the page is in progress.
+ */
 internal fun deleteThumbnailsExcept(filesDir: File, pageId: String, revision: Long) {
-    pageDir(filesDir, pageId)?.listFiles()
-        ?.filter { file -> thumbnailRevision(file).let { it != null && it != revision } }
-        ?.forEach { it.delete() }
+    val dir = pageDir(filesDir, pageId) ?: return
+    val keep = File(dir, "$revision$EXTENSION")
+    dir.listFiles()?.filter { it != keep }?.forEach { it.delete() }
 }
 
 /** Deletes every file of [pageId]'s, a write in progress included. */

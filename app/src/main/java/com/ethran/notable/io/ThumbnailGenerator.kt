@@ -113,7 +113,7 @@ class ThumbnailGenerator @Inject constructor(
         if (current.exists()) {
             synchronized(publishing) {
                 if (stateOf(pageId).value?.file != current) {
-                    // A write interrupted before its cleanup can leave other revisions behind.
+                    // A process that died mid-write can leave other revisions or partial writes behind.
                     deleteThumbnailsExcept(filesDir, pageId, page.updatedAt.time)
                     show(pageId, current)
                 }
@@ -132,7 +132,11 @@ class ThumbnailGenerator @Inject constructor(
         } finally {
             bitmap.recycle()
         }
-        check(written) { "Writing the thumbnail of page $pageId failed" }
+        if (!written) {
+            // A page deleted meanwhile takes its files, the write in progress included.
+            if (pageRepository.getById(pageId) == null) return@withContext gone(pageId)
+            error("Writing the thumbnail of page $pageId failed")
+        }
 
         val now = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
         if (now.updatedAt.time != revision) {

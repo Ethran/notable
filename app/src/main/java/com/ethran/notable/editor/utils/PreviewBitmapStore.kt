@@ -137,6 +137,8 @@ private fun writeWebp(file: File, optimized: StorageOptimization, capturedAtMs: 
             capturedAtMs?.let(file::setLastModified)
             return true
         }
+        // Deleted with its page meanwhile: not an error, the caller finds the page gone.
+        if (!tempFile.exists()) return false
         log.e("Writing ${file.name} failed")
     } catch (e: Exception) {
         log.e("Writing ${file.name} failed: ${e.message}", e)

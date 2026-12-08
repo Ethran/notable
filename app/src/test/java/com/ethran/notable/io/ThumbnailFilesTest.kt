@@ -51,11 +51,16 @@ class ThumbnailFilesTest {
         val shown = write(thumbnailFile(dir, page, 2_000)!!)
         val newer = write(thumbnailFile(dir, page, 3_000)!!)
         val elsewhere = write(thumbnailFile(dir, other, 1_000)!!)
+        // Left over by a process that died mid-write.
+        val staged = write(stagingFile(thumbnailFile(dir, page, 4_000)!!))
+        val temp = write(File(shown.parentFile, "4000.webp.new.123.tmp"))
 
         deleteThumbnailsExcept(dir, page, 2_000)
         assertFalse(old.exists())
         assertTrue(shown.exists())
         assertFalse(newer.exists())
+        assertFalse(staged.exists())
+        assertFalse(temp.exists())
         assertTrue(elsewhere.exists())
     }
 

@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -35,45 +36,48 @@ fun PagePreview(modifier: Modifier = Modifier, pageId: String) {
         Box(modifier = modifier.background(Color.LightGray))
         return
     }
-    val context = LocalContext.current
-    val entryPoint = remember(context) {
-        EntryPoints.get(context.applicationContext, ThumbnailGeneratorEntryPoint::class.java)
-    }
-    val generator = remember(entryPoint) { entryPoint.thumbnailGenerator() }
-    val queue = remember(entryPoint) { entryPoint.thumbnailQueue() }
-    val scope = rememberCoroutineScope()
-
-    var repaired by remember(pageId) { mutableStateOf(false) }
-    val thumbnail by produceState<Thumbnail?>(null, pageId) {
-        val state = withContext(Dispatchers.IO) { generator.thumbnail(pageId) }
-        queue.request(pageId)
-        state.collect { value = it }
-    }
-
-    // The version is in the key: a file rendered again at the same path is loaded again.
-    val shown = thumbnail
-    val request = remember(shown) {
-        shown?.let {
-            ImageRequest.Builder(context).data(it.file).memoryCacheKey("${it.file.path}#${it.version}").build()
+    // Keyed: a card reused for another page starts without the previous page's thumbnail.
+    key(pageId) {
+        val context = LocalContext.current
+        val entryPoint = remember(context) {
+            EntryPoints.get(context.applicationContext, ThumbnailGeneratorEntryPoint::class.java)
         }
-    }
-    val painter = rememberAsyncImagePainter(
-        model = request,
-        onError = {
-            if (shown != null && !repaired) {
-                repaired = true
-                scope.launch(Dispatchers.IO) {
-                    generator.discard(pageId, shown)
-                    queue.request(pageId)
-                }
+        val generator = remember(entryPoint) { entryPoint.thumbnailGenerator() }
+        val queue = remember(entryPoint) { entryPoint.thumbnailQueue() }
+        val scope = rememberCoroutineScope()
+
+        var repaired by remember { mutableStateOf(false) }
+        val thumbnail by produceState<Thumbnail?>(null) {
+            val state = withContext(Dispatchers.IO) { generator.thumbnail(pageId) }
+            queue.request(pageId)
+            state.collect { value = it }
+        }
+
+        // The version is in the key: a file rendered again at the same path is loaded again.
+        val shown = thumbnail
+        val request = remember(shown) {
+            shown?.let {
+                ImageRequest.Builder(context).data(it.file).memoryCacheKey("${it.file.path}#${it.version}").build()
             }
         }
-    )
+        val painter = rememberAsyncImagePainter(
+            model = request,
+            onError = {
+                if (shown != null && !repaired) {
+                    repaired = true
+                    scope.launch(Dispatchers.IO) {
+                        generator.discard(pageId, shown)
+                        queue.request(pageId)
+                    }
+                }
+            }
+        )
 
-    Image(
-        painter = painter,
-        contentDescription = "Page Preview",
-        contentScale = ContentScale.FillWidth,
-        modifier = modifier.background(Color.LightGray)
-    )
+        Image(
+            painter = painter,
+            contentDescription = "Page Preview",
+            contentScale = ContentScale.FillWidth,
+            modifier = modifier.background(Color.LightGray)
+        )
+    }
 }
