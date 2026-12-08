@@ -155,8 +155,10 @@ class ThumbnailGenerator @Inject constructor(
             show(pageId, file)
         }
         // A page deleted meanwhile has its files removed after its record. Checked after the file
-        // is in place, so whichever comes second removes it.
-        if (pageRepository.getById(pageId) == null) return@withContext gone(pageId)
+        // is in place, so whichever comes second removes it. A page changed since the check above
+        // is rendered again.
+        val after = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
+        if (pictureKeyOf(after, bookRepository) != key) return@withContext ThumbnailResult.SUPERSEDED
         log.d("Thumbnail of page $pageId written at ${key.stem}")
         ThumbnailResult.PUBLISHED
     }
