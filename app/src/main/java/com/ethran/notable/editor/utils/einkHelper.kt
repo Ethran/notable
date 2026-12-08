@@ -1,6 +1,5 @@
 package com.ethran.notable.editor.utils
 
-import android.content.Context
 import android.graphics.Rect
 import android.os.Build
 import android.view.View
@@ -26,7 +25,6 @@ import com.onyx.android.sdk.api.device.epd.UpdateOption
 import com.onyx.android.sdk.device.Device
 import com.onyx.android.sdk.utils.DeviceInfoUtil
 import io.shipbook.shipbooksdk.ShipBook
-import org.json.JSONObject
 import kotlin.math.max
 import kotlin.math.min
 
@@ -43,20 +41,7 @@ fun isRecommendedRefreshMode(): Boolean {
 }
 
 /** Whether this app's refresh mode in the BOOX E-Ink settings is Regal. */
-fun isRegalRefreshMode(context: Context): Boolean = try {
-    val helper = Class.forName("android.onyx.optimization.EInkHelper")
-    @Suppress("UNCHECKED_CAST")
-    val configs = helper.getMethod("getAppConfigFromService", List::class.java)
-        .invoke(null, listOf(context.packageName)) as List<String>?
-    val alias = configs?.firstOrNull()?.let {
-        JSONObject(it).optJSONObject("globalActivityConfig")
-            ?.optJSONObject("refreshConfig")?.optString("refreshModeAlias")
-    }
-    alias?.startsWith("regal") == true
-} catch (t: Throwable) {
-    log.w("App refresh mode unavailable: ${t.message}")
-    false
-}
+fun isRegalRefreshMode(): Boolean = Device.currentDevice().appScopeRefreshMode == UpdateOption.REGAL
 
 fun getCurRefreshModeString(): String {
     return (Device.currentDevice().appScopeRefreshMode).toString()
