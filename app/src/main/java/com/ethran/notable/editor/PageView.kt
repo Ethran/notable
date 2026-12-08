@@ -43,7 +43,6 @@ import com.ethran.notable.editor.utils.divideStrokesFromCut
 import com.ethran.notable.editor.utils.loadHQPagePreview
 import com.ethran.notable.editor.utils.minus
 import com.ethran.notable.editor.utils.strokeBounds
-import com.ethran.notable.editor.utils.toIntOffset
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.checkMainThread
@@ -778,15 +777,21 @@ class PageView(
     private val fitZoom: Float
         get() = fitZoomFor(fitFlow.value, sheet, viewWidth)
 
+    private var shiftRemainder = Offset.Zero
+
     /**
      * Moves [pageId]'s view from [start] to [target], at the same zoom, as [commitViewport] fits it:
      * the screen is shifted and only the strips it exposes are drawn.
      */
     private fun shiftTo(pageId: String, start: PageViewport, target: PageViewport) {
         // The move is cut to what the sheet allows: half a view past its edges at most.
-        val next = commitViewport(pageId, target) ?: return
-        val movement = (next.scroll - start.scroll) * start.zoom
-        if (movement.toIntOffset() == IntOffset.Zero) return
+        val shift = start.wholePixelShiftTo(target, shiftRemainder) {
+            fittedToSheet(it, sheet, viewWidth, viewHeight)
+        }
+        shiftRemainder = shift.remainder
+        val movement = shift.movement
+        if (movement == IntOffset.Zero) return
+        commitViewport(pageId, shift.viewport) ?: return
 
         val width = windowedBitmap.width
         val height = windowedBitmap.height
@@ -796,7 +801,7 @@ class PageView(
             it.width == width && it.height == height && it.config == windowedBitmap.config
         } ?: createBitmap(width, height, windowedBitmap.config!!)
         val shiftedCanvas = Canvas(shiftedBitmap)
-        shiftedCanvas.drawBitmap(windowedBitmap, -movement.x, -movement.y, null)
+        shiftedCanvas.drawBitmap(windowedBitmap, -movement.x.toFloat(), -movement.y.toFloat(), null)
 
         // Swap in the shifted bitmap; the old live buffer becomes the next spare.
         viewportBackBuffer = windowedBitmap
@@ -805,7 +810,7 @@ class PageView(
         windowedCanvas.scale(start.zoom, start.zoom)
 
         redrawOutsideRect(
-            alreadyDrawnRectAfterShift(movement.toIntOffset(), width, height),
+            alreadyDrawnRectAfterShift(movement, width, height),
             width,
             height
         )

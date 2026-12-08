@@ -3,11 +3,14 @@ package com.ethran.notable.editor
 import android.graphics.Matrix
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.round
+import androidx.compose.ui.unit.toOffset
 import com.ethran.notable.editor.utils.div
 import com.ethran.notable.editor.utils.minus
 import com.ethran.notable.editor.utils.plus
 import com.ethran.notable.editor.utils.times
+import kotlin.math.roundToInt
 
 /**
  * How a page is viewed: [scroll] is the page point at the top left corner of the view, in page
@@ -36,4 +39,31 @@ data class PageViewport(val scroll: Offset = Offset.Zero, val zoom: Float = 1f) 
         setScale(scale, scale)
         postTranslate((scroll.x - to.scroll.x) * to.zoom, (scroll.y - to.scroll.y) * to.zoom)
     }
+
+    /** This viewport moved by [screenPixels] on the screen. */
+    fun shiftedBy(screenPixels: IntOffset): PageViewport =
+        copy(scroll = scroll + screenPixels.toOffset() / zoom)
+
+    /**
+     * The move towards [target] in whole screen pixels, with the [remainder] of the last move, so a
+     * screen shifted by them shows the page where the viewport reached draws it. [fit] keeps the
+     * viewport on the sheet; a move that rounds past its edge stops at the whole pixels short of it.
+     */
+    fun wholePixelShiftTo(
+        target: PageViewport,
+        remainder: Offset,
+        fit: (PageViewport) -> PageViewport,
+    ): WholePixelShift {
+        val wanted = (fit(target).scroll - scroll) * zoom + remainder
+        val movement = IntOffset(wanted.x.roundToInt(), wanted.y.roundToInt())
+        val shifted = shiftedBy(movement)
+        val fitted = fit(shifted)
+        if (fitted == shifted) return WholePixelShift(movement, shifted, wanted - movement.toOffset())
+        val allowed = (fitted.scroll - scroll) * zoom
+        val inside = IntOffset(allowed.x.toInt(), allowed.y.toInt())
+        return WholePixelShift(inside, shiftedBy(inside), Offset.Zero)
+    }
 }
+
+/** A screen moved by [movement] whole pixels to [viewport], [remainder] left for the next move. */
+data class WholePixelShift(val movement: IntOffset, val viewport: PageViewport, val remainder: Offset)
