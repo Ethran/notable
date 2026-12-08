@@ -207,8 +207,8 @@ class RawDrawingController<P : Any>(
     /**
      * Commits an erase over [area] (null: all of it), run by [applyState]: block input, push the
      * erased area while frozen, exit raw drawing (which clears the eraser track and scribble ink),
-     * and keep the pen off while the panel settles. With the pen off there is nothing to clear:
-     * the area is just shown. Call after the page bitmap is repainted.
+     * and keep the pen off while the panel settles. With the pen off the area is just shown.
+     * Call after the page bitmap is repainted.
      *
      * @param sideButton the erase came from the pen's eraser button (the firmware's eraser marker,
      *   not a stroke drawn with the toolbar eraser): the area also gets a GC refresh once the
@@ -219,6 +219,12 @@ class RawDrawingController<P : Any>(
         if (enabled) {
             applyState("erase commit", PendingErase(area, eraseSettleMillis(areaErase), sideButton))
         } else {
+            // A side-button erase with the pen already off (the first one still settling): its
+            // marker gets the GC too, after its own settle.
+            if (sideButton && area != null) {
+                addMarkerGhost(area)
+                holdPenFor(eraseSettleMillis(areaErase))
+            }
             markPage(Stale.of(area))
             applyState("erase commit")
         }
@@ -284,9 +290,13 @@ class RawDrawingController<P : Any>(
         if (!pushed) markPage(Stale.of(area))
         exitRawDrawing()
         holdPenFor(erase.settleMillis)
-        if (erase.sideButton && area != null) markerGhost = markerGhost?.union(area) ?: area
+        if (erase.sideButton && area != null) addMarkerGhost(area)
         steps += "erase commit ${area ?: "whole"} " +
             "(${if (pushed) "pushed" else "push FAILED"}), settle ${erase.settleMillis} ms"
+    }
+
+    private fun addMarkerGhost(area: ScreenArea) {
+        markerGhost = markerGhost?.union(area) ?: area
     }
 
     /**

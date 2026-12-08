@@ -634,6 +634,35 @@ class RawDrawingControllerTest {
     }
 
     @Test
+    fun aSecondSideButtonEraseDuringTheSettleJoinsTheGcRefresh() {
+        val h = Harness()
+        h.rebuildSession()
+        h.commitErase(box, areaErase = false, sideButton = true)
+        h.timer.advanceBy(50)
+        h.commitErase(otherBox, areaErase = false, sideButton = true) // the pen is still off
+        h.timer.advanceBy(149)
+        assertTrue("not before the second settle ends", h.ghostRefreshes.isEmpty())
+        h.timer.advanceUntilIdle()
+        assertEquals(listOf(box.union(otherBox)), h.ghostRefreshes)
+        assertTrue(h.device.input)
+    }
+
+    @Test
+    fun aSideButtonEraseWithThePenOffForAPopupGetsTheGcAfterItsSettle() {
+        val h = Harness()
+        h.rebuildSession()
+        h.wanted = false // a popup opens mid-gesture
+        h.drawingConditionsChanged()
+        h.timer.advanceUntilIdle()
+        h.commitErase(box, areaErase = false, sideButton = true)
+        assertTrue("not on the tick of the post", h.ghostRefreshes.isEmpty())
+        h.timer.advanceBy(149)
+        assertTrue(h.ghostRefreshes.isEmpty())
+        h.timer.advanceUntilIdle()
+        assertEquals(listOf(box), h.ghostRefreshes)
+    }
+
+    @Test
     fun aSessionRebuiltDuringTheSettleKeepsTheGcRefresh() {
         val h = Harness()
         h.rebuildSession()
