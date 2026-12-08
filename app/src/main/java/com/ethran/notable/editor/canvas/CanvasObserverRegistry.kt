@@ -323,7 +323,8 @@ class CanvasObserverRegistry(
             CanvasEventBus.quickNav.previews.debounce(50).collectLatest { (scrub, pageId) ->
                 // The preview belongs to the scrub it was asked for in; dropped once that is over.
                 if (!CanvasEventBus.quickNav.isCurrent(scrub)) return@collectLatest
-                // Back on the page shown: the scrub's preview gives way to the page itself.
+                // Back on the page shown: the scrub's preview, or one an earlier scrub kept up while
+                // its page opens, gives way to the page itself.
                 if (pageId == page.currentPageId) {
                     log.d("QuickNav scrub $scrub is on the page shown, $pageId")
                     endPreview(scrub)
@@ -357,8 +358,8 @@ class CanvasObserverRegistry(
     }
 
     /**
-     * QuickNav [scrub]'s preview (if it still owns the surface) gives way to the whole page: the
-     * scrub ended, or is on the page shown. Once the controller accepts the end, a full panel
+     * QuickNav [scrub]'s preview, or an earlier scrub's (if it still owns the surface), gives way to
+     * the whole page: the scrub ended, or is on the page shown. Once the controller accepts the end, a full panel
      * refresh is requested, whether or not the page post succeeded (a retry posts it later).
      */
     private fun endPreview(scrub: Int) {
@@ -391,7 +392,8 @@ class CanvasObserverRegistry(
                 log.d("Scrub $scrub ended on page $chosenPageId: its preview stays until the page is shown")
                 launch {
                     // Bounded only so that a page change lost on its way can't keep the pen off.
-                    withTimeoutOrNull(LOST_PAGE_CHANGE_MS) { page.openPages.first { it.pageId != left } }
+                    // The chosen page, not any other: one asked for earlier may open first.
+                    withTimeoutOrNull(LOST_PAGE_CHANGE_MS) { page.openPages.first { it.pageId == chosenPageId } }
                         ?: log.w("Scrub $scrub: page $chosenPageId not shown in time, preview ended")
                     endPreview(scrub)
                 }

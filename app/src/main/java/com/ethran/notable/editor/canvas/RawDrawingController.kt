@@ -179,13 +179,15 @@ class RawDrawingController<P : Any>(
     }
 
     /**
-     * [owner]'s preview ends and the whole page is shown again; a later [showPreview] by the same
-     * owner shows one again. Returns false, doing nothing, if no preview of [owner] owns the surface
-     * (none was shown, or a later owner's is).
+     * The preview of [owner], or of an earlier owner (one kept up while its page opens), ends and
+     * the whole page is shown again; a later [showPreview] by the same owner shows one again.
+     * Returns false, doing nothing, if no such preview owns the surface (none was shown, or a later
+     * owner's is). Owners are increasing (scrub ids).
      */
     fun endPreview(owner: Int): Boolean {
         checkThread()
-        if (preview?.owner != owner) return false
+        val shown = preview ?: return false
+        if (shown.owner > owner) return false
         preview = null
         failures = 0
         markPage(Stale.Whole)

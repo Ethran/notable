@@ -227,9 +227,9 @@ class RawDrawingControllerTest {
             controller.showPreview(scrub, token)
         }
 
-        /** [scrub] ended; its preview ends only if it still owns the surface. */
+        /** [scrub] ended; its preview, or an earlier scrub's, ends if it still owns the surface. */
         fun endPreview(scrub: Int = this.scrub) {
-            val ends = preview != null && previewOwner == scrub
+            val ends = preview != null && previewOwner!! <= scrub
             if (!ends) {
                 assertFalse("ended someone else's preview", controller.endPreview(scrub))
                 return
