@@ -158,11 +158,10 @@ class ThumbnailGenerator @Inject constructor(
         }
         // In place, pruned and shown at once with respect to [discard].
         synchronized(publishing) {
-            if (picture != null) {
-                check(publish(picture)) { "Publishing the picture of page $pageId failed" }
-                deletePagePicturesExcept(filesDir, pageId, key)
-            }
+            if (picture != null) check(publish(picture)) { "Publishing the picture of page $pageId failed" }
             check(publish(file)) { "Publishing the thumbnail of page $pageId failed" }
+            // Without a picture rendered too, one of an older key goes: it would never be shown.
+            deletePagePicturesExcept(filesDir, pageId, key)
             deleteThumbnailsExcept(filesDir, pageId, key)
             show(pageId, file)
         }

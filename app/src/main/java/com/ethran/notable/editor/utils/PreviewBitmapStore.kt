@@ -90,18 +90,22 @@ private fun writeWebp(file: File, bitmap: Bitmap, lossy: Boolean): Boolean {
 /**
  * The best picture of [pageId] at [key], the page's key now, to paint the page with until its
  * strokes are drawn: its picture at the screen's width, or else its thumbnail. Never one of
- * another key: an outdated picture would show what the page no longer has. Null if there is none,
- * or the file can't be decoded; a broken thumbnail is left to
- * [com.ethran.notable.io.ThumbnailGenerator], which renders it again when a card shows it.
+ * another key: an outdated picture would show what the page no longer has. Null if there is none
+ * that can be decoded. A broken picture is deleted, so the page's next hand-over renders it again;
+ * a broken thumbnail is left to [com.ethran.notable.io.ThumbnailGenerator], which renders it again
+ * when a card shows it.
  */
 fun loadPagePicture(filesDir: File, pageId: String, key: PictureKey?): Bitmap? {
     ensureNotMainThread("loadPagePicture")
     if (key == null) return null
-    val file = listOfNotNull(pagePictureFile(filesDir, pageId, key), thumbnailFile(filesDir, pageId, key))
-        .firstOrNull { it.exists() } ?: return null
-    val bitmap = BitmapFactory.decodeFile(file.path)
-    if (bitmap == null) log.w("loadPagePicture: ${file.name} of page $pageId can't be decoded")
-    return bitmap
+    val picture = pagePictureFile(filesDir, pageId, key)
+    for (file in listOfNotNull(picture, thumbnailFile(filesDir, pageId, key))) {
+        if (!file.exists()) continue
+        BitmapFactory.decodeFile(file.path)?.let { return it }
+        log.w("loadPagePicture: ${file.name} of page $pageId can't be decoded")
+        if (file == picture) file.delete()
+    }
+    return null
 }
 
 /** Writes [bitmap], a page rendered at the screen's width, to [file]. Returns whether it was written. */

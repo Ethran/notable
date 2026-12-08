@@ -23,7 +23,6 @@ import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
-import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.canvas.CanvasEventBus
@@ -149,6 +148,9 @@ class PageView(
     // The page [changePage] last asked for. Only the latest request is shown: one superseded while
     // a page change runs is skipped.
     private val requestedPageId = MutableStateFlow(initialPageId)
+
+    /** The page [changePage] last asked for; one replaced before it is shown is never shown. */
+    val requestedPages: StateFlow<String> = requestedPageId.asStateFlow()
 
     // The lease on the shown page, taken by [showPrepared] and dropped by [disposeOldPage].
     private val pageLock = Any()
@@ -379,12 +381,9 @@ class PageView(
                     (prepared.shelved?.let { borrowed -> pageDataManager.isCurrentFrame(page.pageId, borrowed.background) } != false)
             }?.also { prepared.inView = true }
                 ?: createBitmap(viewWidth, viewHeight).apply { eraseColor(Color.WHITE) }
-            windowedBackground = when {
-                !prepared.inView -> null
-                prepared.shelved != null -> prepared.shelved.background
-                page.backgroundType == BackgroundType.Native -> BackgroundFrame.NATIVE
-                else -> null
-            }
+            // Only a screen drawn with the page's data goes on the shelf, as a page shown from there
+            // isn't drawn again: a first picture has no frame until the redraw after loading.
+            windowedBackground = if (prepared.inView) prepared.shelved?.background else null
             windowedBitmap = bitmap
             windowedCanvas = Canvas(bitmap).apply { scale(shown.zoom, shown.zoom) }
             // The spare buffer and a transform's preview belong to the page left.
@@ -623,8 +622,13 @@ class PageView(
         val activeCanvas = canvas ?: synchronized(pageLock) { if (disposed) return; windowedCanvas }
         if (canvas == null) {
             if (screenArea.contains(0, 0, viewWidth, viewHeight)) {
-                windowedBackground = if (openPage.backgroundFilePage == null) BackgroundFrame.NATIVE
-                else pageDataManager.drawnBackground(currentPageId)
+                // Checked before drawing: data loaded by then is what this draw reads. A screen drawn
+                // without it gets no frame, so it isn't shelved ([showPrepared]).
+                windowedBackground = when {
+                    !pageDataManager.isLoaded(currentPageId) -> null
+                    openPage.backgroundFilePage == null -> BackgroundFrame.NATIVE
+                    else -> pageDataManager.drawnBackground(currentPageId)
+                }
             }
             // Around the sheet the screen shows strips. The page's background is on its sheet only,
             // its content too unless writing beside the sheet is on.

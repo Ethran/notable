@@ -3,9 +3,10 @@ package com.ethran.notable.io
 import java.io.File
 
 // Where page pictures are kept: a page rendered from the database at the screen's width, for the
-// editor's first paint and QuickNav, sharp at any scroll. A folder per page, as for thumbnails,
-// holding one file named after the page's key it shows ([PictureKey]): "<key>.webp". It is used
-// only while the page has that key. It replaced the screen previews ("full", then "screens"),
+// editor's first paint and QuickNav. It covers a sheet whole, an infinite page only its first
+// screen (as its thumbnail), so below that the page starts from its background. A folder per
+// page, as for thumbnails, holding one file named after the page's key it shows ([PictureKey]):
+// "<key>.webp". It is used only while the page has that key. It replaced the screen previews ("full", then "screens"),
 // captures of the screen at the view a page was left at.
 private const val PICTURES_DIR = "pages/previews/pictures"
 private val LEGACY_DIRS = listOf("pages/previews/full", "pages/previews/screens")

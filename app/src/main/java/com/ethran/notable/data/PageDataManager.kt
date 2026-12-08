@@ -793,6 +793,9 @@ class PageDataManager @Inject constructor(
     private fun isUsableLocked(pageId: String): Boolean =
         (checkLoadStateLocked(pageId) as? LoadState.Settled)?.loaded == true
 
+    /** Whether [pageId]'s data is loaded and can be read now. Pure, unlike [validatePageDataLoaded]. */
+    fun isLoaded(pageId: String): Boolean = synchronized(lock) { isUsableLocked(pageId) }
+
     /**
      * - Verifies loaded data presence and job consistency.
      * - If inconsistent (a completed/cancelled job but partial data, or vice versa), reports it,

@@ -19,6 +19,7 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -392,9 +393,16 @@ class CanvasObserverRegistry(
                 log.d("Scrub $scrub ended on page $chosenPageId: its preview stays until the page is shown")
                 launch {
                     // Bounded only so that a page change lost on its way can't keep the pen off.
-                    // The chosen page, not any other: one asked for earlier may open first.
-                    withTimeoutOrNull(LOST_PAGE_CHANGE_MS) { page.openPages.first { it.pageId == chosenPageId } }
-                        ?: log.w("Scrub $scrub: page $chosenPageId not shown in time, preview ended")
+                    // The chosen page, not any other: one asked for earlier may open first. Or a
+                    // page asked for after it, which replaces it: the chosen page won't open then.
+                    var asked = false
+                    withTimeoutOrNull(LOST_PAGE_CHANGE_MS) {
+                        combine(page.openPages, page.requestedPages) { open, requested -> open.pageId to requested }
+                            .first { (open, requested) ->
+                                if (requested == chosenPageId) asked = true
+                                open == chosenPageId || (asked && requested != chosenPageId)
+                            }
+                    } ?: log.w("Scrub $scrub: page $chosenPageId not shown in time, preview ended")
                     endPreview(scrub)
                 }
             }
