@@ -48,10 +48,13 @@ internal fun matchesThumbnailBackground(current: Long?, rendered: Long?): Boolea
     current == null || current == (rendered ?: 0L)
 
 /**
- * Renders a page's thumbnail from the database, named by its [ThumbnailKey]: at half the screen's
- * width, or at its full width for the editor's first paint of pages visited and their neighbours.
- * Called only by [ThumbnailQueue], one page at a time. [thumbnail] is what to show: the newest file
- * on disk until the page is checked, then the current one.
+ * Renders a page's thumbnail of its saved content, named by its [ThumbnailKey]: at half the
+ * screen's width, or at its full width for the editor's first paint of pages visited and their
+ * neighbours. Called only by [ThumbnailQueue], one page at a time. [thumbnail] is what to show: the
+ * newest file on disk until the page is checked, then the current one.
+ *
+ * The content comes from [PageDataManager] when it holds the page's saved content at that revision,
+ * as for a page just left in the editor; otherwise, as after a sync, from the database.
  */
 @Singleton
 class ThumbnailGenerator @Inject constructor(
@@ -112,8 +115,10 @@ class ThumbnailGenerator @Inject constructor(
             return@withContext ThumbnailResult.CURRENT
         }
 
-        // One snapshot gives both the pixels and the revision they show.
-        val data = pageContentRenderer.loadPageContent(pageId) ?: return@withContext gone(pageId)
+        // One snapshot gives both the pixels and the revision they show: the page in memory if that
+        // is its saved content at the revision of [page], or else the database's.
+        val inMemory = pageDataManager.savedContent(page)
+        val data = inMemory ?: pageContentRenderer.loadPageContent(pageId) ?: return@withContext gone(pageId)
         val background = thumbnailBackgroundOf(data.page, bookRepository)
         val revision = backgroundRevision(data.page.background, background)
         val key = thumbnailKeyFor(data.page, background)
@@ -137,7 +142,7 @@ class ThumbnailGenerator @Inject constructor(
             thumbnailKeyOf(pageAfterRender, bookRepository) == key && backgroundRevision(data.page.background, background) == revision
         }
         if (result == ThumbnailResult.PUBLISHED)
-            log.d("Thumbnail of page $pageId written at ${key.stem}, $width px wide, rendered in $renderMs ms, $fileKiB KiB")
+            log.d("Thumbnail of page $pageId written at ${key.stem}, $width px wide, from ${if (inMemory != null) "memory" else "the database"}, rendered in $renderMs ms, $fileKiB KiB")
         result
     }
 
