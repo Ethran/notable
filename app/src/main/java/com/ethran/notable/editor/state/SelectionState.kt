@@ -325,9 +325,15 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
             }
         }
         // Where the ink was lifted from too, at its size then: a whole-screen draw while it was
-        // lifted (a background loaded, a resume) drew it there again.
-        liftedZone?.let { page.drawAreaPageCoordinates(it) }
-        page.drawAreaPageCoordinates(finalZone)
+        // lifted (a background loaded, a resume) drew it there again. One draw when the two
+        // overlap, so a moved image is not decoded twice.
+        val lifted = liftedZone
+        if (lifted != null && Rect.intersects(lifted, finalZone)) {
+            page.drawAreaPageCoordinates(Rect(lifted).apply { union(finalZone) })
+        } else {
+            lifted?.let { page.drawAreaPageCoordinates(it) }
+            page.drawAreaPageCoordinates(finalZone)
+        }
         return operationList
     }
 
