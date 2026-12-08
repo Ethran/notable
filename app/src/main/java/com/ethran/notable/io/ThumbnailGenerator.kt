@@ -1,6 +1,7 @@
 package com.ethran.notable.io
 
 import android.content.Context
+import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.getBackgroundType
@@ -53,10 +54,14 @@ interface ThumbnailGeneratorEntryPoint {
 }
 
 /**
- * Renders page thumbnails from the database. Each shows the page as committed at one revision, its
- * edit time in the snapshot rendered, with one version of its background file ([PictureKey],
- * [thumbnailFile]), so it is current exactly when the page still has that key. Called by
- * [ThumbnailBackfillQueue] only, one page at a time.
+ * Renders page thumbnails of the saved pages. Each shows the page as committed at one revision, its
+ * edit time, with one version of its background file ([PictureKey], [thumbnailFile]), so it is
+ * current exactly when the page still has that key. Called by [ThumbnailBackfillQueue] only, one
+ * page at a time.
+ *
+ * A page is drawn from the strokes and images [PageDataManager] holds when they are its saved
+ * content at that revision, as for a page just left in the editor; otherwise, as after a sync,
+ * from the database.
  *
  * A thumbnail is rendered at half the screen's width: sharper than a card needs, and a soft but
  * readable first paint for a page the editor jumps to. Pages visited nearby get it at the screen's
@@ -71,6 +76,7 @@ class ThumbnailGenerator @Inject constructor(
     private val pageContentRenderer: PageContentRenderer,
     private val pageRepository: PageRepository,
     private val bookRepository: BookRepository,
+    private val pageDataManager: PageDataManager,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) {
     private val log = ShipBook.getLogger("ThumbnailGenerator")
@@ -124,9 +130,12 @@ class ThumbnailGenerator @Inject constructor(
             return@withContext ThumbnailResult.CURRENT
         }
 
-        // One snapshot gives both the pixels and the revision they show. The background file is
-        // stamped before it is read, so a change during the render shows below.
-        val data = pageContentRenderer.loadPageContent(pageId) ?: return@withContext gone(pageId)
+        // One snapshot gives both the pixels and the revision they show: the page's content in
+        // memory if that is its saved content at the revision of [page], or else the database's.
+        // The background file is stamped before it is read, so a change during the render shows below.
+        val inMemory = pageDataManager.savedContent(page)
+        val fromMemory = inMemory != null
+        val data = inMemory ?: pageContentRenderer.loadPageContent(pageId) ?: return@withContext gone(pageId)
         // The key and the render read the page's place in its notebook once, so a reorder there and
         // back during the render can't give a picture of another PDF page under the key checked.
         val notebookIndex = notebookIndexOf(data.page, bookRepository)
@@ -164,7 +173,7 @@ class ThumbnailGenerator @Inject constructor(
         // is rendered again.
         val after = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
         if (pictureKeyOf(after, bookRepository) != key) return@withContext ThumbnailResult.SUPERSEDED
-        log.d("Thumbnail of page $pageId written at ${key.stem}, $width px wide")
+        log.d("Thumbnail of page $pageId written at ${key.stem}, $width px wide, from ${if (fromMemory) "memory" else "the database"}")
         ThumbnailResult.PUBLISHED
     }
 

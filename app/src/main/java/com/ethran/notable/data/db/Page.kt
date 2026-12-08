@@ -88,6 +88,9 @@ interface PageDao {
     @Query("UPDATE page SET updatedAt=MAX(:updatedAt, updatedAt + 1) WHERE id =:pageId")
     suspend fun touchUpdatedAt(pageId: String, updatedAt: Long)
 
+    @Query("SELECT updatedAt FROM page WHERE id = :pageId")
+    suspend fun getUpdatedAt(pageId: String): Long?
+
     @Query("SELECT * FROM page WHERE notebookId is null AND parentFolderId is :folderId")
     fun getSinglePagesInFolder(folderId: String? = null): LiveData<List<Page>>
 
@@ -119,6 +122,9 @@ class PageRepository @Inject constructor(
     }
 
     /** Advance a page's edit timestamp — the per-page dirty signal for incremental sync. */
+    /** [pageId]'s updatedAt in epoch millis; null if there is no such page. */
+    suspend fun getUpdatedAt(pageId: String): Long? = db.getUpdatedAt(pageId)
+
     suspend fun touchUpdatedAt(pageId: String, updatedAt: Long = System.currentTimeMillis()) {
         if (pageId.isEmpty()) return
         db.touchUpdatedAt(pageId, updatedAt)

@@ -284,6 +284,7 @@ class PageView(
         }
         // A bitmap from the shelf already shows the page with its strokes, as it was left: drawing
         // it again once the data is in would only post the same picture to the panel once more.
+        // Only its margins are drawn again then: they show ink as writing beside the sheet is set.
         loadPage(shown, redraw = !(prepared.inView && prepared.shelved != null))
         return true
     }
@@ -448,7 +449,7 @@ class PageView(
 
     /**
      * Loads [page]'s strokes and images, and stops waiting for the page shown before. Once they are
-     * in, the page is drawn again whole if [redraw].
+     * in, the page is drawn again whole if [redraw], else only its margins ([drawMargins]).
      */
     private fun loadPage(page: OpenPage, redraw: Boolean) {
         // Only the wait is cancelled; [PageDataManager] decides whether the load itself goes on.
@@ -485,6 +486,8 @@ class PageView(
             //  without seeing strokes, I have no idea why.
             if (redraw) coroutineScope.launch(Dispatchers.Main) {
                 CanvasEventBus.forceUpdate.emit(Unit)
+            } else coroutineScope.launch(Dispatchers.Main) {
+                if (openPage.pageId == pageId && drawMargins()) CanvasEventBus.refreshUi.emit(Unit)
             }
 
             logCache.d("Loaded page from persistent layer $pageId")
@@ -668,6 +671,24 @@ class PageView(
     /** Whether the pen writes, and the page's content shows, on the strips around a sheet too. */
     private val writeBesideSheet: Boolean
         get() = GlobalAppSettings.current.writeBesideSheet
+
+    /**
+     * Draws the strips around the shown page's sheet again, with the ink on them if writing beside
+     * the sheet is on. Returns whether there are any.
+     */
+    @MainThread
+    private fun drawMargins(): Boolean {
+        checkMainThread("PageView.drawMargins")
+        val area = sheetArea
+        if (fillsView(area)) return false
+        listOf(
+            Rect(0, 0, viewWidth, area.top),
+            Rect(0, area.bottom, viewWidth, viewHeight),
+            Rect(0, area.top, area.left, area.bottom),
+            Rect(area.right, area.top, viewWidth, area.bottom),
+        ).filterNot { it.isEmpty }.forEach { drawAreaScreenCoordinates(it) }
+        return true
+    }
 
     private fun penAreaFor(sheetArea: IntRect, viewWidth: Int, viewHeight: Int) =
         if (writeBesideSheet) IntRect(0, 0, viewWidth, viewHeight) else sheetArea

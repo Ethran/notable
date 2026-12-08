@@ -13,9 +13,9 @@ import androidx.compose.ui.unit.IntOffset
 import com.ethran.notable.BuildConfig
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
-import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Page
+import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.getBackgroundType
 import com.ethran.notable.data.events.AppEvent
@@ -71,6 +71,11 @@ private class PageCacheEntry(val pageId: String) {
     var strokes: List<Stroke>? = null
     var images: List<Image>? = null
 
+    // The page's updatedAt in the database that [strokes] and [images] are built on: its rows at
+    // that revision with the edits not saved yet laid over them. Null if it isn't known, as before
+    // the load is in or once the database changed beneath them (a sync writing the page).
+    var revision: Long? = null
+
     // Resident bytes of strokes+images only (backgrounds and windowed bitmaps excluded).
     var sizeBytes: Long = 0L
     var sizeComputed: Boolean = false
@@ -104,14 +109,15 @@ private class PageCacheEntry(val pageId: String) {
     // The viewport [bitmap] shows.
     var bitmapViewport: PageViewport? = null
     var bitmapBackground: BackgroundFrame? = null
-    // Whether [bitmap] shows ink beside the sheet (the setting when it was shelved).
-    var bitmapBesideSheet = false
 
     // LRU stamp; bumped on genuine access.
     var lastAccessSeq: Long = 0L
 
     val loaded: Boolean get() = strokes != null && images != null && sizeComputed
 }
+
+/** A page's updatedAt just [before] and [after] a save wrote its edits. */
+internal data class SavedRevision(val before: Long, val after: Long)
 
 /**
  * Changes to one page that are not in the database yet: the latest version of each changed stroke
@@ -683,6 +689,8 @@ class PageDataManager @Inject constructor(
                 }
                 if (entry.strokes != null || entry.images != null)
                     log.d("Joining edits made during page loading with the loaded page")
+                // Changes saved during the read leave the database at a revision not known here.
+                val savedDuringRead = entry.savedWhileLoading?.hasEdits == true
                 // Later ones win: saved during the read, being saved, unsaved.
                 val pending = PageChanges().apply {
                     entry.savedWhileLoading?.let { putAll(it) }
@@ -694,6 +702,7 @@ class PageDataManager @Inject constructor(
                     mergeLoadedLocked(entry.strokes, pageWithData.strokes, pending.strokes, Stroke::id)
                 entry.images =
                     mergeLoadedLocked(entry.images, pageWithData.images, pending.images, Image::id)
+                entry.revision = if (savedDuringRead) null else pageWithData.page.updatedAt.time
                 recomputeEntrySizeLocked(entry)
                 touchLocked(entry)
                 logEstimateVsActualLocked(entry)
@@ -878,7 +887,7 @@ class PageDataManager @Inject constructor(
         synchronized(lock) {
             val entry = entries[pageId] ?: return null
             val shown = entry.bitmapViewport?.takeIf { it.matches(viewport) } ?: return null
-            val bitmap = entry.bitmap?.get()?.takeIf { !it.isRecycled && it.isMutable && drawnAsSetNowLocked(entry) }
+            val bitmap = entry.bitmap?.get()?.takeIf { !it.isRecycled && it.isMutable }
             val background = entry.bitmapBackground?.takeIf { isCurrentFrameLocked(entry, it) }
             clearBitmapLocked(entry)
             if (bitmap != null && background != null) BorrowedBitmap(bitmap, shown, background) else null
@@ -894,14 +903,8 @@ class PageDataManager @Inject constructor(
         val entry = entries[pageId] ?: return null
         if (entry.bitmapViewport?.matches(viewport) != true) return null
         if (entry.bitmapBackground?.let { isCurrentFrameLocked(entry, it) } != true) return null
-        if (!drawnAsSetNowLocked(entry)) return null
         entry.bitmap?.get()?.takeIf { !it.isRecycled && it.isMutable }
     }
-
-    // A bitmap shelved before writing beside the sheet was turned on or off shows the ink beside
-    // its sheet as it was then.
-    private fun drawnAsSetNowLocked(entry: PageCacheEntry) =
-        entry.bitmapBesideSheet == GlobalAppSettings.current.writeBesideSheet
 
     /** [pageId]'s bitmap on the shelf, with the viewport it shows, left there. For tests. */
     fun peekCachedBitmap(pageId: String): Pair<Bitmap, PageViewport>? = synchronized(lock) {
@@ -943,7 +946,6 @@ class PageDataManager @Inject constructor(
         entry.bitmap = SoftReference(bitmap)
         entry.bitmapViewport = viewport
         entry.bitmapBackground = background
-        entry.bitmapBesideSheet = GlobalAppSettings.current.writeBesideSheet
     }
 
     /** The background the next full canvas draw can use, including a previous version while loading. */
@@ -986,6 +988,18 @@ class PageDataManager @Inject constructor(
 
     fun getStrokes(pageId: String): List<Stroke> = synchronized(lock) {
         entries[pageId]?.strokes ?: emptyList()
+    }
+
+    /**
+     * [page]'s strokes and images as saved at its revision (updatedAt), if they are loaded on that
+     * revision with no edit waiting to be saved; null otherwise, as for a page a sync wrote. For a
+     * render of the saved page without reading it from the database.
+     */
+    internal fun savedContent(page: Page): PageWithData? = synchronized(lock) {
+        val entry = entries[page.id] ?: return null
+        if (!entry.loaded || entry.revision != page.updatedAt.time) return null
+        if (unsaved[page.id]?.hasEdits == true || saving[page.id]?.hasEdits == true) return null
+        PageWithData(page, entry.strokes ?: return null, entry.images ?: return null)
     }
 
     fun getImages(pageId: String): List<Image> = synchronized(lock) {
@@ -1086,16 +1100,22 @@ class PageDataManager @Inject constructor(
     /**
      * Ends the save started by [takeUnsaved]. The changes of [failedPageIds] become unsaved again,
      * under any newer ones made meanwhile, to be written by a later save. The saved changes of a
-     * page whose rows are being read go to its load, for the merge.
+     * page whose rows are being read go to its load, for the merge. [revisions] are the updatedAt
+     * of the pages whose edits were written, before and after: a page whose data was built on the
+     * revision before is built on the one after ([savedContent]); any other no longer knows its own.
      */
-    internal fun finishSaving(failedPageIds: Set<String>) {
+    internal fun finishSaving(failedPageIds: Set<String>, revisions: Map<String, SavedRevision> = emptyMap()) {
         synchronized(lock) {
             for ((pageId, changes) in saving) {
                 if (pageId in failedPageIds) {
                     unsaved[pageId]?.let { changes.putAll(it) }
                     unsaved[pageId] = changes
                 } else {
-                    entries[pageId]?.savedWhileLoading?.putAll(changes)
+                    val entry = entries[pageId] ?: continue
+                    entry.savedWhileLoading?.putAll(changes)
+                    revisions[pageId]?.let { saved ->
+                        entry.revision = saved.after.takeIf { entry.revision == saved.before }
+                    }
                 }
             }
             saving.clear()

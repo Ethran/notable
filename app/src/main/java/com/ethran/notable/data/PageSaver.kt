@@ -73,13 +73,14 @@ class PageSaver @Inject constructor(
     suspend fun saveAll(): AppResult<Unit, DomainError> = saveMutex.withLock {
         val changes = pageDataManager.takeUnsaved()
         if (changes.isEmpty()) return@withLock AppResult.Success(Unit)
+        val revisions = HashMap<String, SavedRevision>()
         val failed = try {
-            write(changes)
+            write(changes, revisions)
         } catch (e: Throwable) {
             pageDataManager.finishSaving(changes.keys)
             throw e
         }
-        pageDataManager.finishSaving(failed.keys)
+        pageDataManager.finishSaving(failed.keys, revisions)
 
         val cause = failed.values.firstOrNull()
         if (cause == null) {
@@ -122,13 +123,19 @@ class PageSaver @Inject constructor(
 
     /**
      * Writes [changes] in one transaction, or page by page if that fails, so one failing page
-     * doesn't hold back the others. Returns the pages whose changes could not be written, with why.
+     * doesn't hold back the others. Returns the pages whose changes could not be written, with why;
+     * the revisions of each page whose edits were written go to [revisions].
      */
-    private suspend fun write(changes: Map<String, PageChanges>): Map<String, Exception> {
+    private suspend fun write(
+        changes: Map<String, PageChanges>,
+        revisions: MutableMap<String, SavedRevision>,
+    ): Map<String, Exception> {
         try {
+            val written = HashMap<String, SavedRevision>()
             db.withTransaction {
-                changes.forEach { (pageId, pageChanges) -> writePage(pageId, pageChanges) }
+                changes.forEach { (pageId, pageChanges) -> writePage(pageId, pageChanges)?.let { written[pageId] = it } }
             }
+            revisions.putAll(written)
             return emptyMap()
         } catch (e: CancellationException) {
             throw e
@@ -139,7 +146,7 @@ class PageSaver @Inject constructor(
         val failed = HashMap<String, Exception>()
         for ((pageId, pageChanges) in changes) {
             try {
-                db.withTransaction { writePage(pageId, pageChanges) }
+                db.withTransaction { writePage(pageId, pageChanges) }?.let { revisions[pageId] = it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -154,7 +161,10 @@ class PageSaver @Inject constructor(
         return failed
     }
 
-    private suspend fun writePage(pageId: String, changes: PageChanges) {
+    // Returns the page's updatedAt before and after writing its edits, read in the same
+    // transaction; null without edits.
+    private suspend fun writePage(pageId: String, changes: PageChanges): SavedRevision? {
+        val before = if (changes.hasEdits) appRepository.pageRepository.getUpdatedAt(pageId) else null
         val strokes = changes.strokes.values.filterNotNull()
         val removedStrokeIds = changes.strokes.filterValues { it == null }.keys.toList()
         val images = changes.images.values.filterNotNull()
@@ -177,6 +187,8 @@ class PageSaver @Inject constructor(
             appRepository.bookRepository.touchUpdatedAtForPage(pageId, Date())
         }
         changes.position?.let { appRepository.pageRepository.updatePosition(pageId, it.x, it.y) }
+        val after = if (changes.hasEdits) appRepository.pageRepository.getUpdatedAt(pageId) else null
+        return if (before != null && after != null) SavedRevision(before, after) else null
     }
 
     // On a read error assume the page exists, so its changes are kept and retried.

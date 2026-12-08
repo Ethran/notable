@@ -166,8 +166,10 @@ editor and the code around it.
   failed and tried again once its size or modification time changes, which each draw checks.
 - **Memory signals.** `onTrimMemory` shrinks the cache back to its budget, or drops every
   unpinned page when the app is hidden; `onLowMemory` drops every unpinned page.
-- **Previews.** A page has one picture, its thumbnail (`io/ThumbnailFiles.kt`), rendered from the
-  database by `ThumbnailGenerator` through `ThumbnailBackfillQueue`, one page at a time. It is
+- **Previews.** A page has one picture, its thumbnail (`io/ThumbnailFiles.kt`), rendered by
+  `ThumbnailGenerator` through `ThumbnailBackfillQueue`, one page at a time: from the strokes and
+  images `PageDataManager` holds when they are the page's saved content at its revision (its
+  `updatedAt`, which loads and saves record), as for a page just left, or else from the database. It is
   named after the page's key (`io/PictureKey.kt`: its `updatedAt`, a stamp of its background
   file's page, date and size, and on an infinite page the scroll it was left at, where the picture
   starts), so it is current exactly while the page has that key. It is stored in
