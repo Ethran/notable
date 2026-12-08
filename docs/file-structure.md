@@ -46,7 +46,7 @@ com.ethran.notable/
     - EditorControlTower.kt — High-level coordination of editor components; the gesture actions.
     - PageView.kt — The editor's view of the shown page: page changes, scroll and zoom, the screen bitmap.
     - OpenPage.kt — Snapshot of the page a PageView shows.
-    - FirstPaint.kt — Draws the opening viewport while page content loads.
+    - FirstPaint.kt — Draws the opening viewport while page content loads, and gives the bitmap a page opens with (QuickNav previews it).
     - PageBackground.kt — Draws a ready background and requests more detail for the live editor when needed.
     - PageLeases.kt — Leases on the pages the views show; keeps them held in PageDataManager.
     - PageViewport.kt — Scroll and zoom of a page.

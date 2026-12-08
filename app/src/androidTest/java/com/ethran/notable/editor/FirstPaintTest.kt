@@ -15,7 +15,6 @@ import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.writeThumbnail
-import com.ethran.notable.editor.utils.loadThumbnailForScrub
 import com.ethran.notable.io.PageContentRenderer
 import com.ethran.notable.io.ThumbnailGenerator
 import com.ethran.notable.io.ThumbnailQueue
@@ -149,21 +148,6 @@ class FirstPaintTest {
         assertEquals(ThumbnailResult.PUBLISHED, generator.ensureThumbnail(page.id))
         assertEquals("fresh PDF background now showing", Color.BLACK, paintPixel(page, PageViewport(), 30, 30))
         assertEquals(ThumbnailResult.CURRENT, generator.ensureThumbnail(page.id))
-    }
-
-    @Test
-    fun aWideThumbnailStaysWideInTheQuickNavPreview() = runBlocking {
-        val page = Page(sheet = SheetSize(80, 40))
-        data.db.pageDao().create(page)
-        assertEquals(ThumbnailResult.PUBLISHED, generator.ensureThumbnail(page.id))
-
-        val preview = loadThumbnailForScrub(queue, page.id, expectedWidth = 100, expectedHeight = 100, pageNumber = null)
-        try {
-            assertEquals(Color.LTGRAY, preview.getPixel(50, 10))
-            assertEquals(Color.WHITE, preview.getPixel(50, 50))
-        } finally {
-            preview.recycle()
-        }
     }
 
     private fun writeInkThumbnail(page: Page, background: BackgroundType = BackgroundType.Native): File {

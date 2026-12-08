@@ -5,6 +5,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
@@ -74,6 +76,25 @@ class QuickNavScrubTest {
         assertEquals(second, scrubs.active.value)
         scrubs.end(second)
         assertNull(scrubs.active.value)
+    }
+
+    // The canvas keeps an ended scrub's preview until the page it chose is shown, so it must hear
+    // of every end, with that page.
+    @Test
+    fun everyEndIsReported_withThePageChosen() = runBlocking {
+        val ends = async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeoutOrNull(1000) { scrubs.ends.take(3).toList() }
+        }
+        val first = scrubs.start()
+        scrubs.end(first, chosenPageId = "page-1")
+        scrubs.end(first, chosenPageId = "page-2") // a gesture's end callback run twice: ignored
+        val second = scrubs.start()
+        val third = scrubs.start() // replaces the second, which chose nothing
+        scrubs.end(third)
+        assertEquals(
+            listOf(ScrubEnd(first, "page-1"), ScrubEnd(second, null), ScrubEnd(third, null)),
+            ends.await(),
+        )
     }
 
     @Test

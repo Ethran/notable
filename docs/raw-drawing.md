@@ -38,7 +38,10 @@ also leave strokes without live ink.
   firmware layer. The erase settle is 150 ms for a stroke erase and 500 ms for
   an area erase or scribble-to-erase.
 - **QuickNav.** A preview owns the surface for its scrub. Page redraws wait and
-  the pen stays off. Ending the owning scrub requests a full page redraw.
+  the pen stays off. The preview shows what the page opens with. When the scrub
+  ends on another page, the preview stays until that page is shown (at most
+  3 s), then a full page redraw is requested. Ending a scrub also ends a
+  preview an earlier scrub kept up.
 - **Write failure.** The requested content stays pending. The idle canvas can
   retry up to five times at 500 ms intervals. If recovery gives up on a page
   write, drawing can resume when otherwise allowed. A surface rebuild requests

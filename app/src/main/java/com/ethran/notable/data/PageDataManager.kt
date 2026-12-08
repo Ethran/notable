@@ -878,6 +878,20 @@ class PageDataManager @Inject constructor(
             if (bitmap != null && background != null) BorrowedBitmap(bitmap, shown, background) else null
         }
 
+    /**
+     * [pageId]'s bitmap on the shelf, left there, if [takeBitmapToShow] would give it for
+     * [viewport]. For a preview, which must not take it from a page about to be shown. No one draws
+     * into a bitmap on the shelf; if a view takes it while it is read, only the preview read then
+     * can show that view's drawing.
+     */
+    internal fun shelvedBitmapToShow(pageId: String, viewport: PageViewport, style: String? = null): Bitmap? =
+        synchronized(lock) {
+            val entry = entries[pageId] ?: return null
+            if (entry.bitmapViewport?.matches(viewport) != true) return null
+            if (entry.bitmapBackground?.let { isCurrentFrameLocked(entry, it, style) } != true) return null
+            entry.bitmap?.get()?.takeIf { !it.isRecycled && it.isMutable }
+        }
+
     /** [pageId]'s bitmap on the shelf, with the viewport it shows, left there. For tests. */
     fun peekCachedBitmap(pageId: String): Pair<Bitmap, PageViewport>? = synchronized(lock) {
         val entry = entries[pageId] ?: return null

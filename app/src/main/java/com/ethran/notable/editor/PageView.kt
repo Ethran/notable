@@ -39,6 +39,7 @@ import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.checkMainThread
+import com.ethran.notable.utils.ensureNotMainThread
 import com.ethran.notable.utils.onError
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
@@ -50,9 +51,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.atomic.AtomicReference
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -143,11 +144,20 @@ class PageView(
         get() = pageDataManager.getImages(currentPageId)
 
     // Until the first page is shown, the initial page without its record.
-    private val openPageRef = AtomicReference(OpenPage(initialPageId))
+    private val openPageFlow = MutableStateFlow(OpenPage(initialPageId))
+
+    /**
+     * [openPage] as it changes: a page shown (once it is in the view with its bitmap), or the shown
+     * page's data loaded.
+     */
+    val openPages: StateFlow<OpenPage> = openPageFlow.asStateFlow()
 
     // The page [changePage] last asked for. Only the latest request is shown: one superseded while
     // a page change runs is skipped.
     private val requestedPageId = MutableStateFlow(initialPageId)
+
+    /** The page [changePage] last asked for; one replaced before it is shown is never shown. */
+    val requestedPages: StateFlow<String> = requestedPageId.asStateFlow()
 
     // The lease on the shown page, taken by [showPrepared] and dropped by [disposeOldPage].
     private val pageLock = Any()
@@ -156,7 +166,7 @@ class PageView(
 
     /** Current snapshot of this view's page. Read it once into a local to use several fields together. */
     val openPage: OpenPage
-        get() = openPageRef.get()
+        get() = openPageFlow.value
 
     val currentPageId: String
         get() = openPage.pageId
@@ -328,6 +338,18 @@ class PageView(
         return PreparedPage(page, viewport, shelved?.bitmap ?: newBitmap(page, viewport, edited), shelved)
     }
 
+    /**
+     * The bitmap [pageId] opens with in this view, for a preview (QuickNav): what [preparePage]
+     * gets, so the page shown right after shows the same pixels ([FirstPaint.firstBitmap]). Unlike
+     * [preparePage], it requests nothing for the page.
+     */
+    suspend fun firstBitmap(pageId: String): Bitmap {
+        ensureNotMainThread("PageView.firstBitmap")
+        val edited = pageDataManager.hasUnsavedEdits(pageId)
+        val page = OpenPage.load(appRepository, pageId, pageDataManager.getPageRecord(pageId))
+        return firstPaint.firstBitmap(page, viewportToShow(page), viewWidth, viewHeight, edited)
+    }
+
     private fun viewportToShow(page: OpenPage): PageViewport = openingViewport(
         left = synchronized(pageLock) { leftPages[page.pageId] },
         saved = Offset((page.record?.positionX ?: 0).toFloat(), (page.record?.positionY ?: 0).toFloat()),
@@ -385,7 +407,7 @@ class PageView(
 
             redrawOnLoad = false
             showing++
-            openPageRef.set(page)
+            openPageFlow.value = page
             shownSheetFlow.value = page.sheet
             viewportFlow.value = shown
             // Under the lock, so no page is reported after [disposeOldPage] returns.
@@ -1023,7 +1045,7 @@ class PageView(
         val loaded = OpenPage.load(appRepository, pageId, pageDataManager.getPageRecord(pageId))
         return withContext(Dispatchers.Main) {
             if (synchronized(pageLock) { showing != started }) return@withContext false
-            val shown = openPageRef.updateAndGet { it.withLoaded(loaded) }
+            val shown = openPageFlow.updateAndGet { it.withLoaded(loaded) }
             requestBackgroundFor(shown, viewport.value)
             log.i("Refreshed page $pageId, background: ${shown.backgroundName}")
             redrawIfLoaded()

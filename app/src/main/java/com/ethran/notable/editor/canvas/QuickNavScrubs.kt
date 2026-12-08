@@ -37,12 +37,25 @@ class QuickNavScrubs(
      */
     val previews: SharedFlow<PreviewRequest> = _previews.asSharedFlow()
 
-    /** Starts a new scrub and returns its id, for [end]. */
+    private val _ends = MutableSharedFlow<ScrubEnd>(
+        extraBufferCapacity = ENDS_BUFFER, onBufferOverflow = BufferOverflow.DROP_OLDEST
+    )
+
+    /**
+     * Each scrub's end, in order, with the page it chose: by [end], or by [start] replacing it
+     * (choosing none). Buffered, so a slow collector misses none; with no collector they are
+     * dropped.
+     */
+    val ends: SharedFlow<ScrubEnd> = _ends.asSharedFlow()
+
+    /** Starts a new scrub and returns its id, for [end]. A scrub still under way ends. */
     @MainThread
     fun start(): Int {
         checkThread()
+        val replaced = _active.value
         lastScrub++
         _active.value = lastScrub
+        replaced?.let { _ends.tryEmit(ScrubEnd(it, chosenPageId = null)) }
         return lastScrub
     }
 
@@ -54,14 +67,25 @@ class QuickNavScrubs(
         active.value?.let { _previews.tryEmit(PreviewRequest(it, pageId)) }
     }
 
-    /** Ends [scrub]; does nothing if it is not the scrub under way (already ended, or replaced). */
-    fun end(scrub: Int) {
-        _active.compareAndSet(scrub, null)
+    /**
+     * Ends [scrub], which chose [chosenPageId] to open (null: none); does nothing if it is not the
+     * scrub under way (already ended, or replaced).
+     */
+    fun end(scrub: Int, chosenPageId: String? = null) {
+        if (_active.compareAndSet(scrub, null)) _ends.tryEmit(ScrubEnd(scrub, chosenPageId))
     }
 
     /** [scrub] is the scrub under way: its queued work may still act. */
     fun isCurrent(scrub: Int) = active.value == scrub
+
+    private companion object {
+        // Ends come one per gesture; a collector only lags by a few.
+        const val ENDS_BUFFER = 8
+    }
 }
 
 /** A QuickNav page preview asked for during [scrub]. */
 data class PreviewRequest(val scrub: Int, val pageId: String)
+
+/** [scrub] ended, choosing page [chosenPageId] to open (null: none). */
+data class ScrubEnd(val scrub: Int, val chosenPageId: String?)

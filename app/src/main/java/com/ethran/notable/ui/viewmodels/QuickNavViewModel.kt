@@ -152,8 +152,9 @@ class QuickNavViewModel(
         val ended = scrub
 
         viewModelScope.launch {
-            // Ends the preview: the canvas shows its page again (CanvasObserverRegistry).
-            ended?.let(CanvasEventBus.quickNav::end)
+            // Ends the preview (CanvasObserverRegistry): at once if no other page was chosen, or
+            // else once the chosen page, asked for below, is shown in its place.
+            ended?.let { CanvasEventBus.quickNav.end(it, chosenPageId = targetPageId) }
             if (targetPageId == null) return@launch // nothing to commit
 
             log.v("onScrubEnd: $index")

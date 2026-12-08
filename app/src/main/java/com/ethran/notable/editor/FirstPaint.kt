@@ -8,6 +8,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import androidx.compose.ui.unit.IntRect
+import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withScale
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.model.SheetSize
@@ -20,10 +21,14 @@ import com.ethran.notable.io.matchesThumbnailBackground
 import com.ethran.notable.io.thumbnailFile
 import com.ethran.notable.io.thumbnailTop
 import com.ethran.notable.screenShortSide
+import com.ethran.notable.utils.ensureNotMainThread
 import dagger.hilt.EntryPoints
 import io.shipbook.shipbooksdk.ShipBook
 
-/** Paints the editor viewport while the page content loads. */
+/**
+ * Paints the editor viewport while the page content loads, and gives the bitmap a page opens with,
+ * for a QuickNav preview.
+ */
 internal class FirstPaint(
     private val context: Context,
     private val pageDataManager: PageDataManager,
@@ -34,6 +39,23 @@ internal class FirstPaint(
 ) {
     private val log = ShipBook.getLogger("FirstPaint")
     private val thumbnails by lazy(thumbnailQueue)
+
+    /**
+     * The bitmap [page] opens with at [viewport] in a view [width] x [height]: a copy of its bitmap
+     * on [PageDataManager]'s shelf, left there for the page to open with, or else a new bitmap drawn
+     * by [drawFirst].
+     */
+    fun firstBitmap(page: OpenPage, viewport: PageViewport, width: Int, height: Int, edited: Boolean): Bitmap {
+        ensureNotMainThread("FirstPaint.firstBitmap")
+        val shelved = pageDataManager.shelvedBitmapToShow(page.pageId, viewport, page.backgroundStyle)
+            ?.takeIf { it.width == width && it.height == height }
+        // The copy is null if there is no memory for it: then it is drawn below.
+        shelved?.copy(shelved.config ?: Bitmap.Config.ARGB_8888, false)?.let {
+            log.d("First bitmap of page ${page.pageId}: a copy of its bitmap on the shelf")
+            return it
+        }
+        return createBitmap(width, height).also { drawFirst(Canvas(it), page, viewport, edited) }
+    }
 
     /**
      * Draws the opening viewport from the ready background and the current thumbnail. [edited] is
