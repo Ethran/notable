@@ -319,7 +319,7 @@ class SettingsViewModel @Inject constructor(
         GestureRowModel(
             R.string.gestures_hold_action,
             settings.holdAction,
-        ) { a -> updateSettings(settings.copy(holdAction = a)) },
+        ) { a -> updateSettings { it.copy(holdAction = a) } },
         GestureRowModel(
             R.string.gestures_double_tap_action,
             settings.doubleTapAction,
