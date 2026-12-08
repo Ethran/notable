@@ -5,19 +5,26 @@ import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
 import kotlin.math.roundToInt
 import android.graphics.Color as AndroidColor
 
-// The colours of a thumbnail on a colour screen: white paper, every colour a pen can be given, and
-// the tints of the two commonest highlighters. Ink keeps its exact colour; anything else (a PDF's
-// colours, other highlighters) comes out as the nearest of these. Each PNG carries its own palette,
-// so changing this list leaves older thumbnails readable, in the colours they were written with.
-private val PEN_COLOURS = listOf(AndroidColor.WHITE) + ToolbarPen.COLOR_CANDIDATES +
-    listOf(markerTint(AndroidColor.YELLOW), markerTint(AndroidColor.BLUE))
+// The colours of a thumbnail on a colour screen: white paper, every colour a pen can be given but
+// purple, and the tints of the three commonest highlighters (the default one, light grey, would
+// otherwise come out as white). Ink keeps its exact colour; purple ink comes out dark grey, and
+// anything else (a PDF's colours, other highlighters) as the nearest of these. Each PNG carries its
+// own palette, so changing this list leaves older thumbnails readable, in the colours they were
+// written with.
+private val PEN_COLOURS = listOf(AndroidColor.WHITE) + (ToolbarPen.COLOR_CANDIDATES - PURPLE) +
+    listOf(markerTint(AndroidColor.LTGRAY), markerTint(AndroidColor.YELLOW), markerTint(AndroidColor.BLUE))
 
 /** The 16 colours of a thumbnail on a colour screen, opaque ARGB. */
 internal val COLOUR_PALETTE: IntArray = PEN_COLOURS.distinct().map { it or OPAQUE }.toIntArray()
     .also { check(it.size <= 16) { "A thumbnail has at most 16 colours, 4 bits a pixel" } }
 
-/** The 4 greys of a thumbnail on a monochrome screen, opaque ARGB. */
-internal val GREY_PALETTE: IntArray = intArrayOf(0x000000, 0x555555, 0xAAAAAA, 0xFFFFFF).map { it or OPAQUE }.toIntArray()
+/**
+ * The 4 greys of a thumbnail on a monochrome screen, opaque ARGB. The light one is dark enough
+ * that the default highlighter doesn't come out as white.
+ */
+internal val GREY_PALETTE: IntArray = intArrayOf(0x000000, 0x666666, 0xDDDDDD, 0xFFFFFF).map { it or OPAQUE }.toIntArray()
+
+private const val PURPLE = 0xFF800080.toInt()
 
 private const val OPAQUE = 0xFF shl 24
 

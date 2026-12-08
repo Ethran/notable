@@ -39,7 +39,9 @@ class ThumbnailPaletteTest {
 
     @Test
     fun penColours_stayAsTheyAre() {
-        for (pen in ToolbarPen.COLOR_CANDIDATES) assertEquals(pen, reduced(colour, pen))
+        for (pen in ToolbarPen.COLOR_CANDIDATES - PURPLE) assertEquals(pen, reduced(colour, pen))
+        // Purple, the one pen colour left out, comes out dark grey.
+        assertEquals(opaque(0x444444), reduced(colour, PURPLE))
         // A yellow highlighter over white.
         assertEquals(opaque(0xFFFF99), reduced(colour, opaque(0xFFFF99)))
         // A green not offered to pens goes to the pens' green.
@@ -47,10 +49,18 @@ class ThumbnailPaletteTest {
     }
 
     @Test
+    fun theDefaultHighlighter_isNotWhite() {
+        // Light grey at 40% over white, as the default marker draws.
+        val tint = opaque(0xEBEBEB)
+        assertEquals(tint, reduced(colour, tint))
+        assertEquals(opaque(0xDDDDDD), reduced(grey, tint))
+    }
+
+    @Test
     fun onGreys_coloursGoByLightness() {
         // Pure blue is dark, yellow is light, whatever their distance in RGB.
         assertEquals(opaque(0x000000), reduced(grey, opaque(0x0000FF)))
-        assertEquals(opaque(0xFFFFFF), reduced(grey, opaque(0xFFFF00)))
+        assertEquals(opaque(0xDDDDDD), reduced(grey, opaque(0xFFFF00)))
     }
 
     @Test
@@ -58,6 +68,10 @@ class ThumbnailPaletteTest {
         assertEquals(opaque(0xFFFFFF), reduced(colour, 0x00000000))
         assertEquals(opaque(0xFFFFFF), reduced(grey, 0x00000000))
         // A quarter-opaque black over white is light grey.
-        assertEquals(opaque(0xAAAAAA), reduced(grey, 0x40000000))
+        assertEquals(opaque(0xDDDDDD), reduced(grey, 0x40000000))
+    }
+
+    private companion object {
+        const val PURPLE = 0xFF800080.toInt()
     }
 }
