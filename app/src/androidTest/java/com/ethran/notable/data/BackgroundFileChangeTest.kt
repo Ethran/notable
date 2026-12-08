@@ -19,6 +19,7 @@ import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.PageLeases
+import com.ethran.notable.editor.PagePictures
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.canvas.CanvasEventBus
@@ -116,8 +117,9 @@ class BackgroundFileChangeTest {
             onPageShown = {},
         )
         assertTrue(waitForCondition(5000) { pageDataManager.validatePageDataLoaded(pageId) })
-        assertNull(view.getOrRequestBackground(pageId, image.path, -1, null, 1f))
-        assertNull(view.getOrRequestBackground(pageId, image.path, -1, null, 1f))
+        val pictures = PagePictures(app, pageDataManager)
+        assertNull(pictures.getOrRequestBackground(pageId, image.path, -1, null, 1f))
+        assertNull(pictures.getOrRequestBackground(pageId, image.path, -1, null, 1f))
 
         val repainted = AtomicBoolean(false)
         val repaints = viewScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -125,7 +127,7 @@ class BackgroundFileChangeTest {
         }
         image.outputStream().use { solid(Color.BLUE).compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue("background drawn once its file is there", waitForView {
-            view.getOrRequestBackground(pageId, image.path, -1, null, 1f)?.center() == Color.BLUE
+            pictures.getOrRequestBackground(pageId, image.path, -1, null, 1f)?.center() == Color.BLUE
         })
         // The draw only asked for the render; the repaint puts it on screen.
         assertTrue("repainted", waitForCondition(2000) { repainted.get() })
