@@ -173,4 +173,5 @@ editor and the code around it.
 - **Thumbnails.** `ThumbnailQueue` renders a page's thumbnail from the database, one page at a
   time, once the page is left and its edits are saved, and when a card shows a stale one. The file
   is named after the page's key (`io/ThumbnailKey.kt`), so it is current while the key is the same.
+  It is a PNG in the pens' colours (`editor/utils/ThumbnailPalette.kt`, `PalettePng.kt`).
   Deleting a page deletes its preview and thumbnail.

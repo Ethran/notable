@@ -80,7 +80,8 @@ fun drawEraserStroke(canvas: Canvas, points: List<StrokePoint>, strokeSize: Floa
 
 
 /** How much of the highlighter colour its band keeps; the rest is white. */
-private const val MARKER_STRENGTH = 0.4f
+// How much of its colour a marker lays over white; ThumbnailPalette has its tints too.
+internal const val MARKER_STRENGTH = 0.4f
 
 /**
  * A highlighter band, drawn opaque in a light shade of its colour with [BlendMode.DARKEN]: each
