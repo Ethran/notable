@@ -322,7 +322,6 @@ class CanvasObserverRegistry(
                 // Null for a loose page, or if sync has just deleted the notebook.
                 val pageNumber = page.openPage.record?.notebookId
                     ?.let { viewModel.appRepository.bookRepository.getPageIndex(it, pageId) }
-                val pageUpdatedAtMs = pageDataManager.getPageUpdatedAt(pageId)
                 // The thumbnail is the fallback below; a stale one is rendered again for next time.
                 val thumbnailQueue = EntryPoints.get(
                     drawCanvas.context.applicationContext, ThumbnailQueueEntryPoint::class.java
@@ -332,13 +331,11 @@ class CanvasObserverRegistry(
                 log.d("QuickNav IO load started for page $pageId")
                 val previewBitmap = withContext(Dispatchers.IO) {
                     loadPagePreviewOrFallback(
-                        context = drawCanvas.context,
                         thumbnailQueue = thumbnailQueue,
                         pageIdToLoad = pageId,
                         expectedWidth = page.viewWidth,
                         expectedHeight = page.viewHeight,
                         pageNumber = pageNumber,
-                        pageUpdatedAtMs = pageUpdatedAtMs
                     )
                 }
 

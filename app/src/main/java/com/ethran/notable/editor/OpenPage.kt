@@ -29,6 +29,13 @@ data class OpenPage(
     val backgroundType: BackgroundType?
         get() = record?.getBackgroundType()
 
+    /**
+     * The page of the background's file this page shows: a PDF's page, or 0 for an image; null for
+     * a background with no file.
+     */
+    val backgroundFilePage: Int?
+        get() = backgroundType?.filePage(backgroundName, if (record?.notebookId == null) 0 else pageNumber)
+
     /** The sheet this page is laid out on, or null for an infinite canvas. */
     val sheet: SheetSize?
         get() = record?.sheet

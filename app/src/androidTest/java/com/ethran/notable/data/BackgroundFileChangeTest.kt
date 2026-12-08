@@ -116,8 +116,8 @@ class BackgroundFileChangeTest {
             onPageShown = {},
         )
         assertTrue(waitForCondition(5000) { pageDataManager.validatePageDataLoaded(pageId) })
-        assertNull(view.getOrRequestBackground(pageId, image.path, -1, null, 1f))
-        assertNull(view.getOrRequestBackground(pageId, image.path, -1, null, 1f))
+        assertNull(view.firstPaint.getOrRequestBackground(pageId, image.path, -1, null, 1f))
+        assertNull(view.firstPaint.getOrRequestBackground(pageId, image.path, -1, null, 1f))
 
         val repainted = AtomicBoolean(false)
         val repaints = viewScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -125,7 +125,7 @@ class BackgroundFileChangeTest {
         }
         image.outputStream().use { solid(Color.BLUE).compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue("background drawn once its file is there", waitForView {
-            view.getOrRequestBackground(pageId, image.path, -1, null, 1f)?.center() == Color.BLUE
+            view.firstPaint.getOrRequestBackground(pageId, image.path, -1, null, 1f)?.center() == Color.BLUE
         })
         // The draw only asked for the render; the repaint puts it on screen.
         assertTrue("repainted", waitForCondition(2000) { repainted.get() })
@@ -390,9 +390,9 @@ class BackgroundFileChangeTest {
 
         assertFalse("no repaint when no held page shows the file", repaint)
         assertNull("background dropped", pageDataManager.getBackground(showingChanged).bitmap)
-        assertNull("screen bitmap dropped", pageDataManager.takeBitmapToSave(showingChanged))
+        assertNull("screen bitmap dropped", pageDataManager.takeBitmapToShow(showingChanged, PageViewport()))
         assertNotNull("other background kept", pageDataManager.getBackground(showingOther).bitmap)
-        assertNotNull("other screen bitmap kept", pageDataManager.takeBitmapToSave(showingOther))
+        assertNotNull("other screen bitmap kept", pageDataManager.takeBitmapToShow(showingOther, PageViewport()))
         pageDataManager.release(showingOther)
     }
 
@@ -408,13 +408,13 @@ class BackgroundFileChangeTest {
             "on the shelf"
         }
         pageDataManager.putBack(pageId, toShow)
-        // Taken to write the preview while the file changes.
-        val toSave = checkNotNull(pageDataManager.takeBitmapToSave(pageId)) { "put back" }
-        assertEquals("the same bitmap went back", toShow.bitmap, toSave.bitmap)
+        // Taken again while the file changes.
+        val again = checkNotNull(pageDataManager.takeBitmapToShow(pageId, PageViewport())) { "put back" }
+        assertEquals("the same bitmap went back", toShow.bitmap, again.bitmap)
         pageDataManager.dropBackgroundsOf(setOf(pdf.path))
-        pageDataManager.putBack(pageId, toSave)
+        pageDataManager.putBack(pageId, again)
 
-        assertNull("may show the old file: not put back", pageDataManager.takeBitmapToSave(pageId))
+        assertNull("may show the old file: not put back", pageDataManager.takeBitmapToShow(pageId, PageViewport()))
     }
 
     @Test(timeout = 30000)
@@ -498,7 +498,7 @@ class BackgroundFileChangeTest {
         pageDataManager.onExit(pageId, createBitmap(10, 10), PageViewport(), pageDataManager.drawnBackground(pageId))
 
         assertTrue("repaint", pageDataManager.dropBackgroundsOf(setOf(pdf.path)))
-        assertNull("screen bitmap dropped", pageDataManager.takeBitmapToSave(pageId))
+        assertNull("screen bitmap dropped", pageDataManager.takeBitmapToShow(pageId, PageViewport()))
         pageDataManager.release(pageId)
     }
 

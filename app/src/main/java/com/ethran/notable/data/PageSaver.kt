@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
+import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import io.shipbook.shipbooksdk.ShipBook
@@ -35,7 +36,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * Code that reads page content from the database — export, sync, duplicating a page — calls
  * [saveAll] first, so it sees every edit made so far, and stops if it returns an error. The editor
  * never needs to: [PageDataManager] lays unsaved edits over whatever it loads. Thumbnails don't call
- * it before each render: [PagePreviewStore] saves once a page is left, and its thumbnail is
+ * it before each render: [ThumbnailQueue] saves once a page is left, and its thumbnail is
  * rendered then.
  *
  * A failed write keeps its changes unsaved and is retried, at most a minute apart, for as long as
@@ -65,6 +66,9 @@ class PageSaver @Inject constructor(
     init {
         scope.launch { saveAfterEdits() }
     }
+
+    /** [pageId] has edits not in the database yet: unsaved, or being saved. */
+    fun hasUnsavedEdits(pageId: String): Boolean = pageDataManager.hasUnsavedEdits(pageId)
 
     /**
      * Writes every edit made so far and returns once it is in the database, or has failed to be

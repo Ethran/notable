@@ -3,8 +3,8 @@ package com.ethran.notable.data
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
-import com.ethran.notable.editor.utils.deletePagePreviews
 import com.ethran.notable.io.createFileFromContentUri
+import com.ethran.notable.io.deleteThumbnails
 import com.ethran.notable.io.isImageUri
 import com.ethran.notable.io.saveImageFromContentUri
 import kotlinx.coroutines.Dispatchers
@@ -98,5 +98,5 @@ suspend fun deletePage(appRepository: AppRepository, pageId: String, context: Co
         s.copy(quickNavPages = s.quickNavPages.filterNot { it == pageId })
     }
     appRepository.pageRepository.delete(pageId)
-    deletePagePreviews(context, pageId)
+    deleteThumbnails(context.cacheDir, pageId)
 }

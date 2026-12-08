@@ -795,6 +795,12 @@ class PageDataManager @Inject constructor(
         (checkLoadStateLocked(pageId) as? LoadState.Settled)?.loaded == true
 
     /**
+     * Whether [pageId]'s data is loaded and can be read now. Only reads; [validatePageDataLoaded]
+     * also reports and repairs.
+     */
+    fun isLoaded(pageId: String): Boolean = synchronized(lock) { isUsableLocked(pageId) }
+
+    /**
      * - Verifies loaded data presence and job consistency.
      * - If inconsistent (a completed/cancelled job but partial data, or vice versa), reports it,
      *   schedules a clear+reload, and returns false.
@@ -852,8 +858,7 @@ class PageDataManager @Inject constructor(
     }
 
     // A page's screen bitmap sits on a shelf here while no one uses it. A view takes it to draw
-    // into, and the preview save to read it; each puts it back when done. So no one draws into a
-    // bitmap someone else is reading.
+    // into, and puts it back when done.
 
     /**
      * A screen bitmap taken off the shelf, showing [viewport]. It goes back with [putBack], or, once
@@ -884,19 +889,6 @@ class PageDataManager @Inject constructor(
         val entry = entries[pageId] ?: return null
         val bitmap = entry.bitmap?.get() ?: return null
         bitmap to (entry.bitmapViewport ?: return null)
-    }
-
-    /**
-     * Takes [pageId]'s bitmap off the shelf, with the viewport it shows, to write its preview; the
-     * caller puts it back with [putBack]. Null if there is none.
-     */
-    internal fun takeBitmapToSave(pageId: String): BorrowedBitmap? = synchronized(lock) {
-        val entry = entries[pageId] ?: return null
-        val bitmap = entry.bitmap?.get()?.takeIf { !it.isRecycled } ?: return null
-        val viewport = entry.bitmapViewport ?: return null
-        val background = entry.bitmapBackground?.takeIf { isCurrentFrameLocked(entry, it) } ?: return null
-        clearBitmapLocked(entry)
-        BorrowedBitmap(bitmap, viewport, background)
     }
 
     /**
@@ -1135,10 +1127,6 @@ class PageDataManager @Inject constructor(
     /** The page record for [pageId]. */
     suspend fun getPageRecord(pageId: String): Page? =
         appRepository.pageRepository.getById(pageId)
-
-    suspend fun getPageUpdatedAt(pageId: String): Long? {
-        return appRepository.pageRepository.getById(pageId)?.updatedAt?.time
-    }
 
     /** Records what the view is opening before it tries to reuse a screen bitmap. */
     internal fun setBackgroundRequest(pageId: String, path: String, pageNumber: Int?, width: Int) {
@@ -1460,7 +1448,20 @@ class PageDataManager @Inject constructor(
         }
     }
 
-    /** An on-disk preview does not carry the revision of the PDF that was drawn into it. */
+    /**
+     * The render of page [pageNumber] of the background file at [path] in its current version, at
+     * whatever width it is ready, without asking for one; null if there is none.
+     */
+    @WorkerThread
+    internal fun readyBackground(path: String, pageNumber: Int): Bitmap? {
+        ensureNotMainThread("readyBackground")
+        val source = BackgroundPage(canonicalPath(path), pageNumber)
+        return synchronized(lock) {
+            backgroundCache[source]?.takeIf { it.frame.revision == versionOfLocked(source.path).number }?.bitmap
+        }
+    }
+
+    /** A thumbnail on disk does not carry the revision of the PDF that was drawn into it. */
     @WorkerThread
     internal fun canUseBackgroundPreview(path: String): Boolean {
         ensureNotMainThread("canUseBackgroundPreview")
@@ -1492,7 +1493,7 @@ class PageDataManager @Inject constructor(
 
     /**
      * Puts [windowedBitmap], showing [targetPageId] at [viewport], on the shelf for the page's next
-     * showing and its preview, if the page's data is loaded. The view no longer draws into it.
+     * showing, if the page's data is loaded. The view no longer draws into it.
      */
     internal fun onExit(targetPageId: String, windowedBitmap: Bitmap, viewport: PageViewport, frame: BackgroundFrame?) {
         if (frame == null || !validatePageDataLoaded(targetPageId)) return

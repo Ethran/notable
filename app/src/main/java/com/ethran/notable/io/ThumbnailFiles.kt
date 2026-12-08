@@ -7,8 +7,8 @@ import java.io.File
 private const val THUMBNAILS_DIR = "thumbnails"
 private const val EXTENSION = ".png"
 
-// Old thumbnail folders in filesDir, deleted at startup.
-private val LEGACY_DIRS = listOf("thumbs", "screens", "thumbnails", "pictures").map { "pages/previews/$it" }
+// The old preview and thumbnail folders, in filesDir, deleted at startup.
+private const val LEGACY_DIR = "pages"
 
 internal fun thumbnailsDir(cacheDir: File): File = File(cacheDir, THUMBNAILS_DIR)
 
@@ -59,9 +59,9 @@ fun deleteThumbnails(cacheDir: File, pageId: String) {
     pageDir(cacheDir, pageId)?.deleteRecursively()
 }
 
-/** Deletes the old thumbnail folders in [filesDir]. */
+/** Deletes the old preview and thumbnail folders in [filesDir]. */
 internal fun deleteLegacyPreviews(filesDir: File) {
-    LEGACY_DIRS.forEach { File(filesDir, it).deleteRecursively() }
+    File(filesDir, LEGACY_DIR).deleteRecursively()
 }
 
 /**

@@ -4,6 +4,7 @@ import android.content.Context
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.di.IoDispatcher
+import com.ethran.notable.editor.utils.storedThumbnailWidth
 import com.ethran.notable.editor.utils.writeThumbnail
 import com.ethran.notable.screenShortSide
 import com.ethran.notable.utils.ensureNotMainThread
@@ -35,15 +36,15 @@ enum class ThumbnailResult {
 }
 
 /**
- * A thumbnail to show: [file], told apart from an earlier showing of the same path by [version],
- * which a file rendered again at the same path (a repair) gets anew.
+ * A thumbnail to show: [file], told apart from an earlier showing of the same path by [version].
  */
 data class Thumbnail(val file: File, val version: Long)
 
 /**
- * Renders a page's thumbnail from the database, at half the screen's width, named by its
- * [ThumbnailKey]. Called only by [ThumbnailQueue], one page at a time. [thumbnail] is what to show:
- * the newest file on disk until the page is checked, then the current one.
+ * Renders a page's thumbnail from the database, named by its [ThumbnailKey]: at half the screen's
+ * width, or at its full width for the editor's first paint of pages visited and their neighbours.
+ * Called only by [ThumbnailQueue], one page at a time. [thumbnail] is what to show: the newest file
+ * on disk until the page is checked, then the current one.
  */
 @Singleton
 class ThumbnailGenerator @Inject constructor(
@@ -79,15 +80,16 @@ class ThumbnailGenerator @Inject constructor(
     }
 
     /**
-     * Renders [pageId]'s thumbnail unless the current one exists. A render is put in place only if
-     * the page's key didn't change meanwhile. Throws if rendering or writing fails.
+     * Renders [pageId]'s thumbnail unless the current one exists, at the screen's width if
+     * [fullWidth]. A render is put in place only if the page's key didn't change meanwhile. Throws
+     * if rendering or writing fails.
      */
-    suspend fun ensureThumbnail(pageId: String): ThumbnailResult = withContext(ioDispatcher) {
+    suspend fun ensureThumbnail(pageId: String, fullWidth: Boolean = false): ThumbnailResult = withContext(ioDispatcher) {
         val page = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
         val currentKey = thumbnailKeyOf(page, bookRepository)
         val current = thumbnailFile(cacheDir, pageId, currentKey)
             ?: return@withContext ThumbnailResult.PAGE_GONE.also { log.w("Page id $pageId names no folder") }
-        if (current.exists()) {
+        if (isEnough(current, fullWidth)) {
             synchronized(publishing) {
                 if (stateOf(pageId).value?.file != current) {
                     // A process that died mid-write can leave other keys or partial writes behind.
@@ -103,7 +105,7 @@ class ThumbnailGenerator @Inject constructor(
         val background = thumbnailBackgroundOf(data.page, bookRepository)
         val key = thumbnailKeyFor(data.page, background)
         val file = thumbnailFile(cacheDir, pageId, key) ?: return@withContext ThumbnailResult.PAGE_GONE
-        val width = screenShortSide / 2
+        val width = widthFor(file, fullWidth)
         val renderStart = System.nanoTime()
         val bitmap = pageContentRenderer.renderPageBitmap(data, RenderTarget.Thumbnail(width, key.top), background)
         val renderMs = (System.nanoTime() - renderStart) / 1_000_000
@@ -159,6 +161,16 @@ class ThumbnailGenerator @Inject constructor(
             return true
         }
     }
+
+    // Whether [file] exists, at full width if [fullWidth].
+    private fun isEnough(file: File, fullWidth: Boolean): Boolean = file.exists() && (!fullWidth || isFullWidth(file))
+
+    // A full-width file of this key is never replaced by a half-width one.
+    private fun widthFor(file: File, fullWidth: Boolean): Int =
+        if (fullWidth || (file.exists() && isFullWidth(file))) screenShortSide else screenShortSide / 2
+
+    // An unreadable file counts as half width, so it is rendered again.
+    private fun isFullWidth(file: File): Boolean = (storedThumbnailWidth(file) ?: 0) >= screenShortSide
 
     private fun gone(pageId: String): ThumbnailResult {
         deleteThumbnails(cacheDir, pageId)
