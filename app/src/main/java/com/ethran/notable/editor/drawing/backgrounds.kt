@@ -280,7 +280,8 @@ fun drawBitmapToCanvas(
     )
 
     var filledHeight = 0
-    if (repeat || scroll.y < canvasHeight) {
+    // Unless repeated, the image shows while the view's top is above its bottom on the page.
+    if (repeat || scroll.y < scaledHeight) {
         canvas.drawBitmap(imageBitmap, rectOnImage, rectOnCanvas, bgBitmapPaint)
         filledHeight = rectOnCanvas.bottom
     }

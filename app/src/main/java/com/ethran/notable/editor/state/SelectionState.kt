@@ -83,6 +83,9 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     var initialSelectedStrokes: List<Stroke>? = null
     var initialSelectedImages: List<Image>? = null
 
+    // Where the selected ink was lifted from, in page coordinates; null for a paste.
+    var liftedZone: Rect? = null
+
     // TODO: Bitmap should be change, if scale changes.
     var selectedBitmap by mutableStateOf<Bitmap?>(null)
 
@@ -113,6 +116,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         selectedImages = null
         initialSelectedStrokes = null
         initialSelectedImages = null
+        liftedZone = null
         secondPageCut = null
         firstPageCut = null
         selectedBitmap = null
@@ -320,6 +324,9 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
                     Operation.DeleteImage(displacedImages.map { it.id })
             }
         }
+        // Where the ink was lifted from too, at its size then: a whole-screen draw while it was
+        // lifted (a background loaded, a resume) drew it there again.
+        liftedZone?.let { page.drawAreaPageCoordinates(it) }
         page.drawAreaPageCoordinates(finalZone)
         return operationList
     }
