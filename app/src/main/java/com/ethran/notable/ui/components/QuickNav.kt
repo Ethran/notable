@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
@@ -155,6 +156,9 @@ fun QuickNavContent(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Color.White)
+                // Takes the touches that miss its controls (around the slider, its padding): the
+                // editor below would take a hold there for a selection.
+                .pointerInput(Unit) {}
                 .padding(10.dp)
         ) {
 
