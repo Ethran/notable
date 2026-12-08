@@ -300,7 +300,9 @@ class PageView(
             // If we do it with main.immediate then it wont work.
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
-        loadPage(shown)
+        // A bitmap from the shelf already shows the page with its strokes, as it was left: drawing
+        // it again once the data is in would only post the same picture to the panel once more.
+        loadPage(shown, redraw = !(prepared.inView && prepared.shelved != null))
         return true
     }
 
@@ -473,8 +475,11 @@ class PageView(
         }
     }
 
-    /** Loads [page]'s strokes and images, and stops waiting for the page shown before. */
-    private fun loadPage(page: OpenPage) {
+    /**
+     * Loads [page]'s strokes and images, and stops waiting for the page shown before. Once they are
+     * in, the page is drawn again whole if [redraw].
+     */
+    private fun loadPage(page: OpenPage, redraw: Boolean) {
         // Only the wait is cancelled; [PageDataManager] decides whether the load itself goes on.
         loadingJob?.cancel()
         val pageId = page.pageId
@@ -482,11 +487,11 @@ class PageView(
         synchronized(pageLock) {
             // Nothing would cancel a wait started after [disposeOldPage], so none starts then.
             if (disposed) return
-            loadingJob = coroutineScope.launch(Dispatchers.IO) { awaitPageData(pageId) }
+            loadingJob = coroutineScope.launch(Dispatchers.IO) { awaitPageData(pageId, redraw) }
         }
     }
 
-    private suspend fun awaitPageData(pageId: String) {
+    private suspend fun awaitPageData(pageId: String, redraw: Boolean) {
         try {
             snackManager.showSnackDuring(text = "Loading strokes...") {
                 val timeToLoad = measureTimeMillis {
@@ -507,7 +512,7 @@ class PageView(
                     backgroundRenderWidth(shown.sheet, viewport.value.zoom))
             // TODO: If we put it in loadPage(…) sometimes it will try to refresh
             //  without seeing strokes, I have no idea why.
-            coroutineScope.launch(Dispatchers.Main) {
+            if (redraw) coroutineScope.launch(Dispatchers.Main) {
                 CanvasEventBus.forceUpdate.emit(Unit)
             }
 
