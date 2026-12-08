@@ -58,7 +58,7 @@ fun NotebookCard(
         Box {
             val pageId = pageIds[0]
 
-            PagePreview(
+            PageThumbnail(
                 modifier = Modifier
                     .fillMaxWidth()
                     .aspectRatio(3f / 4f)

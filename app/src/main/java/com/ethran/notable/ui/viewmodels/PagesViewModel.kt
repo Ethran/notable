@@ -7,7 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.db.Folder
-import com.ethran.notable.io.ThumbnailBackfillQueue
+import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.ui.components.getFolderList
 import com.ethran.notable.utils.onSuccess
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -37,7 +37,7 @@ data class PagesUiState(
 class PagesViewModel @Inject constructor(
     private val appRepository: AppRepository,
     private val pageSaver: PageSaver,
-    private val thumbnailBackfillQueue: ThumbnailBackfillQueue,
+    private val thumbnailQueue: ThumbnailQueue,
     @param:ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -98,6 +98,6 @@ class PagesViewModel @Inject constructor(
     fun generateThumbnailsForCurrentBook() {
         val pageIds = _uiState.value.pageIds
         if (pageIds.isEmpty()) return
-        thumbnailBackfillQueue.enqueue(pageIds)
+        thumbnailQueue.enqueue(pageIds)
     }
 }

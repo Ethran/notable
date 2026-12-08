@@ -66,7 +66,7 @@ import com.ethran.notable.io.isReceivedFile
 import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.ui.LocalSnackContext
 import com.ethran.notable.ui.components.BreadCrumb
-import com.ethran.notable.ui.components.PagePreview
+import com.ethran.notable.ui.components.PageThumbnail
 import com.ethran.notable.ui.components.ScaledDialog
 import com.ethran.notable.ui.viewmodels.NotebookConfigViewModel
 import kotlinx.coroutines.Dispatchers
@@ -177,7 +177,7 @@ private fun NotebookConfigContent(
             contentAlignment = Alignment.Center
         ) {
             book.pageIds.firstOrNull()?.let { pageId ->
-                PagePreview(
+                PageThumbnail(
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(3f / 4f)

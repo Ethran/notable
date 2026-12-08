@@ -30,7 +30,7 @@ import kotlinx.coroutines.withContext
  * when a new thumbnail is generated.
  */
 @Composable
-fun PagePreview(
+fun PageThumbnail(
     modifier: Modifier = Modifier, pageId: String, onPreviewMissing: (String) -> Unit = {}
 ) {
     val isPreview = LocalInspectionMode.current

@@ -87,7 +87,7 @@ fun ShowPagesRow(
                 val pageId = page.id
                 var isPageSelected by remember { mutableStateOf(false) }
                 Box {
-                    PagePreview(
+                    PageThumbnail(
                         modifier = Modifier
                             .combinedClickable(
                                 onClick = {

@@ -23,13 +23,13 @@ import javax.inject.Singleton
  * Uses a [Mutex] for thread-safe state management across coroutines.
  */
 @Singleton
-class ThumbnailBackfillQueue @Inject constructor(
+class ThumbnailQueue @Inject constructor(
     @param:ApplicationScope private val applicationScope: CoroutineScope,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val thumbnailGenerator: ThumbnailGenerator,
     private val appEventBus: AppEventBus
 ) {
-    private val log = ShipBook.getLogger("ThumbnailBackfillQueue")
+    private val log = ShipBook.getLogger("ThumbnailQueue")
     private val queue = Channel<Pair<String, PreviewSaveMode>>(Channel.UNLIMITED)
 
     private val mutex = Mutex()
