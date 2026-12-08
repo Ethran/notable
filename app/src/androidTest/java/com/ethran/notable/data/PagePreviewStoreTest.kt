@@ -19,6 +19,8 @@ import com.ethran.notable.testing.testStroke
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.AppResult
+import io.mockk.coEvery
+import io.mockk.spyk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,7 +28,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -143,7 +144,11 @@ class PagePreviewStoreTest {
 
     @Test(timeout = 60000)
     fun pagesLeft_areHandedOver_onlyOnceTheirEditsAreSaved() = runBlocking {
-        val store = PagePreviewStore(app, data.pageDataManager, data.appRepository, data.pageSaver)
+        // The store's own saves are seen apart from the saver's.
+        val storeSaves = CompletableDeferred<Unit>()
+        val saver = spyk(data.pageSaver)
+        coEvery { saver.saveAll() } coAnswers { storeSaves.complete(Unit); callOriginal() }
+        val store = PagePreviewStore(app, data.pageDataManager, data.appRepository, saver)
         val (untouched, edited) = TestNotebookSeeder.seedNotebook(data.db, pageCount = 2, strokesPerPage = 5).pageIds
         // Every stroke write waits until released, whoever saves: the store, or the saver on its own.
         val release = CompletableDeferred<Unit>()
@@ -153,11 +158,10 @@ class PagePreviewStoreTest {
         showAndClose(store, untouched)
         showAndClose(store, edited) { it.addStrokes(listOf(stroke)) }
 
-        // Well past the store's delay (2 s) with the edit unsaved: nothing is handed over.
+        // The store saves before it hands over: once it starts saving, nothing is handed over yet.
+        withTimeout(20000) { storeSaves.await() }
         val handedOver = mutableSetOf<String>()
-        withTimeoutOrNull(5000) {
-            while (true) handedOver += store.pagesLeft.receive()
-        }
+        while (true) handedOver += store.pagesLeft.tryReceive().getOrNull() ?: break
         assertFalse("handed over before its edit was saved", edited in handedOver)
 
         release.complete(Unit)

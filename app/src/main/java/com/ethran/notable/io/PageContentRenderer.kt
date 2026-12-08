@@ -58,15 +58,15 @@ class PageContentRenderer @Inject constructor(
     suspend fun renderPageBitmap(data: PageWithData, target: RenderTarget, background: BackgroundType? = null): Bitmap {
         ensureNotMainThread("PageContentRenderer")
         return withContext(Dispatchers.Default) {
-            val (pageWidth, pageHeight) = exportSize(data)
             val size = when (target) {
-                RenderTarget.Full -> RenderSize(pageWidth, pageHeight, 1f)
+                RenderTarget.Full -> exportSize(data).let { (width, height) -> RenderSize(width, height, 1f) }
                 is RenderTarget.Thumbnail -> {
-                    // A thumbnail has its sheet's shape; on an infinite page, it shows a screen, held upright.
-                    val heightPerWidth = if (data.page.sheet != null) pageHeight.toFloat() / pageWidth
-                    else screenLongSide.toFloat() / screenShortSide
-                    val height = (target.width * heightPerWidth).toInt().coerceAtLeast(1)
-                    RenderSize(target.width, height, target.width.toFloat() / pageWidth)
+                    // A thumbnail shows its sheet; on an infinite page, one screen held upright,
+                    // however far the ink reaches.
+                    val (shownWidth, shownHeight) = data.page.sheet?.let { it.width to it.height }
+                        ?: (screenShortSide to screenLongSide)
+                    val height = (target.width.toLong() * shownHeight / shownWidth).toInt().coerceAtLeast(1)
+                    RenderSize(target.width, height, target.width.toFloat() / shownWidth)
                 }
             }
 
