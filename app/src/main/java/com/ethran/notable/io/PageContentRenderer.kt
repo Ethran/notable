@@ -31,8 +31,11 @@ import javax.inject.Singleton
 
 sealed class RenderTarget {
     object Full : RenderTarget()
-    /** The page scaled to [width] pixels wide. */
-    data class Thumbnail(val width: Int) : RenderTarget()
+    /**
+     * The page scaled to [width] pixels wide: its sheet, or on an infinite page the screen from
+     * [top] down, held upright.
+     */
+    data class Thumbnail(val width: Int, val top: Int = 0) : RenderTarget()
 }
 
 @Singleton
@@ -45,13 +48,21 @@ class PageContentRenderer @Inject constructor(
     suspend fun renderPageBitmap(pageId: String, target: RenderTarget): Bitmap {
         ensureNotMainThread("PageContentRenderer")
         val data = loadPageContent(pageId) ?: throw IllegalArgumentException("Page with id $pageId not found")
+        return renderPageBitmap(data, target)
+    }
 
+    /**
+     * Renders [data], a page as loaded at one moment, so the result shows exactly that: with
+     * [background] if given (resolved for export), else the background it resolves to now.
+     */
+    suspend fun renderPageBitmap(data: PageWithData, target: RenderTarget, background: BackgroundType? = null): Bitmap {
+        ensureNotMainThread("PageContentRenderer")
         return withContext(Dispatchers.Default) {
             val (pageWidth, pageHeight) = exportSize(data)
             val size = when (target) {
                 RenderTarget.Full -> RenderSize(pageWidth, pageHeight, 1f)
                 is RenderTarget.Thumbnail -> {
-                    // A thumbnail has its sheet's shape; on an infinite page, it shows the first screen, held upright.
+                    // A thumbnail has its sheet's shape; on an infinite page, it shows a screen, held upright.
                     val heightPerWidth = if (data.page.sheet != null) pageHeight.toFloat() / pageWidth
                     else screenLongSide.toFloat() / screenShortSide
                     val height = (target.width * heightPerWidth).toInt().coerceAtLeast(1)
@@ -64,8 +75,9 @@ class PageContentRenderer @Inject constructor(
                 drawPage(
                     canvas = Canvas(bitmap),
                     data = data,
-                    scroll = Offset.Zero,
-                    scaleFactor = size.scale
+                    scroll = if (target is RenderTarget.Thumbnail) Offset(0f, target.top.toFloat()) else Offset.Zero,
+                    scaleFactor = size.scale,
+                    background = background,
                 )
             }
         }
@@ -96,9 +108,10 @@ class PageContentRenderer @Inject constructor(
         canvas: Canvas,
         data: PageWithData,
         scroll: Offset,
-        scaleFactor: Float
+        scaleFactor: Float,
+        background: BackgroundType? = null,
     ) {
-        val resolvedBackgroundType = resolveExportBackgroundType(data)
+        val resolvedBackgroundType = background ?: resolveExportBackgroundType(data)
 
         val pageNumber = if (resolvedBackgroundType is BackgroundType.Pdf) {
             resolvedBackgroundType.page

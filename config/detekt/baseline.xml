@@ -62,7 +62,7 @@
     <ID>LambdaParameterInRestartableEffect:EditorView.kt:goToPages: (bookId: String) -&gt; Unit</ID>
     <ID>LambdaParameterInRestartableEffect:EditorView.kt:onPageChange: (String) -&gt; Unit</ID>
     <ID>LambdaParameterInRestartableEffect:FolderConfig.kt:onClose: () -&gt; Unit</ID>
-    <ID>LambdaParameterInRestartableEffect:PageThumbnail.kt:onPreviewMissing: (String) -&gt; Unit = {}</ID>
+    <ID>LambdaParameterInRestartableEffect:PagePreview.kt:onPreviewMissing: (String) -&gt; Unit = {}</ID>
     <ID>LambdaParameterInRestartableEffect:PagesView.kt:goToLibrary: (String?) -&gt; Unit</ID>
     <ID>LambdaParameterInRestartableEffect:SnackBar.kt:onDismiss: (String) -&gt; Unit</ID>
     <ID>LargeClass:NotebookSyncService.kt:NotebookSyncService</ID>

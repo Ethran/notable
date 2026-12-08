@@ -11,6 +11,8 @@ import com.ethran.notable.editor.utils.ImageHandler
 import com.ethran.notable.editor.utils.cleanAllStrokes
 import com.ethran.notable.editor.utils.loadPagePreviewOrFallback
 import com.ethran.notable.editor.utils.refreshScreenRegion
+import com.ethran.notable.io.ThumbnailQueueEntryPoint
+import dagger.hilt.EntryPoints
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -321,6 +323,9 @@ class CanvasObserverRegistry(
                 val pageNumber = page.openPage.record?.notebookId
                     ?.let { viewModel.appRepository.bookRepository.getPageIndex(it, pageId) }
                 val pageUpdatedAtMs = pageDataManager.getPageUpdatedAt(pageId)
+                // The thumbnail is the fallback below; a stale one is rendered again for next time.
+                EntryPoints.get(drawCanvas.context.applicationContext, ThumbnailQueueEntryPoint::class.java)
+                    .thumbnailQueue().request(pageId)
 
                 log.d("QuickNav IO load started for page $pageId")
                 val previewBitmap = withContext(Dispatchers.IO) {

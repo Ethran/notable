@@ -6,6 +6,7 @@ import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageSaver
+import com.ethran.notable.data.deletePage
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.ui.components.getFolderList
@@ -79,7 +80,7 @@ class PagesViewModel @Inject constructor(
 
     fun deletePage(pageId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            com.ethran.notable.data.deletePage(appRepository, pageId, context.filesDir)
+            deletePage(appRepository, pageId, context)
         }
     }
 

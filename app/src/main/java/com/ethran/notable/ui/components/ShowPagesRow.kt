@@ -45,7 +45,6 @@ fun ShowPagesRow(
     onSelectPage: (String) -> Unit,
     showAddQuickPage: Boolean = false,
     onCreateNewQuickPage: () -> Unit = {},
-    onPreviewMissing: (String) -> Unit = {},
 ) {
 
     if (title != null) {
@@ -83,7 +82,7 @@ fun ShowPagesRow(
         }
         // Render existing pages
         if (!pages.isNullOrEmpty()) {
-            items(pages.reversed()) { page ->
+            items(pages.reversed(), key = { it.id }) { page ->
                 val pageId = page.id
                 var isPageSelected by remember { mutableStateOf(false) }
                 Box {
@@ -105,7 +104,6 @@ fun ShowPagesRow(
                                 RectangleShape
                             ),
                         pageId = pageId,
-                        onPreviewMissing = onPreviewMissing
                     )
                     if (isPageSelected) PageMenu(
                         appRepository = appRepository,

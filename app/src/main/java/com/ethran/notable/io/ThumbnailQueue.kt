@@ -1,139 +1,178 @@
 package com.ethran.notable.io
 
+import com.ethran.notable.data.PagePreviewStore
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.di.IoDispatcher
-import com.ethran.notable.editor.utils.PreviewSaveMode
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/** For composables and views, which Hilt doesn't inject. */
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface ThumbnailQueueEntryPoint {
+    fun thumbnailQueue(): ThumbnailQueue
+}
+
 /**
- * A background worker queue for generating page thumbnails.
+ * Checks and renders thumbnails one page at a time, in the order asked for, each page once however
+ * often it is asked for while it waits. A page asked for again during its render, or changed
+ * meanwhile ([ThumbnailResult.SUPERSEDED]), is rendered once more.
  *
- * Processes page IDs sequentially and reports progress via global snackbars.
- * Uses a [Mutex] for thread-safe state management across coroutines.
+ * [request] is silent, as cards call it all the time; [enqueue] shows progress (imports).
  */
 @Singleton
 class ThumbnailQueue @Inject constructor(
     @param:ApplicationScope private val applicationScope: CoroutineScope,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     private val thumbnailGenerator: ThumbnailGenerator,
-    private val appEventBus: AppEventBus
+    private val appEventBus: AppEventBus,
+    pagePreviewStore: PagePreviewStore,
 ) {
     private val log = ShipBook.getLogger("ThumbnailQueue")
-    private val queue = Channel<Pair<String, PreviewSaveMode>>(Channel.UNLIMITED)
 
-    private val mutex = Mutex()
-    private val queuedPageIds = linkedSetOf<String>()
+    // All guarded by [lock].
+    private val lock = Any()
+    private val pending = LinkedHashSet<String>()
+    private var running: String? = null
+    private var runAgain = false
+    // Pages of [enqueue] not done yet, and the progress shown for them.
+    private val tracked = HashSet<String>()
+    private var trackedTotal = 0
+    private var trackedDone = 0
+    private var lastProgressMs = 0L
 
-    private var isCycleActive = false
-    private var cycleTotal = 0
-    private var cycleDone = 0
-
-    private var lastUpdateMs = 0L
+    private val wake = Channel<Unit>(Channel.CONFLATED)
 
     init {
-        // listen for thumbnail generation requests
         applicationScope.launch(ioDispatcher) {
-            for ((pageId, mode) in queue) {
-                processOne(pageId, mode)
+            while (true) {
+                wake.receive()
+                while (true) {
+                    val pageId = takeNext() ?: break
+                    process(pageId)
+                }
             }
         }
-    }
-
-    /**
-     * Enqueues a list of [pageIds] for thumbnail generation.
-     */
-    fun enqueue(pageIds: List<String>, mode: PreviewSaveMode = PreviewSaveMode.REGULAR) {
-        if (pageIds.isEmpty()) return
-
+        // A page's thumbnail is rendered once it is left, after its edits are committed: once per
+        // visit rather than at every save while it is edited. If saving failed, the committed
+        // content is rendered; a card's check catches up later.
         applicationScope.launch(ioDispatcher) {
-            val added = mutableListOf<String>()
-            mutex.withLock {
-                for (pageId in pageIds) {
-                    if (pageId.isBlank()) continue
-                    if (queuedPageIds.add(pageId)) {
-                        added += pageId
-                    }
-                }
+            for (pageIds in pagePreviewStore.pagesLeft) add(pageIds, track = false)
+        }
+    }
 
-                if (added.isNotEmpty()) {
-                    if (!isCycleActive) {
-                        isCycleActive = true
-                        cycleDone = 0
-                        cycleTotal = added.size
-                    } else {
-                        cycleTotal += added.size
-                    }
-                    updateProgressLocked()
+    /** Makes sure [pageId]'s thumbnail shows its committed content, without showing progress. */
+    fun request(pageId: String) {
+        add(listOf(pageId), track = false)
+    }
+
+    /** The thumbnail to show for [pageId], null while it has none. Collecting it [request]s a check. */
+    fun thumbnail(pageId: String): Flow<Thumbnail?> = flow {
+        val shown = thumbnailGenerator.thumbnail(pageId)
+        request(pageId)
+        emitAll(shown)
+    }.flowOn(ioDispatcher)
+
+    /** Deletes [broken], the thumbnail of [pageId] that could not be decoded, and renders it again. */
+    fun repair(pageId: String, broken: Thumbnail) {
+        applicationScope.launch(ioDispatcher) {
+            thumbnailGenerator.discard(pageId, broken)
+            request(pageId)
+        }
+    }
+
+    /** As [request] for each of [pageIds], showing progress until they are all done. */
+    fun enqueue(pageIds: List<String>) {
+        add(pageIds, track = true)
+    }
+
+    private fun add(pageIds: List<String>, track: Boolean) {
+        synchronized(lock) {
+            if (track && tracked.isEmpty()) {
+                trackedTotal = 0
+                trackedDone = 0
+            }
+            var added = false
+            for (pageId in pageIds) {
+                if (pageId.isBlank()) continue
+                if (pageId == running) runAgain = true else pending += pageId
+                if (track && tracked.add(pageId)) {
+                    trackedTotal++
+                    added = true
                 }
             }
+            if (added) showProgressLocked(throttled = false)
+        }
+        wake.trySend(Unit)
+    }
 
-            added.forEach { pageId ->
-                val sent = queue.trySend(pageId to mode)
-                if (sent.isFailure) {
-                    mutex.withLock {
-                        queuedPageIds.remove(pageId)
-                    }
-                    log.w("Failed to enqueue thumbnail pageId=$pageId")
-                }
+    private fun takeNext(): String? = synchronized(lock) {
+        val next = pending.firstOrNull() ?: return null
+        pending.remove(next)
+        running = next
+        runAgain = false
+        next
+    }
+
+    private suspend fun process(pageId: String) {
+        val result = try {
+            thumbnailGenerator.ensureThumbnail(pageId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // Not retried here: a later request tries again. Errors too (out of memory on a big
+            // page): the worker must outlive any page.
+            log.e("Thumbnail of page $pageId failed: ${e.message}", e)
+            null
+        }
+        synchronized(lock) {
+            running = null
+            if (runAgain || result == ThumbnailResult.SUPERSEDED) {
+                pending += pageId
+                return
+            }
+            if (tracked.remove(pageId)) {
+                trackedDone++
+                if (tracked.isEmpty()) finishProgressLocked() else showProgressLocked(throttled = true)
             }
         }
     }
 
-    private suspend fun processOne(pageId: String, mode: PreviewSaveMode) {
-        try {
-            thumbnailGenerator.ensureThumbnail(pageId, mode)
-        } catch (t: Throwable) {
-            // Log the throwable (not just t.message) so the throw site is visible in ShipBook.
-            log.e("Thumbnail generation failed for pageId=$pageId", t)
-        } finally {
-            mutex.withLock {
-                queuedPageIds.remove(pageId)
-                cycleDone += 1
-
-                if (queuedPageIds.isEmpty()) {
-                    finalizeCycleLocked()
-                } else {
-                    updateProgressLocked(throttled = true)
-                }
-            }
-        }
-    }
-
-    private fun updateProgressLocked(throttled: Boolean = false) {
+    private fun showProgressLocked(throttled: Boolean) {
         val now = System.currentTimeMillis()
-        if (throttled && now - lastUpdateMs < 300) return
-
-        lastUpdateMs = now
-        appEventBus.tryEmit(
-            AppEvent.PreviewBackfillProgress(
-                current = cycleDone,
-                total = cycleTotal
-            )
-        )
+        if (throttled && now - lastProgressMs < PROGRESS_INTERVAL_MS) return
+        lastProgressMs = now
+        appEventBus.tryEmit(AppEvent.PreviewBackfillProgress(current = trackedDone, total = trackedTotal))
     }
 
-    private fun finalizeCycleLocked() {
-        isCycleActive = false
-        val done = cycleDone
-        val total = cycleTotal
-        cycleDone = 0
-        cycleTotal = 0
-
-        // Use a small delay to ensure the user sees the 100% state or "Done" state
+    private fun finishProgressLocked() {
+        val done = trackedDone
+        val total = trackedTotal
+        // A short delay, so the full count is seen before "done".
         applicationScope.launch {
-            delay(100)
+            delay(COMPLETED_DELAY_MS)
             appEventBus.tryEmit(AppEvent.PreviewBackfillCompleted(current = done, total = total))
         }
+    }
+
+    private companion object {
+        const val PROGRESS_INTERVAL_MS = 300L
+        const val COMPLETED_DELAY_MS = 100L
     }
 }

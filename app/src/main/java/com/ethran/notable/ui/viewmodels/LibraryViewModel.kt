@@ -14,7 +14,6 @@ import com.ethran.notable.data.db.Page
 import com.ethran.notable.io.ImportEngine
 import com.ethran.notable.io.ImportOptions
 import com.ethran.notable.io.ThumbnailQueue
-import com.ethran.notable.editor.utils.PreviewSaveMode
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
 import com.ethran.notable.utils.fold
@@ -132,10 +131,6 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch { receiverSecrets.loadDirectCredentials(create = false) }
     }
 
-    fun onPreviewRequested(pageId: String) {
-        thumbnailQueue.enqueue(listOf(pageId))
-    }
-
     fun loadFolder(folderId: String?) {
         pageDataManager.cancelLoadingPages()
         _folderId.value = folderId
@@ -197,7 +192,7 @@ class LibraryViewModel @Inject constructor(
                 result.fold(
                     onSuccess = { importedPageIds ->
                         if (importedPageIds.isNotEmpty()) {
-                            thumbnailQueue.enqueue(importedPageIds, PreviewSaveMode.STRICT_BW)
+                            thumbnailQueue.enqueue(importedPageIds)
                         }
                         snackDispatcher.showOrUpdateSnack(SnackConf(text = "PDF Import Successful"))
                     },
@@ -226,7 +221,8 @@ class LibraryViewModel @Inject constructor(
             try {
                 val result = importEngine.import(uri, ImportOptions(folderId = _folderId.value))
                 result.fold(
-                    onSuccess = { _ -> 
+                    onSuccess = { importedPageIds ->
+                        if (importedPageIds.isNotEmpty()) thumbnailQueue.enqueue(importedPageIds)
                         snackDispatcher.showOrUpdateSnack(SnackConf(text = "XOPP Import Successful", duration = 3000))
                     },
                     onError = { error ->

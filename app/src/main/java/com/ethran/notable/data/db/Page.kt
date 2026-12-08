@@ -94,6 +94,9 @@ interface PageDao {
     @Query("SELECT id FROM page WHERE notebookId = :notebookId")
     suspend fun getPageIdsForNotebook(notebookId: String): List<String>
 
+    @Query("SELECT id FROM page")
+    suspend fun getAllIds(): List<String>
+
     @Insert
     suspend fun create(page: Page): Long
 
@@ -142,6 +145,10 @@ class PageRepository @Inject constructor(
     suspend fun getPageIdsForNotebook(notebookId: String): List<String> {
         return db.getPageIdsForNotebook(notebookId)
     }
+
+    /** The ids of all pages. */
+    suspend fun getAllIds(): List<String> = db.getAllIds()
+
     suspend fun getWithDataById(pageId: String): PageWithData? {
         val data = db.getPageWithDataById(pageId)
         if (data == null) {

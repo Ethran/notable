@@ -41,10 +41,9 @@ fun NotebookCard(
     title: String,
     pageIds: List<String>,
     openPageId: String?,
-    syncBadge: SyncBadge? = null,
     onOpen: (bookId: String, pageId: String) -> Unit,
     onOpenSettings: (bookId: String) -> Unit,
-    onPreviewMissing: (String) -> Unit = {},
+    syncBadge: SyncBadge? = null,
 ) {
 
     Box(
@@ -67,7 +66,6 @@ fun NotebookCard(
                         onClick = { onOpen(bookId, openPageId ?: pageIds[0]) },
                         onLongClick = { onOpenSettings(bookId) }),
                 pageId = pageId,
-                onPreviewMissing = onPreviewMissing
             )
         }
         Text(

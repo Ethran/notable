@@ -19,7 +19,7 @@ com.ethran.notable/
     - PageCache.kt — Cache sizing and eviction policy for PageDataManager.
     - PageMemoryReport.kt — Memory snapshot types for PageDataManager, shown in the debug memory view.
     - PageSaver.kt — Writes unsaved page edits to the database.
-    - PagePreviewStore.kt — Writes the previews and thumbnails of the pages the editor leaves.
+    - PagePreviewStore.kt — Writes the previews of the pages the editor leaves, then hands them to the thumbnail queue once their edits are saved.
     - BackgroundFileWatcher.kt — Watches the image/PDF files pages use as backgrounds and reports changes.
     - dbUtils.kt — Location of the database directory.
 

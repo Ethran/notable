@@ -10,7 +10,6 @@ import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.utils.deletePagePreviews
-import com.ethran.notable.editor.utils.getThumbnailFile
 import com.ethran.notable.editor.utils.loadHQPagePreview
 import com.ethran.notable.editor.utils.saveHQPagePreview
 import com.ethran.notable.testing.PageDataTestHarness
@@ -20,11 +19,14 @@ import com.ethran.notable.testing.testStroke
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.AppResult
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -37,8 +39,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * The previews and thumbnails of the pages an editor leaves: written even once the editor has
- * closed, fresh for as long as the page is not edited again, and removed with the page.
+ * The previews of the pages an editor leaves: written even once the editor has closed, fresh for as
+ * long as the page is not edited again, and removed with the page. The pages left are handed to the
+ * thumbnail queue once their edits are saved.
  */
 @RunWith(AndroidJUnit4::class)
 class PagePreviewStoreTest {
@@ -54,7 +57,7 @@ class PagePreviewStoreTest {
 
     @After
     fun tearDown() {
-        pageIds.forEach { deletePagePreviews(app.filesDir, it) }
+        pageIds.forEach { deletePagePreviews(app, it) }
         data.close()
     }
 
@@ -89,13 +92,13 @@ class PagePreviewStoreTest {
 
     @Test(timeout = 60000)
     fun previewsOfPagesLeft_areWrittenAfterTheEditorCloses_stayFresh_andGoWithThePage() = runBlocking {
-        val store = PagePreviewStore(app, data.pageDataManager, data.appRepository)
+        val store = PagePreviewStore(app, data.pageDataManager, data.appRepository, data.pageSaver)
         val (deletedRightAway, sideways, untouched, edited) =
             TestNotebookSeeder.seedNotebook(data.db, pageCount = 4, strokesPerPage = 5).pageIds
         pageIds += listOf(deletedRightAway, sideways, untouched, edited)
 
         showAndClose(store, deletedRightAway)
-        deletePage(data.appRepository, deletedRightAway, app.filesDir)
+        deletePage(data.appRepository, deletedRightAway, app)
         showAndClose(store, sideways) { view ->
             runBlocking(Dispatchers.Main) { view.moveViewBy(sideways, Offset(30f, 0f)) }
             assertNotEquals("horizontal scroll of $sideways", 0f, view.viewport.value.scroll.x)
@@ -104,25 +107,20 @@ class PagePreviewStoreTest {
         showAndClose(store, edited) { it.addStrokes(listOf(testStroke(edited, y = 300f))) }
 
         for (pageId in listOf(untouched, edited)) {
-            assertTrue("preview and thumbnail of $pageId", waitForCondition(10000) {
-                preview(pageId) != null && getThumbnailFile(app, pageId).exists()
-            })
+            assertTrue("preview of $pageId", waitForCondition(10000) { preview(pageId) != null })
         }
         // Pages are written in the order they were left.
-        assertFalse("thumbnail of page deleted right away", getThumbnailFile(app, deletedRightAway).exists())
         assertEquals("preview of page deleted right away", null, preview(deletedRightAway))
         // Only an unzoomed view at the page's left edge shows what the page opens at.
-        assertFalse("thumbnail of page left scrolled sideways", getThumbnailFile(app, sideways).exists())
+        assertEquals("preview of page left scrolled sideways", null, preview(sideways))
 
-        // Nothing has saved the edit yet: the harness creates its PageSaver on first use. Saving it
-        // stamps the page with the time of the edit, which the preview, captured after it, is newer
-        // than.
+        // Saving the edit stamps the page with the time of the edit, which the preview, captured
+        // after it, is newer than.
         assertEquals(AppResult.Success(Unit), data.pageSaver.saveAll())
         val updatedAt = data.db.pageDao().getById(edited)!!.updatedAt.time
         assertNotNull("preview fresh after the save", preview(edited, updatedAt))
 
-        deletePage(data.appRepository, edited, app.filesDir)
-        assertFalse("thumbnail of deleted page", getThumbnailFile(app, edited).exists())
+        deletePage(data.appRepository, edited, app)
         assertEquals("preview of deleted page", null, preview(edited))
         assertNotNull("preview of the other page", preview(untouched))
     }
@@ -141,5 +139,32 @@ class PagePreviewStoreTest {
 
         assertNotNull(loadHQPagePreview(app, pageId, captured, wide, 400, 600, pageUpdatedAtMs = null))
         assertNull(loadHQPagePreview(app, pageId, PageViewport(), wide, 400, 600, pageUpdatedAtMs = null))
+    }
+
+    @Test(timeout = 60000)
+    fun pagesLeft_areHandedOver_onlyOnceTheirEditsAreSaved() = runBlocking {
+        val store = PagePreviewStore(app, data.pageDataManager, data.appRepository, data.pageSaver)
+        val (untouched, edited) = TestNotebookSeeder.seedNotebook(data.db, pageCount = 2, strokesPerPage = 5).pageIds
+        // Every stroke write waits until released, whoever saves: the store, or the saver on its own.
+        val release = CompletableDeferred<Unit>()
+        data.beforeStrokeWrite = { release.await() }
+        val stroke = testStroke(edited, y = 300f)
+
+        showAndClose(store, untouched)
+        showAndClose(store, edited) { it.addStrokes(listOf(stroke)) }
+
+        // Well past the store's delay (2 s) with the edit unsaved: nothing is handed over.
+        val handedOver = mutableSetOf<String>()
+        withTimeoutOrNull(5000) {
+            while (true) handedOver += store.pagesLeft.receive()
+        }
+        assertFalse("handed over before its edit was saved", edited in handedOver)
+
+        release.complete(Unit)
+        withTimeout(20000) {
+            while (edited !in handedOver) handedOver += store.pagesLeft.receive()
+        }
+        assertTrue("untouched page handed over", untouched in handedOver)
+        assertTrue("edit saved by the hand-over", data.storedStrokes(edited).any { it.id == stroke.id })
     }
 }
