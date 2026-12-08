@@ -5,6 +5,7 @@ import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toOffset
 import androidx.core.graphics.createBitmap
 import com.ethran.notable.data.db.Image
@@ -17,6 +18,7 @@ import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.editor.drawing.StrokeRenderers
 import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.ui.SnackConf
+import com.ethran.notable.ui.convertDpToPixel
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -31,6 +33,10 @@ enum class SelectPointPosition {
 }
 
 private val log = ShipBook.getLogger("Select")
+
+// A selection smaller than this on both sides (a hold without a real drag) picks strokes by their
+// bounding box, so pressing on a word or inside a circle selects it.
+private val SELECT_BY_BOUNDS_MAX_SIZE = 20.dp
 
 fun selectStrokesFromPath(strokes: List<Stroke>, path: Path): List<Stroke> {
     val bounds = RectF()
@@ -277,8 +283,10 @@ fun selectContentInRectangle(
 
     val imagesToSelect =
         page.pageDataManager.getImagesInRectangle(inPageCoordinates, page.currentPageId)
+    val byBounds = maxOf(rectToSelect.width(), rectToSelect.height()) <
+        convertDpToPixel(SELECT_BY_BOUNDS_MAX_SIZE, page.context)
     val strokesToSelect =
-        page.pageDataManager.getStrokesInRectangle(inPageCoordinates, page.currentPageId)
+        page.pageDataManager.getStrokesInRectangle(inPageCoordinates, page.currentPageId, byBounds)
     if (imagesToSelect != null && strokesToSelect != null) {
         if (imagesToSelect.isNotEmpty() || strokesToSelect.isNotEmpty()) {
             selectImagesAndStrokes(

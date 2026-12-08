@@ -1106,7 +1106,11 @@ class PageDataManager @Inject constructor(
         }
     }
 
-    fun getStrokesInRectangle(inPageCoordinates: Rect, id: String): List<Stroke>? {
+    /**
+     * Strokes whose path enters [inPageCoordinates], or with [byBounds] those whose bounding box
+     * overlaps it.
+     */
+    fun getStrokesInRectangle(inPageCoordinates: Rect, id: String, byBounds: Boolean): List<Stroke>? {
         synchronized(lock) {
             if (!isUsableLocked(id)) return null
             val entry = entries[id] ?: return emptyList()
@@ -1114,7 +1118,11 @@ class PageDataManager @Inject constructor(
             val strokeList = entry.strokes ?: return emptyList()
             val r = inPageCoordinates
             return strokeList.filter { stroke ->
-                strokeTouchesRect(stroke, r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat())
+                if (byBounds) {
+                    stroke.right > r.left && stroke.left < r.right && stroke.bottom > r.top && stroke.top < r.bottom
+                } else {
+                    strokeTouchesRect(stroke, r.left.toFloat(), r.top.toFloat(), r.right.toFloat(), r.bottom.toFloat())
+                }
             }
         }
     }
