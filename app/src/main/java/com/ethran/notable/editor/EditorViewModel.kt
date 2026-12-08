@@ -768,13 +768,13 @@ class EditorViewModel @Inject constructor(
         shownPageId.value = pageId
     }
 
-    /** Called by the [PageView] once it has left [pageId], to write the page's preview. */
+    /** Called by the [PageView] once it has left [pageId], to render the page's picture. */
     fun onPageLeft(pageId: String) = pagePreviewStore.request(pageId)
 
     /**
-     * Loads the pages next to the shown [pageId] ahead of a page turn. Loads of pages left behind
-     * stop first, so they don't compete with it; the neighbours load once the shown page has, into
-     * the budget it leaves.
+     * Loads the pages next to the shown [pageId] ahead of a page turn, and has their pictures made
+     * for its first paint. Loads of pages left behind stop first, so they don't compete with it;
+     * the neighbours load once the shown page has, into the budget it leaves.
      */
     private suspend fun prefetchAround(pageId: String) {
         try {
@@ -785,6 +785,7 @@ class EditorViewModel @Inject constructor(
             // Admission control evicts to fit before a load; this only catches an under-estimate.
             pageDataManager.trimToBudget()
             pageDataManager.prefetch(neighborIds)
+            pagePreviewStore.requestAhead(neighborIds)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -22,7 +22,9 @@ import kotlin.time.Duration.Companion.milliseconds
 /**
  * Hands the pages the editor leaves to the thumbnail queue, once their edits are saved: the queue
  * renders a page's thumbnail and its picture at the screen's width once it is left
- * ([com.ethran.notable.io.ThumbnailBackfillQueue]), not at every save while it is edited.
+ * ([com.ethran.notable.io.ThumbnailBackfillQueue]), not at every save while it is edited. The pages
+ * next to the one shown go along ([requestAhead]), so a page turn starts from a sharp picture;
+ * only pages near those visited get one, not every page of a notebook.
  *
  * It waits [SAVE_DELAY_MS] after the first page left since its last hand-over, saves every edit,
  * then hands over every page left meanwhile, each once however often it was left. A page the user
@@ -41,16 +43,17 @@ class PagePreviewStore @Inject constructor(
     private val log = ShipBook.getLogger("PagePreviewStore")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    // Pages left since the last hand-over, in the order they were left. Guarded by itself.
+    // Pages left, and pages next to the one shown, since the last hand-over, in the order they were
+    // reported. Guarded by itself.
     private val requests = LinkedHashSet<String>()
     private val requested = Channel<Unit>(Channel.CONFLATED)
     private val _pagesLeft = Channel<List<String>>(Channel.UNLIMITED)
 
     /**
-     * The pages left, in batches, once the editor has settled on another page ([SAVE_DELAY_MS])
-     * and their edits are saved, for one consumer, the thumbnail queue: a page's thumbnail is
-     * rendered once it is left, not at every save while it is edited. Kept until taken, so none is
-     * lost however late it starts.
+     * The pages left and those next to the one shown, in batches, once the editor has settled on
+     * another page ([SAVE_DELAY_MS]) and their edits are saved, for one consumer, the thumbnail
+     * queue: a page's thumbnail and picture are rendered once it is left, not at every save while
+     * it is edited. Kept until taken, so none is lost however late it starts.
      */
     val pagesLeft: ReceiveChannel<List<String>> = _pagesLeft
 
@@ -63,8 +66,17 @@ class PagePreviewStore @Inject constructor(
     }
 
     /** Reports [pageId] left by the editor, whose bitmap the view has just put on the shelf. */
-    fun request(pageId: String) {
-        synchronized(requests) { requests += pageId }
+    fun request(pageId: String) = requestAll(listOf(pageId))
+
+    /**
+     * Reports [pageIds], the pages next to the one shown, to get their picture by the time they
+     * are turned to. One whose picture is current costs only a check.
+     */
+    fun requestAhead(pageIds: List<String>) = requestAll(pageIds)
+
+    private fun requestAll(pageIds: List<String>) {
+        if (pageIds.isEmpty()) return
+        synchronized(requests) { requests += pageIds }
         requested.trySend(Unit)
     }
 
