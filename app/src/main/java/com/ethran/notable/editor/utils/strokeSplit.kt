@@ -1,5 +1,6 @@
 package com.ethran.notable.editor.utils
 
+import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
 
@@ -20,24 +21,35 @@ fun splitByLasso(
 ): List<StrokeSpan> {
     if (points.isEmpty()) return emptyList()
     val total = cumulative.last()
-    // No lasso edge near the stroke: it is wholly inside or outside.
-    if (!lasso.touches(points)) {
-        return listOf(StrokeSpan(0f, total, lasso.encloses(points.pointAt(total / 2, cumulative))))
-    }
-    val cuts = mutableListOf(0f)
-    for (cut in lasso.crossings(points, cumulative).sorted()) {
-        if (cut - cuts.last() >= MIN_SPAN && total - cut >= MIN_SPAN) cuts.add(cut)
-    }
-    cuts.add(total)
-
-    val spans = mutableListOf<StrokeSpan>()
-    cuts.zipWithNext { from, to ->
+    val crossings = lasso.crossings(points, cumulative)
+    val spans = ArrayList<StrokeSpan>(crossings.size + 1)
+    var from = 0f
+    for (i in 0..crossings.size) {
+        val to = if (i < crossings.size) crossings[i] else total
+        if (i < crossings.size && (to - from < MIN_SPAN || total - to < MIN_SPAN)) continue
         val inside = lasso.encloses(points.pointAt((from + to) / 2, cumulative))
         val previous = spans.lastOrNull()
         if (previous?.inside == inside) spans[spans.lastIndex] = previous.copy(to = to)
         else spans.add(StrokeSpan(from, to, inside))
+        from = to
     }
     return spans
+}
+
+/**
+ * Whether [stroke] is wholly inside (true) or wholly outside (false) this lasso, from its stored
+ * bounds and one point, without walking its path; null if an edge comes within its bounds.
+ */
+fun Lasso.sideOf(stroke: Stroke): Boolean? {
+    if (stroke.points.isEmpty()) return false
+    if (touches(stroke.left, stroke.top, stroke.right, stroke.bottom)) return null
+    return encloses(stroke.points[0])
+}
+
+/** Share of [stroke]'s length inside [lasso], 0..1. */
+fun insideFraction(stroke: Stroke, lasso: Lasso): Float {
+    val side = lasso.sideOf(stroke) ?: return insideFraction(splitByLasso(stroke.points, lasso))
+    return if (side) 1f else 0f
 }
 
 /** Share of the stroke's length inside the lasso, 0..1; 0 or 1 for a dot. */

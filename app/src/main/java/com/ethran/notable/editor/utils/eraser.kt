@@ -230,7 +230,10 @@ private fun handleTrim(page: PageView, history: History, lasso: List<SimplePoint
     val index = Lasso(lasso)
 
     for (stroke in page.strokes) {
-        if (!RectF.intersects(strokeBounds(stroke), lassoBounds)) continue
+        if (!stroke.intersects(lassoBounds)) continue
+        val side = index.sideOf(stroke)
+        if (side == true) trimmed += stroke
+        if (side != null) continue
         val cumulative = stroke.points.cumulativeDistances()
         val spans = splitByLasso(stroke.points, index, cumulative)
         if (spans.none { it.inside }) continue

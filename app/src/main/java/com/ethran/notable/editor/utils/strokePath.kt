@@ -17,21 +17,26 @@ internal fun List<StrokePoint>.cumulativeDistances(): FloatArray {
 internal fun List<StrokePoint>.slicePath(
     from: Float, to: Float, cumulative: FloatArray
 ): List<StrokePoint> {
-    val piece = mutableListOf(pointAt(from, cumulative))
-    forEachIndexed { index, point ->
-        if (cumulative[index] > from && cumulative[index] < to) piece.add(point)
-    }
-    piece.add(pointAt(to, cumulative))
+    val first = pointAt(from, cumulative)
+    val startDt = first.dt?.toInt() ?: 0
+    val start = cumulative.firstIndexAbove(from)
+    val end = cumulative.firstIndexAtLeast(to)
+    val piece = ArrayList<StrokePoint>(maxOf(end - start, 0) + 2)
+    piece.add(first.shiftDt(startDt))
+    for (i in start until end) piece.add(this[i].shiftDt(startDt))
+    piece.add(pointAt(to, cumulative).shiftDt(startDt))
+    return piece
+}
 
-    val startDt = piece.first().dt?.toInt() ?: return piece
-    return piece.map { p ->
-        p.copy(dt = p.dt?.let { (it.toInt() - startDt).coerceAtLeast(0).toUShort() })
-    }
+private fun StrokePoint.shiftDt(startDt: Int): StrokePoint {
+    if (startDt == 0) return this
+    val dt = dt ?: return this
+    return copy(dt = (dt.toInt() - startDt).coerceAtLeast(0).toUShort())
 }
 
 /** The point [distance] along the path, interpolated. */
 internal fun List<StrokePoint>.pointAt(distance: Float, cumulative: FloatArray): StrokePoint {
-    val next = cumulative.indexOfFirst { it >= distance }.takeIf { it >= 0 } ?: lastIndex
+    val next = cumulative.firstIndexAtLeast(distance).coerceAtMost(lastIndex)
     if (next == 0) return first()
     val a = this[next - 1]
     val b = this[next]
@@ -46,6 +51,28 @@ internal fun List<StrokePoint>.pointAt(distance: Float, cumulative: FloatArray):
         tiltY = lerpOrNull(a.tiltY?.toFloat(), b.tiltY?.toFloat(), t)?.roundToInt(),
         dt = lerpOrNull(a.dt?.toFloat(), b.dt?.toFloat(), t)?.roundToInt()?.toUShort(),
     )
+}
+
+/** First index whose value is >= [value] in this ascending array, or its size if none. */
+private fun FloatArray.firstIndexAtLeast(value: Float): Int {
+    var low = 0
+    var high = size
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        if (this[mid] < value) low = mid + 1 else high = mid
+    }
+    return low
+}
+
+/** First index whose value is > [value] in this ascending array, or its size if none. */
+private fun FloatArray.firstIndexAbove(value: Float): Int {
+    var low = 0
+    var high = size
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        if (this[mid] <= value) low = mid + 1 else high = mid
+    }
+    return low
 }
 
 internal fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t

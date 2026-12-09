@@ -17,6 +17,7 @@ class Lasso(points: List<SimplePointF>) {
     private val bands: Array<IntArray>
     private val seen = IntArray(n)
     private var stamp = 0
+    private var crossingBuffer = FloatArray(16)
 
     init {
         val lists = Array(n) { mutableListOf<Int>() }
@@ -47,35 +48,25 @@ class Lasso(points: List<SimplePointF>) {
         }
     }
 
-    /** Whether any edge comes within the bounds of [points]. */
-    fun touches(points: List<StrokePoint>): Boolean {
-        var left = Float.MAX_VALUE
-        var right = -Float.MAX_VALUE
-        var top = Float.MAX_VALUE
-        var bottom = -Float.MAX_VALUE
-        for (p in points) {
-            left = min(left, p.x)
-            right = max(right, p.x)
-            top = min(top, p.y)
-            bottom = max(bottom, p.y)
-        }
+    /** Whether any edge comes within the box [left], [top], [right], [bottom]. */
+    fun touches(left: Float, top: Float, right: Float, bottom: Float): Boolean {
         forEachEdgeNear(left, top, right, bottom) { return true }
         return false
     }
 
-    /** Lengths along the path where it crosses the lasso, unsorted. */
-    fun crossings(points: List<StrokePoint>, cumulative: FloatArray): List<Float> {
-        val crossings = mutableListOf<Float>()
+    /** Lengths along the path where it crosses the lasso, sorted. */
+    fun crossings(points: List<StrokePoint>, cumulative: FloatArray): FloatArray {
+        var count = 0
         for (i in 1 until points.size) {
             val a = points[i - 1]
             val b = points[i]
             forEachEdgeNear(min(a.x, b.x), min(a.y, b.y), max(a.x, b.x), max(a.y, b.y)) { e ->
-                crossingFraction(a, b, prev(e), e)?.let {
-                    crossings.add(lerp(cumulative[i - 1], cumulative[i], it))
-                }
+                val t = crossingFraction(a, b, prev(e), e) ?: return@forEachEdgeNear
+                if (count == crossingBuffer.size) crossingBuffer = crossingBuffer.copyOf(count * 2)
+                crossingBuffer[count++] = lerp(cumulative[i - 1], cumulative[i], t)
             }
         }
-        return crossings
+        return crossingBuffer.copyOf(count).apply { sort() }
     }
 
     /** Where segment ab meets edge cd, as a fraction of ab; null if they don't or are parallel. */

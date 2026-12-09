@@ -1,5 +1,6 @@
 package com.ethran.notable.editor.utils
 
+import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
 import org.junit.Assert.assertEquals
@@ -100,6 +101,40 @@ class StrokeSplitTest {
         assertEquals(0.35f, piece.first().pressure!!, 0.001f)
         assertEquals(35, piece.first().tiltX)
         assertNull(piece.first().tiltY)
+    }
+
+    @Test
+    fun `slice from the start ends on a sample`() {
+        val piece = line.slicePath(0f, 50f, line.cumulativeDistances())
+        assertEquals(listOf(0f, 10f, 20f, 30f, 40f, 50f), piece.map { it.x })
+        assertEquals(listOf(0, 10, 20, 30, 40, 50), piece.map { it.dt!!.toInt() })
+    }
+
+    @Test
+    fun `stroke the lasso does not reach is decided from its bounds`() {
+        val stroke = Stroke(
+            size = 2f, pen = Pen.BALLPEN, top = -2f, bottom = 2f, left = -2f, right = 102f,
+            points = line, pageId = "page",
+        )
+        val around = Lasso(rect(-5f, 120f))
+        val away = Lasso(rect(120f, 140f))
+        val across = Lasso(rect(35f, 60f))
+        assertEquals(true, around.sideOf(stroke))
+        assertEquals(false, away.sideOf(stroke))
+        assertNull(across.sideOf(stroke))
+        assertEquals(1f, insideFraction(stroke, around), 0f)
+        assertEquals(0f, insideFraction(stroke, away), 0f)
+        assertEquals(0.25f, insideFraction(stroke, across), 0.001f)
+    }
+
+    @Test
+    fun `many crossings, more than the buffer starts with`() {
+        val zigzag = (0..40).map { StrokePoint(it * 5f, if (it % 2 == 0) -10f else 10f) }
+        val spans = splitByLasso(zigzag, rect(-5f, 205f))
+        assertEquals(81, spans.size)
+        assertEquals(40, spans.count { it.inside })
+        assertTrue(spans.zipWithNext().all { (a, b) -> a.to == b.from && a.inside != b.inside })
+        assertEquals(0.5f, insideFraction(spans), 0.001f)
     }
 
     @Test

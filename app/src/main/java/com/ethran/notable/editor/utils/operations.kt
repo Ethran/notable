@@ -64,6 +64,10 @@ fun strokeBounds(stroke: Stroke): RectF {
     )
 }
 
+/** [RectF.intersects] of the stroke's bounds and [box], without allocating them. */
+fun Stroke.intersects(box: RectF) =
+    left < box.right && box.left < right && top < box.bottom && box.top < bottom
+
 fun imageBounds(image: Image): RectF {
     return RectF(
         image.x.toFloat(),
