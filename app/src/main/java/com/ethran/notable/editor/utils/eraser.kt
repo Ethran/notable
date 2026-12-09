@@ -247,12 +247,9 @@ private fun handleTrim(page: PageView, history: History, lasso: List<SimplePoint
     }
     if (trimmed.isEmpty()) return null
 
-    page.removeStrokes(trimmed.map { it.id })
+    page.replaceStrokes(trimmed.map { it.id }, pieces)
     val undo = mutableListOf<Operation>()
-    if (pieces.isNotEmpty()) {
-        page.addStrokes(pieces)
-        undo += Operation.DeleteStroke(pieces.map { it.id })
-    }
+    if (pieces.isNotEmpty()) undo += Operation.DeleteStroke(pieces.map { it.id })
     undo += Operation.AddStroke(trimmed)
     history.addOperationsToHistory(page.currentPageId, undo)
 

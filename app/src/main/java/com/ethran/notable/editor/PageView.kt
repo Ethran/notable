@@ -529,6 +529,11 @@ class PageView(
 //        persistBitmapDebounced()
     }
 
+    fun replaceStrokes(removedIds: List<String>, added: List<Stroke>) {
+        pageDataManager.replaceStrokes(currentPageId, removedIds, added)
+        updateContentHeight()
+    }
+
     fun getStrokes(strokeIds: List<String>): List<Stroke?> {
         return pageDataManager.getStrokes(strokeIds, currentPageId)
     }

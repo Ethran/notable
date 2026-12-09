@@ -999,6 +999,13 @@ class PageDataManager @Inject constructor(
         entry.strokes = withRemoved(entry.strokes, strokeIds, Stroke::id, changes.strokes)
     }
 
+    /** Removes [removedIds] from [pageId] and adds [added] as one edit, saved together or not at all. */
+    fun replaceStrokes(pageId: String, removedIds: List<String>, added: List<Stroke>) =
+        editPage(pageId) { entry, changes ->
+            val remaining = withRemoved(entry.strokes, removedIds, Stroke::id, changes.strokes)
+            entry.strokes = withAdded(remaining, added, Stroke::id, changes.strokes)
+        }
+
     /** Adds [images] to [pageId], replacing those it has with the same ids. */
     fun addImages(pageId: String, images: List<Image>) = editPage(pageId) { entry, changes ->
         entry.images = withAdded(entry.images, images, Image::id, changes.images)
