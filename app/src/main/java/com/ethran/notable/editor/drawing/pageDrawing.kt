@@ -194,10 +194,10 @@ fun drawOnCanvasFromPage(
         }
         try {
             page.strokes.forEach { stroke ->
+                if (stroke.id in ignoredStrokes) return@forEach
                 val bounds = strokeBounds(stroke)
                 // if stroke is not inside page section
                 if (!bounds.toRect().intersect(pageArea)) return@forEach
-                if (stroke.id in ignoredStrokes) return@forEach
 
                 StrokeRenderers.current.drawStroke(this, stroke, -page.scroll)
             }
