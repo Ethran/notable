@@ -60,10 +60,9 @@ fun selectStrokesFromPath(strokes: List<Stroke>, path: Path): List<Stroke> {
 
 /** Strokes with at least [LASSO_SELECT_THRESHOLD] of their length inside [lasso]. */
 fun selectStrokesInLasso(strokes: List<Stroke>, lasso: List<SimplePointF>): List<Stroke> {
-    val bounds = calculateBoundingBox(lasso) { Pair(it.x, it.y) }
     val index = Lasso(lasso)
     return strokes.filter {
-        it.intersects(bounds) && insideFraction(it, index) >= LASSO_SELECT_THRESHOLD
+        index.overlaps(it) && insideFraction(it, index) >= LASSO_SELECT_THRESHOLD
     }
 }
 

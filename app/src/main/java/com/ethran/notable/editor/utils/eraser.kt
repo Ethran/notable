@@ -224,13 +224,12 @@ fun handleErase(
 // Removes only the ink inside the lasso; what is left of a stroke becomes new strokes.
 private fun handleTrim(page: PageView, history: History, lasso: List<SimplePointF>): Rect? {
     if (lasso.size < 3) return null
-    val lassoBounds = calculateBoundingBox(lasso) { Pair(it.x, it.y) }
     val trimmed = mutableListOf<Stroke>()
     val pieces = mutableListOf<Stroke>()
     val index = Lasso(lasso)
 
     for (stroke in page.strokes) {
-        if (!stroke.intersects(lassoBounds)) continue
+        if (!index.overlaps(stroke)) continue
         val side = index.sideOf(stroke)
         if (side == true) trimmed += stroke
         if (side != null) continue

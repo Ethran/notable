@@ -128,6 +128,19 @@ class StrokeSplitTest {
     }
 
     @Test
+    fun `lasso knows its bounds and which strokes they overlap`() {
+        val lasso = Lasso(rect(35f, 60f))
+        assertEquals(listOf(35f, -5f, 60f, 5f), listOf(lasso.left, lasso.top, lasso.right, lasso.bottom))
+        fun stroke(left: Float, right: Float) = Stroke(
+            size = 2f, pen = Pen.BALLPEN, top = -2f, bottom = 2f, left = left, right = right,
+            points = listOf(StrokePoint(left, 0f), StrokePoint(right, 0f)), pageId = "page",
+        )
+        assertTrue(lasso.overlaps(stroke(0f, 40f)))
+        assertTrue(!lasso.overlaps(stroke(61f, 80f)))
+        assertTrue(!lasso.overlaps(stroke(0f, 35f)))
+    }
+
+    @Test
     fun `many crossings, more than the buffer starts with`() {
         val zigzag = (0..40).map { StrokePoint(it * 5f, if (it % 2 == 0) -10f else 10f) }
         val spans = splitByLasso(zigzag, rect(-5f, 205f))

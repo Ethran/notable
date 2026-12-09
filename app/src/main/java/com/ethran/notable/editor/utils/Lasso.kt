@@ -1,5 +1,6 @@
 package com.ethran.notable.editor.utils
 
+import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
 import kotlin.math.hypot
@@ -12,21 +13,36 @@ class Lasso(points: List<SimplePointF>) {
     private val n = if (points.size < 3) 0 else points.size
     private val xs = FloatArray(n) { points[it].x }
     private val ys = FloatArray(n) { points[it].y }
-    private val top = ys.minOrNull() ?: 0f
-    private val bandHeight = max(((ys.maxOrNull() ?: 0f) - top) / max(n, 1), 1f)
-    private val bands: Array<IntArray>
+    val left = xs.minOrNull() ?: 0f
+    val top = ys.minOrNull() ?: 0f
+    val right = xs.maxOrNull() ?: 0f
+    val bottom = ys.maxOrNull() ?: 0f
+    private val bandHeight = max((bottom - top) / max(n, 1), 1f)
+
+    // Band b's edges are bandEdges[bandStart[b] until bandStart[b + 1]].
+    private val bandStart = IntArray(n + 1)
+    private val bandEdges: IntArray
     private val seen = IntArray(n)
     private var stamp = 0
     private var crossingBuffer = FloatArray(16)
 
     init {
-        val lists = Array(n) { mutableListOf<Int>() }
         for (e in 0 until n) {
             val c = prev(e)
-            for (band in band(min(ys[c], ys[e]))..band(max(ys[c], ys[e]))) lists[band].add(e)
+            for (band in band(min(ys[c], ys[e]))..band(max(ys[c], ys[e]))) bandStart[band + 1]++
         }
-        bands = Array(n) { lists[it].toIntArray() }
+        for (b in 0 until n) bandStart[b + 1] += bandStart[b]
+        bandEdges = IntArray(bandStart[n])
+        val next = bandStart.copyOf(n)
+        for (e in 0 until n) {
+            val c = prev(e)
+            for (band in band(min(ys[c], ys[e]))..band(max(ys[c], ys[e]))) bandEdges[next[band]++] = e
+        }
     }
+
+    /** Whether [stroke]'s stored bounds overlap the lasso's. */
+    fun overlaps(stroke: Stroke) =
+        stroke.left < right && left < stroke.right && stroke.top < bottom && top < stroke.bottom
 
     private fun prev(e: Int) = if (e == 0) n - 1 else e - 1
 
@@ -37,7 +53,8 @@ class Lasso(points: List<SimplePointF>) {
     ) {
         if (n == 0) return
         stamp++
-        for (band in band(top)..band(bottom)) for (e in bands[band]) {
+        for (band in band(top)..band(bottom)) for (i in bandStart[band] until bandStart[band + 1]) {
+            val e = bandEdges[i]
             if (seen[e] == stamp) continue
             seen[e] = stamp
             val c = prev(e)
@@ -86,7 +103,9 @@ class Lasso(points: List<SimplePointF>) {
     fun encloses(p: StrokePoint): Boolean {
         if (n == 0) return false
         var winding = 0
-        for (b in bands[band(p.y)]) {
+        val band = band(p.y)
+        for (i in bandStart[band] until bandStart[band + 1]) {
+            val b = bandEdges[i]
             val a = prev(b)
             if (onEdge(p, a, b)) return false
             val side = (xs[b] - xs[a]) * (p.y - ys[a]) - (p.x - xs[a]) * (ys[b] - ys[a])
