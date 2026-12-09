@@ -267,6 +267,7 @@ private fun ShapeSubmenu(
         title = stringResource(R.string.toolbar_shape),
         onDismiss = { onAction(ToolbarAction.ToggleShapeMenu(false)) },
     ) {
+        // TODO: use SubmenuIconRow (toolbar/ToolbarSubmenu.kt) once PR #421 lands in main
         Row(
             modifier = Modifier
                 .fillMaxWidth()
