@@ -12,8 +12,10 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withScale
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.utils.decodeThumbnail
+import com.ethran.notable.io.Thumbnail
 import com.ethran.notable.io.ThumbnailKey
 import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.io.ThumbnailQueueEntryPoint
@@ -24,6 +26,7 @@ import com.ethran.notable.screenShortSide
 import com.ethran.notable.utils.ensureNotMainThread
 import dagger.hilt.EntryPoints
 import io.shipbook.shipbooksdk.ShipBook
+import java.io.File
 
 /**
  * Paints the editor viewport while the page content loads, and gives the bitmap a page opens with,
@@ -43,9 +46,10 @@ internal class FirstPaint(
     /**
      * The bitmap [page] opens with at [viewport] in a view [width] x [height]: a copy of its bitmap
      * on [PageDataManager]'s shelf, left there for the page to open with, or else a new bitmap drawn
-     * by [drawFirst].
+     * by [drawFirst]. A PDF background changed since the thumbnail is rendered first if it is not
+     * ready: the thumbnail can't stand in for it, and the page then opens with it ready too.
      */
-    fun firstBitmap(page: OpenPage, viewport: PageViewport, width: Int, height: Int, edited: Boolean): Bitmap {
+    suspend fun firstBitmap(page: OpenPage, viewport: PageViewport, width: Int, height: Int, edited: Boolean): Bitmap {
         ensureNotMainThread("FirstPaint.firstBitmap")
         val shelved = pageDataManager.shelvedBitmapToShow(page.pageId, viewport, page.backgroundStyle)
             ?.takeIf { it.width == width && it.height == height }
@@ -54,7 +58,13 @@ internal class FirstPaint(
             log.d("First bitmap of page ${page.pageId}: a copy of its bitmap on the shelf")
             return it
         }
-        return createBitmap(width, height).also { drawFirst(Canvas(it), page, viewport, edited) }
+        val choice = thumbnailChoice(page, edited)
+        val filePage = page.backgroundFilePage
+        if (filePage != null && !choice.backgroundMatches && pageDataManager.readyBackground(page.backgroundName, filePage) == null) {
+            val renderWidth = backgroundRenderWidth(page.sheet, viewport.zoom)
+            pageDataManager.renderBackground(page.pageId, page.backgroundName, filePage, renderWidth)
+        }
+        return createBitmap(width, height).also { drawFirst(Canvas(it), page, viewport, choice) }
     }
 
     /**
@@ -62,20 +72,20 @@ internal class FirstPaint(
      * whether the page had unsaved edits when its record was read: then the record, and so its
      * thumbnail, may show ink the page no longer has.
      */
-    fun drawFirst(canvas: Canvas, page: OpenPage, viewport: PageViewport, edited: Boolean) {
+    fun drawFirst(canvas: Canvas, page: OpenPage, viewport: PageViewport, edited: Boolean) =
+        drawFirst(canvas, page, viewport, thumbnailChoice(page, edited))
+
+    private fun drawFirst(canvas: Canvas, page: OpenPage, viewport: PageViewport, choice: ThumbnailChoice) {
         val start = System.currentTimeMillis()
-        val key = thumbnailKey(page)
-        val file = key?.let { thumbnailFile(context.cacheDir, page.pageId, it) }?.takeIf { it.exists() }
-        val revision = page.backgroundFilePage?.let { pageDataManager.thumbnailBackgroundRevision(page.backgroundName) }
-        val shown = file?.let { thumbnails.shownThumbnail(page.pageId)?.takeIf { shown -> shown.file == file } }
-        val canUseThumbnail = file != null && !edited && matchesThumbnailBackground(revision, shown?.backgroundRevision)
+        val (key, file, shown) = choice
+        val canUseThumbnail = choice.usable
         val thumbnail = file?.takeIf { canUseThumbnail }?.let {
             decodeThumbnail(it) { thumbnails.repair(page.pageId, it, shown, fullWidth = true) }
         }
         val from = when {
             thumbnail != null -> "its thumbnail, ${thumbnail.width} px wide"
             key == null -> "its background (no page record)"
-            file != null && edited -> "its background (unsaved edits)"
+            file != null && choice.edited -> "its background (unsaved edits)"
             file != null && !canUseThumbnail -> "its background (the file changed since the thumbnail)"
             else -> "its background (no current thumbnail)"
         }
@@ -84,16 +94,37 @@ internal class FirstPaint(
         // only, so the ready background is drawn under it for the rest. In page units.
         if (thumbnail == null || page.sheet == null)
             canvas.withScale(viewport.zoom, viewport.zoom) { pageBackground.drawReady(this, page, viewport) }
-        thumbnail?.let { drawThumbnail(canvas, it, page.sheet, viewport, key.top) }
+        thumbnail?.let { drawThumbnail(canvas, it, page.sheet, viewport, key?.top ?: 0) }
         val area = sheetAreaFor(page.sheet, viewport, canvas.width, canvas.height)
         if (area != IntRect(0, 0, canvas.width, canvas.height))
             drawStrips(canvas, Rect(0, 0, canvas.width, canvas.height), area, canvas.width, canvas.height)
         log.d("First paint of page ${page.pageId}: $from, in ${System.currentTimeMillis() - start} ms")
     }
 
-    // The key of [page]'s current thumbnail; null without a page record.
-    private fun thumbnailKey(page: OpenPage): ThumbnailKey? = page.record?.let {
-        ThumbnailKey.of(it.updatedAt.time, page.backgroundFilePage, page.backgroundName, thumbnailTop(page.sheet, it.positionY))
+    /**
+     * A page's current thumbnail: its [key] (null without a page record), its [file] if it exists,
+     * what the queue [shown]s for it, and whether a thumbnail of it would show the page's
+     * background file as it is now ([backgroundMatches]). [edited]: the page had unsaved edits
+     * when its record was read, so the thumbnail may show ink it no longer has.
+     */
+    internal data class ThumbnailChoice(
+        val key: ThumbnailKey?,
+        val file: File?,
+        val shown: Thumbnail?,
+        val backgroundMatches: Boolean,
+        val edited: Boolean,
+    ) {
+        val usable: Boolean get() = file != null && !edited && backgroundMatches
+    }
+
+    private fun thumbnailChoice(page: OpenPage, edited: Boolean): ThumbnailChoice {
+        val key = page.record?.let {
+            ThumbnailKey.of(it.updatedAt.time, page.backgroundFilePage, page.backgroundName, thumbnailTop(page.sheet, it.positionY))
+        }
+        val file = key?.let { thumbnailFile(context.cacheDir, page.pageId, it) }?.takeIf { it.exists() }
+        val revision = page.backgroundFilePage?.let { pageDataManager.thumbnailBackgroundRevision(page.backgroundName) }
+        val shown = file?.let { thumbnails.shownThumbnail(page.pageId)?.takeIf { shown -> shown.file == file } }
+        return ThumbnailChoice(key, file, shown, matchesThumbnailBackground(revision, shown?.backgroundRevision), edited)
     }
 
     /**
