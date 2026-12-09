@@ -235,8 +235,14 @@ private fun handleTrim(page: PageView, history: History, lasso: List<SimplePoint
         val spans = splitByLasso(stroke.points, index, cumulative)
         if (spans.none { it.inside }) continue
         trimmed += stroke
-        spans.filterNot { it.inside }.mapTo(pieces) {
-            strokePiece(stroke, stroke.points.slicePath(it.from, it.to, cumulative))
+        val capInset = stroke.size / 2
+        val total = cumulative.last()
+        for (span in spans) {
+            if (span.inside) continue
+            val from = if (span.from > 0f) span.from + capInset else span.from
+            val to = if (span.to < total) span.to - capInset else span.to
+            if (to <= from) continue
+            pieces += strokePiece(stroke, stroke.points.slicePath(from, to, cumulative))
         }
     }
     if (trimmed.isEmpty()) return null
