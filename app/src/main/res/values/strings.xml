@@ -280,6 +280,11 @@
     <string name="no_undo_to_perform">Nothing to undo</string>
     <string name="no_redo_to_perform">Nothing to redo</string>
     <string name="toolbar_eraser">Eraser</string>
+    <string name="toolbar_eraser_pen">Erase the strokes it touches</string>
+    <string name="toolbar_eraser_select">Erase the strokes in the lasso</string>
+    <string name="toolbar_eraser_trim">Erase only the ink inside the lasso</string>
+    <string name="toolbar_lasso_touch">Select the strokes the lasso touches</string>
+    <string name="toolbar_lasso_inside">Select the strokes mostly inside the lasso</string>
     <string name="toolbar_fit_mode">Fit mode</string>
     <string name="toolbar_fit_mode_fit_to_width">Fit to width</string>
     <string name="toolbar_fit_mode_real">Original size</string>
