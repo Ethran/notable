@@ -48,6 +48,25 @@ class StrokeSplitTest {
     }
 
     @Test
+    fun `lying on the outline is outside, on every edge`() {
+        val column = line.map { it.copy(x = 0f, y = it.x) }
+        assertEquals(listOf(Triple(0f, 100f, false)), ranges(rect(-5f, 120f, top = 0f, bottom = 10f)))
+        assertEquals(listOf(Triple(0f, 100f, false)), ranges(rect(-5f, 120f, top = -10f, bottom = 0f)))
+        assertEquals(listOf(Triple(0f, 100f, false)), ranges(rect(0f, 10f, -5f, 120f), column))
+        assertEquals(listOf(Triple(0f, 100f, false)), ranges(rect(-10f, 0f, -5f, 120f), column))
+        assertEquals(listOf(Triple(0f, 100f, true)), ranges(rect(-5f, 120f, top = -1f, bottom = 10f)))
+    }
+
+    @Test
+    fun `along the outline, then inside`() {
+        val hook = listOf(StrokePoint(0f, 0f), StrokePoint(50f, 0f), StrokePoint(50f, 5f))
+        assertEquals(
+            listOf(Triple(0f, 50f, false), Triple(50f, 55f, true)),
+            ranges(rect(-5f, 120f, top = 0f, bottom = 10f), hook)
+        )
+    }
+
+    @Test
     fun `concave lasso cuts twice`() {
         val u = listOf(
             SimplePointF(20f, -5f), SimplePointF(80f, -5f), SimplePointF(80f, 5f),
