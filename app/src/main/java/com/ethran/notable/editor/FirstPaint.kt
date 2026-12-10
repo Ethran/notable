@@ -22,6 +22,7 @@ import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.utils.decodeThumbnail
 import com.ethran.notable.io.ThumbnailKey
 import com.ethran.notable.io.ThumbnailQueueEntryPoint
+import com.ethran.notable.io.thumbnailFile
 import com.ethran.notable.io.thumbnailTop
 import com.ethran.notable.screenShortSide
 import dagger.hilt.EntryPoints
@@ -47,11 +48,8 @@ class FirstPaint(private val context: Context, private val pageDataManager: Page
      * the background as far as it is ready: an outdated one would show what the page no longer has.
      */
     fun drawFirst(canvas: Canvas, page: OpenPage, viewport: PageViewport) {
-        // A thumbnail doesn't say which version of a PDF it was drawn with.
-        val canUseThumbnail = page.backgroundFilePage == null || pageDataManager.canUseBackgroundPreview(page.backgroundName)
-        val key = page.record?.let {
-            ThumbnailKey.of(it.updatedAt.time, page.backgroundFilePage, page.backgroundName, thumbnailTop(page.sheet, it.positionY))
-        }
+        val key = thumbnailKey(page)
+        val canUseThumbnail = canUseThumbnail(page, key)
         val start = System.currentTimeMillis()
         val thumbnail = if (canUseThumbnail && key != null) {
             thumbnailFile(context.cacheDir, page.pageId, key)?.takeIf { it.exists() }?.let { file ->
@@ -76,6 +74,19 @@ class FirstPaint(private val context: Context, private val pageDataManager: Page
         if (area != IntRect(0, 0, canvas.width, canvas.height))
             drawStrips(canvas, Rect(0, 0, canvas.width, canvas.height), area, canvas.width, canvas.height)
         log.d("First paint of page ${page.pageId}: $from, in ${System.currentTimeMillis() - start} ms")
+    }
+
+    // The key of [page]'s current thumbnail; null without a page record.
+    private fun thumbnailKey(page: OpenPage): ThumbnailKey? = page.record?.let {
+        ThumbnailKey.of(it.updatedAt.time, page.backgroundFilePage, page.backgroundName, thumbnailTop(page.sheet, it.positionY))
+    }
+
+    // Whether [page]'s thumbnail of [key] shows its background file as it is now: a thumbnail
+    // doesn't say which version of a PDF it was drawn with, only when it was written.
+    private fun canUseThumbnail(page: OpenPage, key: ThumbnailKey?): Boolean {
+        if (page.backgroundFilePage == null) return true
+        val writtenAtMs = key?.let { thumbnailFile(context.cacheDir, page.pageId, it) }?.lastModified() ?: 0L
+        return pageDataManager.canUseBackgroundPreview(page.backgroundName, writtenAtMs)
     }
 
     /**

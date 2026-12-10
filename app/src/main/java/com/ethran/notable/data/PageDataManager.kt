@@ -54,6 +54,9 @@ import kotlin.math.max
 private data class BackgroundRender(val path: String, val pageNumber: Int, val width: Int)
 
 private class BackgroundVersion(val number: Long, val publishIfCurrent: IfCurrent? = null) {
+    /** When the file was found changed, by the wall clock files are dated with. */
+    val changedAtMs = System.currentTimeMillis()
+
     fun publish(block: () -> Unit): Boolean = publishIfCurrent?.invoke(block) ?: run { block(); true }
 }
 
@@ -1461,12 +1464,17 @@ class PageDataManager @Inject constructor(
         }
     }
 
-    /** A thumbnail on disk does not carry the revision of the PDF that was drawn into it. */
+    /**
+     * Whether a thumbnail written at [writtenAtMs] can show the background file at [path]: a
+     * thumbnail does not carry the revision of the PDF drawn into it, so only one written after the
+     * file last changed in this process can.
+     */
     @WorkerThread
-    internal fun canUseBackgroundPreview(path: String): Boolean {
+    internal fun canUseBackgroundPreview(path: String, writtenAtMs: Long): Boolean {
         ensureNotMainThread("canUseBackgroundPreview")
         val file = canonicalPath(path)
-        return synchronized(lock) { versionOfLocked(file) === initialBackgroundVersion }
+        val version = synchronized(lock) { versionOfLocked(file) }
+        return version === initialBackgroundVersion || writtenAtMs > version.changedAtMs
     }
 
     private fun invalidateBackgroundsLocked(
