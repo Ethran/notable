@@ -12,6 +12,7 @@ import com.ethran.notable.testing.testStroke
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.ui.SnackState
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.spyk
 import kotlinx.coroutines.CompletableDeferred
@@ -105,25 +106,16 @@ class ThumbnailQueueTest {
     fun closingEditorRendersFullWidthOnlyAfterTheEditCommits() = runBlocking {
         val pageId = createLoadedPage()
         val stroke = testStroke(pageId)
-        val saveStarted = CompletableDeferred<Unit>()
         val writeStarted = CompletableDeferred<Unit>()
         val releaseWrite = CompletableDeferred<Unit>()
-        val saver = spyk(data.pageSaver)
-        coEvery { saver.saveAll() } coAnswers {
-            saveStarted.complete(Unit)
-            callOriginal()
-        }
         data.beforeStrokeWrite = {
             writeStarted.complete(Unit)
             releaseWrite.await()
         }
 
         try {
-            showAndClose(queue(saver), pageId) { it.addStrokes(listOf(stroke)) }
-            withTimeout(10000) {
-                writeStarted.await()
-                saveStarted.await()
-            }
+            showAndClose(queue(), pageId) { it.addStrokes(listOf(stroke)) }
+            withTimeout(10000) { writeStarted.await() }
             assertFalse("render requested while the write was blocked", renders.tryReceive().isSuccess)
         } finally {
             releaseWrite.complete(Unit)
@@ -143,11 +135,26 @@ class ThumbnailQueueTest {
         val queue = queue()
         queue.pageLeft(ready)
         queue.pageLeft(waiting)
+        queue.requestAhead(listOf(waiting))
 
         assertEquals(Render(ready, true, listOf(readyStroke.id)), nextRender())
         assertTrue(data.storedStrokes(waiting).isEmpty())
 
         data.pageDataManager.addStrokes(waiting, listOf(waitingStroke.copy(pageId = waiting)))
         assertEquals(Render(waiting, true, listOf(waitingStroke.id)), nextRender())
+    }
+
+    @Test(timeout = 30000)
+    fun onlyTheLatestNeighboursRenderAndTheyDoNotTriggerASave() = runBlocking {
+        val obsolete = createLoadedPage()
+        val current = createLoadedPage()
+        val saver = spyk(data.pageSaver)
+        val queue = queue(saver)
+        queue.requestAhead(listOf(obsolete))
+        queue.requestAhead(listOf(current))
+
+        assertEquals(Render(current, true, emptyList()), nextRender())
+        assertFalse("obsolete neighbour was discarded", renders.tryReceive().isSuccess)
+        coVerify(exactly = 0) { saver.saveAll() }
     }
 }

@@ -9,7 +9,7 @@ import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.utils.ImageHandler
 import com.ethran.notable.editor.utils.cleanAllStrokes
-import com.ethran.notable.editor.utils.loadPagePreviewOrFallback
+import com.ethran.notable.editor.utils.loadThumbnailForScrub
 import com.ethran.notable.editor.utils.refreshScreenRegion
 import com.ethran.notable.io.ThumbnailQueueEntryPoint
 import dagger.hilt.EntryPoints
@@ -330,7 +330,7 @@ class CanvasObserverRegistry(
 
                 log.d("QuickNav IO load started for page $pageId")
                 val previewBitmap = withContext(Dispatchers.IO) {
-                    loadPagePreviewOrFallback(
+                    loadThumbnailForScrub(
                         thumbnailQueue = thumbnailQueue,
                         pageIdToLoad = pageId,
                         expectedWidth = page.viewWidth,

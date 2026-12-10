@@ -5,22 +5,16 @@ import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Rect
-import androidx.core.content.FileProvider
+import android.graphics.RectF
 import androidx.core.graphics.createBitmap
-import com.ethran.notable.R
 import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.utils.ensureNotMainThread
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.OutputStream
 import kotlin.math.min
 
 private val log = ShipBook.getLogger("ThumbnailBitmaps")
-
-class Provider : FileProvider(R.xml.file_paths)
 
 private val colourTable by lazy { nearestColours(COLOUR_PALETTE, byLightness = false) }
 private val greyTable by lazy { nearestColours(GREY_PALETTE, byLightness = true) }
@@ -32,19 +26,20 @@ fun storedThumbnailWidth(file: File): Int? {
     return options.outWidth.takeIf { it > 0 }
 }
 
-/** [pageIdToLoad]'s newest thumbnail scaled to the given size, or a placeholder if it has none. */
-suspend fun loadPagePreviewOrFallback(
+/** Fits [pageIdToLoad]'s newest thumbnail in the view, or builds a placeholder. */
+internal fun loadThumbnailForScrub(
     thumbnailQueue: ThumbnailQueue,
     pageIdToLoad: String,
     expectedWidth: Int,
     expectedHeight: Int,
     pageNumber: Int?,
-): Bitmap = withContext(Dispatchers.IO) {
+): Bitmap {
+    ensureNotMainThread("loadThumbnailForScrub")
     val bitmapFromDisk = thumbnailQueue.shownThumbnail(pageIdToLoad)?.let { thumbnail ->
         decodeThumbnail(thumbnail.file) { thumbnailQueue.repair(pageIdToLoad, thumbnail) }
     }
 
-    when {
+    return when {
         bitmapFromDisk == null -> {
             log.d("No thumbnail for page $pageIdToLoad, showing a placeholder")
             createPlaceholderPreview(expectedWidth, expectedHeight, pageNumber)
@@ -60,15 +55,18 @@ suspend fun loadPagePreviewOrFallback(
             val scaled = createBitmap(
                 expectedWidth, expectedHeight, bitmapFromDisk.config ?: Bitmap.Config.ARGB_8888
             )
-            val canvas = Canvas(scaled)
+            val canvas = Canvas(scaled).apply { drawColor(Color.LTGRAY) }
             val paint = Paint().apply {
                 isAntiAlias = true
                 isFilterBitmap = true
                 isDither = true
             }
-            val srcRect = Rect(0, 0, bitmapFromDisk.width, bitmapFromDisk.height)
-            val destRect = Rect(0, 0, expectedWidth, expectedHeight)
-            canvas.drawBitmap(bitmapFromDisk, srcRect, destRect, paint)
+            val scale = min(expectedWidth.toFloat() / bitmapFromDisk.width, expectedHeight.toFloat() / bitmapFromDisk.height)
+            val width = bitmapFromDisk.width * scale
+            val height = bitmapFromDisk.height * scale
+            val left = (expectedWidth - width) / 2
+            val top = (expectedHeight - height) / 2
+            canvas.drawBitmap(bitmapFromDisk, null, RectF(left, top, left + width, top + height), paint)
             bitmapFromDisk.recycle()
             scaled
         }
@@ -113,7 +111,7 @@ internal fun decodeThumbnail(file: File, onFailure: () -> Unit): Bitmap? {
         log.w("decodeThumbnail: failed to decode bitmap from ${file.name}")
         onFailure()
     } else {
-        log.d("decodeThumbnail: loaded cached preview '${file.name}'")
+        log.d("decodeThumbnail: loaded '${file.name}'")
     }
     return bitmap
 }

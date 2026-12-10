@@ -73,9 +73,9 @@ editor and the code around it.
 
    Scroll and zoom steps run on the main thread too, so a step never sees one page with another
    page's viewport or bitmap.
-4. **Drawing.** The page's strokes and images load in the background and the screen is redrawn once
-   they are in. A bitmap from the shelf already shows them, so then only the margins around the
-   sheet are drawn again. Only a screen drawn whole with the page's data goes on the shelf.
+4. **Drawing.** The page's strokes and images load in the background. A matching shelf bitmap only
+   needs its margins drawn again unless a better background is ready. A complete screen enters the
+   shelf after the full draw succeeds. Its frame identifies the file render or native template.
 5. **Neighbours.** `EditorViewModel.onPageShown` is called once the page holds its lease; it
    cancels loads of pages left behind and prefetches the neighbours, and asks for their thumbnails
    at full width.
@@ -166,9 +166,9 @@ editor and the code around it.
   failed and tried again once its size or modification time changes, which each draw checks.
 - **Memory signals.** `onTrimMemory` shrinks the cache back to its budget, or drops every
   unpinned page when the app is hidden; `onLowMemory` drops every unpinned page.
-- **Thumbnails.** `ThumbnailQueue` renders a page's thumbnail from the database, one page at a
-  time, and when a card shows a stale one. Pages left and their neighbours get one at the screen's
-  full width, for the editor's first paint, about 2 s after the editor settles and once their edits
-  are saved; the cards use half width. The file is named after the page's key (`io/ThumbnailKey.kt`),
-  so it is current while the key is the same. It is a PNG in the pens' colours
-  (`editor/utils/ThumbnailPalette.kt`, `PalettePng.kt`). Deleting a page deletes its thumbnail.
+- **Thumbnails.** `ThumbnailQueue` renders from committed page data, one page at a time. Two seconds
+  after navigation settles, it admits the latest neighbours and pages left whose edits are saved.
+  `PageSaver` handles pending writes and retries and signals the queue after a commit. First paint
+  can use a full-width thumbnail. Cards can request half width. The PNG is named by the page's key
+  (`io/ThumbnailKey.kt`). An observed background replacement also requires a render of the new
+  background revision. Deleting a page deletes its thumbnail.

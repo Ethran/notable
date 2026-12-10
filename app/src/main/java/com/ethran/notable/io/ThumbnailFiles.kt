@@ -8,7 +8,7 @@ private const val THUMBNAILS_DIR = "thumbnails"
 private const val EXTENSION = ".png"
 
 // The old preview and thumbnail folders, in filesDir, deleted at startup.
-private const val LEGACY_DIR = "pages"
+private const val LEGACY_DIR = "pages/previews"
 
 internal fun thumbnailsDir(cacheDir: File): File = File(cacheDir, THUMBNAILS_DIR)
 

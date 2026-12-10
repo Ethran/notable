@@ -126,9 +126,11 @@ class ThumbnailFilesTest {
         val dir = tmp.root
         val legacy = listOf("thumbs", "screens", "thumbnails", "full").map { write(File(dir, "pages/previews/$it/$page/1000.webp")) }
         val current = write(thumbnailFile(dir, page, key(1_000))!!)
+        val unrelated = write(File(dir, "pages/keep"))
         deleteLegacyPreviews(dir)
         legacy.forEach { assertFalse(it.path, it.exists()) }
         assertTrue(current.exists())
+        assertTrue(unrelated.exists())
     }
 
     @Test

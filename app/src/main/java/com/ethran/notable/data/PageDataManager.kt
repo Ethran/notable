@@ -54,9 +54,6 @@ import kotlin.math.max
 private data class BackgroundRender(val path: String, val pageNumber: Int, val width: Int)
 
 private class BackgroundVersion(val number: Long, val publishIfCurrent: IfCurrent? = null) {
-    /** When the file was found changed, by the wall clock files are dated with. */
-    val changedAtMs = System.currentTimeMillis()
-
     fun publish(block: () -> Unit): Boolean = publishIfCurrent?.invoke(block) ?: run { block(); true }
 }
 
@@ -798,12 +795,6 @@ class PageDataManager @Inject constructor(
         (checkLoadStateLocked(pageId) as? LoadState.Settled)?.loaded == true
 
     /**
-     * Whether [pageId]'s data is loaded and can be read now. Only reads; [validatePageDataLoaded]
-     * also reports and repairs.
-     */
-    fun isLoaded(pageId: String): Boolean = synchronized(lock) { isUsableLocked(pageId) }
-
-    /**
      * - Verifies loaded data presence and job consistency.
      * - If inconsistent (a completed/cancelled job but partial data, or vice versa), reports it,
      *   schedules a clear+reload, and returns false.
@@ -877,12 +868,12 @@ class PageDataManager @Inject constructor(
      * Takes [pageId]'s bitmap off the shelf to draw into, if it shows [viewport]; the caller owns it
      * from then on. Null if there is none.
      */
-    internal fun takeBitmapToShow(pageId: String, viewport: PageViewport): BorrowedBitmap? =
+    internal fun takeBitmapToShow(pageId: String, viewport: PageViewport, template: String? = null): BorrowedBitmap? =
         synchronized(lock) {
             val entry = entries[pageId] ?: return null
             val shown = entry.bitmapViewport?.takeIf { it.matches(viewport) } ?: return null
             val bitmap = entry.bitmap?.get()?.takeIf { !it.isRecycled && it.isMutable }
-            val background = entry.bitmapBackground?.takeIf { isCurrentFrameLocked(entry, it) }
+            val background = entry.bitmapBackground?.takeIf { isCurrentFrameLocked(entry, it, template) }
             clearBitmapLocked(entry)
             if (bitmap != null && background != null) BorrowedBitmap(bitmap, shown, background) else null
         }
@@ -918,17 +909,27 @@ class PageDataManager @Inject constructor(
 
     /** The background the next full canvas draw can use, including a previous version while loading. */
     internal fun drawnBackground(pageId: String): BackgroundFrame? = synchronized(lock) {
-        val entry = entries[pageId] ?: return@synchronized null
-        if (entry.backgroundRequest == null) return@synchronized BackgroundFrame.NATIVE
-        entry.backgroundSource?.let(backgroundCache::get)?.takeIf { it.bitmap != null }?.frame
+        drawnBackgroundLocked(pageId)
     }
 
-    internal fun isCurrentFrame(pageId: String, frame: BackgroundFrame): Boolean = synchronized(lock) {
-        entries[pageId]?.let { isCurrentFrameLocked(it, frame) } == true
+    /** A full draw can go on the shelf once the page's content and background are both ready. */
+    internal fun frameForFullDraw(pageId: String, template: String?): BackgroundFrame? = synchronized(lock) {
+        if (!isUsableLocked(pageId)) return null
+        if (template != null) BackgroundFrame.NATIVE.copy(template = template) else drawnBackgroundLocked(pageId)
     }
 
-    private fun isCurrentFrameLocked(entry: PageCacheEntry, frame: BackgroundFrame): Boolean {
-        val source = frame.source ?: return entry.backgroundRequest == null
+    private fun drawnBackgroundLocked(pageId: String): BackgroundFrame? {
+        val entry = entries[pageId] ?: return null
+        if (entry.backgroundRequest == null) return BackgroundFrame.NATIVE
+        return entry.backgroundSource?.let(backgroundCache::get)?.takeIf { it.bitmap != null }?.frame
+    }
+
+    internal fun isCurrentFrame(pageId: String, frame: BackgroundFrame, template: String?): Boolean = synchronized(lock) {
+        entries[pageId]?.let { isCurrentFrameLocked(it, frame, template) } == true
+    }
+
+    private fun isCurrentFrameLocked(entry: PageCacheEntry, frame: BackgroundFrame, template: String? = null): Boolean {
+        val source = frame.source ?: return entry.backgroundRequest == null && (template == null || frame.template == template)
         return source == entry.backgroundSource && versionOfLocked(source.path).number == frame.revision
     }
 
@@ -1063,7 +1064,7 @@ class PageDataManager @Inject constructor(
      * under any newer ones made meanwhile, to be written by a later save. The saved changes of a
      * page whose rows are being read go to its load, for the merge.
      */
-    internal fun finishSaving(failedPageIds: Set<String>) {
+    internal fun finishSaving(failedPageIds: Set<String>, wakeSaverOnFailure: Boolean = false) {
         synchronized(lock) {
             for ((pageId, changes) in saving) {
                 if (pageId in failedPageIds) {
@@ -1075,6 +1076,7 @@ class PageDataManager @Inject constructor(
             }
             saving.clear()
         }
+        if (wakeSaverOnFailure && failedPageIds.isNotEmpty()) unsavedSignal.trySend(Unit)
     }
 
     // Id -> object resolution for the undo/redo path only. Builds a transient lookup from the list
@@ -1341,7 +1343,7 @@ class PageDataManager @Inject constructor(
         val previous = backgroundCache[source]
         if (previous?.bitmap != null) {
             if (rendered.bitmap == null) return rendered // The old bitmap is still usable as a fallback.
-            if (previous.frame == rendered.frame && previous.renderWidth >= rendered.renderWidth) return previous
+            if (previous.frame.revision == rendered.frame.revision && previous.renderWidth >= rendered.renderWidth) return previous
         }
         rendered.lastAccessSeq = ++bgAccessSeq
         backgroundCache[source] = rendered
@@ -1465,16 +1467,13 @@ class PageDataManager @Inject constructor(
     }
 
     /**
-     * Whether a thumbnail written at [writtenAtMs] can show the background file at [path]: a
-     * thumbnail does not carry the revision of the PDF drawn into it, so only one written after the
-     * file last changed in this process can.
+     * The last observed change to a file, including changes its on-disk metadata cannot distinguish.
      */
     @WorkerThread
-    internal fun canUseBackgroundPreview(path: String, writtenAtMs: Long): Boolean {
-        ensureNotMainThread("canUseBackgroundPreview")
+    internal fun thumbnailBackgroundRevision(path: String): Long {
+        ensureNotMainThread("thumbnailBackgroundRevision")
         val file = canonicalPath(path)
-        val version = synchronized(lock) { versionOfLocked(file) }
-        return version === initialBackgroundVersion || writtenAtMs > version.changedAtMs
+        return synchronized(lock) { versionOfLocked(file).number }
     }
 
     private fun invalidateBackgroundsLocked(

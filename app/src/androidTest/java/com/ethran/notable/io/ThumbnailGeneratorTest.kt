@@ -16,14 +16,16 @@ import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.storedThumbnailWidth
 import com.ethran.notable.testing.ScreenSizeRule
-import com.ethran.notable.testing.TestDatabaseFactory
+import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
-import com.ethran.notable.testing.createAppRepositoryForTest
 import io.mockk.coEvery
 import io.mockk.spyk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,6 +43,7 @@ class ThumbnailGeneratorTest {
     val screen = ScreenSizeRule(1200, 1800)
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
+    private lateinit var data: PageDataTestHarness
     private lateinit var db: AppDatabase
     private lateinit var pages: PageRepository
     private lateinit var books: BookRepository
@@ -50,17 +53,18 @@ class ThumbnailGeneratorTest {
 
     @Before
     fun setUp() {
-        db = TestDatabaseFactory.createInMemory(context)
-        pages = PageRepository(db.pageDao())
-        books = BookRepository(db.notebookDao(), db.pageDao())
-        renderer = spyk(PageContentRenderer(context, pages, createAppRepositoryForTest(context, db)))
-        generator = ThumbnailGenerator(context, renderer, pages, books, Dispatchers.IO)
+        data = PageDataTestHarness(context)
+        db = data.db
+        pages = data.appRepository.pageRepository
+        books = data.appRepository.bookRepository
+        renderer = spyk(PageContentRenderer(context, pages, data.appRepository))
+        generator = ThumbnailGenerator(context, renderer, pages, books, data.pageDataManager, Dispatchers.IO)
     }
 
     @After
     fun tearDown() {
         pageIds.forEach { deleteThumbnails(context.cacheDir, it) }
-        db.close()
+        data.close()
     }
 
     private suspend fun seedPage(): String =
@@ -112,7 +116,26 @@ class ThumbnailGeneratorTest {
         assertEquals(ThumbnailResult.PUBLISHED, generator.ensureThumbnail(page.id))
         assertEquals(600, storedThumbnailWidth(file))
 
-        assertEquals(ThumbnailResult.PUBLISHED, generator.ensureThumbnail(page.id, fullWidth = true))
+        val shown = checkNotNull(generator.thumbnail(page.id).value)
+        val checkingPublication = CompletableDeferred<Unit>()
+        val finishCheck = CompletableDeferred<Unit>()
+        var reads = 0
+        data.beforePageRecordRead = {
+            if (++reads == 3) {
+                checkingPublication.complete(Unit)
+                finishCheck.await()
+            }
+        }
+        val upgraded = async { generator.ensureThumbnail(page.id, fullWidth = true) }
+        try {
+            withTimeout(5000) { checkingPublication.await() }
+            assertEquals("keep the card populated", shown, generator.thumbnail(page.id).value)
+            assertFalse("a repair of the old card must keep the new file", generator.discard(page.id, file, shown))
+            assertFalse("a repair without a card token must also keep the new file", generator.discard(page.id, file, null))
+        } finally {
+            finishCheck.complete(Unit)
+        }
+        assertEquals(ThumbnailResult.PUBLISHED, upgraded.await())
         assertEquals(1200, storedThumbnailWidth(file))
 
         assertEquals(ThumbnailResult.CURRENT, generator.ensureThumbnail(page.id))

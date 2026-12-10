@@ -36,6 +36,9 @@ data class OpenPage(
     val backgroundFilePage: Int?
         get() = backgroundType?.filePage(backgroundName, if (record?.notebookId == null) 0 else pageNumber)
 
+    internal val backgroundTemplate: String?
+        get() = backgroundName.takeIf { backgroundFilePage == null }
+
     /** The sheet this page is laid out on, or null for an infinite canvas. */
     val sheet: SheetSize?
         get() = record?.sheet

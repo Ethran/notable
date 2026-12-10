@@ -1,6 +1,7 @@
 package com.ethran.notable.data
 
 import android.app.Application
+import android.graphics.Canvas
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
@@ -13,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.datastore.GlobalAppSettings
+import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.model.BackgroundType
@@ -116,8 +118,13 @@ class BackgroundFileChangeTest {
             onPageShown = {},
         )
         assertTrue(waitForCondition(5000) { pageDataManager.validatePageDataLoaded(pageId) })
-        assertNull(view.firstPaint.getOrRequestBackground(pageId, image.path, -1, null, 1f))
-        assertNull(view.firstPaint.getOrRequestBackground(pageId, image.path, -1, null, 1f))
+        val surface = createBitmap(400, 600)
+        fun drawBackground(): Int {
+            surface.eraseColor(Color.WHITE)
+            view.drawBgToCanvas(Canvas(surface))
+            return surface.center()
+        }
+        withContext(Dispatchers.Main) { assertEquals(Color.WHITE, drawBackground()) }
 
         val repainted = AtomicBoolean(false)
         val repaints = viewScope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -125,12 +132,13 @@ class BackgroundFileChangeTest {
         }
         image.outputStream().use { solid(Color.BLUE).compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue("background drawn once its file is there", waitForView {
-            view.firstPaint.getOrRequestBackground(pageId, image.path, -1, null, 1f)?.center() == Color.BLUE
+            drawBackground() == Color.BLUE
         })
         // The draw only asked for the render; the repaint puts it on screen.
         assertTrue("repainted", waitForCondition(2000) { repainted.get() })
         repaints.cancel()
         view.disposeOldPage()
+        surface.recycle()
     }
 
     @Test(timeout = 30000)
@@ -415,6 +423,61 @@ class BackgroundFileChangeTest {
         pageDataManager.putBack(pageId, again)
 
         assertNull("may show the old file: not put back", pageDataManager.takeBitmapToShow(pageId, PageViewport()))
+    }
+
+    @Test(timeout = 30000)
+    fun aShelvedScreenRepaintsWhenASharperPdfBackgroundIsReady() = runBlocking {
+        val pdf = File(dir, "sharper.pdf").also { writePdf(it, Color.BLUE) }
+        val pageId = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
+        pageDataManager.requestPageLoadJoin(pageId)
+        val ready = checkNotNull(pageDataManager.drawnBackground(pageId))
+        val shelf = createBitmap(400, 600).apply { eraseColor(Color.RED) }
+        pageDataManager.onExit(pageId, shelf, PageViewport(), ready.copy(renderWidth = ready.renderWidth / 2))
+        val repainted = CompletableDeferred<Unit>()
+        val repaints = viewScope.launch(Dispatchers.Main, start = CoroutineStart.UNDISPATCHED) {
+            CanvasEventBus.forceUpdate.collect { repainted.complete(Unit) }
+        }
+        val view = PageView(app, viewScope, pageDataManager, PageLeases(pageDataManager), data.appRepository,
+            pageId, 400, 600, SnackState())
+        try {
+            withTimeout(5000) { repainted.await() }
+            withContext(Dispatchers.Main) {
+                assertTrue("opened from the shelf", view.windowedBitmap === shelf)
+                view.drawAreaScreenCoordinates(Rect(0, 0, 400, 600))
+                assertEquals(Color.BLUE, view.windowedBitmap.center())
+            }
+        } finally {
+            repaints.cancel()
+            withContext(Dispatchers.Main) { view.disposeOldPage() }
+        }
+    }
+
+    @Test(timeout = 30000)
+    fun reopeningUsesTheNewTemplateAndDoesNotShelveAFailedDraw() = runBlocking {
+        val page = Page(background = "dotted")
+        data.db.pageDao().create(page)
+        val missing = File(dir, "missing.png")
+        data.db.ImageDao().create(Image(width = 40, height = 40, uri = missing.toURI().toString(), pageId = page.id))
+        pageDataManager.requestPageLoadJoin(page.id)
+        val oldFrame = createBitmap(400, 600).apply { eraseColor(Color.RED) }
+        val frame = pageDataManager.frameForFullDraw(page.id, page.background)
+        pageDataManager.onExit(page.id, oldFrame, PageViewport(), frame)
+        assertNotNull("fixture was shelved", pageDataManager.peekCachedBitmap(page.id))
+        data.db.pageDao().update(page.copy(background = "blank"))
+
+        val shown = CompletableDeferred<Unit>()
+        val view = PageView(app, viewScope, pageDataManager, PageLeases(pageDataManager), data.appRepository,
+            page.id, 400, 600, SnackState(), onPageShown = { shown.complete(Unit) })
+        try {
+            withTimeout(5000) { shown.await() }
+            withContext(Dispatchers.Main) {
+                assertEquals("the old template was not reused", Color.WHITE, view.windowedBitmap.center())
+                view.drawAreaScreenCoordinates(Rect(0, 0, 400, 600))
+            }
+        } finally {
+            withContext(Dispatchers.Main) { view.disposeOldPage() }
+        }
+        assertNull("an incomplete draw cannot go on the shelf", pageDataManager.peekCachedBitmap(page.id))
     }
 
     @Test(timeout = 30000)

@@ -7,23 +7,25 @@ import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.di.IoDispatcher
-import com.ethran.notable.utils.AppResult
-import com.ethran.notable.utils.onError
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -57,15 +59,18 @@ class ThumbnailQueue @Inject constructor(
     private val appRepository: AppRepository,
     private val pageSaver: PageSaver,
 ) {
+    private data class Request(val pageId: String, val fullWidth: Boolean)
+
     private val log = ShipBook.getLogger("ThumbnailQueue")
 
     // All guarded by [lock].
     private val lock = Any()
     // Pages waiting, each with whether its thumbnail is wanted at full width.
     private val pending = LinkedHashMap<String, Boolean>()
+    private val aheadPending = LinkedHashSet<String>()
+    private var nextNeighbours = emptyList<String>()
     private var foregroundPage: String? = null
-    private var running: String? = null
-    private var runningFullWidth = false
+    private var running: Request? = null
     private var runAgain = false
     // Pages of [enqueue] not done yet, and the progress shown for them.
     private val tracked = HashSet<String>()
@@ -79,79 +84,64 @@ class ThumbnailQueue @Inject constructor(
     // The thumbnail files [repair]ed. A file of a later revision has another name.
     private val repaired = ConcurrentHashMap.newKeySet<String>()
 
-    // Since the last hand-over, in order: pages left, whose edits are saved first, and their
-    // neighbours. Both guarded by [visited].
-    private val visited = LinkedHashSet<String>()
-    private val ahead = LinkedHashSet<String>()
-    private val visitedAdded = Channel<Unit>(Channel.CONFLATED)
+    private val leftPages = LinkedHashSet<String>()
+    private val waitingForSave = LinkedHashSet<String>()
+    private val editorWork = Channel<Unit>(Channel.CONFLATED)
+
+    @OptIn(FlowPreview::class)
+    private suspend fun settleEditorWork() {
+        editorWork.receiveAsFlow().debounce(SETTLE_DELAY).collect {
+            synchronized(lock) {
+                waitingForSave += leftPages
+                leftPages.clear()
+                aheadPending += nextNeighbours.filterNot(pageSaver::hasUnsavedEdits)
+                nextNeighbours = emptyList()
+                admitCommittedPagesLocked()
+            }
+            wake.trySend(Unit)
+        }
+    }
 
     init {
         applicationScope.launch(ioDispatcher) {
-            while (true) {
-                wake.receive()
-                while (true) {
-                    val (pageId, fullWidth) = takeNext() ?: break
-                    process(pageId, fullWidth)
-                }
+            for (signal in wake) {
+                while (true) process(takeNext() ?: break)
             }
         }
-        applicationScope.launch(ioDispatcher) { renderVisitedPages() }
+        applicationScope.launch(ioDispatcher) { settleEditorWork() }
+        applicationScope.launch(ioDispatcher, start = CoroutineStart.UNDISPATCHED) {
+            pageSaver.saves.collect {
+                synchronized(lock) { admitCommittedPagesLocked() }
+                wake.trySend(Unit)
+            }
+        }
         applicationScope.launch(ioDispatcher) { cleanUp() }
     }
 
-    /** [pageId] was left by the editor: its thumbnail is rendered at full width once it is saved. */
+    /** Renders the page at full width after the editor settles and the saver commits its edits. */
     fun pageLeft(pageId: String) {
-        synchronized(visited) { visited += pageId }
-        visitedAdded.trySend(Unit)
+        synchronized(lock) { leftPages += pageId }
+        editorWork.trySend(Unit)
     }
 
-    /**
-     * [pageIds] are next to the page shown: rendered at full width too, so a page turn is sharp.
-     * From their saved content: a neighbour with edits was left, and is rendered again once saved.
-     */
+    /** Replaces queued neighbour work with the neighbours of the latest shown page. */
     fun requestAhead(pageIds: List<String>) {
-        if (pageIds.isEmpty()) return
-        synchronized(visited) { ahead += pageIds }
-        visitedAdded.trySend(Unit)
-    }
-
-    // Once per visit rather than at every save while a page is edited: after the editor has
-    // settled ([SETTLE_DELAY]). Pages left are handed over only once saved, or the thumbnail would
-    // show the content before the edits and nothing would ask for it again. After a failed save,
-    // the pages it wrote anyway (another page failed) go on; the rest wait for the next try.
-    private suspend fun renderVisitedPages() {
-        // Pages left whose save failed, handed over after the next save.
-        var unsaved = emptyList<String>()
-        while (true) {
-            visitedAdded.receive()
-            delay(SETTLE_DELAY)
-            val (left, next) = synchronized(visited) {
-                (visited.toList() to ahead.toList()).also { visited.clear(); ahead.clear() }
-            }
-            val toSave = (unsaved + left).distinct()
-            if (toSave.isNotEmpty()) {
-                if (saveAll()) {
-                    unsaved = emptyList()
-                    add(toSave, track = false, fullWidth = true)
-                } else {
-                    val (waiting, saved) = toSave.partition(pageSaver::hasUnsavedEdits)
-                    if (saved.isNotEmpty()) add(saved, track = false, fullWidth = true)
-                    unsaved = waiting
-                    if (waiting.isNotEmpty()) visitedAdded.trySend(Unit)
-                }
-            }
-            if (next.isNotEmpty()) add(next, track = false, fullWidth = true)
+        synchronized(lock) {
+            aheadPending.clear()
+            nextNeighbours = pageIds
         }
+        editorWork.trySend(Unit)
     }
 
-    /** Saves every page's edits. Returns whether it did. */
-    private suspend fun saveAll(): Boolean = try {
-        pageSaver.saveAll().onError { log.w("Saving the pages left failed: ${it.userMessage}") } is AppResult.Success
-    } catch (e: CancellationException) {
-        throw e
-    } catch (e: Exception) {
-        log.w("Saving the pages left failed: ${e.message}")
-        false
+    private fun admitCommittedPagesLocked() {
+        val pages = waitingForSave.iterator()
+        while (pages.hasNext()) {
+            val pageId = pages.next()
+            if (!pageSaver.hasUnsavedEdits(pageId)) {
+                enqueueLocked(pageId, fullWidth = true)
+                pages.remove()
+            }
+        }
     }
 
     // Deletes the old preview folders, and the thumbnails of pages deleted with their notebook or
@@ -178,7 +168,7 @@ class ThumbnailQueue @Inject constructor(
     fun requestForeground(pageId: String) {
         if (pageId.isBlank()) return
         synchronized(lock) {
-            if (pageId == running) runAgain = true else pending.putIfAbsent(pageId, false)
+            enqueueLocked(pageId, fullWidth = false)
             foregroundPage = pageId
         }
         wake.trySend(Unit)
@@ -199,12 +189,15 @@ class ThumbnailQueue @Inject constructor(
      * Once per file however many cards show it, so a render that keeps failing is not repeated.
      */
     fun repair(pageId: String, broken: Thumbnail) {
-        val path = broken.file.path
-        if (path in repaired) return
+        repair(pageId, broken.file, broken, fullWidth = false)
+    }
+
+    internal fun repair(pageId: String, file: File, expected: Thumbnail?, fullWidth: Boolean) {
+        if (file.path in repaired) return
         applicationScope.launch(ioDispatcher) {
-            if (path !in repaired && thumbnailGenerator.discard(pageId, broken) && repaired.add(path)) {
-                log.i("Thumbnail of page $pageId could not be decoded (${broken.file.name}), rendering it again")
-                request(pageId)
+            if (file.path !in repaired && thumbnailGenerator.discard(pageId, file, expected) && repaired.add(file.path)) {
+                log.i("Thumbnail of page $pageId could not be decoded (${file.name}), rendering it again")
+                add(listOf(pageId), track = false, fullWidth = fullWidth)
             }
         }
     }
@@ -224,12 +217,7 @@ class ThumbnailQueue @Inject constructor(
             var added = false
             for (pageId in pageIds) {
                 if (pageId.isBlank()) continue
-                if (pageId == running) {
-                    runAgain = true
-                    runningFullWidth = runningFullWidth || fullWidth
-                } else {
-                    pending[pageId] = pending[pageId] == true || fullWidth
-                }
+                enqueueLocked(pageId, fullWidth)
                 if (track && tracked.add(pageId)) {
                     trackedTotal++
                     added = true
@@ -240,16 +228,26 @@ class ThumbnailQueue @Inject constructor(
         wake.trySend(Unit)
     }
 
-    private fun takeNext(): Pair<String, Boolean>? = synchronized(lock) {
-        val pageId = foregroundPage ?: pending.keys.firstOrNull() ?: return null
-        foregroundPage = null
-        running = pageId
-        runningFullWidth = pending.remove(pageId) == true
-        runAgain = false
-        pageId to runningFullWidth
+    private fun enqueueLocked(pageId: String, fullWidth: Boolean) {
+        val active = running
+        if (active?.pageId == pageId) {
+            runAgain = true
+            if (fullWidth && !active.fullWidth) running = active.copy(fullWidth = true)
+        } else {
+            pending[pageId] = fullWidth || pending[pageId] == true
+        }
     }
 
-    private suspend fun process(pageId: String, fullWidth: Boolean) {
+    private fun takeNext(): Request? = synchronized(lock) {
+        val pageId = foregroundPage ?: pending.keys.firstOrNull() ?: aheadPending.firstOrNull() ?: return null
+        foregroundPage = null
+        runAgain = false
+        val neighbour = aheadPending.remove(pageId)
+        Request(pageId, pending.remove(pageId) == true || neighbour).also { running = it }
+    }
+
+    private suspend fun process(request: Request) {
+        val (pageId, fullWidth) = request
         val result = try {
             thumbnailGenerator.ensureThumbnail(pageId, fullWidth)
         } catch (e: CancellationException) {
@@ -261,9 +259,10 @@ class ThumbnailQueue @Inject constructor(
             null
         }
         synchronized(lock) {
+            val retryFullWidth = running?.fullWidth == true
             running = null
             if (runAgain || result == ThumbnailResult.SUPERSEDED) {
-                pending[pageId] = pending[pageId] == true || runningFullWidth
+                enqueueLocked(pageId, retryFullWidth)
                 return
             }
             if (tracked.remove(pageId)) {

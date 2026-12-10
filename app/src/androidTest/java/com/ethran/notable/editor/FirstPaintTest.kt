@@ -14,12 +14,25 @@ import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.writeThumbnail
+import com.ethran.notable.editor.utils.loadThumbnailForScrub
+import com.ethran.notable.io.PageContentRenderer
+import com.ethran.notable.io.ThumbnailGenerator
+import com.ethran.notable.io.ThumbnailQueue
+import com.ethran.notable.io.ThumbnailResult
 import com.ethran.notable.io.thumbnailFile
 import com.ethran.notable.io.thumbnailKeyFor
 import com.ethran.notable.testing.PageDataTestHarness
+import com.ethran.notable.testing.ScreenSizeRule
+import io.mockk.coEvery
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.spyk
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -28,13 +41,23 @@ import java.util.Date
 
 @RunWith(AndroidJUnit4::class)
 class FirstPaintTest {
+    @get:Rule
+    val screen = ScreenSizeRule(160, 240)
+
     private val app = ApplicationProvider.getApplicationContext<Context>()
     private val cache = Files.createTempDirectory(app.cacheDir.toPath(), "first-paint").toFile()
     private val context = object : ContextWrapper(app) {
         override fun getCacheDir(): File = cache
     }
     private val data = PageDataTestHarness(context)
-    private val firstPaint = FirstPaint(context, data.pageDataManager)
+    private val repo = data.appRepository
+    private val realRenderer = PageContentRenderer(context, repo.pageRepository, repo)
+    private val renderer = spyk(realRenderer)
+    private val generator = ThumbnailGenerator(context, renderer, repo.pageRepository, repo.bookRepository, data.pageDataManager, Dispatchers.IO)
+    private val queue = mockk<ThumbnailQueue>().apply {
+        every { shownThumbnail(any()) } answers { generator.thumbnail(firstArg()).value }
+    }
+    private val firstPaint = FirstPaint(context, data.pageDataManager, thumbnailQueue = { queue })
 
     @After
     fun tearDown() {
@@ -57,29 +80,55 @@ class FirstPaintTest {
     }
 
     @Test
-    fun aPdfChangeHidesOldInkUntilTheThumbnailIsRefreshed() {
+    fun anObservedPdfChangeRegeneratesTheThumbnailAtTheSamePath() = runBlocking {
         val pdf = File(cache, "background.pdf")
         val document = PdfDocument()
         try {
-            document.finishPage(document.startPage(PdfDocument.PageInfo.Builder(80, 80, 1).create()))
+            val pdfPage = document.startPage(PdfDocument.PageInfo.Builder(80, 80, 1).create())
+            pdfPage.canvas.drawColor(Color.BLACK)
+            document.finishPage(pdfPage)
             pdf.outputStream().use(document::writeTo)
         } finally {
             document.close()
         }
         val background = BackgroundType.Pdf(0)
         val page = Page(sheet = SheetSize(80, 80), background = pdf.path, backgroundType = background.key)
-        val file = writeInkThumbnail(page, background)
-        val now = System.currentTimeMillis()
-        assertTrue(file.setLastModified(now - 10_000))
+        data.db.pageDao().create(page)
+        writeInkThumbnail(page, background)
         assertEquals(Color.BLACK, paintPixel(page, PageViewport(), 30, 30))
 
         // A notification can invalidate the PDF even if the filename key's metadata matches.
         data.pageDataManager.dropBackgroundsOf(setOf(pdf.path))
         assertEquals("thumbnail predates the PDF change", Color.WHITE, paintPixel(page, PageViewport(), 30, 30))
 
-        writeInkThumbnail(page, background)
-        assertTrue(file.setLastModified(now + 10_000))
-        assertEquals("thumbnail written after the change", Color.BLACK, paintPixel(page, PageViewport(), 30, 30))
+        var firstRender = true
+        coEvery { renderer.renderPageBitmap(any(), any(), any()) } coAnswers {
+            val bitmap = realRenderer.renderPageBitmap(firstArg(), secondArg(), thirdArg())
+            if (firstRender) {
+                firstRender = false
+                data.pageDataManager.dropBackgroundsOf(setOf(pdf.path))
+            }
+            bitmap
+        }
+        assertEquals("a render started before invalidation is discarded", ThumbnailResult.SUPERSEDED, generator.ensureThumbnail(page.id))
+        assertEquals(ThumbnailResult.PUBLISHED, generator.ensureThumbnail(page.id))
+        assertEquals("fresh PDF background now showing", Color.BLACK, paintPixel(page, PageViewport(), 30, 30))
+        assertEquals(ThumbnailResult.CURRENT, generator.ensureThumbnail(page.id))
+    }
+
+    @Test
+    fun aWideThumbnailStaysWideInTheQuickNavPreview() = runBlocking {
+        val page = Page(sheet = SheetSize(80, 40))
+        data.db.pageDao().create(page)
+        assertEquals(ThumbnailResult.PUBLISHED, generator.ensureThumbnail(page.id))
+
+        val preview = loadThumbnailForScrub(queue, page.id, expectedWidth = 100, expectedHeight = 100, pageNumber = null)
+        try {
+            assertEquals(Color.LTGRAY, preview.getPixel(50, 10))
+            assertEquals(Color.WHITE, preview.getPixel(50, 50))
+        } finally {
+            preview.recycle()
+        }
     }
 
     private fun writeInkThumbnail(page: Page, background: BackgroundType = BackgroundType.Native): File {

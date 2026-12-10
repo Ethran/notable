@@ -9,7 +9,12 @@ internal data class BackgroundPage(val path: String, val pageNumber: Int) {
     val debugId: String get() = "${path.hashCode().toUInt().toString(16)}#$pageNumber"
 }
 
-internal data class BackgroundFrame(val source: BackgroundPage?, val revision: Long) {
+internal data class BackgroundFrame(
+    val source: BackgroundPage?,
+    val revision: Long,
+    val renderWidth: Int = 0,
+    val template: String? = null,
+) {
     companion object {
         val NATIVE = BackgroundFrame(null, 0)
     }
@@ -22,7 +27,7 @@ internal class CachedBackground(
     val renderWidth: Int,
     revision: Long = 0,
 ) {
-    internal val frame = BackgroundFrame(BackgroundPage(path, pageNumber), revision)
+    internal val frame = BackgroundFrame(BackgroundPage(path, pageNumber), revision, renderWidth)
     private val fileStamp = if (path.isEmpty()) null else fileStamp(path)
 
     val bitmap: Bitmap? = run {
