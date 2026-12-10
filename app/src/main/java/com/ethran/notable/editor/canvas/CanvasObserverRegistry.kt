@@ -410,10 +410,13 @@ class CanvasObserverRegistry(
                     // first. A page asked for after it replaces it, and the chosen one won't open.
                     // The time limit only keeps a lost page change from keeping the pen off.
                     val handOver = HandOver(chosenPageId)
-                    withTimeoutOrNull(LOST_PAGE_CHANGE_MS) {
+                    val start = System.nanoTime()
+                    val over = withTimeoutOrNull(LOST_PAGE_CHANGE_MS) {
                         combine(page.openPages, page.requestedPages) { open, requested -> open.pageId to requested }
                             .first { (open, requested) -> handOver.isOver(open, requested) }
-                    } ?: log.w("Scrub $scrub: page $chosenPageId not shown in time, preview ended")
+                    }
+                    if (over == null) log.w("Scrub $scrub: page $chosenPageId not shown in time, preview ended")
+                    else log.d("Scrub $scrub: preview ended ${(System.nanoTime() - start) / 1_000_000} ms after the scrub, open page ${over.first}")
                     endPreview(scrub)
                 }
             }
