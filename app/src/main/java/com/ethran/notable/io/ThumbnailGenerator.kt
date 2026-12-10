@@ -124,15 +124,19 @@ class ThumbnailGenerator @Inject constructor(
             stagingFile(file).delete()
             return@withContext ThumbnailResult.SUPERSEDED
         }
-        // Under [publishing], so [discard] can't run in between.
         synchronized(publishing) {
             check(publish(file)) { "Publishing the thumbnail of page $pageId failed" }
+        }
+        // Checked again after publishing and before showing: a page deleted or changed in between
+        // is not shown out of date, and the thumbnail shown meanwhile stays until the next render.
+        val after = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
+        if (thumbnailKeyOf(after, bookRepository) != key) return@withContext ThumbnailResult.SUPERSEDED
+        synchronized(publishing) {
+            // A [discard] of a broken file at the same path, in between, took this one too.
+            if (!file.exists()) return@withContext ThumbnailResult.SUPERSEDED
             deleteThumbnailsExcept(cacheDir, pageId, key)
             show(pageId, file)
         }
-        // Checked again after publishing: a page deleted or changed in between.
-        val after = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
-        if (thumbnailKeyOf(after, bookRepository) != key) return@withContext ThumbnailResult.SUPERSEDED
         log.d("Thumbnail of page $pageId written at ${key.stem}, $width px wide")
         ThumbnailResult.PUBLISHED
     }
