@@ -30,8 +30,8 @@ data class OpenPage(
         get() = record?.getBackgroundType()
 
     /**
-     * The page of the background's file this page shows: a PDF's page, or 0 for an image; null for
-     * a background with no file.
+     * The page of the background's file this page shows: a PDF's page, or -1 for an image file;
+     * null for a background with no file (or a built-in image).
      */
     val backgroundFilePage: Int?
         get() = backgroundType?.filePage(backgroundName, if (record?.notebookId == null) 0 else pageNumber)

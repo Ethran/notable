@@ -85,9 +85,6 @@ class ThumbnailQueue @Inject constructor(
     private val ahead = LinkedHashSet<String>()
     private val visitedAdded = Channel<Unit>(Channel.CONFLATED)
 
-    // Pages left whose save failed, handed over after the next save. Only for [renderVisitedPages].
-    private var unsaved = emptyList<String>()
-
     init {
         applicationScope.launch(ioDispatcher) {
             while (true) {
@@ -123,6 +120,8 @@ class ThumbnailQueue @Inject constructor(
     // show the content before the edits and nothing would ask for it again. After a failed save,
     // the pages it wrote anyway (another page failed) go on; the rest wait for the next try.
     private suspend fun renderVisitedPages() {
+        // Pages left whose save failed, handed over after the next save.
+        var unsaved = emptyList<String>()
         while (true) {
             visitedAdded.receive()
             delay(SETTLE_DELAY)
