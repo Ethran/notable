@@ -286,7 +286,6 @@ fun PagesContent(
                         .offset { IntOffset(localStartX, localStartY) }
                         .size(width = wDp, height = hDp)
                         .background(Color.White)) {
-                        // PageThumbnail fills the proxy without adding extra outer borders
                         PageThumbnail(
                             modifier = Modifier
                                 .matchParentSize()

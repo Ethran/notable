@@ -174,6 +174,11 @@ class ThumbnailQueue @Inject constructor(
         add(listOf(pageId), track = false)
     }
 
+    /** As [request] for each of [pageIds], in one go. */
+    fun request(pageIds: List<String>) {
+        add(pageIds, track = false)
+    }
+
     /** Moves the user's latest preview target ahead of queued work. */
     fun requestForeground(pageId: String) {
         if (pageId.isBlank()) return
@@ -218,6 +223,7 @@ class ThumbnailQueue @Inject constructor(
     }
 
     private fun add(pageIds: List<String>, track: Boolean, fullWidth: Boolean = false) {
+        if (pageIds.isEmpty()) return
         synchronized(lock) {
             if (track && tracked.isEmpty()) {
                 trackedTotal = 0

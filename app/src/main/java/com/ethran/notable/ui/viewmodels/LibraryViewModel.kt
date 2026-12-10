@@ -191,9 +191,7 @@ class LibraryViewModel @Inject constructor(
                 
                 result.fold(
                     onSuccess = { importedPageIds ->
-                        if (importedPageIds.isNotEmpty()) {
-                            thumbnailQueue.enqueue(importedPageIds)
-                        }
+                        thumbnailQueue.enqueue(importedPageIds)
                         snackDispatcher.showOrUpdateSnack(SnackConf(text = "PDF Import Successful"))
                     },
                     onError = { error ->
@@ -222,7 +220,7 @@ class LibraryViewModel @Inject constructor(
                 val result = importEngine.import(uri, ImportOptions(folderId = _folderId.value))
                 result.fold(
                     onSuccess = { importedPageIds ->
-                        if (importedPageIds.isNotEmpty()) thumbnailQueue.enqueue(importedPageIds)
+                        thumbnailQueue.enqueue(importedPageIds)
                         snackDispatcher.showOrUpdateSnack(SnackConf(text = "XOPP Import Successful", duration = 3000))
                     },
                     onError = { error ->
