@@ -255,6 +255,7 @@ class PageView(
      */
     private suspend fun switchToPage(pageId: String): Boolean {
         log.d("changePage Entry: $currentPageId -> $pageId")
+        val start = System.nanoTime()
         val prepared = preparePage(pageId) ?: return false
         val shown = try {
             withContext(Dispatchers.Main) { showPrepared(prepared) }
@@ -263,6 +264,8 @@ class PageView(
             if (!prepared.inView) prepared.shelved?.let { pageDataManager.putBack(pageId, it) }
         } ?: return false
         log.d("New bitmap hash: ${windowedBitmap.hashCode()}, ID: $pageId")
+        val from = if (prepared.shelved != null) "its bitmap on the shelf" else "its first paint"
+        log.d("Page $pageId shown from $from, ${(System.nanoTime() - start) / 1_000_000} ms after the switch")
 
         // Refresh UI without waiting for drawing.
         // TODO: Problem: Sometimes refreshUi had a problem with proper refreshing screen,
