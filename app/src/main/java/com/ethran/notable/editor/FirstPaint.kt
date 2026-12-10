@@ -51,12 +51,22 @@ internal class FirstPaint(
      */
     suspend fun firstBitmap(page: OpenPage, viewport: PageViewport, width: Int, height: Int, edited: Boolean): Bitmap {
         ensureNotMainThread("FirstPaint.firstBitmap")
-        val shelved = pageDataManager.shelvedBitmapToShow(page.pageId, viewport, page.backgroundStyle)
-            ?.takeIf { it.width == width && it.height == height }
-        // The copy is null if there is no memory for it: then it is drawn below.
-        shelved?.copy(shelved.config ?: Bitmap.Config.ARGB_8888, false)?.let {
-            log.d("First bitmap of page ${page.pageId}: a copy of its bitmap on the shelf")
-            return it
+        // The same checks as opening the page: a received PDF changed by another app first.
+        if (page.backgroundFilePage != null) pageDataManager.revalidateReceivedBackground(page.pageId)
+        // Taken off the shelf while it is copied, so no view draws into it meanwhile (a view
+        // opening the page then draws its own), and put back after.
+        pageDataManager.takeBitmapToShow(page.pageId, viewport, page.backgroundStyle)?.let { shelved ->
+            val copy = try {
+                // Null if there is no memory for it: then it is drawn below.
+                shelved.bitmap.takeIf { it.width == width && it.height == height }
+                    ?.let { it.copy(it.config ?: Bitmap.Config.ARGB_8888, false) }
+            } finally {
+                pageDataManager.putBack(page.pageId, shelved)
+            }
+            if (copy != null) {
+                log.d("First bitmap of page ${page.pageId}: a copy of its bitmap on the shelf")
+                return copy
+            }
         }
         val choice = thumbnailChoice(page, edited)
         val filePage = page.backgroundFilePage
