@@ -3,6 +3,7 @@ package com.ethran.notable.io
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.getBackgroundType
+import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.SheetSize
 import java.io.File
 
@@ -56,10 +57,13 @@ suspend fun thumbnailKeyOf(page: Page, bookRepository: BookRepository): Thumbnai
 
 /**
  * [page]'s place in its notebook, by which an automatic PDF page picks its PDF page: -1 if its
- * notebook doesn't list it, null outside a notebook. Reads the disk: off the main thread.
+ * notebook doesn't list it, null outside a notebook or for any other background, which doesn't
+ * depend on it. Reads the disk: off the main thread.
  */
-suspend fun notebookIndexOf(page: Page, bookRepository: BookRepository): Int? =
-    page.notebookId?.let { bookRepository.getById(it)?.pageIds?.indexOf(page.id) ?: -1 }
+suspend fun notebookIndexOf(page: Page, bookRepository: BookRepository): Int? {
+    if (page.getBackgroundType() != BackgroundType.AutoPdf) return null
+    return page.notebookId?.let { bookRepository.getById(it)?.pageIds?.indexOf(page.id) ?: -1 }
+}
 
 /** [page]'s key at [notebookIndex], its place in its notebook ([notebookIndexOf]). */
 fun thumbnailKeyAt(page: Page, notebookIndex: Int?): ThumbnailKey =
