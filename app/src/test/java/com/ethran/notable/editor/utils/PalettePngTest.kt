@@ -43,5 +43,11 @@ class PalettePngTest {
     }
 
     @Test
+    fun twoHundredColours_atEightBits() {
+        val palette = IntArray(200) { (it shl 16) or ((255 - it) shl 8) or (it * 7 and 0xFF) }
+        roundTrip(palette, width = 31, height = 9)
+    }
+
+    @Test
     fun twoColours_atOneBit() = roundTrip(intArrayOf(0x000000, 0xFFFFFF), width = 13, height = 4)
 }
