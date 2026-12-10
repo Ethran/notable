@@ -23,6 +23,7 @@ import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 import java.io.OutputStream
 import kotlin.math.abs
 import kotlin.math.min
@@ -112,27 +113,45 @@ private val webpLosslessFormat get() = if (Build.VERSION.SDK_INT >= Build.VERSIO
     Bitmap.CompressFormat.WEBP_LOSSLESS else @Suppress("DEPRECATION") Bitmap.CompressFormat.WEBP
 
 /**
+ * Writes [file] in place, for a file no reader opens while it is written. [write] writes the
+ * content and returns whether it did. On a failure the file is deleted. Returns whether it was
+ * written.
+ */
+private fun writeWhole(file: File, write: (OutputStream) -> Boolean): Boolean {
+    try {
+        val written = file.outputStream().buffered().use(write)
+        if (written && file.length() > 0) return true
+        // Deleted with its page meanwhile: not an error, the caller finds the page gone.
+        if (!file.exists()) return false
+        log.e("Writing ${file.name} failed")
+    } catch (e: Exception) {
+        log.e("Writing ${file.name} failed: ${e.message}", e)
+    }
+    file.delete()
+    return false
+}
+
+/**
  * Writes [file] through a temporary file of its own, so no reader sees it half written. [write]
  * writes the content and returns whether it did. The file is dated [capturedAtMs] if given:
  * freshness is judged by its date. Returns whether it was written.
  */
 private fun writeAtomically(file: File, capturedAtMs: Long? = null, write: (OutputStream) -> Boolean): Boolean {
     file.parentFile?.mkdirs()
-    var tempFile: File? = null
-    try {
-        tempFile = File.createTempFile("${file.name}.", ".tmp", file.parentFile)
-        val written = tempFile.outputStream().buffered().use(write)
-        if (written && tempFile.length() > 0 && tempFile.renameTo(file)) {
-            capturedAtMs?.let(file::setLastModified)
-            return true
-        }
-        // Deleted with its page meanwhile: not an error, the caller finds the page gone.
-        if (!tempFile.exists()) return false
-        log.e("Writing ${file.name} failed")
-    } catch (e: Exception) {
+    val tempFile = try {
+        File.createTempFile("${file.name}.", ".tmp", file.parentFile)
+    } catch (e: IOException) {
         log.e("Writing ${file.name} failed: ${e.message}", e)
+        return false
     }
-    tempFile?.delete()
+    if (!writeWhole(tempFile, write)) return false
+    if (tempFile.renameTo(file)) {
+        capturedAtMs?.let(file::setLastModified)
+        return true
+    }
+    // Gone with its page meanwhile, or the rename failed.
+    if (tempFile.exists()) log.e("Writing ${file.name} failed")
+    tempFile.delete()
     return false
 }
 
@@ -282,11 +301,15 @@ private fun decodeBitmapFromFile(file: File): Bitmap? {
     }
 }
 
-/** Writes [bitmap] to [file] as a thumbnail, a lossy WebP. Returns whether it was written. */
+/**
+ * Writes [bitmap] to [file] as a thumbnail, a lossy WebP. [file] is a staging file, which no reader
+ * opens until it is published, so it is written in place. Returns whether it was written.
+ */
 fun writeThumbnail(bitmap: Bitmap, file: File): Boolean {
     ensureNotMainThread("writeThumbnail")
     val start = System.currentTimeMillis()
-    val written = writeAtomically(file) { bitmap.compress(webpLossyFormat, THUMBNAIL_QUALITY, it) }
+    file.parentFile?.mkdirs()
+    val written = writeWhole(file) { bitmap.compress(webpLossyFormat, THUMBNAIL_QUALITY, it) }
     if (written) {
         log.d("Wrote ${file.name}: ${bitmap.width}x${bitmap.height}, ${file.length() / 1024} KiB in ${System.currentTimeMillis() - start} ms")
     }
