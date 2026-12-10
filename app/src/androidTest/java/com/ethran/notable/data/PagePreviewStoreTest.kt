@@ -189,7 +189,25 @@ class PagePreviewStoreTest {
 
         val handedOver = withTimeout(20000) { store.pagesLeft.receive() }
         assertEquals(listOf(edited), handedOver)
-        assertTrue("handed over only after a save that worked", storeSaves.get() >= 2)
+        // Saved by the store's next try, or by the saver on its own meanwhile.
+        assertTrue("handed over only once its edit is saved", data.storedStrokes(edited).any { it.id == stroke.id })
+    }
+
+    @Test(timeout = 60000)
+    fun pagesSaved_areHandedOver_whenAnotherPagesSaveFails() = runBlocking {
+        val saver = spyk(data.pageSaver)
+        // Every edit is written, but the save reports a failure (of some other page).
+        coEvery { saver.saveAll() } coAnswers {
+            callOriginal()
+            AppResult.Error(DomainError.DatabaseError("test"))
+        }
+        val store = PagePreviewStore(app, data.pageDataManager, data.appRepository, saver)
+        val edited = TestNotebookSeeder.seedNotebook(data.db, pageCount = 1, strokesPerPage = 5).pageIds.single()
+        val stroke = testStroke(edited, y = 300f)
+
+        showAndClose(store, edited) { it.addStrokes(listOf(stroke)) }
+
+        assertEquals(listOf(edited), withTimeout(20000) { store.pagesLeft.receive() })
         assertTrue("edit saved", data.storedStrokes(edited).any { it.id == stroke.id })
     }
 }

@@ -1058,6 +1058,11 @@ class PageDataManager @Inject constructor(
         HashMap(saving)
     }
 
+    /** [pageId] has edits not in the database yet: unsaved, or being saved. */
+    internal fun hasUnsavedEdits(pageId: String): Boolean = synchronized(lock) {
+        pageId in unsaved || pageId in saving
+    }
+
     /**
      * Ends the save started by [takeUnsaved]. The changes of [failedPageIds] become unsaved again,
      * under any newer ones made meanwhile, to be written by a later save. The saved changes of a

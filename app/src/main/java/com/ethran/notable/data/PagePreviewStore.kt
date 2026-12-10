@@ -81,15 +81,18 @@ class PagePreviewStore @Inject constructor(
             val pageIds = synchronized(requests) { requests.toList().also { requests.clear() } }
             for (pageId in pageIds) write(pageId)
             // Handed over only once saved, or the thumbnail would show the content before the edits
-            // and nothing would ask for it again. Otherwise they wait for the next try.
+            // and nothing would ask for it again. After a failed save, the pages it wrote anyway
+            // (another page failed) go on; the rest wait for the next try.
             val left = (unsaved + pageIds).distinct()
             if (left.isEmpty()) continue
             if (saveAll()) {
                 unsaved = emptyList()
                 _pagesLeft.trySend(left)
             } else {
-                unsaved = left
-                requested.trySend(Unit)
+                val (waiting, saved) = left.partition(pageDataManager::hasUnsavedEdits)
+                if (saved.isNotEmpty()) _pagesLeft.trySend(saved)
+                unsaved = waiting
+                if (waiting.isNotEmpty()) requested.trySend(Unit)
             }
         }
     }
