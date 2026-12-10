@@ -61,11 +61,8 @@ class PagePreviewStore @Inject constructor(
     val pagesLeft: ReceiveChannel<List<String>> = _pagesLeft
 
     init {
-        scope.launch {
-            deleteLegacyPreviews(context.filesDir)
-            deleteFilesOfMissingPages()
-            writeRequestedPreviews()
-        }
+        scope.launch { cleanUp() }
+        scope.launch { writeRequestedPreviews() }
     }
 
     /** Asks for the preview of [pageId], whose bitmap the view has just put on the shelf. */
@@ -126,9 +123,11 @@ class PagePreviewStore @Inject constructor(
     }
 
     // Pages deleted with their notebook or folder, or by a sync, leave their thumbnails behind.
-    private suspend fun deleteFilesOfMissingPages() {
+    private suspend fun cleanUp() {
         try {
+            deleteLegacyPreviews(context.filesDir)
             val folders = thumbnailFolders(context.cacheDir)
+            if (folders.isEmpty()) return
             deleteFoldersOfMissingPages(folders, appRepository.pageRepository.getAllIds().toHashSet())
         } catch (e: CancellationException) {
             throw e

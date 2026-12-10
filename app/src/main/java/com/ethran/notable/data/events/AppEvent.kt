@@ -27,7 +27,7 @@ sealed interface AppEvent {
     data object StrokeMigrationCompleted : AppEvent
     data class DismissMessage(val id: String) : AppEvent
     data class PreviewBackfillProgress(val current: Int, val total: Int) : AppEvent
-    data class PreviewBackfillCompleted(val current: Int, val total: Int) : AppEvent
+    data class PreviewBackfillCompleted(val current: Int, val total: Int, val failed: Int = 0) : AppEvent
 
     companion object {
         const val STROKE_MIGRATION_PROGRESS_ID = "stroke_migration_progress"

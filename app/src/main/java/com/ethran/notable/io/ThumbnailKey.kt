@@ -53,23 +53,21 @@ fun thumbnailTop(sheet: SheetSize?, positionY: Int): Int = if (sheet == null) po
  * editor and the renderer pick it. Reads the disk: off the main thread.
  */
 suspend fun thumbnailKeyOf(page: Page, bookRepository: BookRepository): ThumbnailKey =
-    thumbnailKeyAt(page, notebookIndexOf(page, bookRepository))
+    thumbnailKeyFor(page, thumbnailBackgroundOf(page, bookRepository))
 
-/**
- * [page]'s place in its notebook, by which an automatic PDF page picks its PDF page: -1 if its
- * notebook doesn't list it, null outside a notebook or for any other background, which doesn't
- * depend on it. Reads the disk: off the main thread.
- */
-suspend fun notebookIndexOf(page: Page, bookRepository: BookRepository): Int? {
-    if (page.getBackgroundType() != BackgroundType.AutoPdf) return null
-    return page.notebookId?.let { bookRepository.getById(it)?.pageIds?.indexOf(page.id) ?: -1 }
+/** The background to stamp and draw. Only automatic PDFs need the notebook's page order. */
+internal suspend fun thumbnailBackgroundOf(page: Page, bookRepository: BookRepository): BackgroundType {
+    val background = page.getBackgroundType()
+    if (background != BackgroundType.AutoPdf) return background
+    val index = page.notebookId?.let { bookRepository.getById(it)?.pageIds?.indexOf(page.id) }
+    return if (index != null && index >= 0) BackgroundType.Pdf(index) else BackgroundType.Native
 }
 
-/** [page]'s key at [notebookIndex], its place in its notebook ([notebookIndexOf]). */
-fun thumbnailKeyAt(page: Page, notebookIndex: Int?): ThumbnailKey =
+/** [page]'s key for the [background] returned by [thumbnailBackgroundOf]. */
+internal fun thumbnailKeyFor(page: Page, background: BackgroundType): ThumbnailKey =
     ThumbnailKey.of(
         page.updatedAt.time,
-        page.getBackgroundType().filePage(page.background, notebookIndex ?: 0),
+        background.filePage(page.background),
         page.background,
         thumbnailTop(page.sheet, page.positionY),
     )

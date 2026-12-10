@@ -144,7 +144,8 @@ class AppEventUiBridge @Inject constructor(
                 snackDispatcher.removeSnack(AppEvent.PREVIEW_BACKFILL_PROGRESS_ID)
                 snackDispatcher.showOrUpdateSnack(
                     SnackConf(
-                        text = "Previews ready (${event.current}/${event.total})",
+                        text = if (event.failed == 0) "Previews ready (${event.current}/${event.total})"
+                        else "Previews ready (${event.current}/${event.total}, ${event.failed} failed)",
                         duration = 2000
                     )
                 )

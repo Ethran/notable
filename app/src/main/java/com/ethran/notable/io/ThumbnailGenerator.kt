@@ -3,7 +3,6 @@ package com.ethran.notable.io
 import android.content.Context
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.PageRepository
-import com.ethran.notable.data.db.getBackgroundType
 import com.ethran.notable.di.IoDispatcher
 import com.ethran.notable.editor.utils.writeThumbnail
 import com.ethran.notable.screenShortSide
@@ -101,12 +100,10 @@ class ThumbnailGenerator @Inject constructor(
 
         // One snapshot gives both the pixels and the revision they show.
         val data = pageContentRenderer.loadPageContent(pageId) ?: return@withContext gone(pageId)
-        // Read once for both the key and the render, so they agree on the PDF page.
-        val notebookIndex = notebookIndexOf(data.page, bookRepository)
-        val key = thumbnailKeyAt(data.page, notebookIndex)
+        val background = thumbnailBackgroundOf(data.page, bookRepository)
+        val key = thumbnailKeyFor(data.page, background)
         val file = thumbnailFile(cacheDir, pageId, key) ?: return@withContext ThumbnailResult.PAGE_GONE
         val width = screenShortSide / 2
-        val background = data.page.getBackgroundType().resolveForExport(notebookIndex)
         val renderStart = System.nanoTime()
         val bitmap = pageContentRenderer.renderPageBitmap(data, RenderTarget.Thumbnail(width, key.top), background)
         val renderMs = (System.nanoTime() - renderStart) / 1_000_000
@@ -129,7 +126,11 @@ class ThumbnailGenerator @Inject constructor(
             return@withContext ThumbnailResult.SUPERSEDED
         }
         synchronized(publishing) {
+            val state = stateOf(pageId)
             check(publish(file)) { "Publishing the thumbnail of page $pageId failed" }
+            // A decode of the previous file at this path must not delete its replacement
+            // while the final freshness check is suspended.
+            if (state.value?.file == file) state.value = null
         }
         // Checked again after publishing and before showing: a page deleted or changed in between
         // is not shown out of date, and the thumbnail shown meanwhile stays until the next render.
@@ -139,7 +140,7 @@ class ThumbnailGenerator @Inject constructor(
             return@withContext ThumbnailResult.SUPERSEDED
         }
         synchronized(publishing) {
-            // A [discard] of a broken file at the same path, in between, took this one too.
+            // The cache or page may have been deleted during the final check.
             if (!file.exists()) return@withContext ThumbnailResult.SUPERSEDED
             deleteThumbnailsExcept(cacheDir, pageId, key)
             show(pageId, file)
@@ -149,12 +150,13 @@ class ThumbnailGenerator @Inject constructor(
     }
 
     /** Deletes [failed], a thumbnail that could not be decoded, unless something else is shown by now. */
-    fun discard(pageId: String, failed: Thumbnail) {
+    fun discard(pageId: String, failed: Thumbnail): Boolean {
         ensureNotMainThread("ThumbnailGenerator.discard")
         synchronized(publishing) {
-            if (stateOf(pageId).value != failed) return
+            if (stateOf(pageId).value != failed) return false
             failed.file.delete()
             show(pageId, null)
+            return true
         }
     }
 

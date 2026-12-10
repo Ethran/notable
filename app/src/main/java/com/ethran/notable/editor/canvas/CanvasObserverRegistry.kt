@@ -324,13 +324,16 @@ class CanvasObserverRegistry(
                     ?.let { viewModel.appRepository.bookRepository.getPageIndex(it, pageId) }
                 val pageUpdatedAtMs = pageDataManager.getPageUpdatedAt(pageId)
                 // The thumbnail is the fallback below; a stale one is rendered again for next time.
-                EntryPoints.get(drawCanvas.context.applicationContext, ThumbnailQueueEntryPoint::class.java)
-                    .thumbnailQueue().request(pageId)
+                val thumbnailQueue = EntryPoints.get(
+                    drawCanvas.context.applicationContext, ThumbnailQueueEntryPoint::class.java
+                ).thumbnailQueue()
+                thumbnailQueue.requestForeground(pageId)
 
                 log.d("QuickNav IO load started for page $pageId")
                 val previewBitmap = withContext(Dispatchers.IO) {
                     loadPagePreviewOrFallback(
                         context = drawCanvas.context,
+                        thumbnailQueue = thumbnailQueue,
                         pageIdToLoad = pageId,
                         expectedWidth = page.viewWidth,
                         expectedHeight = page.viewHeight,

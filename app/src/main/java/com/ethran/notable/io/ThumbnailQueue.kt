@@ -13,7 +13,6 @@ import kotlinx.coroutines.channels.Channel
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
@@ -31,9 +30,9 @@ interface ThumbnailQueueEntryPoint {
 }
 
 /**
- * Checks and renders thumbnails one page at a time, in the order asked for, each page once however
- * often it is asked for while it waits. A page asked for again during its render, or changed
- * meanwhile ([ThumbnailResult.SUPERSEDED]), is rendered once more.
+ * Checks and renders thumbnails one page at a time. The latest foreground request goes next.
+ * Other pages wait in request order, with duplicate requests merged. A page asked for again
+ * during its render, or changed meanwhile ([ThumbnailResult.SUPERSEDED]), is checked once more.
  *
  * [request] is silent, as cards call it all the time; [enqueue] shows progress (imports).
  */
@@ -50,12 +49,14 @@ class ThumbnailQueue @Inject constructor(
     // All guarded by [lock].
     private val lock = Any()
     private val pending = LinkedHashSet<String>()
+    private var foregroundPage: String? = null
     private var running: String? = null
     private var runAgain = false
     // Pages of [enqueue] not done yet, and the progress shown for them.
     private val tracked = HashSet<String>()
     private var trackedTotal = 0
-    private var trackedDone = 0
+    private var trackedReady = 0
+    private var trackedFailed = 0
     private var lastProgressMs = 0L
 
     private val wake = Channel<Unit>(Channel.CONFLATED)
@@ -85,6 +86,16 @@ class ThumbnailQueue @Inject constructor(
         add(listOf(pageId), track = false)
     }
 
+    /** Moves the user's latest preview target ahead of queued work. */
+    fun requestForeground(pageId: String) {
+        if (pageId.isBlank()) return
+        synchronized(lock) {
+            if (pageId == running) runAgain = true else pending += pageId
+            foregroundPage = pageId
+        }
+        wake.trySend(Unit)
+    }
+
     /** The thumbnail to show for [pageId], null while it has none. Collecting it [request]s a check. */
     fun thumbnail(pageId: String): Flow<Thumbnail?> = flow {
         val shown = thumbnailGenerator.thumbnail(pageId)
@@ -92,16 +103,21 @@ class ThumbnailQueue @Inject constructor(
         emitAll(shown)
     }.flowOn(ioDispatcher)
 
+    /** The same versioned thumbnail used by cards, for a one-off decode off the main thread. */
+    internal fun shownThumbnail(pageId: String): Thumbnail? = thumbnailGenerator.thumbnail(pageId).value
+
     /**
      * Deletes [broken], the thumbnail of [pageId] that could not be decoded, and renders it again.
      * Once per file however many cards show it, so a render that keeps failing is not repeated.
      */
     fun repair(pageId: String, broken: Thumbnail) {
-        if (!repaired.add(broken.file.path)) return
-        log.i("Thumbnail of page $pageId could not be decoded (${broken.file.name}), rendering it again")
+        val path = broken.file.path
+        if (path in repaired) return
         applicationScope.launch(ioDispatcher) {
-            thumbnailGenerator.discard(pageId, broken)
-            request(pageId)
+            if (path !in repaired && thumbnailGenerator.discard(pageId, broken) && repaired.add(path)) {
+                log.i("Thumbnail of page $pageId could not be decoded (${broken.file.name}), rendering it again")
+                request(pageId)
+            }
         }
     }
 
@@ -114,7 +130,8 @@ class ThumbnailQueue @Inject constructor(
         synchronized(lock) {
             if (track && tracked.isEmpty()) {
                 trackedTotal = 0
-                trackedDone = 0
+                trackedReady = 0
+                trackedFailed = 0
             }
             var added = false
             for (pageId in pageIds) {
@@ -131,7 +148,8 @@ class ThumbnailQueue @Inject constructor(
     }
 
     private fun takeNext(): String? = synchronized(lock) {
-        val next = pending.firstOrNull() ?: return null
+        val next = foregroundPage ?: pending.firstOrNull() ?: return null
+        foregroundPage = null
         pending.remove(next)
         running = next
         runAgain = false
@@ -156,7 +174,11 @@ class ThumbnailQueue @Inject constructor(
                 return
             }
             if (tracked.remove(pageId)) {
-                trackedDone++
+                when (result) {
+                    ThumbnailResult.CURRENT, ThumbnailResult.PUBLISHED -> trackedReady++
+                    null -> trackedFailed++
+                    ThumbnailResult.PAGE_GONE, ThumbnailResult.SUPERSEDED -> Unit
+                }
                 if (tracked.isEmpty()) finishProgressLocked() else showProgressLocked(throttled = true)
             }
         }
@@ -166,21 +188,16 @@ class ThumbnailQueue @Inject constructor(
         val now = System.currentTimeMillis()
         if (throttled && now - lastProgressMs < PROGRESS_INTERVAL_MS) return
         lastProgressMs = now
-        appEventBus.tryEmit(AppEvent.PreviewBackfillProgress(current = trackedDone, total = trackedTotal))
+        appEventBus.tryEmit(AppEvent.PreviewBackfillProgress(current = trackedTotal - tracked.size, total = trackedTotal))
     }
 
     private fun finishProgressLocked() {
-        val done = trackedDone
-        val total = trackedTotal
-        // A short delay, so the full count is seen before "done".
-        applicationScope.launch {
-            delay(COMPLETED_DELAY_MS)
-            appEventBus.tryEmit(AppEvent.PreviewBackfillCompleted(current = done, total = total))
-        }
+        appEventBus.tryEmit(
+            AppEvent.PreviewBackfillCompleted(current = trackedReady, total = trackedTotal, failed = trackedFailed)
+        )
     }
 
     private companion object {
         const val PROGRESS_INTERVAL_MS = 300L
-        const val COMPLETED_DELAY_MS = 100L
     }
 }

@@ -17,7 +17,7 @@ import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.framedOnSheet
 import com.ethran.notable.io.deleteThumbnails
-import com.ethran.notable.io.latestThumbnail
+import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.utils.ensureNotMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
@@ -212,6 +212,7 @@ fun loadHQPagePreview(
  */
 suspend fun loadPagePreviewOrFallback(
     context: Context,
+    thumbnailQueue: ThumbnailQueue,
     pageIdToLoad: String,
     expectedWidth: Int,
     expectedHeight: Int,
@@ -221,8 +222,10 @@ suspend fun loadPagePreviewOrFallback(
     val preview = previewFiles(previewsDir(context.filesDir), pageIdToLoad)
         .filter { it.name.endsWith(".webp") && isCacheFresh(it, pageUpdatedAtMs) }
         .maxByOrNull { it.lastModified() }
-    val bitmapFromDisk = preview?.let(::decodeBitmapFromFile)
-        ?: latestThumbnail(context.cacheDir, pageIdToLoad)?.let(::decodeBitmapFromFile)
+    val bitmapFromDisk = preview?.let { decodeBitmapFromFile(it) }
+        ?: thumbnailQueue.shownThumbnail(pageIdToLoad)?.let { thumbnail ->
+            decodeBitmapFromFile(thumbnail.file) { thumbnailQueue.repair(pageIdToLoad, thumbnail) }
+        }
 
     when {
         bitmapFromDisk == null -> {
@@ -277,28 +280,26 @@ private fun createPlaceholderPreview(
     return bmp
 }
 
-// Decodes [file], deleting it if it is empty or can't be decoded.
-private fun decodeBitmapFromFile(file: File): Bitmap? {
+// An unreadable full-screen preview is deleted. Thumbnails use the queue's version check.
+private fun decodeBitmapFromFile(file: File, onFailure: () -> Unit = { file.delete() }): Bitmap? {
     if (file.length() == 0L) {
-        log.w("decodeBitmapFromFile: file is zero bytes, deleting: ${file.name}")
-        file.delete()
+        log.w("decodeBitmapFromFile: file is zero bytes: ${file.name}")
+        onFailure()
         return null
     }
-    return try {
-        val imgBitmap = BitmapFactory.decodeFile(file.absolutePath)
-        if (imgBitmap != null) {
-            log.d("decodeBitmapFromFile: loaded cached preview '${file.name}'")
-            imgBitmap
-        } else {
-            log.w("decodeBitmapFromFile: failed to decode bitmap from ${file.name}, deleting")
-            file.delete()
-            null
-        }
+    val bitmap = try {
+        BitmapFactory.decodeFile(file.absolutePath)
     } catch (e: Exception) {
         log.e("decodeBitmapFromFile: Exception while loading bitmap: ${e.message}")
-        file.delete()
         null
     }
+    if (bitmap == null) {
+        log.w("decodeBitmapFromFile: failed to decode bitmap from ${file.name}")
+        onFailure()
+    } else {
+        log.d("decodeBitmapFromFile: loaded cached preview '${file.name}'")
+    }
+    return bitmap
 }
 
 /**
