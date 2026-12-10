@@ -1,10 +1,12 @@
 package com.ethran.notable.editor
 
 import com.ethran.notable.data.AppRepository
+import com.ethran.notable.data.BackgroundPage
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.getBackgroundType
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.io.canonicalPath
 import io.shipbook.shipbooksdk.ShipBook
 
 /**
@@ -42,6 +44,13 @@ data class OpenPage(
      */
     internal val backgroundStyle: String
         get() = "${backgroundType?.key}:$backgroundName"
+
+    /**
+     * The background file page this page shows, named as the background cache names it; null for
+     * a background with no file. Reads the file system (the file's canonical path).
+     */
+    internal val backgroundSource: BackgroundPage?
+        get() = backgroundFilePage?.let { BackgroundPage(canonicalPath(backgroundName), it) }
 
     /** The sheet this page is laid out on, or null for an infinite canvas. */
     val sheet: SheetSize?

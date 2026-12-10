@@ -333,7 +333,7 @@ class PageView(
         val viewport = viewportToShow(page)
         requestBackgroundFor(page, viewport)
         if (page.backgroundFilePage != null) pageDataManager.revalidateReceivedBackground(pageId)
-        val shelved = pageDataManager.takeBitmapToShow(pageId, viewport, page.backgroundStyle)
+        val shelved = pageDataManager.takeBitmapToShow(pageId, viewport, page.backgroundStyle, page.backgroundSource)
             ?.takeIf { it.bitmap.width == viewWidth && it.bitmap.height == viewHeight }
         return PreparedPage(page, viewport, shelved?.bitmap ?: newBitmap(page, viewport, edited), shelved)
     }

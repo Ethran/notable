@@ -25,6 +25,7 @@ import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.canvas.CanvasEventBus
+import com.ethran.notable.io.canonicalPath
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.ui.SnackState
@@ -508,6 +509,21 @@ class BackgroundFileChangeTest {
             withContext(Dispatchers.Main) { view.disposeOldPage() }
         }
         assertNull("an incomplete draw cannot go on the shelf", pageDataManager.peekCachedBitmap(page.id))
+    }
+
+    @Test(timeout = 30000)
+    fun screenBitmap_isGivenOnlyForTheBackgroundPageShownNow() = runBlocking {
+        val pdf = File(dir, "background.pdf").also { writePdf(it, Color.RED, Color.BLUE) }
+        val pageId = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
+        pageDataManager.requestPageLoadJoin(pageId)
+        pageDataManager.onExit(pageId, createBitmap(10, 10), PageViewport(), pageDataManager.cachedBackgroundFrame(pageId))
+
+        // As after a reorder of an automatic PDF notebook: the page shows page 1 of the file now,
+        // before anything asked for that page's background (a QuickNav preview).
+        val nowShown = BackgroundPage(canonicalPath(pdf.path), 1)
+        assertNull("drawn over page 0", pageDataManager.takeBitmapToShow(pageId, PageViewport(), background = nowShown))
+        val drawnOver = BackgroundPage(canonicalPath(pdf.path), 0)
+        assertNotNull("left on the shelf", pageDataManager.takeBitmapToShow(pageId, PageViewport(), background = drawnOver))
     }
 
     @Test(timeout = 30000)

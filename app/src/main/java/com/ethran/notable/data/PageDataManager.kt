@@ -865,13 +865,22 @@ class PageDataManager @Inject constructor(
     )
 
     /**
-     * Takes [pageId]'s bitmap off the shelf to draw into, if it shows [viewport] and, given a
-     * [style], was drawn with it; the caller owns it from then on. Null if there is none.
+     * Takes [pageId]'s bitmap off the shelf to draw into, if it shows [viewport]; the caller owns it
+     * from then on. Null if there is none. [style] and [background], if given, are what the page
+     * shows now ([OpenPage.backgroundStyle], [OpenPage.backgroundSource]). A bitmap drawn over
+     * another file page (a notebook reordered moves an automatic PDF page to another page of the
+     * file) is not given, and left.
      */
-    internal fun takeBitmapToShow(pageId: String, viewport: PageViewport, style: String? = null): BorrowedBitmap? =
+    internal fun takeBitmapToShow(
+        pageId: String,
+        viewport: PageViewport,
+        style: String? = null,
+        background: BackgroundPage? = null,
+    ): BorrowedBitmap? =
         synchronized(lock) {
             val entry = entries[pageId] ?: return null
             val shown = entry.bitmapViewport?.takeIf { it.matches(viewport) } ?: return null
+            if (background != null && entry.bitmapBackground?.source != background) return null
             val bitmap = entry.bitmap?.get()?.takeIf { !it.isRecycled && it.isMutable }
             val background = entry.bitmapBackground?.takeIf { isCurrentFrameLocked(entry, it, style) }
             clearBitmapLocked(entry)

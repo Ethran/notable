@@ -55,7 +55,7 @@ internal class FirstPaint(
         if (page.backgroundFilePage != null) pageDataManager.revalidateReceivedBackground(page.pageId)
         // Taken off the shelf while it is copied, so no view draws into it meanwhile (a view
         // opening the page then draws its own), and put back after.
-        pageDataManager.takeBitmapToShow(page.pageId, viewport, page.backgroundStyle)?.let { shelved ->
+        pageDataManager.takeBitmapToShow(page.pageId, viewport, page.backgroundStyle, page.backgroundSource)?.let { shelved ->
             val copy = try {
                 // Null if there is no memory for it: then it is drawn below.
                 shelved.bitmap.takeIf { it.width == width && it.height == height }
