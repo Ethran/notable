@@ -1,8 +1,7 @@
 package com.ethran.notable.editor.utils
 
-import com.ethran.notable.editor.drawing.MARKER_STRENGTH
+import com.ethran.notable.editor.drawing.markerTint
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
-import kotlin.math.roundToInt
 import android.graphics.Color as AndroidColor
 
 // The colours of a thumbnail on a colour screen: white paper, every colour a pen can be given but
@@ -27,12 +26,6 @@ internal val GREY_PALETTE: IntArray = intArrayOf(0x000000, 0x666666, 0xDDDDDD, 0
 private const val PURPLE = 0xFF800080.toInt()
 
 private const val OPAQUE = 0xFF shl 24
-
-// What a marker of [colour] draws over white (as penStrokes.kt does with ColorUtils).
-private fun markerTint(colour: Int): Int {
-    fun channel(shift: Int) = (255 + ((colour shr shift and 0xFF) - 255) * MARKER_STRENGTH).roundToInt() shl shift
-    return OPAQUE or channel(16) or channel(8) or channel(0)
-}
 
 /**
  * A table from each colour of 4 bits a channel ([colourIndex]) to the index of the nearest of

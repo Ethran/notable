@@ -9,7 +9,6 @@ import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import androidx.core.graphics.ColorUtils
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.utils.pointsToPath
@@ -79,10 +78,6 @@ fun drawEraserStroke(canvas: Canvas, points: List<StrokePoint>, strokeSize: Floa
 }
 
 
-/** How much of the highlighter colour its band keeps; the rest is white. */
-// How much of its colour a marker lays over white; ThumbnailPalette has its tints too.
-internal const val MARKER_STRENGTH = 0.4f
-
 /**
  * A highlighter band, drawn opaque in a light shade of its colour with [BlendMode.DARKEN]: each
  * channel keeps the darker of the band and what is under it. So the band tints the page, ink
@@ -97,9 +92,7 @@ fun drawMarkerStroke(
         this.strokeCap = Paint.Cap.ROUND
         this.strokeJoin = Paint.Join.ROUND
         this.isAntiAlias = true
-        this.color = ColorUtils.setAlphaComponent(
-            ColorUtils.blendARGB(Color.WHITE, paint.color, MARKER_STRENGTH), 255
-        )
+        this.color = markerTint(paint.color)
         this.blendMode = BlendMode.DARKEN
     }
 
