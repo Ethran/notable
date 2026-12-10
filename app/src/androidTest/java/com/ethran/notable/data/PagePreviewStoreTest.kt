@@ -19,6 +19,7 @@ import com.ethran.notable.testing.testStroke
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
 import io.mockk.coEvery
 import io.mockk.spyk
 import kotlinx.coroutines.CompletableDeferred
@@ -38,6 +39,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The previews of the pages an editor leaves: written even once the editor has closed, fresh for as
@@ -170,5 +172,24 @@ class PagePreviewStoreTest {
         }
         assertTrue("untouched page handed over", untouched in handedOver)
         assertTrue("edit saved by the hand-over", data.storedStrokes(edited).any { it.id == stroke.id })
+    }
+
+    @Test(timeout = 60000)
+    fun pagesLeft_waitForTheNextSave_whenTheirSaveFails() = runBlocking {
+        val storeSaves = AtomicInteger()
+        val saver = spyk(data.pageSaver)
+        coEvery { saver.saveAll() } coAnswers {
+            if (storeSaves.incrementAndGet() == 1) AppResult.Error(DomainError.DatabaseError("test")) else callOriginal()
+        }
+        val store = PagePreviewStore(app, data.pageDataManager, data.appRepository, saver)
+        val edited = TestNotebookSeeder.seedNotebook(data.db, pageCount = 1, strokesPerPage = 5).pageIds.single()
+        val stroke = testStroke(edited, y = 300f)
+
+        showAndClose(store, edited) { it.addStrokes(listOf(stroke)) }
+
+        val handedOver = withTimeout(20000) { store.pagesLeft.receive() }
+        assertEquals(listOf(edited), handedOver)
+        assertTrue("handed over only after a save that worked", storeSaves.get() >= 2)
+        assertTrue("edit saved", data.storedStrokes(edited).any { it.id == stroke.id })
     }
 }

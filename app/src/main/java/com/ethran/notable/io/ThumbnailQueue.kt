@@ -70,8 +70,7 @@ class ThumbnailQueue @Inject constructor(
             }
         }
         // A page's thumbnail is rendered once it is left, after its edits are committed: once per
-        // visit rather than at every save while it is edited. If saving failed, the committed
-        // content is rendered; a card's check catches up later.
+        // visit rather than at every save while it is edited.
         applicationScope.launch(ioDispatcher) {
             for (pageIds in pagePreviewStore.pagesLeft) add(pageIds, track = false)
         }

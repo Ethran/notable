@@ -7,6 +7,7 @@ import com.ethran.notable.editor.utils.saveHQPagePreview
 import com.ethran.notable.io.deleteFoldersOfMissingPages
 import com.ethran.notable.io.deleteLegacyPreviews
 import com.ethran.notable.io.thumbnailFolders
+import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.onError
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
@@ -53,6 +54,9 @@ class PagePreviewStore @Inject constructor(
     private val requested = Channel<Unit>(Channel.CONFLATED)
     private val _pagesLeft = Channel<List<String>>(Channel.UNLIMITED)
 
+    // Pages left whose save failed, handed over after the next save. Only for the writing loop.
+    private var unsaved = emptyList<String>()
+
     /** The pages left, in batches, once their edits are saved. For the thumbnail queue only. */
     val pagesLeft: ReceiveChannel<List<String>> = _pagesLeft
 
@@ -76,8 +80,17 @@ class PagePreviewStore @Inject constructor(
             delay(SAVE_DELAY_MS.milliseconds)
             val pageIds = synchronized(requests) { requests.toList().also { requests.clear() } }
             for (pageId in pageIds) write(pageId)
-            saveAll()
-            _pagesLeft.trySend(pageIds)
+            // Handed over only once saved, or the thumbnail would show the content before the edits
+            // and nothing would ask for it again. Otherwise they wait for the next try.
+            val left = (unsaved + pageIds).distinct()
+            if (left.isEmpty()) continue
+            if (saveAll()) {
+                unsaved = emptyList()
+                _pagesLeft.trySend(left)
+            } else {
+                unsaved = left
+                requested.trySend(Unit)
+            }
         }
     }
 
@@ -121,15 +134,14 @@ class PagePreviewStore @Inject constructor(
         }
     }
 
-    // On a failure the thumbnail shows the saved content; a card's check catches up later.
-    private suspend fun saveAll() {
-        try {
-            pageSaver.saveAll().onError { log.w("Saving the pages left failed: ${it.userMessage}") }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            log.w("Saving the pages left failed: ${e.message}")
-        }
+    /** Saves every page's edits. Returns whether it did. */
+    private suspend fun saveAll(): Boolean = try {
+        pageSaver.saveAll().onError { log.w("Saving the pages left failed: ${it.userMessage}") } is AppResult.Success
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log.w("Saving the pages left failed: ${e.message}")
+        false
     }
 
     private companion object {
