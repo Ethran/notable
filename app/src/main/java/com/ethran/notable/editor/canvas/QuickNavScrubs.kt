@@ -43,8 +43,8 @@ class QuickNavScrubs(
 
     /**
      * Each scrub's end, in order, with the page it chose: by [end], or by [start] replacing it
-     * (choosing none). Buffered, so a slow collector misses none; with no collector they are
-     * dropped.
+     * (choosing none). Buffered: a collector up to [ENDS_BUFFER] behind misses none; one further
+     * behind loses the oldest. With no collector they are dropped.
      */
     val ends: SharedFlow<ScrubEnd> = _ends.asSharedFlow()
 
@@ -90,22 +90,25 @@ class QuickNavScrubs(
  * page is not the one shown already ([shownPageId]). A preview of another page (a release before
  * the chosen page's preview came) ends at once.
  */
-internal fun keepsPreviewUntilShown(chosenPageId: String?, shownPageId: String?, previewPageId: String?) =
-    chosenPageId != null && chosenPageId != shownPageId && chosenPageId == previewPageId
+internal fun keepsPreviewUntilShown(chosenPageId: String, shownPageId: String?, previewPageId: String?) =
+    chosenPageId != shownPageId && chosenPageId == previewPageId
 
 /**
  * A scrub's preview handed over to [chosenPageId]: [isOver] is fed each change of the page open in
  * the view and the page last asked for, and says when the preview can end. Then the chosen page is
- * shown, or, once it was asked for, a later page was asked for in its place (it won't be shown).
+ * shown, or another page was asked for in its place (it won't be shown): after it, or so soon after
+ * it that only the later one was seen. [requestedAtStart] is the page last asked for when the scrub
+ * ended; one asked for before the chosen page may still open first.
  */
-internal class HandOver(private val chosenPageId: String) {
-    /** The chosen page was asked for. A page asked for before it may still open first. */
+internal class HandOver(private val chosenPageId: String, private val requestedAtStart: String) {
+    /** The chosen page was seen asked for. */
     var asked = false
         private set
 
     fun isOver(openPageId: String, requestedPageId: String): Boolean {
         if (requestedPageId == chosenPageId) asked = true
-        return openPageId == chosenPageId || (asked && requestedPageId != chosenPageId)
+        if (openPageId == chosenPageId) return true
+        return requestedPageId != chosenPageId && (asked || requestedPageId != requestedAtStart)
     }
 }
 

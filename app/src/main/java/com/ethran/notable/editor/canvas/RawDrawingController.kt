@@ -164,30 +164,37 @@ class RawDrawingController<P : Any>(
     }
 
     /**
-     * [owner] (a QuickNav scrub) shows [preview] over the whole surface until it calls
-     * [endPreview]; the pen is off meanwhile. A later owner takes the surface over. Returns
-     * whether the preview is on the surface now (if not, it is retried).
+     * [owner] (a QuickNav scrub) shows [preview], a picture of page [target], over the whole
+     * surface until it calls [endPreview]; the pen is off meanwhile. A later owner takes the
+     * surface over. Returns whether the preview is on the surface now (if not, it is retried).
      */
-    fun showPreview(owner: Int, preview: P): Boolean {
+    fun showPreview(owner: Int, target: String, preview: P): Boolean {
         checkThread()
         // A new owner gets its own retries; later previews of the same owner share them.
         if (owner != this.preview?.owner) failures = 0
-        val next = Preview(owner, preview)
+        val next = Preview(owner, target, preview)
         this.preview = next
         applyState("show preview")
         return next.shown
     }
 
+    /** The page the preview on the surface shows (shown now or retried), or null if none. */
+    val previewTarget: String?
+        get() {
+            checkThread()
+            return preview?.target
+        }
+
     /**
-     * The preview of [owner], or of an earlier owner (one kept up while its page opens), ends and
-     * the whole page is shown again; a later [showPreview] by the same owner shows one again.
+     * The preview of [upToOwner] or of any earlier owner (one kept up while its page opens) ends,
+     * and the whole page is shown again; a later [showPreview] by the same owner shows one again.
      * Returns false, doing nothing, if no such preview owns the surface (none was shown, or a later
      * owner's is). Owners are increasing (scrub ids).
      */
-    fun endPreview(owner: Int): Boolean {
+    fun endPreview(upToOwner: Int): Boolean {
         checkThread()
         val shown = preview ?: return false
-        if (shown.owner > owner) return false
+        if (shown.owner > upToOwner) return false
         preview = null
         failures = 0
         markPage(Stale.Whole)
@@ -392,8 +399,8 @@ class RawDrawingController<P : Any>(
             "wake=${wake?.let { "in ${it - now} ms" } ?: "none"}"
     }
 
-    /** A preview on the surface, shown by [owner] (a QuickNav scrub). */
-    private class Preview<P>(val owner: Int, val bitmap: P) {
+    /** A preview of page [target] on the surface, shown by [owner] (a QuickNav scrub). */
+    private class Preview<P>(val owner: Int, val target: String, val bitmap: P) {
         /** [bitmap] is on the surface. */
         var shown = false
     }

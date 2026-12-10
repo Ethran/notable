@@ -46,9 +46,6 @@ class CanvasObserverRegistry(
 
     private var registered = false
 
-    // The page the QuickNav preview on the surface shows, if one does. Main thread only.
-    private var previewPageId: String? = null
-
     // All observers launch on this scope (a child of the supplied Compose scope) instead of
     // directly on coroutineScope, so they can be cancelled as a group. The supplied Compose
     // scope is long-lived and shared, so observers launched on it directly would outlive a
@@ -362,9 +359,7 @@ class CanvasObserverRegistry(
                 log.d("QuickNav preview of scrub $scrub dropped: the scrub is over")
                 return@post
             }
-            // The controller keeps it, shown now or retried.
-            previewPageId = pageId
-            if (drawCanvas.rawDrawing.showPreview(scrub, preview)) refreshWholeScreen()
+            if (drawCanvas.rawDrawing.showPreview(scrub, pageId, preview)) refreshWholeScreen()
         }
     }
 
@@ -376,9 +371,7 @@ class CanvasObserverRegistry(
      */
     private fun endPreview(scrub: Int) {
         drawCanvas.post {
-            if (!drawCanvas.rawDrawing.endPreview(scrub)) return@post
-            previewPageId = null
-            refreshWholeScreen()
+            if (drawCanvas.rawDrawing.endPreview(scrub)) refreshWholeScreen()
         }
     }
 
@@ -399,17 +392,19 @@ class CanvasObserverRegistry(
     private fun observeScrubEnd() {
         observerScope.launch(Dispatchers.Main) {
             CanvasEventBus.quickNav.ends.collect { (scrub, chosenPageId) ->
-                if (chosenPageId == null || !keepsPreviewUntilShown(chosenPageId, page.currentPageId, previewPageId)) {
+                val target = drawCanvas.rawDrawing.previewTarget
+                if (chosenPageId == null || !keepsPreviewUntilShown(chosenPageId, page.currentPageId, target)) {
                     log.d("Scrub $scrub ended")
                     endPreview(scrub)
                     return@collect
                 }
                 log.d("Scrub $scrub ended on page $chosenPageId: its preview stays until the page is shown")
+                val requestedAtStart = page.requestedPages.value
                 launch {
                     // Waits for the chosen page, not any other: one asked for earlier may open
                     // first. A page asked for after it replaces it, and the chosen one won't open.
                     // The time limit only keeps a lost page change from keeping the pen off.
-                    val handOver = HandOver(chosenPageId)
+                    val handOver = HandOver(chosenPageId, requestedAtStart)
                     val start = System.nanoTime()
                     val over = withTimeoutOrNull(LOST_PAGE_CHANGE_MS) {
                         combine(page.openPages, page.requestedPages) { open, requested -> open.pageId to requested }

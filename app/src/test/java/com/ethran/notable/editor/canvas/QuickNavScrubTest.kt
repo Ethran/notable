@@ -102,15 +102,14 @@ class QuickNavScrubTest {
         // Let go on C while it still shows B's preview (C's not drawn yet): it ends at once.
         assertFalse(keepsPreviewUntilShown(chosenPageId = "C", shownPageId = "A", previewPageId = "B"))
         assertTrue(keepsPreviewUntilShown(chosenPageId = "C", shownPageId = "A", previewPageId = "C"))
-        // Nothing chosen, the page shown chosen, or no preview on the surface.
-        assertFalse(keepsPreviewUntilShown(chosenPageId = null, shownPageId = "A", previewPageId = "C"))
+        // The page shown chosen, or no preview on the surface.
         assertFalse(keepsPreviewUntilShown(chosenPageId = "A", shownPageId = "A", previewPageId = "A"))
         assertFalse(keepsPreviewUntilShown(chosenPageId = "C", shownPageId = "A", previewPageId = null))
     }
 
     @Test
     fun theHandOverEnds_whenTheChosenPageIsShown() {
-        val handOver = HandOver("C")
+        val handOver = HandOver("C", requestedAtStart = "B")
         // B, asked for before C, opens first: not the end.
         assertFalse(handOver.isOver(openPageId = "B", requestedPageId = "B"))
         assertFalse(handOver.isOver(openPageId = "B", requestedPageId = "C"))
@@ -119,7 +118,7 @@ class QuickNavScrubTest {
 
     @Test
     fun theHandOverEnds_whenALaterPageReplacesTheChosenOne() {
-        val handOver = HandOver("C")
+        val handOver = HandOver("C", requestedAtStart = "A")
         assertFalse(handOver.isOver(openPageId = "A", requestedPageId = "C"))
         assertTrue(handOver.asked)
         // D asked for in its place: C won't open.
@@ -128,9 +127,17 @@ class QuickNavScrubTest {
 
     @Test
     fun theHandOverWaits_whileTheChosenPageIsNotAskedForYet() {
-        val handOver = HandOver("C")
+        val handOver = HandOver("C", requestedAtStart = "B")
         // An earlier request still running: C is asked for only after it.
         assertFalse(handOver.isOver(openPageId = "A", requestedPageId = "B"))
+        assertFalse(handOver.asked)
+    }
+
+    @Test
+    fun theHandOverEnds_whenALaterPageReplacesTheChosenOneUnseen() {
+        val handOver = HandOver("C", requestedAtStart = "A")
+        // C asked for and replaced by D before the observer saw C (the page asked for is a state).
+        assertTrue(handOver.isOver(openPageId = "A", requestedPageId = "D"))
         assertFalse(handOver.asked)
     }
 

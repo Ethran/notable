@@ -2,6 +2,7 @@ package com.ethran.notable.editor.canvas
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -224,7 +225,7 @@ class RawDrawingControllerTest {
         fun showPreview(token: String, scrub: Int = this.scrub) {
             preview = token
             previewOwner = scrub
-            controller.showPreview(scrub, token)
+            controller.showPreview(scrub, "page-$token", token)
         }
 
         /** [scrub] ended; its preview, or an earlier scrub's, ends if it still owns the surface. */
@@ -685,7 +686,9 @@ class RawDrawingControllerTest {
         h.endPreview(scrub = 1) // ignored: scrub 2 owns the surface
         assertEquals(writes, h.writes.size)
         assertFalse(h.device.input)
+        assertEquals("the preview's page goes with its owner", "page-p2", h.controller.previewTarget)
         h.endPreview(scrub = 2)
+        assertNull(h.controller.previewTarget)
         assertTrue(h.pageWrites().last().wholePage)
         h.assertConverged("after scrub 2")
     }
