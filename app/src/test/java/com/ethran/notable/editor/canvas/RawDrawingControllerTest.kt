@@ -691,6 +691,16 @@ class RawDrawingControllerTest {
     }
 
     @Test
+    fun aNextScrubEndingBeforeItsPreviewEndsTheOneKeptUp() {
+        val h = Harness()
+        h.rebuildSession()
+        h.showPreview("p1", scrub = 1) // kept up while its chosen page opens
+        h.endPreview(scrub = 2) // the next scrub ends, choosing nothing, before it showed a preview
+        assertTrue(h.pageWrites().last().wholePage)
+        h.assertConverged("after scrub 2")
+    }
+
+    @Test
     fun aFailedEndOfPreviewKeepsThePenOffUntilThePageIsShown() {
         val h = Harness()
         h.rebuildSession()

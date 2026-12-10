@@ -84,6 +84,31 @@ class QuickNavScrubs(
     }
 }
 
+/**
+ * Whether a scrub that ended choosing [chosenPageId] keeps its preview up until that page is shown
+ * ([HandOver]): only if the preview on the surface shows that very page ([previewPageId]), and the
+ * page is not the one shown already ([shownPageId]). A preview of another page (a release before
+ * the chosen page's preview came) ends at once.
+ */
+internal fun keepsPreviewUntilShown(chosenPageId: String?, shownPageId: String?, previewPageId: String?) =
+    chosenPageId != null && chosenPageId != shownPageId && chosenPageId == previewPageId
+
+/**
+ * A scrub's preview handed over to [chosenPageId]: [isOver] is fed each change of the page open in
+ * the view and the page last asked for, and says when the preview can end. Then the chosen page is
+ * shown, or, once it was asked for, a later page was asked for in its place (it won't be shown).
+ */
+internal class HandOver(private val chosenPageId: String) {
+    /** The chosen page was asked for. A page asked for before it may still open first. */
+    var asked = false
+        private set
+
+    fun isOver(openPageId: String, requestedPageId: String): Boolean {
+        if (requestedPageId == chosenPageId) asked = true
+        return openPageId == chosenPageId || (asked && requestedPageId != chosenPageId)
+    }
+}
+
 /** A QuickNav page preview asked for during [scrub]. */
 data class PreviewRequest(val scrub: Int, val pageId: String)
 

@@ -46,6 +46,9 @@ class CanvasObserverRegistry(
 
     private var registered = false
 
+    // The page the QuickNav preview on the surface shows, if one does. Main thread only.
+    private var previewPageId: String? = null
+
     // All observers launch on this scope (a child of the supplied Compose scope) instead of
     // directly on coroutineScope, so they can be cancelled as a group. The supplied Compose
     // scope is long-lived and shared, so observers launched on it directly would outlive a
@@ -343,22 +346,24 @@ class CanvasObserverRegistry(
                     .collect {
                         val preview = withContext(Dispatchers.IO) { page.firstBitmap(pageId) }
                         log.d("QuickNav preview: scrub=$scrub, page=$pageId, bitmap=${preview.hashCode()}")
-                        showPreview(scrub, preview)
+                        showPreview(scrub, pageId, preview)
                     }
             }
         }
     }
 
     /**
-     * Shows QuickNav [scrub]'s [preview] over the whole surface until the scrub ends
+     * Shows QuickNav [scrub]'s [preview] of [pageId] over the whole surface until the scrub ends
      * ([endPreview]). Dropped if that scrub is over by the time it reaches the main thread.
      */
-    private fun showPreview(scrub: Int, preview: Bitmap) {
+    private fun showPreview(scrub: Int, pageId: String, preview: Bitmap) {
         drawCanvas.post {
             if (!CanvasEventBus.quickNav.isCurrent(scrub)) {
                 log.d("QuickNav preview of scrub $scrub dropped: the scrub is over")
                 return@post
             }
+            // The controller keeps it, shown now or retried.
+            previewPageId = pageId
             if (drawCanvas.rawDrawing.showPreview(scrub, preview)) refreshWholeScreen()
         }
     }
@@ -371,7 +376,9 @@ class CanvasObserverRegistry(
      */
     private fun endPreview(scrub: Int) {
         drawCanvas.post {
-            if (drawCanvas.rawDrawing.endPreview(scrub)) refreshWholeScreen()
+            if (!drawCanvas.rawDrawing.endPreview(scrub)) return@post
+            previewPageId = null
+            refreshWholeScreen()
         }
     }
 
@@ -382,15 +389,17 @@ class CanvasObserverRegistry(
      * A scrub's lifetime is its preview's: whichever way it ends (a page chosen, the same page,
      * nothing, or straight into the next scrub), its preview ends and the canvas shows its page.
      *
-     * With another page chosen, the preview ends once that page is shown in its place, not before.
-     * The preview is what that page opens with ([PageView.firstBitmap]), so the screen goes from
-     * the preview straight to the page, never back to the page left. A later scrub's preview may
-     * take the surface over meanwhile; ending an older one's then does nothing.
+     * With another page chosen, and the preview showing it, the preview ends once that page is
+     * shown in its place, not before. The preview is what that page opens with
+     * ([PageView.firstBitmap]), so the screen goes from the preview straight to the page, never
+     * back to the page left. A preview of another page (let go before the chosen page's preview
+     * came) ends at once. A later scrub's preview may take the surface over meanwhile; ending an
+     * older one's then does nothing.
      */
     private fun observeScrubEnd() {
         observerScope.launch(Dispatchers.Main) {
             CanvasEventBus.quickNav.ends.collect { (scrub, chosenPageId) ->
-                if (chosenPageId == null || chosenPageId == page.currentPageId) {
+                if (chosenPageId == null || !keepsPreviewUntilShown(chosenPageId, page.currentPageId, previewPageId)) {
                     log.d("Scrub $scrub ended")
                     endPreview(scrub)
                     return@collect
@@ -400,13 +409,10 @@ class CanvasObserverRegistry(
                     // Waits for the chosen page, not any other: one asked for earlier may open
                     // first. A page asked for after it replaces it, and the chosen one won't open.
                     // The time limit only keeps a lost page change from keeping the pen off.
-                    var asked = false
+                    val handOver = HandOver(chosenPageId)
                     withTimeoutOrNull(LOST_PAGE_CHANGE_MS) {
                         combine(page.openPages, page.requestedPages) { open, requested -> open.pageId to requested }
-                            .first { (open, requested) ->
-                                if (requested == chosenPageId) asked = true
-                                open == chosenPageId || (asked && requested != chosenPageId)
-                            }
+                            .first { (open, requested) -> handOver.isOver(open, requested) }
                     } ?: log.w("Scrub $scrub: page $chosenPageId not shown in time, preview ended")
                     endPreview(scrub)
                 }

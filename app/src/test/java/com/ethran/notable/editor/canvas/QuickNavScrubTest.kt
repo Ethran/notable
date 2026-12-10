@@ -98,6 +98,43 @@ class QuickNavScrubTest {
     }
 
     @Test
+    fun thePreviewStaysForTheChosenPage_onlyIfItShowsThatPage() {
+        // Let go on C while it still shows B's preview (C's not drawn yet): it ends at once.
+        assertFalse(keepsPreviewUntilShown(chosenPageId = "C", shownPageId = "A", previewPageId = "B"))
+        assertTrue(keepsPreviewUntilShown(chosenPageId = "C", shownPageId = "A", previewPageId = "C"))
+        // Nothing chosen, the page shown chosen, or no preview on the surface.
+        assertFalse(keepsPreviewUntilShown(chosenPageId = null, shownPageId = "A", previewPageId = "C"))
+        assertFalse(keepsPreviewUntilShown(chosenPageId = "A", shownPageId = "A", previewPageId = "A"))
+        assertFalse(keepsPreviewUntilShown(chosenPageId = "C", shownPageId = "A", previewPageId = null))
+    }
+
+    @Test
+    fun theHandOverEnds_whenTheChosenPageIsShown() {
+        val handOver = HandOver("C")
+        // B, asked for before C, opens first: not the end.
+        assertFalse(handOver.isOver(openPageId = "B", requestedPageId = "B"))
+        assertFalse(handOver.isOver(openPageId = "B", requestedPageId = "C"))
+        assertTrue(handOver.isOver(openPageId = "C", requestedPageId = "C"))
+    }
+
+    @Test
+    fun theHandOverEnds_whenALaterPageReplacesTheChosenOne() {
+        val handOver = HandOver("C")
+        assertFalse(handOver.isOver(openPageId = "A", requestedPageId = "C"))
+        assertTrue(handOver.asked)
+        // D asked for in its place: C won't open.
+        assertTrue(handOver.isOver(openPageId = "A", requestedPageId = "D"))
+    }
+
+    @Test
+    fun theHandOverWaits_whileTheChosenPageIsNotAskedForYet() {
+        val handOver = HandOver("C")
+        // An earlier request still running: C is asked for only after it.
+        assertFalse(handOver.isOver(openPageId = "A", requestedPageId = "B"))
+        assertFalse(handOver.asked)
+    }
+
+    @Test
     fun startingAScrubChecksTheThread() {
         scrubs.start()
         assertEquals(1, threadChecks)
