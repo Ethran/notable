@@ -5,6 +5,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.core.graphics.createBitmap
+import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageView
@@ -19,7 +20,6 @@ import com.ethran.notable.testing.testStroke
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.AppResult
-import com.ethran.notable.utils.DomainError
 import io.mockk.coEvery
 import io.mockk.spyk
 import kotlinx.coroutines.CompletableDeferred
@@ -39,7 +39,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * The previews of the pages an editor leaves: written even once the editor has closed, fresh for as
@@ -68,6 +67,13 @@ class PagePreviewStoreTest {
     // [updatedAtMs].
     private fun preview(pageId: String, updatedAtMs: Long? = null) =
         loadHQPagePreview(app, pageId, PageViewport(), sheet = null, viewWidth = 0, viewHeight = 0, pageUpdatedAtMs = updatedAtMs)
+
+    private suspend fun createLoadedPage(): String {
+        val page = Page()
+        data.db.pageDao().create(page)
+        data.pageDataManager.requestPageLoadJoin(page.id)
+        return page.id
+    }
 
     // Opens an editor view on [pageId], waits until the page is loaded, lets [edit] change it, and
     // closes the view and its scope, as closing the editor does.
@@ -145,69 +151,59 @@ class PagePreviewStoreTest {
     }
 
     @Test(timeout = 60000)
-    fun pagesLeft_areHandedOver_onlyOnceTheirEditsAreSaved() = runBlocking {
-        // The store's own saves are seen apart from the saver's.
-        val storeSaves = CompletableDeferred<Unit>()
-        val saver = spyk(data.pageSaver)
-        coEvery { saver.saveAll() } coAnswers { storeSaves.complete(Unit); callOriginal() }
-        val store = PagePreviewStore(app, data.pageDataManager, data.appRepository, saver)
-        val (untouched, edited) = TestNotebookSeeder.seedNotebook(data.db, pageCount = 2, strokesPerPage = 5).pageIds
-        // Every stroke write waits until released, whoever saves: the store, or the saver on its own.
-        val release = CompletableDeferred<Unit>()
-        data.beforeStrokeWrite = { release.await() }
-        val stroke = testStroke(edited, y = 300f)
-
-        showAndClose(store, untouched)
-        showAndClose(store, edited) { it.addStrokes(listOf(stroke)) }
-
-        // The store saves before it hands over: once it starts saving, nothing is handed over yet.
-        withTimeout(20000) { storeSaves.await() }
-        val handedOver = mutableSetOf<String>()
-        while (true) handedOver += store.pagesLeft.tryReceive().getOrNull() ?: break
-        assertFalse("handed over before its edit was saved", edited in handedOver)
-
-        release.complete(Unit)
-        withTimeout(20000) {
-            while (edited !in handedOver) handedOver += store.pagesLeft.receive()
-        }
-        assertTrue("untouched page handed over", untouched in handedOver)
-        assertTrue("edit saved by the hand-over", data.storedStrokes(edited).any { it.id == stroke.id })
-    }
-
-    @Test(timeout = 60000)
-    fun pagesLeft_waitForTheNextSave_whenTheirSaveFails() = runBlocking {
-        val storeSaves = AtomicInteger()
+    fun pageLeft_isHandedOver_onlyAfterItsEditCommits() = runBlocking {
+        val saveStarted = CompletableDeferred<Unit>()
+        val writeStarted = CompletableDeferred<Unit>()
+        val releaseWrite = CompletableDeferred<Unit>()
         val saver = spyk(data.pageSaver)
         coEvery { saver.saveAll() } coAnswers {
-            if (storeSaves.incrementAndGet() == 1) AppResult.Error(DomainError.DatabaseError("test")) else callOriginal()
-        }
-        val store = PagePreviewStore(app, data.pageDataManager, data.appRepository, saver)
-        val edited = TestNotebookSeeder.seedNotebook(data.db, pageCount = 1, strokesPerPage = 5).pageIds.single()
-        val stroke = testStroke(edited, y = 300f)
-
-        showAndClose(store, edited) { it.addStrokes(listOf(stroke)) }
-
-        val handedOver = withTimeout(20000) { store.pagesLeft.receive() }
-        assertEquals(listOf(edited), handedOver)
-        // Saved by the store's next try, or by the saver on its own meanwhile.
-        assertTrue("handed over only once its edit is saved", data.storedStrokes(edited).any { it.id == stroke.id })
-    }
-
-    @Test(timeout = 60000)
-    fun pagesSaved_areHandedOver_whenAnotherPagesSaveFails() = runBlocking {
-        val saver = spyk(data.pageSaver)
-        // Every edit is written, but the save reports a failure (of some other page).
-        coEvery { saver.saveAll() } coAnswers {
+            saveStarted.complete(Unit)
             callOriginal()
-            AppResult.Error(DomainError.DatabaseError("test"))
         }
         val store = PagePreviewStore(app, data.pageDataManager, data.appRepository, saver)
-        val edited = TestNotebookSeeder.seedNotebook(data.db, pageCount = 1, strokesPerPage = 5).pageIds.single()
-        val stroke = testStroke(edited, y = 300f)
+        val pageId = createLoadedPage()
+        val stroke = testStroke(pageId)
+        data.beforeStrokeWrite = {
+            writeStarted.complete(Unit)
+            releaseWrite.await()
+        }
+        data.pageDataManager.addStrokes(pageId, listOf(stroke))
+        store.request(pageId)
 
-        showAndClose(store, edited) { it.addStrokes(listOf(stroke)) }
+        try {
+            withTimeout(10000) {
+                writeStarted.await()
+                saveStarted.await()
+            }
+            assertFalse("handed over while its write was blocked", store.pagesLeft.tryReceive().isSuccess)
+        } finally {
+            releaseWrite.complete(Unit)
+        }
 
-        assertEquals(listOf(edited), withTimeout(20000) { store.pagesLeft.receive() })
-        assertTrue("edit saved", data.storedStrokes(edited).any { it.id == stroke.id })
+        assertEquals(listOf(pageId), withTimeout(10000) { store.pagesLeft.receive() })
+        assertEquals(listOf(stroke.id), data.storedStrokes(pageId).map { it.id })
+    }
+
+    @Test(timeout = 60000)
+    fun partialSave_handsOverOnlyCommittedPages_andRetriesTheRest() = runBlocking {
+        val store = PagePreviewStore(app, data.pageDataManager, data.appRepository, data.pageSaver)
+        val ready = createLoadedPage()
+        val waiting = createLoadedPage()
+        val readyStroke = testStroke(ready)
+        // The stroke references a missing page, so Room rejects the write until the edit is corrected.
+        val waitingStroke = testStroke("missing-page")
+        val pages = data.pageDataManager
+        pages.addStrokes(ready, listOf(readyStroke))
+        pages.addStrokes(waiting, listOf(waitingStroke))
+        store.request(ready)
+        store.request(waiting)
+
+        assertEquals(listOf(ready), withTimeout(10000) { store.pagesLeft.receive() })
+        assertEquals(listOf(readyStroke.id), data.storedStrokes(ready).map { it.id })
+        assertTrue(data.storedStrokes(waiting).isEmpty())
+
+        pages.addStrokes(waiting, listOf(waitingStroke.copy(pageId = waiting)))
+        assertEquals(listOf(waiting), withTimeout(10000) { store.pagesLeft.receive() })
+        assertEquals(listOf(waitingStroke.id), data.storedStrokes(waiting).map { it.id })
     }
 }
