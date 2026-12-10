@@ -8,7 +8,7 @@ import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.editor.canvas.CanvasEventBus
-import com.ethran.notable.io.ThumbnailBackfillQueue
+import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
 import com.ethran.notable.ui.components.getFolderList
@@ -46,7 +46,7 @@ data class QuickNavUiState(
 
 class QuickNavViewModel(
     private val appRepository: AppRepository,
-    private val thumbnailBackfillQueue: ThumbnailBackfillQueue,
+    private val thumbnailQueue: ThumbnailQueue,
     private val snackDispatcher: SnackDispatcher,
 ) : ViewModel() {
     private val pageRepository = appRepository.pageRepository
@@ -182,6 +182,6 @@ class QuickNavViewModel(
 
     fun generateThumbnailsForCurrentBook() {
         val pageIds = _uiState.value.scrubber?.pageIds ?: return
-        thumbnailBackfillQueue.enqueue(pageIds)
+        thumbnailQueue.enqueue(pageIds)
     }
 }

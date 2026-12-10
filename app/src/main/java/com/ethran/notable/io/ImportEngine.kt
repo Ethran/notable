@@ -17,6 +17,7 @@ import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.plus
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 
 
@@ -134,40 +135,37 @@ class ImportEngine @Inject constructor(
         val importedPageIds = mutableListOf<String>()
         var persistentError: DomainError? = null
 
+        // Runs [block]; a failure is logged and kept, and the import goes on.
+        suspend fun attempt(failure: String, block: suspend () -> Unit) {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val errMessage = "$failure: ${e.message}"
+                appEventBus.emit(AppEvent.LogMessage("importBook", errMessage))
+                val error = DomainError.DatabaseError(errMessage)
+                persistentError = persistentError?.let { it + error } ?: error
+            }
+        }
+
         xoppFile.importBook(
             uri = uri,
             onPageCreated = { page ->
-                try {
+                attempt("Failed to import page ${page.id}") {
                     // TODO: Handle conflicts with existing pages.
                     pageRepo.create(page.copy(notebookId = book.id))
                     bookRepo.addPage(book.id, page.id)
                     importedPageIds.add(page.id)
-                } catch (e: Exception) {
-                    val errMessage = "Failed to import page ${page.id}: ${e.message}"
-                    appEventBus.emit(AppEvent.LogMessage("importBook", errMessage))
-                    val error = DomainError.DatabaseError(errMessage)
-                    persistentError = persistentError?.let { it + error } ?: error
                 }
             },
             onStrokeBatch = { strokes ->
-                try {
-                    strokeRepo.create(strokes)
-                } catch (e: Exception) {
-                    val errMessage = "Failed to import stroke batch: ${e.message}"
-                    appEventBus.emit(AppEvent.LogMessage("importBook", errMessage))
-                    val error = DomainError.DatabaseError(errMessage)
-                    persistentError = persistentError?.let { it + error } ?: error
-                }
+                attempt("Failed to import stroke batch") { strokeRepo.create(strokes) }
             },
-            onPageFinalized = { _, images ->
-                try {
-                    imageRepo.create(images)
-                } catch (e: Exception) {
-                    val errMessage = "Failed to import page images: ${e.message}"
-                    appEventBus.emit(AppEvent.LogMessage("importBook", errMessage))
-                    val error = DomainError.DatabaseError(errMessage)
-                    persistentError = persistentError?.let { it + error } ?: error
-                }
+            onPageFinalized = { pageId, images ->
+                attempt("Failed to import page images") { imageRepo.create(images) }
+                // A thumbnail rendered while the page was half imported becomes stale.
+                attempt("Failed to finish importing page $pageId") { pageRepo.touchUpdatedAt(pageId) }
             }
         )
 

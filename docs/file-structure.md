@@ -19,7 +19,7 @@ com.ethran.notable/
     - PageCache.kt — Cache sizing and eviction policy for PageDataManager.
     - PageMemoryReport.kt — Memory snapshot types for PageDataManager, shown in the debug memory view.
     - PageSaver.kt — Writes unsaved page edits to the database.
-    - PagePreviewStore.kt — Writes the previews and thumbnails of the pages the editor leaves.
+    - PagePreviewStore.kt — Writes the previews of the pages the editor leaves, then hands them to the thumbnail queue once their edits are saved.
     - BackgroundFileWatcher.kt — Watches the image/PDF files pages use as backgrounds and reports changes.
     - dbUtils.kt — Location of the database directory.
 
@@ -55,7 +55,7 @@ com.ethran.notable/
     - ImportEngine.kt / ExportEngine.kt — Import (.xopp, PDF) and export (PDF, PNG, JPEG, .xopp); see `docs/import-formats.md`, `docs/export-formats.md`.
     - ExportGeometry.kt — A page's size and scale in an export, and its PDF pages.
     - XoppFile.kt, importPdf.kt, renderPdf.kt, renderFromFile.kt — Format-specific reading, writing and rendering.
-    - PageContentRenderer.kt / ThumbnailGenerator.kt / ThumbnailBackfillQueue.kt — Generating visuals from page data.
+    - PageContentRenderer.kt / ThumbnailGenerator.kt / ThumbnailQueue.kt — Generating visuals from page data.
     - FileUtils.kt, share.kt — Generic file and sharing helpers.
 
 - navigation/ — App-wide routing: NotableNavHost, NotableNavigator, NavigationDestination; `notable://` links (DeepLink.kt format, DeepLinkResolver finds or imports the target, DeepLinkHandler opens it).

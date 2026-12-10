@@ -134,7 +134,6 @@ fun Library(
         },
         onImportPdf = viewModel::onPdfFile,
         onImportXopp = viewModel::onXoppFile,
-        onPreviewMissing = viewModel::onPreviewRequested,
         // For those who have used Wi-Fi Direct: its network uses battery while it is up.
         directOn = settings.receiveOverDirect.takeIf { settings.receivePdfs && directUsed && DirectGroup.isSupported },
         onToggleDirect = direct.toggle,
@@ -157,7 +156,6 @@ fun LibraryContent(
     onCreateNewNotebook: () -> Unit,
     onImportPdf: (Uri, Boolean) -> Unit,
     onImportXopp: (Uri) -> Unit,
-    onPreviewMissing: (String) -> Unit,
     directOn: Boolean? = null,
     onToggleDirect: (Boolean) -> Unit = {},
 ) {
@@ -207,7 +205,6 @@ fun LibraryContent(
                 title = stringResource(R.string.home_quick_pages), onSelectPage = goToPage,
                 showAddQuickPage = true,
                 onCreateNewQuickPage = onCreateNewQuickPage,
-                onPreviewMissing = onPreviewMissing
             )
 
             Spacer(Modifier.height(10.dp))
@@ -221,7 +218,6 @@ fun LibraryContent(
                 onCreateNewNotebook = onCreateNewNotebook,
                 onImportPdf = onImportPdf,
                 onImportXopp = onImportXopp,
-                onPreviewMissing = onPreviewMissing
             )
         }
     }
@@ -310,7 +306,6 @@ fun NotebookGrid(
     onCreateNewNotebook: () -> Unit,
     onImportPdf: (Uri, Boolean) -> Unit,
     onImportXopp: (Uri) -> Unit,
-    onPreviewMissing: (String) -> Unit
 ) {
     Text(text = stringResource(R.string.home_notebooks))
     Spacer(Modifier.height(10.dp))
@@ -355,7 +350,6 @@ fun NotebookGrid(
                         else onNavigateToEditor(pageId, bookId)
                     },
                     onOpenSettings = { isSettingsOpen = true },
-                    onPreviewMissing = onPreviewMissing
                 )
 
                 if (isSettingsOpen) {

@@ -166,10 +166,11 @@ editor and the code around it.
   failed and tried again once its size or modification time changes, which each draw checks.
 - **Memory signals.** `onTrimMemory` shrinks the cache back to its budget, or drops every
   unpinned page when the app is hidden; `onLowMemory` drops every unpinned page.
-- **Previews.** `PagePreviewStore` (`data/PagePreviewStore.kt`, app-wide) writes the thumbnail and
-  page preview of each page left, from the bitmap put on the shelf, within about 2 s after the page
-  is left, one page at a time and even after the editor closes. A page shown again by then is not
-  written; the view has its bitmap. Both are written only for an unzoomed page scrolled to its
-  left edge, and the preview's file name carries the vertical scroll it was captured at. It counts as fresh
-  while it is newer than the page's `updatedAt`, which `PageSaver` sets to the time of the page's
-  last edit. Deleting a page deletes its previews, including those written after it was deleted.
+- **Previews.** About 2 s after a page is left, `PagePreviewStore` (`data/PagePreviewStore.kt`)
+  writes its preview from the bitmap put on the shelf, for the editor's next first paint. Only an
+  unzoomed page scrolled to its left edge gets one. It is fresh while newer than the page's
+  `updatedAt`.
+- **Thumbnails.** `ThumbnailQueue` renders a page's thumbnail from the database, one page at a
+  time, once the page is left and its edits are saved, and when a card shows a stale one. The file
+  is named after the page's key (`io/ThumbnailKey.kt`), so it is current while the key is the same.
+  Deleting a page deletes its preview and thumbnail.

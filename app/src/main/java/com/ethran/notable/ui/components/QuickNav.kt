@@ -31,7 +31,7 @@ import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.editor.ui.toolbar.ToolbarButton
-import com.ethran.notable.io.ThumbnailBackfillQueue
+import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.ui.SnackDispatcher
 import com.ethran.notable.ui.noRippleClickable
 import com.ethran.notable.ui.viewmodels.QuickNavUiState
@@ -48,7 +48,7 @@ private val logQuickNav = ShipBook.getLogger("QuickNav")
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface QuickNavEntryPoint {
-    fun thumbnailBackfillQueue(): ThumbnailBackfillQueue
+    fun thumbnailQueue(): ThumbnailQueue
     fun snackDispatcher(): SnackDispatcher
 }
 
@@ -67,7 +67,7 @@ fun QuickNav(
     val entryPoint = remember(context) {
         EntryPoints.get(context.applicationContext, QuickNavEntryPoint::class.java)
     }
-    val thumbnailBackfillQueue = entryPoint.thumbnailBackfillQueue()
+    val thumbnailQueue = entryPoint.thumbnailQueue()
 
     // Provide the ViewModel using a custom Factory to inject appRepository
     val viewModel: QuickNavViewModel = viewModel(factory = object : ViewModelProvider.Factory {
@@ -75,7 +75,7 @@ fun QuickNav(
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
             return QuickNavViewModel(
                 appRepository = appRepository,
-                thumbnailBackfillQueue = thumbnailBackfillQueue,
+                thumbnailQueue = thumbnailQueue,
                 snackDispatcher = entryPoint.snackDispatcher()
             ) as T
         }

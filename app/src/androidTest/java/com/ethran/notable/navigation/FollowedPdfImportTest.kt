@@ -14,7 +14,7 @@ import com.ethran.notable.data.db.StrokeRepository
 import com.ethran.notable.data.events.DefaultAppEventBus
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.io.ImportEngine
-import com.ethran.notable.io.ThumbnailBackfillQueue
+import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.navigation.DeepLinkResolver.Target
 import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.TestDatabaseFactory
@@ -84,7 +84,7 @@ class FollowedPdfImportTest {
             ImageRepository(db.ImageDao()),
             DefaultAppEventBus(),
         )
-        val thumbnails = mockk<ThumbnailBackfillQueue>(relaxed = true)
+        val thumbnails = mockk<ThumbnailQueue>(relaxed = true)
         resolver = DeepLinkResolver(appRepository, importEngine, thumbnails, scope)
     }
 

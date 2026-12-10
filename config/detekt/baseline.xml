@@ -152,6 +152,6 @@
     <ID>ViewModelForwarding:EditorView.kt:HorizontalScrollIndicator(viewModel = viewModel, page = page)</ID>
     <ID>ViewModelForwarding:EditorView.kt:PositionedToolbar(viewModel = viewModel)</ID>
     <ID>ViewModelForwarding:EditorView.kt:ScrollIndicator(viewModel = viewModel, page = page)</ID>
-    <ID>ViewModelInjection:QuickNav.kt:val viewModel: QuickNavViewModel = viewModel(factory = object : ViewModelProvider.Factory { @Suppress("UNCHECKED_CAST") override fun &lt;T : ViewModel&gt; create(modelClass: Class&lt;T&gt;): T { return QuickNavViewModel( appRepository = appRepository, thumbnailBackfillQueue = thumbnailBackfillQueue, snackDispatcher = entryPoint.snackDispatcher() ) as T } })</ID>
+    <ID>ViewModelInjection:QuickNav.kt:val viewModel: QuickNavViewModel = viewModel(factory = object : ViewModelProvider.Factory { @Suppress("UNCHECKED_CAST") override fun &lt;T : ViewModel&gt; create(modelClass: Class&lt;T&gt;): T { return QuickNavViewModel( appRepository = appRepository, thumbnailQueue = thumbnailQueue, snackDispatcher = entryPoint.snackDispatcher() ) as T } })</ID>
   </CurrentIssues>
 </SmellBaseline>

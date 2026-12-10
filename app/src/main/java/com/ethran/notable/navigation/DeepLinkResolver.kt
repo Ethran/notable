@@ -6,10 +6,9 @@ import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.di.ApplicationScope
-import com.ethran.notable.editor.utils.PreviewSaveMode
 import com.ethran.notable.io.ImportEngine
 import com.ethran.notable.io.ImportOptions
-import com.ethran.notable.io.ThumbnailBackfillQueue
+import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.io.canonicalPath
 import com.ethran.notable.io.getPdfPageCount
 import com.ethran.notable.io.isReceivedFile
@@ -34,7 +33,7 @@ import javax.inject.Singleton
 class DeepLinkResolver @Inject constructor(
     private val appRepository: AppRepository,
     private val importEngine: ImportEngine,
-    private val thumbnailBackfillQueue: ThumbnailBackfillQueue,
+    private val thumbnailQueue: ThumbnailQueue,
     @param:ApplicationScope private val applicationScope: CoroutineScope,
 ) {
     sealed interface Target {
@@ -117,7 +116,7 @@ class DeepLinkResolver @Inject constructor(
         )) {
             is AppResult.Error -> result
             is AppResult.Success -> {
-                thumbnailBackfillQueue.enqueue(result.data, PreviewSaveMode.STRICT_BW)
+                thumbnailQueue.enqueue(result.data)
                 result.data.firstOrNull()
                     ?.let { appRepository.pageRepository.getById(it)?.notebookId }
                     ?.let { appRepository.bookRepository.getById(it) }

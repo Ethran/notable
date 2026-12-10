@@ -139,7 +139,7 @@ fun PageMenu(
                         .padding(10.dp)
                         .noRippleClickable {
                             scope.launch {
-                                deletePage(appRepository, pageId, context.filesDir)
+                                deletePage(appRepository, pageId, context)
                             }
                         }) {
                     Text("Delete")

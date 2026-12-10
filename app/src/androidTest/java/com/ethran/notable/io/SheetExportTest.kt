@@ -88,6 +88,24 @@ class SheetExportTest {
         assertEquals(Color.BLACK, bitmap.getPixel(175, 98))
     }
 
+    /**
+     * A thumbnail of an infinite page is one screen held upright, at the screen's scale, however far
+     * right the ink reaches: ink far off to the side doesn't shrink what is near.
+     */
+    @Test
+    fun aThumbnailOfAnInfinitePage_isOneScreen_whateverTheInkBeside() = runBlocking {
+        val pageId = seedPage(sheet = null)
+        // 100 to 140 across, 100 to 108 down; and far to the right.
+        db.strokeDao().create(listOf(testStroke(pageId, x = 100f, y = 100f), testStroke(pageId, x = 2900f, y = 100f)))
+
+        val bitmap = renderer.renderPageBitmap(pageId, RenderTarget.Thumbnail(width = 600))
+
+        assertEquals(600 to 900, bitmap.width to bitmap.height)
+        // At half scale: 50 to 70 across, 50 to 54 down.
+        val ink = (50..70).any { x -> (50..54).any { y -> bitmap.getPixel(x, y).let { Color.alpha(it) > 128 && Color.red(it) < 128 } } }
+        assertTrue("near ink at the screen's scale", ink)
+    }
+
     /** What lies beside the sheet, such as ink written in its margins, is left out. */
     @Test
     fun aStrokeBesideTheSheet_isLeftOut() = runBlocking {

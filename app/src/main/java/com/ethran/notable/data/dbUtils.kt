@@ -84,7 +84,7 @@ fun copyImageToDatabase(context: Context, fileUri: Uri, subfolder: String? = nul
 
 
 // TODO move this to repository
-suspend fun deletePage(appRepository: AppRepository, pageId: String, filesDir: File) = withContext(Dispatchers.IO) {
+suspend fun deletePage(appRepository: AppRepository, pageId: String, context: Context) = withContext(Dispatchers.IO) {
     val page = appRepository.pageRepository.getById(pageId) ?: return@withContext
     val proxy = appRepository.kvProxy
 
@@ -98,5 +98,5 @@ suspend fun deletePage(appRepository: AppRepository, pageId: String, filesDir: F
         s.copy(quickNavPages = s.quickNavPages.filterNot { it == pageId })
     }
     appRepository.pageRepository.delete(pageId)
-    deletePagePreviews(filesDir, pageId)
+    deletePagePreviews(context, pageId)
 }

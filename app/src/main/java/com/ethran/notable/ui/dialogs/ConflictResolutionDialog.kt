@@ -35,7 +35,7 @@ import com.ethran.notable.sync.NotebookConflict
 import com.ethran.notable.sync.NotebookConflictResolution
 import com.ethran.notable.sync.PageConflictResolution
 import com.ethran.notable.sync.SyncOrchestratorEntryPoint
-import com.ethran.notable.ui.components.PagePreview
+import com.ethran.notable.ui.components.PageThumbnail
 import com.ethran.notable.ui.components.ScaledDialog
 import com.ethran.notable.utils.AppResult
 import dagger.hilt.EntryPoints
@@ -176,7 +176,7 @@ fun ConflictResolutionDialog(
                                         .size(48.dp, 64.dp)
                                         .border(1.dp, Color.Black, RectangleShape)
                                 ) {
-                                    PagePreview(modifier = Modifier.fillMaxSize(), pageId = page.pageId)
+                                    PageThumbnail(modifier = Modifier.fillMaxSize(), pageId = page.pageId)
                                 }
                                 Spacer(Modifier.width(8.dp))
                                 Text(
