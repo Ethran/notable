@@ -107,12 +107,15 @@ class ThumbnailGenerator @Inject constructor(
         val file = thumbnailFile(cacheDir, pageId, key) ?: return@withContext ThumbnailResult.PAGE_GONE
         val width = screenShortSide / 2
         val background = data.page.getBackgroundType().resolveForExport(notebookIndex)
+        val renderStart = System.nanoTime()
         val bitmap = pageContentRenderer.renderPageBitmap(data, RenderTarget.Thumbnail(width, key.top), background)
+        val renderMs = (System.nanoTime() - renderStart) / 1_000_000
         val written = try {
             writeThumbnail(bitmap, stagingFile(file))
         } finally {
             bitmap.recycle()
         }
+        val fileKiB = stagingFile(file).length() / 1024
         if (!written) {
             // A page deleted meanwhile takes its files, the write in progress included.
             if (pageRepository.getById(pageId) == null) return@withContext gone(pageId)
@@ -121,6 +124,7 @@ class ThumbnailGenerator @Inject constructor(
 
         val now = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
         if (thumbnailKeyOf(now, bookRepository) != key) {
+            log.d("Thumbnail of page $pageId dropped: the page changed during the render")
             stagingFile(file).delete()
             return@withContext ThumbnailResult.SUPERSEDED
         }
@@ -130,14 +134,17 @@ class ThumbnailGenerator @Inject constructor(
         // Checked again after publishing and before showing: a page deleted or changed in between
         // is not shown out of date, and the thumbnail shown meanwhile stays until the next render.
         val after = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
-        if (thumbnailKeyOf(after, bookRepository) != key) return@withContext ThumbnailResult.SUPERSEDED
+        if (thumbnailKeyOf(after, bookRepository) != key) {
+            log.d("Thumbnail of page $pageId not shown: the page changed while it was published")
+            return@withContext ThumbnailResult.SUPERSEDED
+        }
         synchronized(publishing) {
             // A [discard] of a broken file at the same path, in between, took this one too.
             if (!file.exists()) return@withContext ThumbnailResult.SUPERSEDED
             deleteThumbnailsExcept(cacheDir, pageId, key)
             show(pageId, file)
         }
-        log.d("Thumbnail of page $pageId written at ${key.stem}, $width px wide")
+        log.d("Thumbnail of page $pageId written at ${key.stem}, $width px wide, rendered in $renderMs ms, $fileKiB KiB")
         ThumbnailResult.PUBLISHED
     }
 

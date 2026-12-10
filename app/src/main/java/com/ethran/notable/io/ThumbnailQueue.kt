@@ -98,6 +98,7 @@ class ThumbnailQueue @Inject constructor(
      */
     fun repair(pageId: String, broken: Thumbnail) {
         if (!repaired.add(broken.file.path)) return
+        log.i("Thumbnail of page $pageId could not be decoded (${broken.file.name}), rendering it again")
         applicationScope.launch(ioDispatcher) {
             thumbnailGenerator.discard(pageId, broken)
             request(pageId)
