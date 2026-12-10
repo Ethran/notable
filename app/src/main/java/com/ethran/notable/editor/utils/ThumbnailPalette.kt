@@ -1,6 +1,6 @@
 package com.ethran.notable.editor.utils
 
-import com.ethran.notable.editor.drawing.markerTint
+import com.ethran.notable.editor.drawing.MarkerTint
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
 import android.graphics.Color as AndroidColor
 
@@ -11,7 +11,7 @@ import android.graphics.Color as AndroidColor
 // own palette, so changing this list leaves older thumbnails readable, in the colours they were
 // written with.
 private val PEN_COLOURS = listOf(AndroidColor.WHITE) + (ToolbarPen.COLOR_CANDIDATES - PURPLE) +
-    listOf(markerTint(AndroidColor.LTGRAY), markerTint(AndroidColor.YELLOW), markerTint(AndroidColor.BLUE))
+    listOf(AndroidColor.LTGRAY, AndroidColor.YELLOW, AndroidColor.BLUE).map(MarkerTint::forColour)
 
 /** The 16 colours of a thumbnail on a colour screen, opaque ARGB. */
 internal val COLOUR_PALETTE: IntArray = PEN_COLOURS.distinct().map { it or OPAQUE }.toIntArray()

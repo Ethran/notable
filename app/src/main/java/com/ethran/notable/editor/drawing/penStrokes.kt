@@ -13,6 +13,7 @@ import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.utils.pointsToPath
 import io.shipbook.shipbooksdk.ShipBook
+import kotlin.math.roundToInt
 
 private val penStrokesLog = ShipBook.getLogger("PenStrokesLog")
 
@@ -78,6 +79,18 @@ fun drawEraserStroke(canvas: Canvas, points: List<StrokePoint>, strokeSize: Floa
 }
 
 
+// The thumbnail palette also uses this calculation in JVM tests. A separate object lets it run
+// without initializing the Android Paint and Path properties in this file.
+internal object MarkerTint {
+    private const val MARKER_STRENGTH = 0.4f
+
+    /** The opaque shade of [colour] mixed with white. */
+    fun forColour(colour: Int): Int {
+        fun channel(shift: Int) = (255 + ((colour shr shift and 0xFF) - 255) * MARKER_STRENGTH).roundToInt() shl shift
+        return (0xFF shl 24) or channel(16) or channel(8) or channel(0)
+    }
+}
+
 /**
  * A highlighter band, drawn opaque in a light shade of its colour with [BlendMode.DARKEN]: each
  * channel keeps the darker of the band and what is under it. So the band tints the page, ink
@@ -92,7 +105,7 @@ fun drawMarkerStroke(
         this.strokeCap = Paint.Cap.ROUND
         this.strokeJoin = Paint.Join.ROUND
         this.isAntiAlias = true
-        this.color = markerTint(paint.color)
+        this.color = MarkerTint.forColour(paint.color)
         this.blendMode = BlendMode.DARKEN
     }
 
