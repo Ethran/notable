@@ -14,6 +14,7 @@ import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.Pen
+import com.ethran.notable.editor.utils.storedThumbnailWidth
 import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.TestDatabaseFactory
 import com.ethran.notable.testing.TestNotebookSeeder
@@ -99,6 +100,23 @@ class ThumbnailGeneratorTest {
         assertEquals(ThumbnailResult.PAGE_GONE, generator.ensureThumbnail(pageId))
         assertNull(generator.thumbnail(pageId).value)
         assertNull(latestThumbnail(context.cacheDir, pageId))
+    }
+
+    @Test
+    fun fullWidthUpgradesTheSameCacheFileAndCardRequestsKeepIt() = runBlocking {
+        val page = Page(sheet = SheetSize(1200, 1800))
+        pageIds += page.id
+        db.pageDao().create(page)
+        val file = requireNotNull(thumbnailFile(context.cacheDir, page.id, thumbnailKeyOf(page, books)))
+
+        assertEquals(ThumbnailResult.PUBLISHED, generator.ensureThumbnail(page.id))
+        assertEquals(600, storedThumbnailWidth(file))
+
+        assertEquals(ThumbnailResult.PUBLISHED, generator.ensureThumbnail(page.id, fullWidth = true))
+        assertEquals(1200, storedThumbnailWidth(file))
+
+        assertEquals(ThumbnailResult.CURRENT, generator.ensureThumbnail(page.id))
+        assertEquals(1200, storedThumbnailWidth(file))
     }
 
     @Test(timeout = 60000)
