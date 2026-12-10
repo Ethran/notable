@@ -35,7 +35,9 @@ class Provider : FileProvider(R.xml.file_paths)
 
 private const val EQUALITY_THRESHOLD = 0.01f
 private const val PREVIEW_QUALITY = 85
-private const val THUMBNAIL_QUALITY = 60
+
+private val colourTable by lazy { nearestColours(COLOUR_PALETTE, byLightness = false) }
+private val greyTable by lazy { nearestColours(GREY_PALETTE, byLightness = true) }
 
 private data class StorageOptimization(
     val bitmap: Bitmap,
@@ -303,14 +305,26 @@ private fun decodeBitmapFromFile(file: File, onFailure: () -> Unit = { file.dele
 }
 
 /**
- * Writes [bitmap] to [file] as a thumbnail, a lossy WebP. [file] is a staging file, which no reader
- * opens until it is published, so it is written in place. Returns whether it was written.
+ * Writes [bitmap] to [file] as a thumbnail: a PNG in [COLOUR_PALETTE], or [GREY_PALETTE] on a
+ * monochrome screen. [file] is a staging file, which no reader opens until it is published, so it
+ * is written in place. Returns whether it was written.
  */
 fun writeThumbnail(bitmap: Bitmap, file: File): Boolean {
     ensureNotMainThread("writeThumbnail")
     val start = System.currentTimeMillis()
+    val colour = DeviceCompat.isColorDevice()
+    val palette = if (colour) COLOUR_PALETTE else GREY_PALETTE
+    val table = if (colour) colourTable else greyTable
+    val width = bitmap.width
+    val pixels = IntArray(width)
     file.parentFile?.mkdirs()
-    val written = writeWhole(file) { bitmap.compress(webpLossyFormat, THUMBNAIL_QUALITY, it) }
+    val written = writeWhole(file) { out ->
+        writePalettePng(out, width, bitmap.height, palette) { y, indices ->
+            bitmap.getPixels(pixels, 0, width, 0, y, width, 1)
+            for (x in 0 until width) indices[x] = table[colourIndex(pixels[x])]
+        }
+        true
+    }
     if (written) {
         log.d("Wrote ${file.name}: ${bitmap.width}x${bitmap.height}, ${file.length() / 1024} KiB in ${System.currentTimeMillis() - start} ms")
     }

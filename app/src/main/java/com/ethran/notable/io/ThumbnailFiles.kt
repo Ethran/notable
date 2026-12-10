@@ -2,10 +2,10 @@ package com.ethran.notable.io
 
 import java.io.File
 
-// Page thumbnails: cacheDir/thumbnails/<pageId>/<key>.webp, one folder per page, named by the
+// Page thumbnails: cacheDir/thumbnails/<pageId>/<key>.png, one folder per page, named by the
 // page's ThumbnailKey. They are in the cache because they can be rendered again any time.
 private const val THUMBNAILS_DIR = "thumbnails"
-private const val EXTENSION = ".webp"
+private const val EXTENSION = ".png"
 
 // Old thumbnail folders in filesDir, deleted at startup.
 private val LEGACY_DIRS = listOf("thumbs", "screens", "thumbnails", "pictures").map { "pages/previews/$it" }
