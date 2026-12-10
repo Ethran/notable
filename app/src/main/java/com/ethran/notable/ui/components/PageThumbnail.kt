@@ -7,9 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -34,7 +32,6 @@ fun PageThumbnail(modifier: Modifier = Modifier, pageId: String) {
             EntryPoints.get(context.applicationContext, ThumbnailQueueEntryPoint::class.java).thumbnailQueue()
         }
         val thumbnail by remember { queue.thumbnail(pageId) }.collectAsState(null)
-        var repaired by remember { mutableStateOf(false) }
 
         // The version is in the key: a file rendered again at the same path is loaded again.
         val shown = thumbnail
@@ -45,13 +42,7 @@ fun PageThumbnail(modifier: Modifier = Modifier, pageId: String) {
         }
         val painter = rememberAsyncImagePainter(
             model = request,
-            onError = {
-                // Once per card, so a file that keeps failing is not rendered over and over.
-                if (shown != null && !repaired) {
-                    repaired = true
-                    queue.repair(pageId, shown)
-                }
-            }
+            onError = { if (shown != null) queue.repair(pageId, shown) }
         )
 
         Image(

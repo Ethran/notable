@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -59,6 +60,9 @@ class ThumbnailQueue @Inject constructor(
 
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
+    // The thumbnail files [repair]ed. A file of a later revision has another name.
+    private val repaired = ConcurrentHashMap.newKeySet<String>()
+
     init {
         applicationScope.launch(ioDispatcher) {
             while (true) {
@@ -88,8 +92,12 @@ class ThumbnailQueue @Inject constructor(
         emitAll(shown)
     }.flowOn(ioDispatcher)
 
-    /** Deletes [broken], the thumbnail of [pageId] that could not be decoded, and renders it again. */
+    /**
+     * Deletes [broken], the thumbnail of [pageId] that could not be decoded, and renders it again.
+     * Once per file however many cards show it, so a render that keeps failing is not repeated.
+     */
     fun repair(pageId: String, broken: Thumbnail) {
+        if (!repaired.add(broken.file.path)) return
         applicationScope.launch(ioDispatcher) {
             thumbnailGenerator.discard(pageId, broken)
             request(pageId)
