@@ -84,7 +84,7 @@ class PagesViewModel @Inject constructor(
 
     fun deletePage(pageId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            deletePage(appRepository, pageId, context)
+            deletePage(appRepository, pageId, context.cacheDir)
         }
     }
 
