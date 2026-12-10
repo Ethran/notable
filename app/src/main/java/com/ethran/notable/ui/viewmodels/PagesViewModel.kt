@@ -60,6 +60,10 @@ class PagesViewModel @Inject constructor(
                     return@collect
                 }
                 val folderList = getFolderList(appRepository, book.parentFolderId)
+                // A page that moved shows another page of an automatic PDF, and its card stays on
+                // screen: have every page checked.
+                val previous = _uiState.value.pageIds
+                if (previous.isNotEmpty() && previous != book.pageIds) book.pageIds.forEach(thumbnailQueue::request)
                 _uiState.update { it.copy(
                     bookId = bookId,
                     pageIds = book.pageIds,
