@@ -4,11 +4,11 @@ agp = "9.5.3"
 coilCompose = "2.7.0"
 commonsCompress = "1.28.0"
 coreKtx = "1.19.1"
-dagger = "2.60.1"
+dagger = "2.61"
 feather = "1.0.0"
 firebaseBom = "35.2.0"
 fitz = "1.28.5"
-googleDaggerHiltAndroid = "2.60.1"
+googleDaggerHiltAndroid = "2.61"
 googleDevtoolsKsp = "2.3.14"
 googleGmsGoogleServices = "4.6.0"
 graphicsCore = "1.0.4"
@@ -23,7 +23,7 @@ kotlinxSerializationJson = "1.13.0"
 ktor = "3.6.2"
 lifecycleRuntimeKtx = "2.11.1"
 lz4Java = "1.15.0"
-mockk = "1.14.12"
+mockk = "1.14.13"
 material = "1.13.0"
 materialIconsExtended = "1.7.8"
 navigationCompose = "2.10.2"
@@ -41,8 +41,8 @@ workRuntimeKtx = "2.12.0"
 # detekt bundles its own Kotlin compiler and must match our Kotlin version. 1.23.x (the only
 # stable line) is built for Kotlin 2.0 and does not run with 2.4. Update by hand, not in the
 # stable-only dependency sweep. See the detekt block in app/build.gradle.
-detekt = "2.0.0-alpha.6"
-composeRulesDetekt = "0.6.8"
+detekt = "2.0.0-alpha.7"
+composeRulesDetekt = "0.6.10"
 
 [libraries]
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
