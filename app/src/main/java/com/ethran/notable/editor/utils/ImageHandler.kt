@@ -43,7 +43,8 @@ class ImageHandler(
     private fun handleImage(imageUri: Uri) {
         // Taken here, by the editor only: drawing a page's images (a thumbnail rendered meanwhile)
         // must not take an image the user is adding.
-        CanvasEventBus.addImageByUri.value = null
+        // Only this one: a URI sent meanwhile stays for the next round.
+        CanvasEventBus.addImageByUri.compareAndSet(imageUri, null)
         // Convert the image to a software-backed bitmap
         val imageBitmap = uriToBitmap(context, imageUri)?.asImageBitmap()
         if (imageBitmap == null) {

@@ -17,6 +17,7 @@ import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.plus
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 
 
@@ -138,6 +139,8 @@ class ImportEngine @Inject constructor(
         suspend fun attempt(failure: String, block: suspend () -> Unit) {
             try {
                 block()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val errMessage = "$failure: ${e.message}"
                 appEventBus.emit(AppEvent.LogMessage("importBook", errMessage))

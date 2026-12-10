@@ -17,7 +17,7 @@ class ThumbnailFilesTest {
     private val page = "0b7c2d0e-1111-4c4c-9a9a-123456789abc"
     private val other = "0b7c2d0e-2222-4c4c-9a9a-123456789abc"
 
-    private fun write(file: File) = file.apply { parentFile.mkdirs(); writeText("x") }
+    private fun write(file: File) = file.apply { parentFile?.mkdirs(); writeText("x") }
 
     private fun key(revision: Long) = ThumbnailKey(revision, null)
 
