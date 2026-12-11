@@ -106,8 +106,9 @@ private fun IndicatorTrack(
         // Without a sheet: the content's length, or more where the view reaches past its end.
         val content = if (vertical) contentHeight else page.viewWidth
         val total = sheetLength?.toFloat() ?: max(content.toFloat(), scroll + visible)
-        val bar = barAlong(sheetLength != null, total, visible, scroll) ?: return@BoxWithConstraints
-        EdgeBar(vertical, trackDp, bar, Modifier.align(edge))
+        barAlong(sheetLength != null, total, visible, scroll)?.let {
+            EdgeBar(vertical, trackDp, it, Modifier.align(edge))
+        }
 
         // Without a sheet the page has no width beyond the view's, so a horizontal handle has
         // nowhere to go.

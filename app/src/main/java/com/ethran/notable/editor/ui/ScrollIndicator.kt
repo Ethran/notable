@@ -75,7 +75,7 @@ fun ScrollIndicators(
             if (active) {
                 val strip = stripRect(vertical, width, height, density.density, toolbarAtTop)
                 val stripLength = if (vertical) strip.height else strip.width
-                val thumb = geometry.thumb(with(density) { MIN_THUMB.toPx() } / stripLength)
+                val thumb = geometry.thumb(with(density) { MIN_THUMB.toPx() } / stripLength, onSheetAlways = true)
                 if (thumb != null) {
                     Strip(vertical, strip, thumb, actions, viewport.zoom, onHoldChange)
                 }
@@ -220,7 +220,7 @@ fun scrollStripRects(page: PageView, width: Int, height: Int, density: Float): L
     val toolbarAtTop = GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top
     return listOf(true, false).filter {
         ScrollGeometry(page, page.viewport.value, page.contentHeight.value, it, width, height)
-            .thumb(0f) != null
+            .thumb(0f, onSheetAlways = true) != null
     }.map { stripRect(it, width, height, density, toolbarAtTop) }
 }
 
@@ -258,11 +258,13 @@ private class ScrollGeometry(
     private val length = if (sheetLength != null) end else max(end, scroll + visible)
 
     /**
-     * Null when the view shows all of it. Never shorter than [minSize], stretching the mapping;
-     * cut where the view reaches past the page's ends.
+     * Null when the view shows all of it, except on a sheet with [onSheetAlways], where it then fills
+     * the track. Never shorter than [minSize], stretching the mapping; cut where the view reaches
+     * past the page's ends.
      */
-    fun thumb(minSize: Float): Thumb? {
-        if (scroll <= 0f && scroll + visible >= length) return null
+    fun thumb(minSize: Float, onSheetAlways: Boolean = false): Thumb? {
+        val keep = onSheetAlways && sheetLength != null
+        if (!keep && scroll <= 0f && scroll + visible >= length) return null
         val start = scroll / length
         val size = visible / length
         val stretch = if (size >= minSize || minSize >= 1f) 1f else (1f - size) / (1f - minSize)
