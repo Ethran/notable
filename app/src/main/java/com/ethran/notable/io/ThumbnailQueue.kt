@@ -208,9 +208,9 @@ class ThumbnailQueue @Inject constructor(
     }
 
     internal fun repair(pageId: String, file: File, expected: Thumbnail?, fullWidth: Boolean) {
-        val written = "${file.path}@${file.lastModified()}"
-        if (synchronized(repaired) { written in repaired }) return
         applicationScope.launch(ioDispatcher) {
+            val written = "${file.path}@${file.lastModified()}"
+            if (synchronized(repaired) { written in repaired }) return@launch
             if (thumbnailGenerator.discard(pageId, file, expected) && firstRepair(written)) {
                 log.i("Thumbnail of page $pageId could not be decoded (${file.name}), rendering it again")
                 add(listOf(pageId), track = false, fullWidth = fullWidth)
