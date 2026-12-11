@@ -72,10 +72,9 @@ private class PageCacheEntry(val pageId: String) {
     var strokes: List<Stroke>? = null
     var images: List<Image>? = null
 
-    // The page's updatedAt in the database that [strokes] and [images] are built on: its rows at
-    // that revision with the edits not saved yet laid over them. Null if it isn't known: before the
-    // load is in, or when a save during the load or a write from elsewhere (a sync) changed the rows.
-    var revision: Long? = null
+    // The page's updatedAt in the database that [strokes] and [images] match, unsaved edits aside.
+    // Null if not known.
+    var savedUpdatedAt: Long? = null
 
     // Resident bytes of strokes+images only (backgrounds and windowed bitmaps excluded).
     var sizeBytes: Long = 0L
@@ -118,7 +117,7 @@ private class PageCacheEntry(val pageId: String) {
 }
 
 /** A page's updatedAt just [before] and [after] a save wrote its edits. */
-internal data class SavedRevision(val before: Long, val after: Long)
+internal data class SavedUpdatedAt(val before: Long, val after: Long)
 
 /**
  * Changes to one page that are not in the database yet: the latest version of each changed stroke
@@ -690,7 +689,7 @@ class PageDataManager @Inject constructor(
                 }
                 if (entry.strokes != null || entry.images != null)
                     log.d("Joining edits made during page loading with the loaded page")
-                // Edits saved during the read leave the database at a revision not known here.
+                // A save during the read moved the page past the updatedAt read.
                 val savedDuringRead = entry.savedWhileLoading?.hasEdits == true
                 // Later ones win: saved during the read, being saved, unsaved.
                 val pending = PageChanges().apply {
@@ -703,7 +702,7 @@ class PageDataManager @Inject constructor(
                     mergeLoadedLocked(entry.strokes, pageWithData.strokes, pending.strokes, Stroke::id)
                 entry.images =
                     mergeLoadedLocked(entry.images, pageWithData.images, pending.images, Image::id)
-                entry.revision = if (savedDuringRead) null else pageWithData.page.updatedAt.time
+                entry.savedUpdatedAt = if (savedDuringRead) null else pageWithData.page.updatedAt.time
                 recomputeEntrySizeLocked(entry)
                 touchLocked(entry)
                 logEstimateVsActualLocked(entry)
@@ -981,13 +980,12 @@ class PageDataManager @Inject constructor(
     }
 
     /**
-     * [page]'s strokes and images as saved at its revision (updatedAt), if they are loaded on that
-     * revision with no edit waiting to be saved; null otherwise, as for a page a sync wrote. For a
-     * thumbnail of the saved page drawn without reading the database.
+     * [page]'s strokes and images from memory, if they match its updatedAt and have no unsaved
+     * edits; null otherwise. Spares a thumbnail the database read.
      */
     internal fun savedContent(page: Page): PageWithData? = synchronized(lock) {
         val entry = entries[page.id] ?: return null
-        if (!entry.loaded || entry.revision != page.updatedAt.time) return null
+        if (!entry.loaded || entry.savedUpdatedAt != page.updatedAt.time) return null
         if (unsaved[page.id]?.hasEdits == true || saving[page.id]?.hasEdits == true) return null
         PageWithData(page, entry.strokes ?: return null, entry.images ?: return null)
     }
@@ -1091,14 +1089,13 @@ class PageDataManager @Inject constructor(
     /**
      * Ends the save started by [takeUnsaved]. The changes of [failedPageIds] become unsaved again,
      * under any newer ones made meanwhile, to be written by a later save. The saved changes of a
-     * page whose rows are being read go to its load, for the merge. [revisions] are the updatedAt
-     * of the pages whose edits were written, before and after: a page whose data was built on the
-     * revision before is built on the one after ([savedContent]); any other no longer knows its own.
-     * With [wakeSaverOnFailure], a failed page wakes the saver, which retries it.
+     * page whose rows are being read go to its load, for the merge. A page in memory at the
+     * [updatedAt] before the write moves to the one after; at any other, it no longer knows its
+     * own. With [wakeSaverOnFailure], a failed page wakes the saver, which retries it.
      */
     internal fun finishSaving(
         failedPageIds: Set<String>,
-        revisions: Map<String, SavedRevision> = emptyMap(),
+        updatedAt: Map<String, SavedUpdatedAt> = emptyMap(),
         wakeSaverOnFailure: Boolean = false,
     ) {
         synchronized(lock) {
@@ -1109,8 +1106,8 @@ class PageDataManager @Inject constructor(
                 } else {
                     val entry = entries[pageId] ?: continue
                     entry.savedWhileLoading?.putAll(changes)
-                    revisions[pageId]?.let { saved ->
-                        entry.revision = saved.after.takeIf { entry.revision == saved.before }
+                    updatedAt[pageId]?.let { saved ->
+                        entry.savedUpdatedAt = saved.after.takeIf { entry.savedUpdatedAt == saved.before }
                     }
                 }
             }

@@ -18,9 +18,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * A page's data in memory counts as its saved content, for a thumbnail drawn without reading the
- * database, only while it is built on the page's revision in the database with nothing unsaved: not
- * once something else (a sync) wrote the page, not even after the next save.
+ * A page in memory serves as its saved content only while it matches the page's updatedAt with
+ * nothing unsaved: not after a write from elsewhere (a sync), not even after the next save.
  */
 @RunWith(AndroidJUnit4::class)
 class PageDataManagerSavedContentTest {
