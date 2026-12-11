@@ -1,6 +1,5 @@
 package com.ethran.notable.editor.ui
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -24,10 +23,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -211,7 +211,7 @@ private fun ScrollHandle(
     val along = startPad + range * (dragProgress ?: scale.progress)
     val origin = remember { HandleOrigin() }
     val shape = RoundedCornerShape(HANDLE_THICKNESS / 2)
-    Canvas(
+    Box(
         modifier
             .offset(x = if (vertical) inset else along, y = if (vertical) along else inset)
             .size(
@@ -224,7 +224,11 @@ private fun ScrollHandle(
             }
             .background(Color.White, shape)
             .border(1.5.dp, Color.Black, shape)
-    ) { drawArrows(vertical) }
+            .drawWithCache {
+                val arrows = arrows(vertical)
+                onDrawBehind { arrows.forEach { drawPath(it, Color.Black) } }
+            }
+    )
 }
 
 /**
@@ -301,21 +305,20 @@ private class HandleOrigin {
 }
 
 /** An arrow toward each end of the handle. */
-private fun DrawScope.drawArrows(vertical: Boolean) {
+private fun CacheDrawScope.arrows(vertical: Boolean): List<Path> {
     val length = if (vertical) size.height else size.width
     val middle = (if (vertical) size.width else size.height) / 2
     val half = 6.dp.toPx()
     val tip = 12.dp.toPx()
     val base = tip + 6.dp.toPx()
     fun point(a: Float, c: Float) = if (vertical) Offset(c, a) else Offset(a, c)
-    for ((tipAt, baseAt) in listOf(tip to base, length - tip to length - base)) {
-        val arrow = Path().apply {
+    return listOf(tip to base, length - tip to length - base).map { (tipAt, baseAt) ->
+        Path().apply {
             point(tipAt, middle).let { moveTo(it.x, it.y) }
             point(baseAt, middle - half).let { lineTo(it.x, it.y) }
             point(baseAt, middle + half).let { lineTo(it.x, it.y) }
             close()
         }
-        drawPath(arrow, Color.Black)
     }
 }
 
