@@ -29,6 +29,20 @@ data class OpenPage(
     val backgroundType: BackgroundType?
         get() = record?.getBackgroundType()
 
+    /**
+     * The page of the background's file this page shows: a PDF's page, or -1 for an image file;
+     * null for a background with no file (or a built-in image).
+     */
+    val backgroundFilePage: Int?
+        get() = backgroundType?.filePage(backgroundName, if (record?.notebookId == null) 0 else pageNumber)
+
+    /**
+     * What a shelved screen must have been drawn with, besides the file's content: the background's
+     * type and name. Turning repeat on or off changes the type only.
+     */
+    internal val backgroundStyle: String
+        get() = "${backgroundType?.key}:$backgroundName"
+
     /** The sheet this page is laid out on, or null for an infinite canvas. */
     val sheet: SheetSize?
         get() = record?.sheet

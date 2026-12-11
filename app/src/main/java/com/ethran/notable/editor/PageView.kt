@@ -5,20 +5,15 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Paint
 import android.graphics.Rect
 import androidx.annotation.MainThread
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toAndroidRect
-import androidx.compose.ui.res.imageResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.withScale
-import com.ethran.notable.R
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.AppRepository
@@ -28,7 +23,6 @@ import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
-import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.canvas.CanvasEventBus
@@ -37,14 +31,13 @@ import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.drawing.stripsAround
-import com.ethran.notable.editor.drawing.drawBg
 import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
 import com.ethran.notable.editor.utils.divideStrokesFromCut
-import com.ethran.notable.editor.utils.loadHQPagePreview
 import com.ethran.notable.editor.utils.minus
 import com.ethran.notable.editor.utils.strokeBounds
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackState
+import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.checkMainThread
 import com.ethran.notable.utils.onError
 import io.shipbook.shipbooksdk.ShipBook
@@ -69,10 +62,6 @@ import kotlin.math.roundToInt
 import kotlin.system.measureTimeMillis
 
 const val OVERLAP = 2
-
-// Backgrounds are rendered this much larger than the current zoom so a small zoom-in reuses the
-// cached bitmap instead of re-rendering (trades a little memory/render cost for fewer reloads).
-private const val BACKGROUND_ZOOM_HEADROOM = 1.2f
 
 // Two zooms within this of each other are the same zoom: a fitted zoom is a division.
 private const val ZOOM_APPROX_EPSILON = 0.01f
@@ -126,6 +115,13 @@ class PageView(
 
     @Volatile
     private var windowedBackground: BackgroundFrame? = null
+
+    // A full redraw asked for before the shown page's data was in; its load does it. Main thread.
+    private var redrawOnLoad = false
+
+    // Counts the pages shown, so that work started for one showing is dropped once another page,
+    // or the same page again, is shown. Guarded by [pageLock].
+    private var showing = 0L
 
     @Volatile
     var windowedBitmap = createBitmap(viewWidth, viewHeight)
@@ -231,13 +227,8 @@ class PageView(
     val currentPageNumber: Int
         get() = openPage.pageNumber
 
-    /** Draws the best ready background and requests more detail on a worker when needed. */
-    internal fun getOrRequestBackground(pageId: String, filePath: String, pageNumber: Int, sheet: SheetSize?, scale: Float): Bitmap? {
-        val renderScale = (scale * BACKGROUND_ZOOM_HEADROOM).coerceAtLeast(scale + 0.1f)
-        return pageDataManager.backgroundForDraw(
-            pageId, filePath, pageNumber, backgroundRenderWidth(sheet, scale), backgroundRenderWidth(sheet, renderScale)
-        )
-    }
+    private val pageBackground = PageBackground(context, pageDataManager)
+    internal val firstPaint = FirstPaint(context, pageDataManager, pageBackground)
 
     init {
         coroutineScope.launch(Dispatchers.IO) {
@@ -272,6 +263,7 @@ class PageView(
      */
     private suspend fun switchToPage(pageId: String): Boolean {
         log.d("changePage Entry: $currentPageId -> $pageId")
+        val start = System.nanoTime()
         val prepared = preparePage(pageId) ?: return false
         val shown = try {
             withContext(Dispatchers.Main) { showPrepared(prepared) }
@@ -280,6 +272,8 @@ class PageView(
             if (!prepared.inView) prepared.shelved?.let { pageDataManager.putBack(pageId, it) }
         } ?: return false
         log.d("New bitmap hash: ${windowedBitmap.hashCode()}, ID: $pageId")
+        val from = if (prepared.shelved != null) "its bitmap on the shelf" else "its first paint"
+        log.d("Page $pageId shown from $from, ${(System.nanoTime() - start) / 1_000_000} ms after the switch")
 
         // Refresh UI without waiting for drawing.
         // TODO: Problem: Sometimes refreshUi had a problem with proper refreshing screen,
@@ -289,7 +283,9 @@ class PageView(
             // If we do it with main.immediate then it wont work.
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
-        loadPage(shown)
+        // A bitmap from the shelf already shows the page as it was left, so it isn't drawn again
+        // once the data is in; only its margins are, as writing beside the sheet may have changed.
+        loadPage(shown, redraw = !prepared.inView || prepared.shelved == null)
         return true
     }
 
@@ -311,12 +307,14 @@ class PageView(
     /**
      * Reads [pageId]'s record and gets its bitmap for the viewport it will be shown at: the one on
      * [PageDataManager]'s shelf if that shows this viewport at the view's size, or else a new one
-     * drawn from its preview or background. Returns null once the view is disposed.
+     * drawn by [FirstPaint.drawFirst]. Returns null once the view is disposed.
      *
      * The bitmap taken off the shelf is the view's until it leaves the page and [showPrepared] puts
      * it back with [PageDataManager.onExit].
      */
     private suspend fun preparePage(pageId: String): PreparedPage? {
+        // Checked before the record is read: a page clean by then has its edits in the record.
+        val edited = pageDataManager.hasUnsavedEdits(pageId)
         val record = pageDataManager.getPageRecord(pageId)
         if (record == null)
             snackManager.showOrUpdateSnack(SnackConf(text = "Page not found", duration = 2000))
@@ -325,9 +323,9 @@ class PageView(
         val viewport = viewportToShow(page)
         requestBackgroundFor(page, viewport)
         if (page.backgroundFilePage != null) pageDataManager.revalidateReceivedBackground(pageId)
-        val shelved = pageDataManager.takeBitmapToShow(pageId, viewport)
+        val shelved = pageDataManager.takeBitmapToShow(pageId, viewport, page.backgroundStyle)
             ?.takeIf { it.bitmap.width == viewWidth && it.bitmap.height == viewHeight }
-        return PreparedPage(page, viewport, shelved?.bitmap ?: newBitmap(page, viewport), shelved)
+        return PreparedPage(page, viewport, shelved?.bitmap ?: newBitmap(page, viewport, edited), shelved)
     }
 
     private fun viewportToShow(page: OpenPage): PageViewport = openingViewport(
@@ -370,21 +368,23 @@ class PageView(
             // blank then, rather than read from disk here; the redraw after loading fills it.
             val bitmap = prepared.bitmap.takeIf {
                 prepared.viewport == shown && it.width == viewWidth && it.height == viewHeight &&
-                    (prepared.shelved?.let { borrowed -> pageDataManager.isCurrentFrame(page.pageId, borrowed.background) } != false)
+                    (prepared.shelved?.let { borrowed ->
+                        pageDataManager.isCurrentFrame(page.pageId, borrowed.background, page.backgroundStyle)
+                    } != false)
             }?.also { prepared.inView = true }
                 ?: createBitmap(viewWidth, viewHeight).apply { eraseColor(Color.WHITE) }
-            windowedBackground = when {
-                !prepared.inView -> null
-                prepared.shelved != null -> prepared.shelved.background
-                page.backgroundType == BackgroundType.Native -> BackgroundFrame.NATIVE
-                else -> null
-            }
+            // A screen goes on the shelf only once it is drawn with the page's data, since a page
+            // shown from the shelf isn't drawn again. A first paint gets its frame from the redraw
+            // after loading.
+            windowedBackground = if (prepared.inView) prepared.shelved?.background else null
             windowedBitmap = bitmap
             windowedCanvas = Canvas(bitmap).apply { scale(shown.zoom, shown.zoom) }
             // The spare buffer and a transform's preview belong to the page left.
             viewportBackBuffer = null
             transformPreview = null
 
+            redrawOnLoad = false
+            showing++
             openPageRef.set(page)
             shownSheetFlow.value = page.sheet
             viewportFlow.value = shown
@@ -409,12 +409,12 @@ class PageView(
         return if (preview == null) windowedBackground else preview.background
     }
 
-    /** A new bitmap of the view's size showing [page] at [viewport], drawn by [drawInitialBitmap]. */
-    private fun newBitmap(page: OpenPage, viewport: PageViewport): Bitmap =
-        createBitmap(viewWidth, viewHeight).also { drawInitialBitmap(Canvas(it), page, viewport) }
+    /** A new bitmap of the view's size showing [page] at [viewport] ([FirstPaint.drawFirst]). */
+    private fun newBitmap(page: OpenPage, viewport: PageViewport, edited: Boolean): Bitmap =
+        createBitmap(viewWidth, viewHeight).also { firstPaint.drawFirst(Canvas(it), page, viewport, edited) }
 
     /**
-     * Puts the shown page's bitmap on the shelf for its next showing and its preview, closes its
+     * Puts the shown page's bitmap on the shelf for its next showing, closes its
      * lease and marks the view disposed, then stops loading the page. A disposed view shows, draws
      * and loads nothing more; [openPage] keeps the last page it showed.
      */
@@ -442,8 +442,11 @@ class PageView(
         }
     }
 
-    /** Loads [page]'s strokes and images, and stops waiting for the page shown before. */
-    private fun loadPage(page: OpenPage) {
+    /**
+     * Loads [page]'s strokes and images, and stops waiting for the page shown before. Once they are
+     * in, it draws the page again if [redraw] or the background improved, otherwise only its margins.
+     */
+    private fun loadPage(page: OpenPage, redraw: Boolean) {
         // Only the wait is cancelled; [PageDataManager] decides whether the load itself goes on.
         loadingJob?.cancel()
         val pageId = page.pageId
@@ -451,11 +454,11 @@ class PageView(
         synchronized(pageLock) {
             // Nothing would cancel a wait started after [disposeOldPage], so none starts then.
             if (disposed) return
-            loadingJob = coroutineScope.launch(Dispatchers.IO) { awaitPageData(pageId) }
+            loadingJob = coroutineScope.launch(Dispatchers.IO) { awaitPageData(pageId, redraw) }
         }
     }
 
-    private suspend fun awaitPageData(pageId: String) {
+    private suspend fun awaitPageData(pageId: String, redraw: Boolean) {
         try {
             snackManager.showSnackDuring(text = "Loading strokes...") {
                 val timeToLoad = measureTimeMillis {
@@ -467,22 +470,30 @@ class PageView(
             }
             updateContentHeight()
             // The redraw below draws the background on the main thread, at the zoom shown. The load
-            // renders it at zoom 1, and a page shown from its preview hasn't drawn it at all, so it
+            // renders it at zoom 1, and a page shown from its thumbnail hasn't drawn it at all, so it
             // is rendered here first, off the main thread, unless one as wide is cached.
             val shown = openPage
             val filePage = shown.backgroundFilePage
             if (shown.pageId == pageId && filePage != null)
                 pageDataManager.renderBackground(pageId, shown.backgroundName, filePage,
                     backgroundRenderWidth(shown.sheet, viewport.value.zoom))
-            // TODO: If we put it in loadPage(…) sometimes it will try to refresh
-            //  without seeing strokes, I have no idea why.
-            coroutineScope.launch(Dispatchers.Main) {
-                CanvasEventBus.forceUpdate.emit(Unit)
+            // The redraw waits for the load: [loadPage] only starts it. The checks and the draw run
+            // in one main-thread task, so no other page is shown between them; a page without its
+            // data keeps its first paint.
+            val drawn = withContext(Dispatchers.Main) {
+                if (openPage.pageId != pageId) return@withContext false
+                if (!pageDataManager.validatePageDataLoaded(pageId)) {
+                    logCache.e("Page should be loaded, but it is not. $pageId")
+                    return@withContext false
+                }
+                val ready = if (filePage == null) null
+                else pageDataManager.cachedBackgroundFrame(pageId)?.copy(style = shown.backgroundStyle)
+                val backgroundImproved = ready != null && ready != windowedBackground
+                if (redraw || redrawOnLoad || backgroundImproved) redrawIfLoaded()
+                else redrawAroundSheet()
             }
-
+            if (drawn) CanvasEventBus.refreshUi.emit(Unit)
             logCache.d("Loaded page from persistent layer $pageId")
-            if (!pageDataManager.validatePageDataLoaded(pageId))
-                logCache.e("Page should be loaded, but it is not. $pageId")
         } catch (_: CancellationException) {
             val dataStatus = pageDataManager.validatePageDataLoaded(pageId)
             logCache.d("Page loading cancelled, data was loaded correctly: $dataStatus")
@@ -496,8 +507,6 @@ class PageView(
     fun addStrokes(strokesToAdd: List<Stroke>) {
         pageDataManager.addStrokes(currentPageId, strokesToAdd)
         updateContentHeight()
-
-//        persistBitmapDebounced()
     }
 
     fun applyPageCutOffset(cutLine: List<SimplePointF>, offset: Offset): PageCutMoveResult? {
@@ -532,14 +541,11 @@ class PageView(
     fun updateStrokes(strokesToUpdate: List<Stroke>) {
         pageDataManager.updateStrokes(currentPageId, strokesToUpdate)
         updateContentHeight()
-//        persistBitmapDebounced()
     }
 
     fun removeStrokes(strokeIds: List<String>) {
         pageDataManager.removeStrokes(currentPageId, strokeIds)
         updateContentHeight()
-
-//        persistBitmapDebounced()
     }
 
     fun getStrokes(strokeIds: List<String>): List<Stroke?> {
@@ -553,14 +559,11 @@ class PageView(
     fun addImage(imageToAdd: List<Image>) {
         pageDataManager.addImages(currentPageId, imageToAdd)
         updateContentHeight()
-
-//        persistBitmapDebounced()
     }
 
     fun removeImages(imageIds: List<String>) {
         pageDataManager.removeImages(currentPageId, imageIds)
         updateContentHeight()
-//        persistBitmapDebounced()
     }
 
     // Moves/updates existing images in place (same ids). Mirrors updateStrokes — used for a Move
@@ -579,46 +582,6 @@ class PageView(
 
     fun getImages(imageIds: List<String>): List<Image?> =
         pageDataManager.getImages(imageIds, currentPageId)
-
-
-    // Draws [page] at [viewport] into [canvas], fast: from its preview if it is accurate enough,
-    // or else just its background.
-    private fun drawInitialBitmap(canvas: Canvas, page: OpenPage, viewport: PageViewport) {
-        val canUsePreview = page.backgroundFilePage == null || pageDataManager.canUseBackgroundPreview(page.backgroundName)
-        val bitmapFromDisc = if (canUsePreview) {
-            loadHQPagePreview(
-                context = context,
-                pageID = page.pageId,
-                viewport = viewport,
-                sheet = page.sheet,
-                viewWidth = canvas.width,
-                viewHeight = canvas.height,
-                pageUpdatedAtMs = page.record?.updatedAt?.time,
-            )
-        } else null
-        if (bitmapFromDisc != null) {
-            // let's control that the last preview fits the present orientation. Otherwise we'll ask for a redraw.
-            if (bitmapFromDisc.height == canvas.height && bitmapFromDisc.width == canvas.width) {
-                canvas.drawBitmap(bitmapFromDisc, 0f, 0f, Paint())
-                log.d("loaded initial bitmap from preview, page: ${page.pageId}")
-                return
-            } else
-                log.i("Image preview does not fit canvas area - redrawing")
-        }
-
-        log.d("Drawing initial background.")
-        // draw just background.
-        if (page.backgroundType == BackgroundType.Native) {
-            // Native backgrounds are drawn in page units, scaled by the canvas.
-            canvas.save()
-            canvas.scale(viewport.zoom, viewport.zoom)
-            drawBackground(canvas, page, viewport)
-            canvas.restore()
-        } else
-            canvas.drawColor(Color.WHITE)
-        drawWholeStrips(canvas, page.sheet, viewport)
-        log.d("loaded initial bitmap from background, page: ${page.pageId}")
-    }
 
 
     private fun cleanJob() {
@@ -649,32 +612,41 @@ class PageView(
         ignoredImageIds: List<String> = listOf(),
         canvas: Canvas? = null
     ) {
-        if (canvas == null) checkMainThread("PageView.drawAreaScreenCoordinates")
-        // A disposed view has put its bitmap on the shelf, so it draws nothing more into it.
-        val activeCanvas = canvas ?: synchronized(pageLock) { if (disposed) return; windowedCanvas }
-        if (canvas == null) {
-            if (screenArea.contains(0, 0, viewWidth, viewHeight)) {
-                windowedBackground = if (openPage.backgroundFilePage == null) BackgroundFrame.NATIVE
-                else pageDataManager.drawnBackground(currentPageId)
-            }
-            // Around the sheet the screen shows strips. The page's background is on its sheet only,
-            // its content too unless writing beside the sheet is on.
-            val area = sheetArea
-            if (!fillsView(area)) {
-                // The part of screenArea on the sheet (intersect clips the rect), null if none is.
-                val sheetRect = area.toAndroidRect()
-                val onSheet = if (sheetRect.intersect(screenArea)) sheetRect else null
-                activeCanvas.withScale(1f / zoom, 1f / zoom) { drawStrips(this, screenArea, area, viewWidth, viewHeight) }
-                val contentArea = when {
-                    writeBesideSheet -> screenArea
-                    onSheet != null -> onSheet
-                    else -> return
-                }
-                drawPageArea(activeCanvas, contentArea, ignoredStrokeIds, ignoredImageIds, backgroundArea = onSheet)
-                return
-            }
+        if (canvas != null) {
+            drawPageArea(canvas, screenArea, ignoredStrokeIds, ignoredImageIds, backgroundArea = screenArea)
+            return
         }
-        drawPageArea(activeCanvas, screenArea, ignoredStrokeIds, ignoredImageIds, backgroundArea = screenArea)
+        checkMainThread("PageView.drawAreaScreenCoordinates")
+        // A disposed view has put its bitmap on the shelf.
+        val activeCanvas = synchronized(pageLock) { if (disposed) return; windowedCanvas }
+        val omitsInk = ignoredStrokeIds.isNotEmpty() || ignoredImageIds.isNotEmpty()
+        val fullDraw = screenArea.contains(0, 0, viewWidth, viewHeight)
+        val frame = if (fullDraw && !omitsInk) {
+            val page = openPage
+            pageDataManager.frameForFullDraw(page.pageId, page.backgroundStyle, page.backgroundFilePage != null)
+        } else null
+
+        if (fullDraw || omitsInk) windowedBackground = null
+        val success = drawWindowedArea(activeCanvas, screenArea, ignoredStrokeIds, ignoredImageIds)
+        if (!success) windowedBackground = null
+        else if (fullDraw) windowedBackground = frame
+    }
+
+    private fun drawWindowedArea(
+        canvas: Canvas,
+        screenArea: Rect,
+        ignoredStrokeIds: List<String>,
+        ignoredImageIds: List<String>,
+    ): Boolean {
+        val area = sheetArea
+        if (fillsView(area))
+            return drawPageArea(canvas, screenArea, ignoredStrokeIds, ignoredImageIds, backgroundArea = screenArea)
+
+        val sheetRect = area.toAndroidRect()
+        val onSheet = sheetRect.takeIf { it.intersect(screenArea) }
+        canvas.withScale(1f / zoom, 1f / zoom) { drawStrips(this, screenArea, area, viewWidth, viewHeight) }
+        val contentArea = if (writeBesideSheet) screenArea else onSheet ?: return true
+        return drawPageArea(canvas, contentArea, ignoredStrokeIds, ignoredImageIds, backgroundArea = onSheet)
     }
 
     /** The sheet of the shown page, or null for an infinite canvas. */
@@ -702,27 +674,34 @@ class PageView(
     private fun framed(viewport: PageViewport) = framedOnSheet(viewport, sheet, viewWidth, viewHeight)
 
     /**
-     * The strips around [sheet] shown at [viewport], over the whole of an unscaled [canvas] the view's
-     * size: strips only, for a preview drawn before the page's content is loaded.
-     */
-    private fun drawWholeStrips(canvas: Canvas, sheet: SheetSize?, viewport: PageViewport) {
-        val area = sheetAreaFor(sheet, viewport, viewWidth, viewHeight)
-        if (!fillsView(area)) drawStrips(canvas, Rect(0, 0, viewWidth, viewHeight), area, viewWidth, viewHeight)
-    }
-
-    /**
      * The screen around the sheet drawn again, after the screen bitmap was moved by a scroll or zoom
-     * that carried the strips' screen-fixed dots out of place: the strips, and with writing beside
-     * the sheet on, the content on them.
+     * or when reopening a page from the shelf. Returns whether the view has margins.
      */
     @MainThread
-    private fun redrawAroundSheet() {
+    private fun redrawAroundSheet(): Boolean {
         checkMainThread("PageView.redrawAroundSheet")
         val area = sheetArea
-        if (fillsView(area)) return
+        if (fillsView(area)) return false
         for (strip in stripsAround(area, viewWidth, viewHeight)) {
             if (!strip.isEmpty) drawAreaScreenCoordinates(strip)
         }
+        return true
+    }
+
+    /**
+     * Draws the whole page shown again and returns true, once its data is in. Before that it only
+     * leaves the redraw to the load: drawn without its strokes, the page would lose its first paint.
+     */
+    @MainThread
+    fun redrawIfLoaded(): Boolean {
+        checkMainThread("PageView.redrawIfLoaded")
+        if (!isPageDataLoaded) {
+            redrawOnLoad = true
+            return false
+        }
+        redrawOnLoad = false
+        drawAreaScreenCoordinates(Rect(0, 0, viewWidth, viewHeight))
+        return true
     }
 
     /** Draws the page in [screenArea], its background only in [backgroundArea] (none if null). */
@@ -732,9 +711,9 @@ class PageView(
         ignoredStrokeIds: List<String>,
         ignoredImageIds: List<String>,
         backgroundArea: Rect?,
-    ) {
+    ): Boolean {
         val pageArea = toPageCoordinates(screenArea)
-        drawOnCanvasFromPage(
+        val result = drawOnCanvasFromPage(
             page = this,
             canvas = activeCanvas,
             canvasClipBounds = removeScroll(pageArea),
@@ -750,6 +729,7 @@ class PageView(
                 )
             )
         }
+        return result is AppResult.Success
     }
 
     fun alreadyDrawnRectAfterShift(
@@ -1032,58 +1012,29 @@ class PageView(
     }
 
 
-    // updates page setting in db, (for instance type of background)
-    // and redraws page to view.
-    suspend fun refreshCurrentPage() {
-        val pageId = currentPageId
+    /**
+     * Reads the shown page's record again (after a change of its settings, such as its background)
+     * and redraws the page, once its data is in. Returns whether it drew. Dropped if another page,
+     * or the same page again, was shown meanwhile.
+     */
+    suspend fun refreshCurrentPage(): Boolean {
+        val (pageId, started) = synchronized(pageLock) { currentPageId to showing }
         log.d("Refresh page: $pageId")
         val loaded = OpenPage.load(appRepository, pageId, pageDataManager.getPageRecord(pageId))
-        // Dropped if this view has moved to another page meanwhile.
-        withContext(Dispatchers.Main) {
+        return withContext(Dispatchers.Main) {
+            if (synchronized(pageLock) { showing != started }) return@withContext false
             val shown = openPageRef.updateAndGet { it.withLoaded(loaded) }
-            if (shown.pageId != pageId) return@withContext
             requestBackgroundFor(shown, viewport.value)
             log.i("Refreshed page $pageId, background: ${shown.backgroundName}")
-            drawAreaScreenCoordinates(Rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT))
-//            persistBitmapDebounced()
+            redrawIfLoaded()
         }
-
     }
 
-    fun drawBgToCanvas(canvas: Canvas) = drawBackground(canvas, openPage, viewport.value)
-
-    /** Draws the background of [shown] at [shownViewport] into [canvas]. */
-    private fun drawBackground(canvas: Canvas, shown: OpenPage, shownViewport: PageViewport) {
-        drawBg(
-            canvas = canvas,
-            backgroundType = shown.backgroundType ?: BackgroundType.Native,
-            background = shown.backgroundName,
-            scroll = shownViewport.scroll,
-            resourceBitmap = backgroundBitmap(shown, shownViewport.zoom),
-            scale = shownViewport.zoom,
-            sheet = shown.sheet,
-            repeat = shown.backgroundType is BackgroundType.ImageRepeating,
-        )
-    }
+    fun drawBgToCanvas(canvas: Canvas) = pageBackground.drawForEditor(canvas, openPage, viewport.value)
 
     private fun requestBackgroundFor(page: OpenPage, viewport: PageViewport) = pageDataManager.setBackgroundRequest(
         page.pageId, page.backgroundName, page.backgroundFilePage, backgroundRenderWidth(page.sheet, viewport.zoom)
     )
-
-    private val OpenPage.backgroundFilePage: Int?
-        get() = backgroundType?.filePage(backgroundName, if (record?.notebookId == null) 0 else pageNumber)
-
-    /** Uses the cached background and requests an upgrade off Main when necessary. */
-    private fun backgroundBitmap(shown: OpenPage, scale: Float): Bitmap? {
-        val backgroundType = shown.backgroundType ?: BackgroundType.Native
-        val bg = shown.backgroundName
-        return when {
-            backgroundType == BackgroundType.Native -> null
-            backgroundType.isBuiltInImage(bg) ->
-                ImageBitmap.imageResource(context.resources, R.drawable.iris).asAndroidBitmap()
-            else -> shown.backgroundFilePage?.let { getOrRequestBackground(shown.pageId, bg, it, shown.sheet, scale) }
-        }
-    }
 
     @MainThread
     fun updateDimensions(newWidth: Int, newHeight: Int) {
@@ -1119,7 +1070,6 @@ class PageView(
         coroutineScope.launch {
             CanvasEventBus.forceUpdate.emit(Unit)
         }
-//        persistBitmapDebounced()
     }
 
 

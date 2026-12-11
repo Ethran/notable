@@ -53,7 +53,7 @@
 
 | Package | Contents                                                                      |
 |---|-------------------------------------------------------------------------------|
-| `data/` | Room DB (`db/`), settings (`datastore/`), `events/`, `AppRepository`, `PageDataManager`, `PageSaver`, `PagePreviewStore` |
+| `data/` | Room DB (`db/`), settings (`datastore/`), `events/`, `AppRepository`, `PageDataManager`, `PageSaver` |
 | `editor/` | `canvas/` (surface, Onyx input, refresh), `drawing/`, `state/`, `utils/`, `ui/` (incl. `toolbar/`), `EditorViewModel`, `PageView` |
 | `gestures/` | Touch gesture classification and actions                                     |
 | `sync/` | WebDAV sync                                                                   |

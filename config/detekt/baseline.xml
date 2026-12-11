@@ -49,7 +49,6 @@
     <ID>CyclomaticComplexMethod:renderPdf.kt:@WorkerThread fun renderPdfPageMuPdf: Bitmap?</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:BugReportGenerator.kt:BugReportGenerator$val (datetime, _, _, level, tag, message) = match.destructured</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:PageChangeTest.kt:PageChangeTest$val (first, slow, skipped, last, after) = seedPages(5)</ID>
-    <ID>DestructuringDeclarationWithTooManyEntries:PagePreviewStoreTest.kt:PagePreviewStoreTest$val (deletedRightAway, sideways, untouched, edited) = TestNotebookSeeder.seedNotebook(data.db, pageCount = 4, strokesPerPage = 5).pageIds</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:PageScopedInputTest.kt:PageScopedInputTest$val (a, b, c, d) = pages</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:versionChecker.kt:Version.Companion$val (major, minor, patch, dateStr) = match.destructured</ID>
     <ID>EmptyElseBlock:PageView.kt:PageView$if (disposed) return</ID>

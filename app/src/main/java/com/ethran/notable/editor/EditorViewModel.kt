@@ -8,7 +8,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageDataManager
-import com.ethran.notable.data.PagePreviewStore
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.copyImageToDatabase
 import com.ethran.notable.data.datastore.EditorSettingCacheManager
@@ -33,6 +32,7 @@ import com.ethran.notable.io.ExportEngine
 import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.io.ExportFormat
 import com.ethran.notable.io.ExportTarget
+import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.io.copyLink
 import com.ethran.notable.io.pageLinkTitle
 import com.ethran.notable.sync.SyncOrchestrator
@@ -226,7 +226,7 @@ class EditorViewModel @Inject constructor(
     val pageDataManager: PageDataManager,
     val pageLeases: PageLeases,
     private val pageSaver: PageSaver,
-    private val pagePreviewStore: PagePreviewStore,
+    private val thumbnailQueue: ThumbnailQueue,
     private val syncOrchestrator: SyncOrchestrator,
     val snackDispatcher: SnackDispatcher,
     private val historyFactory: History.Factory,
@@ -768,13 +768,13 @@ class EditorViewModel @Inject constructor(
         shownPageId.value = pageId
     }
 
-    /** Called by the [PageView] once it has left [pageId], to write the page's preview. */
-    fun onPageLeft(pageId: String) = pagePreviewStore.request(pageId)
+    /** Called by the [PageView] once it has left [pageId], to render the page's thumbnail. */
+    fun onPageLeft(pageId: String) = thumbnailQueue.pageLeft(pageId)
 
     /**
-     * Loads the pages next to the shown [pageId] ahead of a page turn. Loads of pages left behind
-     * stop first, so they don't compete with it; the neighbours load once the shown page has, into
-     * the budget it leaves.
+     * Loads the pages next to the shown [pageId] ahead of a page turn, and has their thumbnails
+     * rendered at full width for their first paint. Loads of pages left behind stop first, so they
+     * don't compete with it; the neighbours load once the shown page has, into the budget it leaves.
      */
     private suspend fun prefetchAround(pageId: String) {
         try {
@@ -785,6 +785,7 @@ class EditorViewModel @Inject constructor(
             // Admission control evicts to fit before a load; this only catches an under-estimate.
             pageDataManager.trimToBudget()
             pageDataManager.prefetch(neighborIds)
+            thumbnailQueue.requestAhead(neighborIds)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

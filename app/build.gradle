@@ -123,6 +123,7 @@ dependencies {
     androidTestImplementation libs.androidx.junit
     androidTestImplementation libs.androidx.ui.test.junit4
     androidTestImplementation libs.mockk.android
+    androidTestImplementation libs.kotlinx.coroutines.test
     debugImplementation libs.androidx.ui.tooling
     debugImplementation libs.androidx.ui.test.manifest
     implementation libs.androidx.runtime
