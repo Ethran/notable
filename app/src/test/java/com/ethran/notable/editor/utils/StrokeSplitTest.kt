@@ -128,6 +128,17 @@ class StrokeSplitTest {
     }
 
     @Test
+    fun `stroke thinner than the outline tolerance near an edge is split, not decided from its bounds`() {
+        val stroke = Stroke(
+            size = 0.01f, pen = Pen.BALLPEN, top = 0.04f, bottom = 10.01f, left = 9.99f, right = 10.01f,
+            points = listOf(StrokePoint(10f, 0.05f), StrokePoint(10f, 10f)), pageId = "page",
+        )
+        val lasso = Lasso(rect(0f, 100f, top = 0f, bottom = 100f))
+        assertNull(lasso.sideOf(stroke))
+        assertEquals(1f, insideFraction(stroke, lasso), 0f)
+    }
+
+    @Test
     fun `lasso knows its bounds and which strokes they overlap`() {
         val lasso = Lasso(rect(35f, 60f))
         assertEquals(listOf(35f, -5f, 60f, 5f), listOf(lasso.left, lasso.top, lasso.right, lasso.bottom))

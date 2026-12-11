@@ -42,7 +42,11 @@ fun splitByLasso(
  */
 fun Lasso.sideOf(stroke: Stroke): Boolean? {
     if (stroke.points.isEmpty()) return false
-    if (touches(stroke.left, stroke.top, stroke.right, stroke.bottom)) return null
+    if (touches(
+            stroke.left - MIN_SPAN, stroke.top - MIN_SPAN,
+            stroke.right + MIN_SPAN, stroke.bottom + MIN_SPAN
+        )
+    ) return null
     return encloses(stroke.points[0])
 }
 
