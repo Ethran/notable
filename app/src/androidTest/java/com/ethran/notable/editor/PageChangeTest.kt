@@ -6,6 +6,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.MemorySnapshot
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageMemoryRow
+import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
@@ -22,8 +23,11 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -69,7 +73,11 @@ class PageChangeTest {
     // Shared by every view of a test, as the app shares one.
     private val pageLeases by lazy { PageLeases(pageDataManager) }
 
-    private fun createPageView(pageId: String, onPageShown: (String) -> Unit) = PageView(
+    private fun createPageView(
+        pageId: String,
+        snacks: SnackState = SnackState(),
+        onPageShown: (String) -> Unit,
+    ) = PageView(
         context = app,
         coroutineScope = viewScope,
         pageDataManager = pageDataManager,
@@ -78,7 +86,7 @@ class PageChangeTest {
         initialPageId = pageId,
         viewWidth = 400,
         viewHeight = 600,
-        snackManager = SnackState(),
+        snackManager = snacks,
         onPageShown = onPageShown,
     )
 
@@ -151,6 +159,45 @@ class PageChangeTest {
         } finally {
             release.values.forEach { it.complete(Unit) }
             counting.cancel()
+        }
+    }
+
+    @Test(timeout = 30000)
+    fun aFailedPageLoadShowsAnErrorAndKeepsCanvasInputBlocked() = runBlocking {
+        val (first, next) = seedPages(2)
+        val readStarted = CompletableDeferred<Unit>()
+        val failRead = CompletableDeferred<Unit>()
+        data.beforePageRead = { pageId ->
+            if (pageId == first) {
+                readStarted.complete(Unit)
+                failRead.await()
+                error("Test page read failure")
+            }
+        }
+        val hint = async(start = CoroutineStart.UNDISPATCHED) {
+            data.appEventBus.events.filterIsInstance<AppEvent.ActionHint>().first()
+        }
+        val snacks = SnackState()
+        val loading = "Loading strokes..."
+        val view = createPageView(first, snacks) {}
+        try {
+            withTimeout(5000) {
+                readStarted.await()
+                // The view's wait for the load shows this snack until the wait has ended.
+                snacks.activeSnacks.first { list -> list.any { it.text == loading } }
+                failRead.complete(Unit)
+                assertEquals("Could not load page", hint.await().message)
+                snacks.activeSnacks.first { list -> list.none { it.text == loading } }
+            }
+            assertFalse(view.pageReady.value)
+            assertFalse(view.isTransformationAllowed)
+
+            view.changePage(next)
+            assertTrue(waitForCondition(5000) { view.currentPageId == next && view.pageReady.value })
+        } finally {
+            failRead.complete(Unit)
+            hint.cancel()
+            view.disposeOldPage()
         }
     }
 

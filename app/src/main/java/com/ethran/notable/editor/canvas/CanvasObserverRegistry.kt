@@ -281,9 +281,6 @@ class CanvasObserverRegistry(
         observerScope.launch(Dispatchers.Main) {
             CanvasEventBus.pageMoving.collect { moving -> drawCanvas.post { drawCanvas.rawDrawing.pageMoving(moving) } }
         }
-        observerScope.launch(Dispatchers.Main) {
-            page.pageReady.drop(1).collect { drawCanvas.rawDrawing.drawingConditionsChanged() }
-        }
     }
 
     private fun observeToolbar() {

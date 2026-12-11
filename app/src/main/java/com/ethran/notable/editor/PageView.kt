@@ -222,11 +222,12 @@ class PageView(
 
     private val pageReadyFlow = MutableStateFlow(false)
 
-    /**
-     * Whether the shown page's strokes and images are loaded and their redraw requested. Until
-     * then the page takes no input: no pen, scroll or zoom.
-     */
+    /** Whether the shown page has loaded its strokes and images and can take canvas input. */
     val pageReady: StateFlow<Boolean> = pageReadyFlow.asStateFlow()
+
+    /** Which showing of a page is up: a new number at each page shown, the same page again too. */
+    val currentShowing: Long
+        get() = synchronized(pageLock) { showing }
 
     // Height the shown page's content needs, in page coordinates.
     private val contentHeightFlow = MutableStateFlow(SCREEN_HEIGHT)
@@ -470,50 +471,54 @@ class PageView(
 
     private suspend fun awaitPageData(pageId: String, redraw: Boolean) {
         try {
-            snackManager.showSnackDuring(text = "Loading strokes...") {
+            val ready = snackManager.showSnackDuring(text = "Loading strokes...") {
                 val timeToLoad = measureTimeMillis {
                     logCache.d("Start page loading, id $pageId")
                     pageDataManager.requestPageLoadJoin(pageId)
-                    logCache.d("Got page data (PageView.loadPage). id $pageId")
                 }
-                logCache.d("All strokes loaded in $timeToLoad ms")
-            }
-            updateContentHeight()
-            // The redraw below draws the background on the main thread, at the zoom shown. The load
-            // renders it at zoom 1, and a page shown from its thumbnail hasn't drawn it at all, so it
-            // is rendered here first, off the main thread, unless one as wide is cached.
-            val shown = openPage
-            val filePage = shown.backgroundFilePage
-            if (shown.pageId == pageId && filePage != null)
-                pageDataManager.renderBackground(pageId, shown.backgroundName, filePage,
-                    backgroundRenderWidth(shown.sheet, viewport.value.zoom))
-            // The redraw waits for the load: [loadPage] only starts it. The checks and the draw run
-            // in one main-thread task, so no other page is shown between them; a page without its
-            // data keeps its first paint.
-            val drawn = withContext(Dispatchers.Main) {
-                if (openPage.pageId != pageId) return@withContext false
-                val loaded = pageDataManager.validatePageDataLoaded(pageId)
-                if (!loaded) logCache.e("Page should be loaded, but it is not. $pageId")
-                else {
-                    val ready = if (filePage == null) null
-                    else pageDataManager.cachedBackgroundFrame(pageId)?.copy(style = shown.backgroundStyle)
-                    val backgroundImproved = ready != null && ready != windowedBackground
-                    if (redraw || redrawOnLoad || backgroundImproved) redrawIfLoaded()
-                    else redrawAroundSheet()
+                if (!pageDataManager.validatePageDataLoaded(pageId)) {
+                    // PageDataManager reports failed reads to the snackbar.
+                    logCache.e("Page data unavailable after load: $pageId")
+                    return@showSnackDuring false
                 }
-                // Input waits for this point; a failed load doesn't leave the page locked.
-                synchronized(pageLock) { if (currentPageId == pageId) pageReadyFlow.value = true }
-                loaded
+                logCache.d("Strokes loaded in $timeToLoad ms")
+                updateContentHeight()
+                // Warm the background at the view's zoom, off Main, for the redraw below.
+                val shown = openPage
+                if (shown.pageId != pageId) return@showSnackDuring false
+                shown.backgroundFilePage?.let { filePage ->
+                    pageDataManager.renderBackground(pageId, shown.backgroundName, filePage,
+                        backgroundRenderWidth(shown.sheet, viewport.value.zoom))
+                }
+                withContext(Dispatchers.Main) { finishPageLoad(shown, redraw) }
             }
-            if (drawn) CanvasEventBus.refreshUi.emit(Unit)
-            logCache.d("Loaded page from persistent layer $pageId")
+            // The post that shows the loaded page also turns the pen on, in that order.
+            if (ready) CanvasEventBus.refreshUi.emit(Unit)
         } catch (_: CancellationException) {
-            val dataStatus = pageDataManager.validatePageDataLoaded(pageId)
-            logCache.d("Page loading cancelled, data was loaded correctly: $dataStatus")
+            logCache.d("Stopped waiting for page data: $pageId")
         } catch (e: Exception) {
-            val dataStatus = pageDataManager.validatePageDataLoaded(pageId)
-            logCache.e("Page loading cancelled, data was loaded correctly: $dataStatus", e)
-            synchronized(pageLock) { if (currentPageId == pageId) pageReadyFlow.value = true }
+            logCache.e("Page loading failed: $pageId", e)
+        }
+    }
+
+    /** Draws [page] with its data, if it is still shown, and opens it to input. Returns whether it did. */
+    @MainThread
+    private fun finishPageLoad(page: OpenPage, redraw: Boolean): Boolean {
+        checkMainThread("PageView.finishPageLoad")
+        if (synchronized(pageLock) { disposed || currentPageId != page.pageId }) return false
+        val background = page.backgroundFilePage?.let {
+            pageDataManager.cachedBackgroundFrame(page.pageId)?.copy(style = page.backgroundStyle)
+        }
+        val backgroundImproved = background != null && background != windowedBackground
+        if (redraw || redrawOnLoad || backgroundImproved) {
+            if (!redrawIfLoaded()) return false
+        } else {
+            redrawAroundSheet()
+        }
+        return synchronized(pageLock) {
+            if (disposed) return false
+            pageReadyFlow.value = true
+            true
         }
     }
 
@@ -935,7 +940,13 @@ class PageView(
     @MainThread
     suspend fun resetView(pageId: String) {
         checkMainThread("PageView.resetView")
+        // Drawn before its data is in, the page would lose its first paint: the reset waits for
+        // the load.
+        synchronized(pageLock) { loadingJob }?.join()
         waitForDrawingWithSnack()
+        // After the last wait, in the main-thread task that redraws: whichever showing of the page
+        // is up now has its data, or the reset is dropped (a failed load, another page shown).
+        if (!pageReady.value) return
         val start = viewportStart(pageId) ?: return
         redrawAt(pageId, framed(PageViewport(Offset(0f, start.scroll.y), fitZoom)))
     }

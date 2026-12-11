@@ -707,12 +707,6 @@ class PageDataManager @Inject constructor(
             // inconsistency repair in [validatePageDataLoaded] would eventually notice — so drop the
             // half-built entry here and let the next request start a clean load.
             log.e("Loading of page $pageId failed", e)
-            appEventBus.tryEmit(
-                AppEvent.LogMessage(
-                    reason = "PageDataManager.loadPageFromDb",
-                    message = "Page load failed for $pageId: ${e::class.simpleName}: ${e.message}"
-                )
-            )
             appEventBus.tryEmit(AppEvent.ActionHint("Could not load page", 3000))
             dropUnfinishedLoad(pageId, myJob)
         } finally {
