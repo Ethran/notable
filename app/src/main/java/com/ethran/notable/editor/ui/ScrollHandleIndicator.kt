@@ -45,7 +45,6 @@ import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.gestures.GESTURE_REFRESH_SETTLE_MS
 import com.ethran.notable.gestures.GestureActions
-import kotlin.math.max
 
 private val THIN = 5.dp
 private val HANDLE_THICKNESS = 36.dp
@@ -92,6 +91,7 @@ private fun IndicatorTrack(
 ) {
     val viewport by page.viewport.collectAsStateWithLifecycle()
     val contentHeight by page.contentHeight.collectAsStateWithLifecycle()
+    val reach = remember(active, page.currentPageId) { Reach() }
     if (!active && !toolbarOpen) return
     val toolbarAtTop = GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top
     val edge = edgeOf(vertical, toolbarAtTop)
@@ -103,9 +103,11 @@ private fun IndicatorTrack(
         // The view's length in page units.
         val visible = trackPx / viewport.zoom
         val sheetLength = sheetLengthAlong(page, vertical)
-        // Without a sheet: the content's length, or more where the view reaches past its end.
+        // Without a sheet: the content's length, or more where the view reaches, or has reached
+        // while [active], past its end.
         val content = if (vertical) contentHeight else page.viewWidth
-        val total = sheetLength?.toFloat() ?: max(content.toFloat(), scroll + visible)
+        val total = sheetLength?.toFloat()
+            ?: maxOf(content.toFloat(), scroll + visible, reach.end).also { reach.end = it }
         barAlong(sheetLength != null, total, visible, scroll)?.let {
             EdgeBar(vertical, trackDp, it, Modifier.align(edge))
         }
@@ -297,6 +299,14 @@ private fun handleScale(onSheet: Boolean, total: Float, visible: Float, scroll: 
     if (span <= 0f) return null
     val at = if (onSheet) scroll + visible / 2 else scroll
     return HandleScale((at / span).coerceIn(0f, 1f), span * zoom)
+}
+
+/**
+ * The furthest end of the page the view has reached while the indicators are active, so the handle
+ * keeps its scale when the view comes back within the content.
+ */
+private class Reach {
+    var end = 0f
 }
 
 /** Where the handle is on the screen, updated on each layout; read by its drag. */
