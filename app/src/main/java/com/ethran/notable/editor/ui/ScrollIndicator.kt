@@ -152,6 +152,7 @@ private fun Strip(
                                         val center = (th.range.start + th.range.endInclusive) / 2
                                         val target = (th.scroll + (at - center) * th.pagePerFraction)
                                             .coerceIn(th.tapScrollRange)
+                                        refresh = EpdRefreshArbiter.acquire("scroll-indicator-tap")
                                         actions.requestScroll(along((th.scroll - target) * currentZoom))
                                     }
                                 }
