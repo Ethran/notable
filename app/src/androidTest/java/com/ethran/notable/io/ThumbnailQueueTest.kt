@@ -17,32 +17,42 @@ import io.mockk.mockk
 import io.mockk.spyk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.Job
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.atomic.AtomicInteger
 
 // Longer than the queue's settle delay of 2 s.
 private const val PAST_SETTLE_MS = 3000L
 
-/** The pages an editor leaves get a full-width thumbnail, once their edits are saved. */
+/**
+ * The pages an editor leaves get a full-width thumbnail, once their edits are saved.
+ *
+ * The queue runs on a test dispatcher: its settle delay passes only when the test advances the
+ * clock, and its save collector and worker run only when the test runs them. The saver and the
+ * database run for real.
+ */
 @RunWith(AndroidJUnit4::class)
 class ThumbnailQueueTest {
 
     private val app: Application = ApplicationProvider.getApplicationContext()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val queueDispatcher = StandardTestDispatcher()
+    private val scheduler = queueDispatcher.scheduler
+    private val scope = CoroutineScope(SupervisorJob() + queueDispatcher)
     private lateinit var data: PageDataTestHarness
 
     @Before
@@ -52,7 +62,8 @@ class ThumbnailQueueTest {
 
     @After
     fun tearDown() {
-        runBlocking { scope.coroutineContext[Job]?.cancelAndJoin() }
+        scope.cancel()
+        scheduler.advanceUntilIdle()
         data.close()
     }
 
@@ -94,17 +105,42 @@ class ThumbnailQueueTest {
 
     private val renders = Channel<Render>(Channel.UNLIMITED)
 
+    // Counted as the worker asks, before the render reads the database.
+    private val renderStarts = AtomicInteger()
+
     private fun queue(saver: PageSaver = data.pageSaver): ThumbnailQueue {
         val generator = mockk<ThumbnailGenerator>()
         coEvery { generator.ensureThumbnail(any(), any()) } coAnswers {
+            renderStarts.incrementAndGet()
             val pageId = firstArg<String>()
             renders.send(Render(pageId, secondArg(), data.storedStrokes(pageId).map { it.id }))
             ThumbnailResult.CURRENT
         }
-        return ThumbnailQueue(app, scope, Dispatchers.IO, generator, data.appEventBus, data.appRepository, saver)
+        return ThumbnailQueue(app, scope, queueDispatcher, generator, data.appEventBus, data.appRepository, saver)
     }
 
-    private suspend fun nextRender(): Render = withTimeout(10000) { renders.receive() }
+    // Runs the queue, advancing its clock as far as it waits, until it renders a page.
+    private fun nextRender(): Render {
+        val deadline = System.currentTimeMillis() + 10000
+        while (System.currentTimeMillis() < deadline) {
+            scheduler.advanceUntilIdle()
+            renders.tryReceive().getOrNull()?.let { return it }
+            Thread.sleep(10)
+        }
+        throw AssertionError("no render")
+    }
+
+    // Runs what the queue has to do now, without moving its clock, and checks it rendered nothing.
+    private fun assertNoRenderStarted(message: String) {
+        scheduler.runCurrent()
+        assertEquals(message, 0, renderStarts.get())
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private fun passSettleDelay() {
+        scheduler.advanceTimeBy(PAST_SETTLE_MS)
+        scheduler.runCurrent()
+    }
 
     @Test(timeout = 30000)
     fun closingEditorRendersFullWidthOnlyAfterTheEditCommits() = runBlocking {
@@ -120,8 +156,8 @@ class ThumbnailQueueTest {
         try {
             showAndClose(queue(), pageId) { it.addStrokes(listOf(stroke)) }
             withTimeout(10000) { writeStarted.await() }
-            delay(PAST_SETTLE_MS)
-            assertFalse("render requested while the write was blocked", renders.tryReceive().isSuccess)
+            passSettleDelay()
+            assertNoRenderStarted("render started while the write was blocked")
         } finally {
             releaseWrite.complete(Unit)
         }
@@ -139,21 +175,24 @@ class ThumbnailQueueTest {
             releaseWrite.await()
         }
         val queue = queue()
+        // The queue subscribed first, so its save signal is queued on its dispatcher once this has one.
+        val saved = async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { data.pageSaver.saves.first() }
 
         try {
             data.pageDataManager.addStrokes(pageId, listOf(stroke))
             queue.pageLeft(pageId)
             withTimeout(10000) { writeStarted.await() }
-            // The editor settled with the page unsaved; then another page is shown.
-            delay(PAST_SETTLE_MS)
+            // The editor settles with the page unsaved; then another page is shown.
+            passSettleDelay()
+            assertNoRenderStarted("render started before the save")
             queue.requestAhead(emptyList())
         } finally {
             releaseWrite.complete(Unit)
         }
-        // Committed well before the new turn settles, 2 s after it began.
-        assertTrue("saved", waitForCondition(1500) { !data.pageSaver.hasUnsavedEdits(pageId) })
-        delay(200)
-        assertFalse("render started while navigating", renders.tryReceive().isSuccess)
+        withTimeout(10000) { saved.await() }
+        assertNoRenderStarted("render started while navigating")
+
+        passSettleDelay()
         assertEquals(Render(pageId, true, listOf(stroke.id)), nextRender())
     }
 
@@ -188,7 +227,8 @@ class ThumbnailQueueTest {
         queue.requestAhead(listOf(current))
 
         assertEquals(Render(current, true, emptyList()), nextRender())
-        assertFalse("obsolete neighbour was discarded", renders.tryReceive().isSuccess)
+        scheduler.advanceUntilIdle()
+        assertEquals("obsolete neighbour was discarded", 1, renderStarts.get())
         coVerify(exactly = 0) { saver.saveAll() }
     }
 }

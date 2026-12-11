@@ -25,16 +25,15 @@ import com.ethran.notable.io.thumbnailKeyFor
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.testStroke
-import com.ethran.notable.testing.waitForCondition
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -90,21 +89,16 @@ class FirstPaintTest {
         writeInkThumbnail(page)
         assertEquals(Color.BLACK, paintPixel(page, PageViewport(), 30, 30))
 
-        val releaseWrite = CompletableDeferred<Unit>()
-        data.beforeStrokeWrite = { releaseWrite.await() }
-        try {
-            data.pageDataManager.requestPageLoadJoin(page.id)
-            data.pageDataManager.addStrokes(page.id, listOf(testStroke(page.id)))
-            // As PageView reads them: the unsaved state, then the record, before the save commits.
-            val edited = data.pageDataManager.hasUnsavedEdits(page.id)
-            val record = checkNotNull(data.pageDataManager.getPageRecord(page.id))
-            releaseWrite.complete(Unit)
-            assertTrue(waitForCondition(5000) { !data.pageDataManager.hasUnsavedEdits(page.id) })
-            assertEquals("the edit may have removed this ink", Color.WHITE,
-                paintPixel(record, PageViewport(), 30, 30, edited))
-        } finally {
-            releaseWrite.complete(Unit)
-        }
+        // The harness's saver is not started, so the edit stays unsaved until saveAll below.
+        data.pageDataManager.requestPageLoadJoin(page.id)
+        data.pageDataManager.addStrokes(page.id, listOf(testStroke(page.id)))
+        // As PageView reads them: the unsaved state, then the record, before the save commits.
+        val edited = data.pageDataManager.hasUnsavedEdits(page.id)
+        val record = checkNotNull(data.pageDataManager.getPageRecord(page.id))
+        data.pageSaver.saveAll()
+        assertFalse("saved", data.pageDataManager.hasUnsavedEdits(page.id))
+        assertEquals("the edit may have removed this ink", Color.WHITE,
+            paintPixel(record, PageViewport(), 30, 30, edited))
     }
 
     @Test
