@@ -139,7 +139,7 @@ private fun edgeOf(vertical: Boolean, toolbarAtTop: Boolean) = when {
 private fun sheetLengthAlong(page: PageView, vertical: Boolean) =
     page.sheet?.let { if (vertical) it.height else it.width }
 
-/** The handle's offset across its track: [HANDLE_INSET] in from [edge]. */
+/** The handle's offset across its track: [insetOf] in from [edge]. */
 private fun insetFrom(vertical: Boolean, edge: Alignment) =
     if (edge == Alignment.TopStart) insetOf(vertical) else -insetOf(vertical)
 

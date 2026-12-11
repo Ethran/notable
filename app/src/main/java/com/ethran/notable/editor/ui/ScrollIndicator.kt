@@ -195,8 +195,8 @@ private fun Modifier.alongAxis(vertical: Boolean, start: Dp, length: Dp, thickne
     else offset(x = start).width(length).height(thickness)
 
 /**
- * The strip's rect in view pixels: [STRIP_LENGTH] of the screen, centred, [STRIP_INSET] in from
- * the right edge, or, horizontally, from the edge away from the toolbar.
+ * The strip's rect in view pixels: [STRIP_LENGTH] of the screen, centred, [SIDE_STRIP_INSET] in
+ * from the right edge, or, horizontally, [STRIP_INSET] from the edge away from the toolbar.
  */
 fun stripRect(vertical: Boolean, width: Int, height: Int, density: Float, toolbarAtTop: Boolean): IntRect {
     val inset = ((if (vertical) SIDE_STRIP_INSET else STRIP_INSET).value * density).roundToInt()
