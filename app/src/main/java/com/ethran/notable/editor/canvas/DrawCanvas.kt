@@ -85,7 +85,7 @@ class DrawCanvas(
         pen = inputHandler.pen ?: NoPenDevice,
         drawingWanted = {
             inputHandler.pen != null && viewModel.toolbarState.value.isDrawing &&
-                page.pageReady.value && loadedShowingPosted == page.currentShowing
+                page.pageReady && loadedShowingPosted == page.currentShowing
         },
         configurePen = inputHandler::configurePen,
         postToSurface = { area, preview, force ->
@@ -104,7 +104,7 @@ class DrawCanvas(
 
     // [area] of the page (null: all of it) is on the panel now.
     private fun pagePosted(area: ScreenArea?) {
-        if (area == null && page.pageReady.value) loadedShowingPosted = page.currentShowing
+        if (area == null && page.pageReady) loadedShowingPosted = page.currentShowing
     }
 
     /**

@@ -10,7 +10,7 @@ import androidx.compose.ui.geometry.Offset
  * against a fake and never reaches into editor internals directly.
  */
 interface GestureActions {
-    /** The page takes input: its strokes and images are loaded. A hold selects only then. */
+    /** The page takes input: its load has ended. A hold selects only then. */
     val isPageReady: Boolean
 
     /**

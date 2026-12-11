@@ -214,16 +214,16 @@ class PageView(
 
     /** Scroll and zoom are allowed only once [pageReady]. */
     val isTransformationAllowed: Boolean
-        get() = openPage.isTransformationAllowed && pageReadyFlow.value
+        get() = openPage.isTransformationAllowed && pageReady
 
     /** Whether the shown page's strokes and images are loaded. */
     val isPageDataLoaded: Boolean
         get() = pageDataManager.validatePageDataLoaded(currentPageId)
 
-    private val pageReadyFlow = MutableStateFlow(false)
-
-    /** Whether the shown page has loaded its strokes and images and can take canvas input. */
-    val pageReady: StateFlow<Boolean> = pageReadyFlow.asStateFlow()
+    /** Whether the shown page's load has ended, even failed, and the page takes canvas input. */
+    @Volatile
+    var pageReady = false
+        private set
 
     /** Which showing of a page is up: a new number at each page shown, the same page again too. */
     val currentShowing: Long
@@ -275,8 +275,12 @@ class PageView(
         log.d("changePage Entry: $currentPageId -> $pageId")
         val start = System.nanoTime()
         val prepared = preparePage(pageId) ?: return false
-        val shown = try {
-            withContext(Dispatchers.Main) { showPrepared(prepared) }
+        try {
+            withContext(Dispatchers.Main) {
+                // Loaded from the swap's task, so [loadingJob] is the shown page's. A shelf bitmap is
+                // only redrawn around the sheet.
+                showPrepared(prepared)?.also { loadPage(it, redraw = !prepared.inView || prepared.shelved == null) }
+            }
         } finally {
             // Not shown, as when the view was closed or its scope cancelled meanwhile.
             if (!prepared.inView) prepared.shelved?.let { pageDataManager.putBack(pageId, it) }
@@ -293,9 +297,6 @@ class PageView(
             // If we do it with main.immediate then it wont work.
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
-        // A bitmap from the shelf already shows the page as it was left, so it isn't drawn again
-        // once the data is in; only its margins are, as writing beside the sheet may have changed.
-        loadPage(shown, redraw = !prepared.inView || prepared.shelved == null)
         return true
     }
 
@@ -396,7 +397,7 @@ class PageView(
             redrawOnLoad = false
             showing++
             openPageRef.set(page)
-            pageReadyFlow.value = false
+            pageReady = false
             shownSheetFlow.value = page.sheet
             viewportFlow.value = shown
             // Under the lock, so no page is reported after [disposeOldPage] returns.
@@ -470,16 +471,16 @@ class PageView(
     }
 
     private suspend fun awaitPageData(pageId: String, redraw: Boolean) {
-        try {
-            val ready = snackManager.showSnackDuring(text = "Loading strokes...") {
+        val ready = try {
+            snackManager.showSnackDuring(text = "Loading strokes...") {
                 val timeToLoad = measureTimeMillis {
                     logCache.d("Start page loading, id $pageId")
                     pageDataManager.requestPageLoadJoin(pageId)
                 }
                 if (!pageDataManager.validatePageDataLoaded(pageId)) {
-                    // PageDataManager reports failed reads to the snackbar.
+                    // PageDataManager shows the error. The page takes input anyway, without its strokes.
                     logCache.e("Page data unavailable after load: $pageId")
-                    return@showSnackDuring false
+                    return@showSnackDuring withContext(Dispatchers.Main) { openToInput(pageId) }
                 }
                 logCache.d("Strokes loaded in $timeToLoad ms")
                 updateContentHeight()
@@ -492,13 +493,15 @@ class PageView(
                 }
                 withContext(Dispatchers.Main) { finishPageLoad(shown, redraw) }
             }
-            // The post that shows the loaded page also turns the pen on, in that order.
-            if (ready) CanvasEventBus.refreshUi.emit(Unit)
         } catch (_: CancellationException) {
             logCache.d("Stopped waiting for page data: $pageId")
+            return
         } catch (e: Exception) {
             logCache.e("Page loading failed: $pageId", e)
+            withContext(Dispatchers.Main) { openToInput(pageId) }
         }
+        // The post that shows the page also turns the pen on, in that order.
+        if (ready) CanvasEventBus.refreshUi.emit(Unit)
     }
 
     /** Draws [page] with its data, if it is still shown, and opens it to input. Returns whether it did. */
@@ -515,9 +518,16 @@ class PageView(
         } else {
             redrawAroundSheet()
         }
+        return openToInput(page.pageId)
+    }
+
+    /** Opens [pageId] to canvas input, if it is still shown. Returns whether it did. */
+    @MainThread
+    private fun openToInput(pageId: String): Boolean {
+        checkMainThread("PageView.openToInput")
         return synchronized(pageLock) {
-            if (disposed) return false
-            pageReadyFlow.value = true
+            if (disposed || currentPageId != pageId) return false
+            pageReady = true
             true
         }
     }
@@ -946,7 +956,7 @@ class PageView(
         waitForDrawingWithSnack()
         // After the last wait, in the main-thread task that redraws: whichever showing of the page
         // is up now has its data, or the reset is dropped (a failed load, another page shown).
-        if (!pageReady.value) return
+        if (!pageReady) return
         val start = viewportStart(pageId) ?: return
         redrawAt(pageId, framed(PageViewport(Offset(0f, start.scroll.y), fitZoom)))
     }
