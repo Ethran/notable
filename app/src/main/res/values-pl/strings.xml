@@ -155,6 +155,7 @@
     <string name="scroll_indicator_style">Wskaźniki przewijania</string>
     <string name="scroll_indicator_style_strip">Pasek</string>
     <string name="scroll_indicator_style_handle">Uchwyt</string>
+    <string name="scroll_indicator_style_none">Brak</string>
 
     <!-- Sync Settings Tab -->
     <string name="settings_tab_sync_name">Synchronizacja</string>

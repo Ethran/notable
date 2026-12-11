@@ -139,6 +139,7 @@
     <string name="scroll_indicator_style">Scroll indicators</string>
     <string name="scroll_indicator_style_strip">Strip</string>
     <string name="scroll_indicator_style_handle">Handle</string>
+    <string name="scroll_indicator_style_none">None</string>
 
     <!-- Sync Settings Tab -->
     <string name="settings_tab_sync_name">Sync</string>

@@ -144,6 +144,8 @@ data class AppSettings(
         Strip,
         /** A small handle beside a thin edge bar; only a finger drags it. */
         Handle,
+        /** Only the thin edge bars while the toolbar is open; nothing to drag. */
+        None,
     }
 
     /** This device's fit for sheets in a [landscape] or an upright view. */
