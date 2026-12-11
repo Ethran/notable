@@ -22,6 +22,7 @@ data class SheetSize(
     val isValid: Boolean
         get() = width in 1..MAX_SIDE && height in 1..MAX_SIDE
 
+    // TODO: dead code for now, preparatory work for the endless sheet PR https://github.com/Ethran/notable/pull/420
     /** Whether the page goes on down past the sheet's height; none does until sheets get a layout. */
     val isEndless: Boolean
         get() = false
