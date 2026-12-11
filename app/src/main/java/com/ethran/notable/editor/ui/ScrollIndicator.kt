@@ -119,6 +119,7 @@ private fun Strip(
     val stripLength = (if (vertical) strip.height else strip.width).toFloat()
     val currentThumb by rememberUpdatedState(thumb)
     val panPerPx by rememberUpdatedState(-thumb.pagePerFraction * zoom / stripLength)
+    val currentZoom by rememberUpdatedState(zoom)
     val currentHold by rememberUpdatedState(onHoldChange)
     fun along(d: Float) = if (vertical) Offset(0f, d) else Offset(d, 0f)
     fun axis(o: Offset) = if (vertical) o.y else o.x
@@ -146,10 +147,12 @@ private fun Strip(
                             if (!change.pressed) {
                                 if (token == null) {
                                     val at = ((axis(p) - pad) / stripLength).coerceIn(0f, 1f)
-                                    val t = currentThumb.range
-                                    if (at !in t) {
-                                        val center = (t.start + t.endInclusive) / 2
-                                        actions.requestScroll(along((at - center) * stripLength * panPerPx))
+                                    val th = currentThumb
+                                    if (at !in th.range) {
+                                        val center = (th.range.start + th.range.endInclusive) / 2
+                                        val target = (th.scroll + (at - center) * th.pagePerFraction)
+                                            .coerceIn(th.tapScrollRange)
+                                        actions.requestScroll(along((th.scroll - target) * currentZoom))
                                     }
                                 }
                                 break
@@ -220,8 +223,16 @@ fun scrollStripRects(page: PageView, width: Int, height: Int, density: Float): L
     }.map { stripRect(it, width, height, density, toolbarAtTop) }
 }
 
-/** [range] as fractions of the track; the page moves [pagePerFraction] page units per track. */
-private class Thumb(val range: ClosedFloatingPointRange<Float>, val pagePerFraction: Float) {
+/**
+ * [range] as fractions of the track; the page moves [pagePerFraction] page units per track. The view
+ * is at [scroll], and a tap moves it within [tapScrollRange], so it stays on the page.
+ */
+private class Thumb(
+    val range: ClosedFloatingPointRange<Float>,
+    val pagePerFraction: Float,
+    val scroll: Float,
+    val tapScrollRange: ClosedFloatingPointRange<Float>,
+) {
     val size get() = range.endInclusive - range.start
 }
 
@@ -242,8 +253,8 @@ private class ScrollGeometry(
         page.sheet?.let { if (!vertical) it.width else if (it.isEndless) null else it.height }
     private val scroll = if (vertical) viewport.scroll.y else viewport.scroll.x
     private val visible = (if (vertical) viewHeight else viewWidth) / viewport.zoom
-    private val length = sheetLength?.toFloat()
-        ?: max((if (vertical) contentHeight else page.viewWidth).toFloat(), scroll + visible)
+    private val end = sheetLength?.toFloat() ?: (if (vertical) contentHeight else page.viewWidth).toFloat()
+    private val length = if (sheetLength != null) end else max(end, scroll + visible)
 
     /**
      * Null when the view shows all of it. Never shorter than [minSize], stretching the mapping;
@@ -256,6 +267,9 @@ private class ScrollGeometry(
         val stretch = if (size >= minSize || minSize >= 1f) 1f else (1f - size) / (1f - minSize)
         val from = start / stretch
         val to = from + if (stretch == 1f) size else minSize
-        return Thumb(from.coerceIn(0f, 1f)..to.coerceIn(0f, 1f), length * stretch)
+        return Thumb(
+            from.coerceIn(0f, 1f)..to.coerceIn(0f, 1f), length * stretch,
+            scroll, 0f..(end - visible).coerceAtLeast(0f),
+        )
     }
 }
