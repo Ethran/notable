@@ -80,25 +80,30 @@ fun onSurfaceChanged(view: View) {
 }
 
 
-/** Where raw drawing works ([limit]) and where it must not ([exclude], the toolbar). */
-data class RawDrawingArea(val limit: Rect, val exclude: Rect)
+/** Where raw drawing works ([limit]) and where it must not ([exclude]: the toolbar, the scroll strips). */
+data class RawDrawingArea(val limit: Rect, val exclude: List<Rect>)
 
 /**
  * Where raw drawing works on [view]: the [penArea] (the sheet's area, or the whole view), but not
- * the toolbar.
+ * the toolbar nor [alsoExclude].
  */
-fun rawDrawingArea(view: View, toolbarHeight: Int, penArea: IntRect): RawDrawingArea {
+fun rawDrawingArea(
+    view: View,
+    toolbarHeight: Int,
+    penArea: IntRect,
+    alsoExclude: List<Rect> = emptyList(),
+): RawDrawingArea {
     val viewWidth = view.width
     val viewHeight = view.height
     return if (GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top) {
         RawDrawingArea(
             limit = Rect(penArea.left, max(penArea.top, toolbarHeight), penArea.right, penArea.bottom),
-            exclude = Rect(0, 0, viewWidth, toolbarHeight),
+            exclude = listOf(Rect(0, 0, viewWidth, toolbarHeight)) + alsoExclude,
         )
     } else {
         RawDrawingArea(
             limit = Rect(penArea.left, penArea.top, penArea.right, min(penArea.bottom, viewHeight - toolbarHeight)),
-            exclude = Rect(0, viewHeight - toolbarHeight, viewWidth, viewHeight),
+            exclude = listOf(Rect(0, viewHeight - toolbarHeight, viewWidth, viewHeight)) + alsoExclude,
         )
     }
 }
