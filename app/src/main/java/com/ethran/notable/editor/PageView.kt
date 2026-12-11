@@ -212,12 +212,21 @@ class PageView(
     // Pages this view has shown and left, with the viewport they had. Guarded by pageLock.
     private val leftPages = HashMap<String, LeftViewport>()
 
+    /** Scroll and zoom are allowed only once [pageReady]. */
     val isTransformationAllowed: Boolean
-        get() = openPage.isTransformationAllowed
+        get() = openPage.isTransformationAllowed && pageReadyFlow.value
 
     /** Whether the shown page's strokes and images are loaded. */
     val isPageDataLoaded: Boolean
         get() = pageDataManager.validatePageDataLoaded(currentPageId)
+
+    private val pageReadyFlow = MutableStateFlow(false)
+
+    /**
+     * Whether the shown page's strokes and images are loaded and their redraw requested. Until
+     * then the page takes no input: no pen, scroll or zoom.
+     */
+    val pageReady: StateFlow<Boolean> = pageReadyFlow.asStateFlow()
 
     // Height the shown page's content needs, in page coordinates.
     private val contentHeightFlow = MutableStateFlow(SCREEN_HEIGHT)
@@ -386,6 +395,7 @@ class PageView(
             redrawOnLoad = false
             showing++
             openPageRef.set(page)
+            pageReadyFlow.value = false
             shownSheetFlow.value = page.sheet
             viewportFlow.value = shown
             // Under the lock, so no page is reported after [disposeOldPage] returns.
@@ -482,15 +492,18 @@ class PageView(
             // data keeps its first paint.
             val drawn = withContext(Dispatchers.Main) {
                 if (openPage.pageId != pageId) return@withContext false
-                if (!pageDataManager.validatePageDataLoaded(pageId)) {
-                    logCache.e("Page should be loaded, but it is not. $pageId")
-                    return@withContext false
+                val loaded = pageDataManager.validatePageDataLoaded(pageId)
+                if (!loaded) logCache.e("Page should be loaded, but it is not. $pageId")
+                else {
+                    val ready = if (filePage == null) null
+                    else pageDataManager.cachedBackgroundFrame(pageId)?.copy(style = shown.backgroundStyle)
+                    val backgroundImproved = ready != null && ready != windowedBackground
+                    if (redraw || redrawOnLoad || backgroundImproved) redrawIfLoaded()
+                    else redrawAroundSheet()
                 }
-                val ready = if (filePage == null) null
-                else pageDataManager.cachedBackgroundFrame(pageId)?.copy(style = shown.backgroundStyle)
-                val backgroundImproved = ready != null && ready != windowedBackground
-                if (redraw || redrawOnLoad || backgroundImproved) redrawIfLoaded()
-                else redrawAroundSheet()
+                // Input waits for this point; a failed load doesn't leave the page locked.
+                synchronized(pageLock) { if (currentPageId == pageId) pageReadyFlow.value = true }
+                loaded
             }
             if (drawn) CanvasEventBus.refreshUi.emit(Unit)
             logCache.d("Loaded page from persistent layer $pageId")
@@ -500,6 +513,7 @@ class PageView(
         } catch (e: Exception) {
             val dataStatus = pageDataManager.validatePageDataLoaded(pageId)
             logCache.e("Page loading cancelled, data was loaded correctly: $dataStatus", e)
+            synchronized(pageLock) { if (currentPageId == pageId) pageReadyFlow.value = true }
         }
     }
 

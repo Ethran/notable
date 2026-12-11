@@ -79,7 +79,7 @@ class DrawCanvas(
      */
     val rawDrawing: RawDrawingController<Bitmap> = RawDrawingController(
         pen = inputHandler.pen ?: NoPenDevice,
-        drawingWanted = { inputHandler.pen != null && viewModel.toolbarState.value.isDrawing },
+        drawingWanted = { inputHandler.pen != null && viewModel.toolbarState.value.isDrawing && page.pageReady.value },
         configurePen = inputHandler::configurePen,
         postToSurface = { area, preview, force -> surfaceWriter.write(area?.toRect(), preview, force) },
         timer = ScopeMainTimer(coroutineScope),
