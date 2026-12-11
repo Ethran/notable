@@ -473,7 +473,7 @@ class PageView(
             withContext(Dispatchers.Main) {
                 if (openPage.pageId != pageId) return@withContext
                 val ready = if (filePage == null) null
-                else pageDataManager.drawnBackground(pageId)?.copy(style = shown.backgroundStyle)
+                else pageDataManager.cachedBackgroundFrame(pageId)?.copy(style = shown.backgroundStyle)
                 if (redraw || (ready != null && ready != windowedBackground)) {
                     CanvasEventBus.forceUpdate.emit(Unit)
                 } else if (redrawAroundSheet()) {

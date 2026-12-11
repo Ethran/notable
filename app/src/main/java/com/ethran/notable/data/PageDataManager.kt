@@ -908,18 +908,18 @@ class PageDataManager @Inject constructor(
     }
 
     /** The background the next full canvas draw can use, including a previous version while loading. */
-    internal fun drawnBackground(pageId: String): BackgroundFrame? = synchronized(lock) {
-        drawnBackgroundLocked(pageId)
+    internal fun cachedBackgroundFrame(pageId: String): BackgroundFrame? = synchronized(lock) {
+        cachedBackgroundFrameLocked(pageId)
     }
 
     /** A full draw can go on the shelf once the page's content and background are both ready. */
     internal fun frameForFullDraw(pageId: String, style: String, hasFile: Boolean): BackgroundFrame? = synchronized(lock) {
         if (!isUsableLocked(pageId)) return null
-        val frame = if (hasFile) drawnBackgroundLocked(pageId) else BackgroundFrame.NATIVE
+        val frame = if (hasFile) cachedBackgroundFrameLocked(pageId) else BackgroundFrame.NATIVE
         frame?.copy(style = style)
     }
 
-    private fun drawnBackgroundLocked(pageId: String): BackgroundFrame? {
+    private fun cachedBackgroundFrameLocked(pageId: String): BackgroundFrame? {
         val entry = entries[pageId] ?: return null
         if (entry.backgroundRequest == null) return BackgroundFrame.NATIVE
         return entry.backgroundSource?.let(backgroundCache::get)?.takeIf { it.bitmap != null }?.frame

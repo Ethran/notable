@@ -296,13 +296,13 @@ class BackgroundFileChangeTest {
         val page = createPage(null, pdf, BackgroundType.Pdf(0))
         pageDataManager.requestPageLoadJoin(page)
         pageDataManager.hold(page)
-        val before = pageDataManager.drawnBackground(page)
+        val before = pageDataManager.cachedBackgroundFrame(page)
         writePdf(pdf, Color.BLUE)
         assertTrue(pageDataManager.refreshReceivedBackground(pdf.path, null) { commit -> commit(); true })
 
         pageDataManager.onExit(page, solid(Color.RED), PageViewport(), before)
         assertNull("stale pixels were shelved", pageDataManager.takeBitmapToShow(page, PageViewport()))
-        pageDataManager.onExit(page, solid(Color.BLUE), PageViewport(), pageDataManager.drawnBackground(page))
+        pageDataManager.onExit(page, solid(Color.BLUE), PageViewport(), pageDataManager.cachedBackgroundFrame(page))
         assertEquals(Color.BLUE, pageDataManager.takeBitmapToShow(page, PageViewport())?.bitmap?.center())
         pageDataManager.release(page)
     }
@@ -391,7 +391,7 @@ class BackgroundFileChangeTest {
         val showingOther = createPage(notebookId = null, other, BackgroundType.Pdf(0))
         for (pageId in listOf(showingChanged, showingOther)) {
             pageDataManager.requestPageLoadJoin(pageId)
-            pageDataManager.onExit(pageId, createBitmap(10, 10), PageViewport(), pageDataManager.drawnBackground(pageId))
+            pageDataManager.onExit(pageId, createBitmap(10, 10), PageViewport(), pageDataManager.cachedBackgroundFrame(pageId))
         }
         pageDataManager.hold(showingOther)
 
@@ -410,7 +410,7 @@ class BackgroundFileChangeTest {
         val pdf = File(dir, "background.pdf").also { writePdf(it, Color.RED) }
         val pageId = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
         pageDataManager.requestPageLoadJoin(pageId)
-        pageDataManager.onExit(pageId, createBitmap(10, 10), PageViewport(), pageDataManager.drawnBackground(pageId))
+        pageDataManager.onExit(pageId, createBitmap(10, 10), PageViewport(), pageDataManager.cachedBackgroundFrame(pageId))
 
         // Taken by a view that then does not show it (a page change cancelled), and put back.
         val toShow = checkNotNull(pageDataManager.takeBitmapToShow(pageId, PageViewport())) {
@@ -431,7 +431,7 @@ class BackgroundFileChangeTest {
         val pdf = File(dir, "sharper.pdf").also { writePdf(it, Color.BLUE) }
         val pageId = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
         pageDataManager.requestPageLoadJoin(pageId)
-        val ready = checkNotNull(pageDataManager.drawnBackground(pageId))
+        val ready = checkNotNull(pageDataManager.cachedBackgroundFrame(pageId))
         val shelf = createBitmap(400, 600).apply { eraseColor(Color.RED) }
         pageDataManager.onExit(pageId, shelf, PageViewport(), ready.copy(renderWidth = ready.renderWidth / 2))
         val repainted = CompletableDeferred<Unit>()
@@ -588,7 +588,7 @@ class BackgroundFileChangeTest {
         assertTrue(pageDataManager.dropBackgroundsOf(setOf(pdf.path)))
 
         // Drawn again before a render of the new file is cached.
-        pageDataManager.onExit(pageId, createBitmap(10, 10), PageViewport(), pageDataManager.drawnBackground(pageId))
+        pageDataManager.onExit(pageId, createBitmap(10, 10), PageViewport(), pageDataManager.cachedBackgroundFrame(pageId))
 
         assertTrue("repaint", pageDataManager.dropBackgroundsOf(setOf(pdf.path)))
         assertNull("screen bitmap dropped", pageDataManager.takeBitmapToShow(pageId, PageViewport()))
