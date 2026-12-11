@@ -443,6 +443,9 @@ class EditorControlTower(
         showHint("Pasted content from clipboard")
     }
 
+    override val isPageReady: Boolean
+        get() = page.pageReady.value
+
     override fun showHint(text: String) = viewModel.showHint(text)
 
     /**
