@@ -22,6 +22,7 @@ import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.OpenPage
 import com.ethran.notable.editor.PageLeases
+import com.ethran.notable.editor.PageRequest
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.canvas.CanvasEventBus
@@ -246,7 +247,7 @@ class BackgroundFileChangeTest {
                     Color.YELLOW,
                     pageDataManager.getBackground(second).bitmap?.center(),
                 )
-                view.changePage(second)
+                view.changePage(PageRequest.to(second))
                 assertTrue("requested page shows the replacement", showsInView(second, Color.YELLOW))
                 assertFalse("PDF decode on Main", renderedOnMain.get())
             } finally {
@@ -524,6 +525,20 @@ class BackgroundFileChangeTest {
         assertNull("drawn over page 0", pageDataManager.takeBitmapToShow(pageId, PageViewport(), background = nowShown))
         val drawnOver = BackgroundPage(canonicalPath(pdf.path), 0)
         assertNotNull("left on the shelf", pageDataManager.takeBitmapToShow(pageId, PageViewport(), background = drawnOver))
+    }
+
+    @Test(timeout = 30000)
+    fun aPreviewWarmingAnotherFilePage_leavesThePageAsItIs() = runBlocking {
+        val pdf = File(dir, "background.pdf").also { writePdf(it, Color.RED, Color.BLUE) }
+        val pageId = createPage(notebookId = null, pdf, BackgroundType.Pdf(0))
+        pageDataManager.requestPageLoadJoin(pageId)
+        pageDataManager.onExit(pageId, createBitmap(10, 10), PageViewport(), pageDataManager.cachedBackgroundFrame(pageId))
+
+        // A preview read before the page's background changed warms page 1 of the file.
+        assertNotNull(pageDataManager.warmBackground(pdf.path, 1, 100))
+        assertNotNull("shared", pageDataManager.readyBackground(pdf.path, 1))
+        val shown = BackgroundPage(canonicalPath(pdf.path), 0)
+        assertNotNull("still the page's request", pageDataManager.takeBitmapToShow(pageId, PageViewport(), background = shown))
     }
 
     @Test(timeout = 30000)

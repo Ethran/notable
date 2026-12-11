@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -97,8 +98,9 @@ class PageView(
     var viewHeight: Int,
     val snackManager: SnackState,
     /**
-     * Called with each page this view starts showing, once it holds the page's lease. It runs on the
-     * main thread under the view's page lock, so it must only hand the id on.
+     * Called with each page this view starts showing, once it holds the page's lease: the moment the
+     * page left is swapped out, before the new page takes input. It runs on the main thread under
+     * the view's page lock, so it must not call back into the view.
      */
     private val onPageShown: (pageId: String) -> Unit = {},
     /**
@@ -146,18 +148,17 @@ class PageView(
     // Until the first page is shown, the initial page without its record.
     private val openPageFlow = MutableStateFlow(OpenPage(initialPageId))
 
+    // The page request [changePage] last made. Only the latest request is shown: one superseded
+    // while a page change runs is skipped.
+    private val requested = MutableStateFlow(PageRequest(0, initialPageId))
+
+    private val shownRequestsFlow = MutableStateFlow(0L)
+
     /**
-     * [openPage] as it changes: a page shown (once it is in the view with its bitmap), or the shown
-     * page's data loaded.
+     * The number of the latest page request ([changePage]) whose page this view swapped in, in the
+     * same main-thread step that installs its frame; a request for the page shown counts at once.
      */
-    val openPages: StateFlow<OpenPage> = openPageFlow.asStateFlow()
-
-    // The page [changePage] last asked for. Only the latest request is shown: one superseded while
-    // a page change runs is skipped.
-    private val requestedPageId = MutableStateFlow(initialPageId)
-
-    /** The page [changePage] last asked for; one replaced before it is shown is never shown. */
-    val requestedPages: StateFlow<String> = requestedPageId.asStateFlow()
+    val shownRequests: StateFlow<Long> = shownRequestsFlow.asStateFlow()
 
     // The lease on the shown page, taken by [showPrepared] and dropped by [disposeOldPage].
     private val pageLock = Any()
@@ -238,15 +239,16 @@ class PageView(
         get() = openPage.pageNumber
 
     private val pageBackground = PageBackground(context, pageDataManager)
-    internal val firstPaint = FirstPaint(context, pageDataManager, pageBackground)
+    private val firstPaint = FirstPaint(context, pageDataManager, pageBackground)
 
     init {
         coroutineScope.launch(Dispatchers.IO) {
             log.i("PageView init with initial pageId: $initialPageId")
-            if (!switchToPage(initialPageId)) return@launch
+            if (!switchToPage(PageRequest(0, initialPageId), skipIfReplaced = false)) return@launch
 
-            requestedPageId.collect { pageId ->
-                if (pageId != currentPageId) switchToPage(pageId)
+            requested.collect { request ->
+                if (request.pageId != currentPageId) switchToPage(request)
+                else withContext(Dispatchers.Main) { markShown(request.number) }
             }
         }
     }
@@ -257,30 +259,45 @@ class PageView(
      * Page changes run one at a time, in the order they are asked for; when several are asked for
      * while one runs, only the last of them is shown (see [switchToPage]).
      */
-    fun changePage(newPageId: String) {
-        log.d("changePage requested: $currentPageId -> $newPageId")
-        requestedPageId.value = newPageId
+    fun changePage(request: PageRequest) {
+        log.d("changePage requested: $currentPageId -> ${request.pageId}, request ${request.number}")
+        requested.value = request
     }
 
+    private fun markShown(number: Long) = shownRequestsFlow.update { max(it, number) }
+
     /**
-     * Shows [pageId] in place of the page shown before, and returns false once the view is disposed:
+     * Shows [request]'s page in place of the page shown before, and returns false once the view is
+     * disposed:
      * 1.  Off the main thread, reads the page's record and gets its bitmap for the viewport it will
      *     be shown at (see [preparePage]).
      * 2.  On the main thread, shows the page with that bitmap in one step (see [showPrepared]).
      * 3.  Loads the page's strokes and images in the background and redraws once they are in.
      *
-     * A disposed view shows and loads nothing more, even if a page change was running.
+     * A disposed view shows and loads nothing more, even if a page change was running. A page
+     * prepared for a request replaced meanwhile is not shown ([skipIfReplaced]): the next one is.
      */
-    private suspend fun switchToPage(pageId: String): Boolean {
-        log.d("changePage Entry: $currentPageId -> $pageId")
+    private suspend fun switchToPage(request: PageRequest, skipIfReplaced: Boolean = true): Boolean {
+        val pageId = request.pageId
+        log.d("changePage Entry: $currentPageId -> $pageId, request ${request.number}")
         val start = System.nanoTime()
         val prepared = preparePage(pageId) ?: return false
+        var replaced = false
         val shown = try {
-            withContext(Dispatchers.Main) { showPrepared(prepared) }
+            withContext(Dispatchers.Main) {
+                // Checked where the page is shown, so no later request comes in between.
+                replaced = skipIfReplaced && requested.value.number != request.number
+                if (replaced) null else showPrepared(prepared, request.number)
+            }
         } finally {
             // Not shown, as when the view was closed or its scope cancelled meanwhile.
             if (!prepared.inView) prepared.shelved?.let { pageDataManager.putBack(pageId, it) }
-        } ?: return false
+        }
+        if (replaced) {
+            log.d("Page $pageId not shown: request ${request.number} was replaced")
+            return true
+        }
+        if (shown == null) return false
         log.d("New bitmap hash: ${windowedBitmap.hashCode()}, ID: $pageId")
         val from = if (prepared.shelved != null) "its bitmap on the shelf" else "its first paint"
         log.d("Page $pageId shown from $from, ${(System.nanoTime() - start) / 1_000_000} ms after the switch")
@@ -341,7 +358,8 @@ class PageView(
     /**
      * The bitmap [pageId] opens with in this view, for a preview (QuickNav): what [preparePage]
      * gets, so the page shown right after shows the same pixels ([FirstPaint.firstBitmap]). Unlike
-     * [preparePage], it requests nothing for the page.
+     * [preparePage], it leaves the page's shelved bitmap where it is and shows nothing; it may
+     * render a changed PDF background the page will open with.
      */
     suspend fun firstBitmap(pageId: String): Bitmap {
         ensureNotMainThread("PageView.firstBitmap")
@@ -369,7 +387,7 @@ class PageView(
      * bitmap of another.
      */
     @MainThread
-    private fun showPrepared(prepared: PreparedPage): OpenPage? {
+    private fun showPrepared(prepared: PreparedPage, request: Long): OpenPage? {
         checkMainThread("PageView.showPrepared")
         val page = prepared.page
         synchronized(pageLock) {
@@ -415,6 +433,7 @@ class PageView(
             // [onPageShown] may have closed the view.
             if (disposed) return null
         }
+        markShown(request)
         updateContentHeight()
         return page
     }

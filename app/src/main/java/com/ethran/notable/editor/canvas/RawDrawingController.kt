@@ -29,8 +29,8 @@ private const val RECOVERY_ATTEMPTS = 5
  *   the whole page is posted and the pen comes back [postSettleMillis] after that post.
  * - An erase commit pushes the erased area and the strokes only the firmware shows, exits raw
  *   drawing, and keeps the pen off for [eraseSettleMillis].
- * - While a preview is shown ([showPreview] until [endPreview] by the same owner) the page is not
- *   written and the pen is off; afterwards the whole page is shown.
+ * - While a preview is shown ([showPreview] until [endPreview] by its owner or a later one) the
+ *   page is not written and the pen is off; afterwards the whole page is shown.
  * - A failed write keeps its area stale and the pen off. It is retried every [RECOVERY_MS], at most
  *   [RECOVERY_ATTEMPTS] times, then the pen comes back anyway. A new surface, a new preview owner
  *   and the end of a preview start a fresh run of retries. A post after a failure settles like a
@@ -178,11 +178,14 @@ class RawDrawingController<P : Any>(
         return next.shown
     }
 
-    /** The page the preview on the surface shows (shown now or retried), or null if none. */
+    /**
+     * The page the preview on the surface shows, or null if none is: none owns the surface, or its
+     * post failed and is still retried.
+     */
     val previewTarget: String?
         get() {
             checkThread()
-            return preview?.target
+            return preview?.takeIf { it.shown }?.target
         }
 
     /**

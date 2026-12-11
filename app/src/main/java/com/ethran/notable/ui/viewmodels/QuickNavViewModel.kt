@@ -7,6 +7,7 @@ import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.data.db.Page
+import com.ethran.notable.editor.PageRequest
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.ui.SnackConf
@@ -150,25 +151,17 @@ class QuickNavViewModel(
     fun onScrubEnd(index: Int) {
         val targetPageId = _uiState.value.scrubber?.pageAt(index)
         val ended = scrub
-
-        viewModelScope.launch {
-            // Ends the preview (CanvasObserverRegistry): at once if no other page was chosen, or
-            // else once the chosen page, asked for below, is shown in its place.
-            ended?.let { CanvasEventBus.quickNav.end(it, chosenPageId = targetPageId) }
-            if (targetPageId == null) return@launch // nothing to commit
-
-            log.v("onScrubEnd: $index")
-
-            // Gesture end callbacks can fire more than once; ignore repeated commit for same target.
-            if (targetPageId == lastScrubEndTargetPageId) {
-                log.e("Events can be send multiple times, really")
-                return@launch
-            }
-            lastScrubEndTargetPageId = targetPageId
-
-
-            CanvasEventBus.changePage.emit(targetPageId)
-        }
+        log.v("onScrubEnd: $index")
+        // Gesture end callbacks can fire more than once; ignore repeated commit for same target.
+        val repeated = targetPageId != null && targetPageId == lastScrubEndTargetPageId
+        if (repeated) log.e("Events can be send multiple times, really")
+        if (targetPageId != null) lastScrubEndTargetPageId = targetPageId
+        // Numbered at the release: the preview's hand-over and the page change are the same request.
+        val request = targetPageId?.takeIf { !repeated }?.let { PageRequest.to(it) }
+        // Ends the preview (CanvasObserverRegistry): at once if no page change is asked for, or
+        // else once the request, asked for below, is shown.
+        ended?.let { CanvasEventBus.quickNav.end(it, chosen = request) }
+        request?.let { viewModelScope.launch { CanvasEventBus.changePage.emit(it) } }
     }
 
     fun onReturnClick(quickNavSourcePageId: String?) {
@@ -177,7 +170,7 @@ class QuickNavViewModel(
                 SnackConf(text = "Can't go back, no QuickNav source page", duration = 4000)
             )
         } else {
-            CanvasEventBus.changePage.tryEmit(quickNavSourcePageId)
+            CanvasEventBus.changePage.tryEmit(PageRequest.to(quickNavSourcePageId))
         }
     }
 

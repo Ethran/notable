@@ -1209,6 +1209,19 @@ class PageDataManager @Inject constructor(
     }
 
     /**
+     * Renders page [pageNumber] of [path] at least [renderWidth] wide into the shared background
+     * cache, joining a decode under way, for a preview ahead of a page's opening. No page's
+     * request changes: the page opening later finds the render there. Null if it failed.
+     */
+    internal suspend fun warmBackground(path: String, pageNumber: Int, renderWidth: Int): Bitmap? =
+        withContext(Dispatchers.IO) {
+            val source = BackgroundPage(canonicalPath(path), pageNumber)
+            val version = synchronized(lock) { versionOfLocked(source.path) }
+            if (!version.publish {}) return@withContext null
+            decodeBackground(source, renderWidth, version, entry = null)?.bitmap
+        }
+
+    /**
      * Makes [entry] want page [pageNumber] of [path] rendered [width] wide, keeping a request for
      * that page whose width is in [keep].
      */
@@ -1295,7 +1308,7 @@ class PageDataManager @Inject constructor(
         source: BackgroundPage,
         width: Int,
         version: BackgroundVersion,
-        entry: PageCacheEntry,
+        entry: PageCacheEntry?,
         joinWider: Boolean = true,
     ): CachedBackground? {
         val failure = synchronized(lock) { failedRenderLocked(entry, source, width, version) }
@@ -1324,11 +1337,11 @@ class PageDataManager @Inject constructor(
      * file is unchanged. A wider one may only have run out of memory, so it doesn't count.
      */
     private fun failedRenderLocked(
-        entry: PageCacheEntry,
+        entry: PageCacheEntry?,
         source: BackgroundPage,
         width: Int,
         version: BackgroundVersion,
-    ): CachedBackground? = listOfNotNull(entry.failedBackground, backgroundCache[source]).firstOrNull {
+    ): CachedBackground? = listOfNotNull(entry?.failedBackground, backgroundCache[source]).firstOrNull {
         it.bitmap == null && it.frame.revision == version.number && it.renderWidth <= width
     }
 

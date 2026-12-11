@@ -43,13 +43,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -74,8 +76,8 @@ class EditorSelectionThreadSafetyTests {
     }
 
     @Test(timeout = 30_000)
-    fun selectionState_isNotWrittenOffMainThread_duringPageSwitch() {
-        android.util.Log.d("EditorTest", "Starting test: selectionState_isNotWrittenOffMainThread_duringPageSwitch")
+    fun aPageRequest_leavesTheSelectionToTheSwap_andWritesNothingOffMainThread() {
+        android.util.Log.d("EditorTest", "Starting test: aPageRequest_leavesTheSelectionToTheSwap_andWritesNothingOffMainThread")
         val seeded = runBlocking {
             android.util.Log.d("EditorTest", "Seeding notebook...")
             TestNotebookSeeder.seedNotebook(db, pageCount = 3, strokesPerPage = 10)
@@ -109,10 +111,10 @@ class EditorSelectionThreadSafetyTests {
             runBlocking {
                 android.util.Log.d("EditorTest", "Awaiting toolbar page change...")
                 awaitToolbarPage(viewModel, seeded.pageIds[1])
-                android.util.Log.d("EditorTest", "Toolbar page changed, awaiting selection reset...")
-                awaitSelectionReset(viewModel)
-                android.util.Log.d("EditorTest", "Selection reset completed")
             }
+            // The page left is still shown until the view swaps pages (no view here): its
+            // selection stays until then.
+            runOnMain { assertNotNull(viewModel.selectionState.selectedStrokes) }
 
             assertTrue(
                 "Detected writes to SelectionState outside the Main thread: ${violations.queue.joinToString()}",
@@ -121,6 +123,48 @@ class EditorSelectionThreadSafetyTests {
         } finally {
             android.util.Log.d("EditorTest", "Disposing violations observer")
             violations.dispose()
+        }
+    }
+
+    @Test(timeout = 30_000)
+    fun theSwapClearsTheSelectionOfThePageLeft_notOneMadeOnTheNextPage() {
+        val seeded = runBlocking { TestNotebookSeeder.seedNotebook(db, pageCount = 3, strokesPerPage = 1) }
+        val viewModel = createEditorViewModelForTest(ApplicationProvider.getApplicationContext(), db)
+        runBlocking { viewModel.loadToolbarState(seeded.notebookId, seeded.pageIds.first()) }
+        val next = seeded.pageIds[1]
+
+        runOnMain {
+            viewModel.selectionState.selectedStrokes = listOf(dummyStroke(seeded.pageIds.first()))
+            viewModel.changePage(next)
+            assertEquals(next, viewModel.toolbarState.value.pageId)
+            // The page left is still shown while the next one is prepared: a selection made on it
+            // now must not reach the next page either.
+            viewModel.selectionState.selectedStrokes = listOf(dummyStroke(seeded.pageIds.first()))
+            viewModel.onPageShown(next) // as the view swaps the pages
+            assertNull("cleared as the pages swap", viewModel.selectionState.selectedStrokes)
+            // Selected on the next page before the notebook's open page is written.
+            viewModel.selectionState.selectedStrokes = listOf(dummyStroke(next))
+        }
+        runBlocking {
+            withTimeout(5.seconds) {
+                while (db.notebookDao().getById(seeded.notebookId)?.openPageId != next) delay(10)
+            }
+        }
+        runOnMain { assertNotNull("kept once the write is done", viewModel.selectionState.selectedStrokes) }
+    }
+
+    @Test(timeout = 30_000)
+    fun aPageRequestMadeBeforeALaterOne_isDroppedWhenItsLookupFinishesLast() {
+        val seeded = runBlocking { TestNotebookSeeder.seedNotebook(db, pageCount = 3, strokesPerPage = 1) }
+        val viewModel = createEditorViewModelForTest(ApplicationProvider.getApplicationContext(), db)
+        runBlocking { viewModel.loadToolbarState(seeded.notebookId, seeded.pageIds.first()) }
+
+        runOnMain {
+            val next = viewModel.newPageRequest() // as goToNextPage, still looking its page up
+            viewModel.changePage(seeded.pageIds[2]) // a QuickNav choice made after it
+            viewModel.changePage(seeded.pageIds[1], next) // the lookup finishes last
+            assertEquals(seeded.pageIds[2], viewModel.toolbarState.value.pageId)
+            assertEquals(seeded.pageIds[2], viewModel.pageRequest.value?.pageId)
         }
     }
 
@@ -233,16 +277,6 @@ class EditorSelectionThreadSafetyTests {
         withTimeout(5.seconds) {
             viewModel.toolbarState
                 .first { it.pageId == expectedPageId }
-        }
-    }
-
-    private suspend fun awaitSelectionReset(viewModel: EditorViewModel) {
-        withTimeout(5.seconds) {
-            while (viewModel.selectionState.selectedStrokes != null ||
-                viewModel.selectionState.placementMode != null
-            ) {
-                delay(16.milliseconds)
-            }
         }
     }
 }

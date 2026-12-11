@@ -2,6 +2,7 @@ package com.ethran.notable.editor
 
 import android.content.Context
 import android.net.Uri
+import androidx.annotation.MainThread
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
@@ -37,11 +38,11 @@ import com.ethran.notable.io.copyLink
 import com.ethran.notable.io.pageLinkTitle
 import com.ethran.notable.sync.SyncOrchestrator
 import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.checkMainThread
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import io.shipbook.shipbooksdk.Log
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,6 +51,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -237,7 +239,7 @@ class EditorViewModel @Inject constructor(
     val toolbarState: StateFlow<ToolbarUiState> = _toolbarState.asStateFlow()
 
     // The page the [PageView] shows, set by [onPageShown], or null while no view is open; drives
-    // [prefetchAround].
+    // [prefetchAround] and the notebook's stored open page.
     private val shownPageId = MutableStateFlow<String?>(null)
 
     init {
@@ -277,6 +279,13 @@ class EditorViewModel @Inject constructor(
         }
         viewModelScope.launch(Dispatchers.IO) {
             shownPageId.collectLatest { pageId -> pageId?.let { prefetchAround(it) } }
+        }
+        // The page a notebook reopens on is the page shown: written in the order pages are shown,
+        // the last one always.
+        viewModelScope.launch(Dispatchers.IO) {
+            shownPageId.filterNotNull().collect { pageId ->
+                bookId?.let { appRepository.bookRepository.setOpenPageId(it, pageId) }
+            }
         }
     }
 
@@ -509,8 +518,9 @@ class EditorViewModel @Inject constructor(
     private fun handleAddPage() {
         val id = bookId ?: return
         val afterPageId = currentPageId
+        val request = newPageRequest()
         viewModelScope.launch(Dispatchers.IO) {
-            appRepository.newPageInBook(id, afterPageId)?.let { changePage(it) }
+            appRepository.newPageInBook(id, afterPageId)?.let { withContext(Dispatchers.Main) { changePage(it, request) } }
         }
     }
 
@@ -764,7 +774,11 @@ class EditorViewModel @Inject constructor(
      * Called by the [PageView] once it shows [pageId] and holds its lease. The page it left has lost
      * its lease by then, so [prefetchAround] can cancel that page's load.
      */
+    @MainThread
     fun onPageShown(pageId: String) {
+        checkMainThread("EditorViewModel.onPageShown")
+        // A selection belongs to the page it was made on, which was just left.
+        selectionState.reset()
         shownPageId.value = pageId
     }
 
@@ -809,65 +823,55 @@ class EditorViewModel @Inject constructor(
 
     fun goToNextPage() {
         log.v("goToNextPage")
+        val request = newPageRequest()
         viewModelScope.launch(Dispatchers.IO) {
-            getNextPageId()?.let { changePage(it) }
+            getNextPageId()?.let { withContext(Dispatchers.Main) { changePage(it, request) } }
         }
     }
 
     fun goToPreviousPage() {
         log.v("goToPreviousPage")
+        val request = newPageRequest()
         viewModelScope.launch(Dispatchers.IO) {
-            getPreviousPageId()?.let { changePage(it) }
+            getPreviousPageId()?.let { withContext(Dispatchers.Main) { changePage(it, request) } }
         }
     }
 
-    /**
-     * Updates the persistence layer and UI state to reflect a change in the currently opened page.
-     *
-     * This method saves the [newPageId] as the last opened page for the current notebook in the
-     * repository. If the page ID has changed, it updates the toolbar state; otherwise, it
-     * triggers a UI event to notify the user that the target page is already active.
-     *
-     * @param newPageId The unique identifier of the page to be set as open.
-     */
-    private suspend fun updateOpenedPage(newPageId: String) {
-        log.v("updateOpenedPage: $newPageId")
-        Log.d("EditorView", "Update open page to $newPageId")
-        if (bookId != null) {
-            appRepository.bookRepository.setOpenPageId(bookId!!, newPageId)
-        }
-        if (newPageId != currentPageId) {
-            // The View's LaunchedEffect will handle the full load once navigation syncs.
-            Log.d("EditorView", "Page changed")
-            _toolbarState.update { it.copy(pageId = newPageId) }
-            // Do NOT sync here: syncing the notebook that is open in the editor could download a
-            // newer remote copy and rewrite Room underneath the live in-memory state (P19).
-            // Sync is deferred to editor close (see onDispose).
-        } else {
-            Log.d("EditorView", "Tried to change to same page!")
-            val snack = SnackConf(text = "Tried to change to same page!", duration = 4000)
-            snackDispatcher.showOrUpdateSnack(snack)
-            // An ordinary redraw: it waits while a QuickNav preview owns the canvas.
-            CanvasEventBus.refreshUi.emit(Unit)
-        }
-    }
+    private val _pageRequest = MutableStateFlow<PageRequest?>(null)
+
+    /** The page request [changePage] last applied, which the view shows; null before the first. */
+    val pageRequest: StateFlow<PageRequest?> = _pageRequest.asStateFlow()
+
+    /** Numbers a page request when the user makes it, for [changePage]. */
+    fun newPageRequest(): Long = PageRequest.nextNumber()
 
     /**
-     * Changes the current page to the one with the specified [id].
-     *
-     * @param id The unique identifier of the page to switch to.
+     * Changes the current page to [id], for page [request]; dropped if a later request was applied
+     * meanwhile (one whose page was looked up first can take longer). The toolbar and the view
+     * get the page. When the view swaps it in ([onPageShown]) the selection of the page left is
+     * cleared and the notebook's stored open page follows.
      */
-    fun changePage(id: String) {
+    @MainThread
+    fun changePage(id: String, request: Long = newPageRequest()) {
+        checkMainThread("EditorViewModel.changePage")
+        val applied = _pageRequest.value?.number ?: 0L
+        if (request < applied) {
+            log.d("Page request $request for $id dropped: request $applied came after it")
+            return
+        }
         log.d("Changing page to $id, from $currentPageId")
-        viewModelScope.launch(Dispatchers.IO) {
-            // Update the UI state
-            updateOpenedPage(id)
-
-            // Clean the selection state on Main to avoid snapshot violations during composition.
-            withContext(Dispatchers.Main.immediate) {
-                selectionState.reset()
-            }
+        // Applied even for the page shown, so whoever waits for it sees it shown.
+        _pageRequest.value = PageRequest(request, id)
+        if (id == currentPageId) {
+            snackDispatcher.showOrUpdateSnack(SnackConf(text = "Tried to change to same page!", duration = 4000))
+            // An ordinary redraw: it waits while a QuickNav preview owns the canvas.
+            viewModelScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
+            return
         }
+        _toolbarState.update { it.copy(pageId = id) }
+        // Do NOT sync here: syncing the notebook that is open in the editor could download a
+        // newer remote copy and rewrite Room underneath the live in-memory state (P19).
+        // Sync is deferred to editor close (see onDispose).
     }
 
     // --------------------------------------------------------

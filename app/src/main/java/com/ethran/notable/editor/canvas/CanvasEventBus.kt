@@ -1,6 +1,7 @@
 package com.ethran.notable.editor.canvas
 
 import android.net.Uri
+import com.ethran.notable.editor.PageRequest
 import io.shipbook.shipbooksdk.Log
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
@@ -62,7 +63,8 @@ object CanvasEventBus {
     /** QuickNav scrubs and their page previews. */
     val quickNav = QuickNavScrubs()
 
-    val changePage = MutableSharedFlow<String>(extraBufferCapacity = 1)
+    /** Page changes asked for outside the editor's view model (QuickNav). */
+    val changePage = MutableSharedFlow<PageRequest>(extraBufferCapacity = 1)
 
 
     suspend fun waitForDrawing() {

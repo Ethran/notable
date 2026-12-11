@@ -1,6 +1,7 @@
 package com.ethran.notable.editor.canvas
 
 import androidx.annotation.MainThread
+import com.ethran.notable.editor.PageRequest
 import com.ethran.notable.utils.checkMainThread
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -42,8 +43,8 @@ class QuickNavScrubs(
     )
 
     /**
-     * Each scrub's end, in order, with the page it chose: by [end], or by [start] replacing it
-     * (choosing none). Buffered: a collector up to [ENDS_BUFFER] behind misses none; one further
+     * Each scrub's end, in order, with the page request it made: by [end], or by [start] replacing
+     * it (none). Buffered: a collector up to [ENDS_BUFFER] behind misses none; one further
      * behind loses the oldest. With no collector they are dropped.
      */
     val ends: SharedFlow<ScrubEnd> = _ends.asSharedFlow()
@@ -55,24 +56,39 @@ class QuickNavScrubs(
         val replaced = _active.value
         lastScrub++
         _active.value = lastScrub
-        replaced?.let { _ends.tryEmit(ScrubEnd(it, chosenPageId = null)) }
+        replaced?.let { _ends.tryEmit(ScrubEnd(it, chosen = null)) }
         return lastScrub
     }
 
+    /** The last preview asked for; written by [requestPreview] only. */
+    @Volatile
+    private var latestPreview: PreviewRequest? = null
+
     /**
-     * Asks for a preview of [pageId] in the current scrub. The request keeps that scrub's id, so it
-     * is dropped if it arrives after the scrub ended. Does nothing if no scrub is under way.
+     * Asks for a preview of [pageId] in the current scrub, and returns the request (null: no scrub
+     * is under way, nothing asked). The request keeps that scrub's id, so it is dropped if it
+     * arrives after the scrub ended.
      */
-    fun requestPreview(pageId: String) {
-        active.value?.let { _previews.tryEmit(PreviewRequest(it, pageId)) }
+    fun requestPreview(pageId: String): PreviewRequest? {
+        val request = PreviewRequest(active.value ?: return null, pageId)
+        latestPreview = request
+        _previews.tryEmit(request)
+        return request
     }
 
     /**
-     * Ends [scrub], which chose [chosenPageId] to open (null: none); does nothing if it is not the
-     * scrub under way (already ended, or replaced).
+     * [request] is the very request last asked for (not only one of the same page), in the scrub
+     * under way: one finished after the finger moved on, even if it came back to the same page,
+     * is not shown.
      */
-    fun end(scrub: Int, chosenPageId: String? = null) {
-        if (_active.compareAndSet(scrub, null)) _ends.tryEmit(ScrubEnd(scrub, chosenPageId))
+    fun isLatest(request: PreviewRequest) = latestPreview === request && isCurrent(request.scrub)
+
+    /**
+     * Ends [scrub], which asked for the page change [chosen] (null: none); does nothing if it is not
+     * the scrub under way (already ended, or replaced).
+     */
+    fun end(scrub: Int, chosen: PageRequest? = null) {
+        if (_active.compareAndSet(scrub, null)) _ends.tryEmit(ScrubEnd(scrub, chosen))
     }
 
     /** [scrub] is the scrub under way: its queued work may still act. */
@@ -85,35 +101,16 @@ class QuickNavScrubs(
 }
 
 /**
- * Whether a scrub that ended choosing [chosenPageId] keeps its preview up until that page is shown
- * ([HandOver]): only if the preview on the surface shows that very page ([previewPageId]), and the
+ * Whether a scrub that ended choosing [chosenPageId] keeps its preview up until the page request
+ * is shown: only if the preview on the surface shows that very page ([previewPageId]), and the
  * page is not the one shown already ([shownPageId]). A preview of another page (a release before
  * the chosen page's preview came) ends at once.
  */
 internal fun keepsPreviewUntilShown(chosenPageId: String, shownPageId: String?, previewPageId: String?) =
     chosenPageId != shownPageId && chosenPageId == previewPageId
 
-/**
- * A scrub's preview handed over to [chosenPageId]: [isOver] is fed each change of the page open in
- * the view and the page last asked for, and says when the preview can end. Then the chosen page is
- * shown, or another page was asked for in its place (it won't be shown): after it, or so soon after
- * it that only the later one was seen. [requestedAtStart] is the page last asked for when the scrub
- * ended; one asked for before the chosen page may still open first.
- */
-internal class HandOver(private val chosenPageId: String, private val requestedAtStart: String) {
-    /** The chosen page was seen asked for. */
-    var asked = false
-        private set
-
-    fun isOver(openPageId: String, requestedPageId: String): Boolean {
-        if (requestedPageId == chosenPageId) asked = true
-        if (openPageId == chosenPageId) return true
-        return requestedPageId != chosenPageId && (asked || requestedPageId != requestedAtStart)
-    }
-}
-
 /** A QuickNav page preview asked for during [scrub]. */
 data class PreviewRequest(val scrub: Int, val pageId: String)
 
-/** [scrub] ended, choosing page [chosenPageId] to open (null: none). */
-data class ScrubEnd(val scrub: Int, val chosenPageId: String?)
+/** [scrub] ended, asking for the page change [chosen] (null: none). */
+data class ScrubEnd(val scrub: Int, val chosen: PageRequest?)

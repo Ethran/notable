@@ -1,5 +1,6 @@
 package com.ethran.notable.editor.canvas
 
+import com.ethran.notable.editor.PageRequest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -60,6 +61,19 @@ class QuickNavScrubTest {
     }
 
     @Test
+    fun onlyTheLastPreviewAskedForInTheScrubUnderWayIsShown() {
+        scrubs.start()
+        val firstB = checkNotNull(scrubs.requestPreview("page-B"))
+        val c = checkNotNull(scrubs.requestPreview("page-C"))
+        val secondB = checkNotNull(scrubs.requestPreview("page-B"))
+        assertFalse("the finger moved on", scrubs.isLatest(c))
+        assertFalse("back on the same page, but a later request", scrubs.isLatest(firstB))
+        assertTrue(scrubs.isLatest(secondB))
+        scrubs.end(secondB.scrub)
+        assertFalse("the scrub is over", scrubs.isLatest(secondB))
+    }
+
+    @Test
     fun everyScrubHasItsOwnId() {
         val first = scrubs.start()
         scrubs.end(first)
@@ -78,21 +92,22 @@ class QuickNavScrubTest {
         assertNull(scrubs.active.value)
     }
 
-    // The canvas keeps an ended scrub's preview until the page it chose is shown, so it must hear
-    // of every end, with that page.
+    // The canvas keeps an ended scrub's preview until its page request is shown, so it must hear
+    // of every end, with that request.
     @Test
-    fun everyEndIsReported_withThePageChosen() = runBlocking {
+    fun everyEndIsReported_withThePageRequestMade() = runBlocking {
         val ends = async(start = CoroutineStart.UNDISPATCHED) {
             withTimeoutOrNull(1000) { scrubs.ends.take(3).toList() }
         }
+        val chosen = PageRequest(1, "page-1")
         val first = scrubs.start()
-        scrubs.end(first, chosenPageId = "page-1")
-        scrubs.end(first, chosenPageId = "page-2") // a gesture's end callback run twice: ignored
+        scrubs.end(first, chosen)
+        scrubs.end(first, PageRequest(2, "page-2")) // a gesture's end callback run twice: ignored
         val second = scrubs.start()
         val third = scrubs.start() // replaces the second, which chose nothing
         scrubs.end(third)
         assertEquals(
-            listOf(ScrubEnd(first, "page-1"), ScrubEnd(second, null), ScrubEnd(third, null)),
+            listOf(ScrubEnd(first, chosen), ScrubEnd(second, null), ScrubEnd(third, null)),
             ends.await(),
         )
     }
@@ -105,40 +120,6 @@ class QuickNavScrubTest {
         // The page shown chosen, or no preview on the surface.
         assertFalse(keepsPreviewUntilShown(chosenPageId = "A", shownPageId = "A", previewPageId = "A"))
         assertFalse(keepsPreviewUntilShown(chosenPageId = "C", shownPageId = "A", previewPageId = null))
-    }
-
-    @Test
-    fun theHandOverEnds_whenTheChosenPageIsShown() {
-        val handOver = HandOver("C", requestedAtStart = "B")
-        // B, asked for before C, opens first: not the end.
-        assertFalse(handOver.isOver(openPageId = "B", requestedPageId = "B"))
-        assertFalse(handOver.isOver(openPageId = "B", requestedPageId = "C"))
-        assertTrue(handOver.isOver(openPageId = "C", requestedPageId = "C"))
-    }
-
-    @Test
-    fun theHandOverEnds_whenALaterPageReplacesTheChosenOne() {
-        val handOver = HandOver("C", requestedAtStart = "A")
-        assertFalse(handOver.isOver(openPageId = "A", requestedPageId = "C"))
-        assertTrue(handOver.asked)
-        // D asked for in its place: C won't open.
-        assertTrue(handOver.isOver(openPageId = "A", requestedPageId = "D"))
-    }
-
-    @Test
-    fun theHandOverWaits_whileTheChosenPageIsNotAskedForYet() {
-        val handOver = HandOver("C", requestedAtStart = "B")
-        // An earlier request still running: C is asked for only after it.
-        assertFalse(handOver.isOver(openPageId = "A", requestedPageId = "B"))
-        assertFalse(handOver.asked)
-    }
-
-    @Test
-    fun theHandOverEnds_whenALaterPageReplacesTheChosenOneUnseen() {
-        val handOver = HandOver("C", requestedAtStart = "A")
-        // C asked for and replaced by D before the observer saw C (the page asked for is a state).
-        assertTrue(handOver.isOver(openPageId = "A", requestedPageId = "D"))
-        assertFalse(handOver.asked)
     }
 
     @Test

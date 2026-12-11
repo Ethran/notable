@@ -72,7 +72,7 @@ internal class FirstPaint(
         val filePage = page.backgroundFilePage
         if (filePage != null && !choice.backgroundMatches && pageDataManager.readyBackground(page.backgroundName, filePage) == null) {
             val renderWidth = backgroundRenderWidth(page.sheet, viewport.zoom)
-            pageDataManager.renderBackground(page.pageId, page.backgroundName, filePage, renderWidth)
+            pageDataManager.warmBackground(page.backgroundName, filePage, renderWidth)
         }
         return createBitmap(width, height).also { drawFirst(Canvas(it), page, viewport, choice) }
     }
@@ -117,7 +117,7 @@ internal class FirstPaint(
      * background file as it is now ([backgroundMatches]). [edited]: the page had unsaved edits
      * when its record was read, so the thumbnail may show ink it no longer has.
      */
-    internal data class ThumbnailChoice(
+    private data class ThumbnailChoice(
         val key: ThumbnailKey?,
         val file: File?,
         val shown: Thumbnail?,

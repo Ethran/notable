@@ -230,7 +230,8 @@ class RawDrawingControllerTest {
 
         /** [scrub] ended; its preview, or an earlier scrub's, ends if it still owns the surface. */
         fun endPreview(scrub: Int = this.scrub) {
-            val ends = preview != null && previewOwner!! <= scrub
+            val owner = previewOwner
+            val ends = preview != null && owner != null && owner <= scrub
             if (!ends) {
                 assertFalse("ended someone else's preview", controller.endPreview(scrub))
                 return
@@ -719,6 +720,18 @@ class RawDrawingControllerTest {
         assertFalse(h.device.input)
         h.timer.advanceBy(1)
         h.assertConverged("after the page was shown")
+    }
+
+    @Test
+    fun aPreviewWhosePostFailedHasNoTarget_untilItIsShown() {
+        val h = Harness()
+        h.rebuildSession()
+        h.surfaceValid = false
+        h.showPreview("p1") // fails: a release now must not keep it up for the page to open
+        assertNull(h.controller.previewTarget)
+        h.surfaceValid = true
+        h.timer.advanceBy(500) // the retry shows it
+        assertEquals("page-p1", h.controller.previewTarget)
     }
 
     @Test
