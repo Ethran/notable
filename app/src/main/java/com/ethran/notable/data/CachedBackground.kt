@@ -13,7 +13,8 @@ internal data class BackgroundFrame(
     val source: BackgroundPage?,
     val revision: Long,
     val renderWidth: Int = 0,
-    val template: String? = null,
+    // The page's background type and name it was drawn with; see OpenPage.backgroundStyle.
+    val style: String? = null,
 ) {
     companion object {
         val NATIVE = BackgroundFrame(null, 0)

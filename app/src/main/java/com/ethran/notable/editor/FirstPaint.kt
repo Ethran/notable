@@ -10,7 +10,6 @@ import android.graphics.RectF
 import androidx.compose.ui.unit.IntRect
 import androidx.core.graphics.withScale
 import com.ethran.notable.data.PageDataManager
-import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.utils.decodeThumbnail
@@ -37,31 +36,31 @@ internal class FirstPaint(
     private val thumbnails by lazy(thumbnailQueue)
 
     /**
-     * Draws [page] at [viewport] into an unscaled [canvas] the view's size: its background, its
-     * current thumbnail over it, and the strips around its sheet. Without a current thumbnail, only
-     * the background as far as it is ready: an outdated one would show what the page no longer has.
+     * Draws the opening viewport from the ready background and the current thumbnail. [edited] is
+     * whether the page had unsaved edits when its record was read: then the record, and so its
+     * thumbnail, may show ink the page no longer has.
      */
-    fun drawFirst(canvas: Canvas, page: OpenPage, viewport: PageViewport) {
+    fun drawFirst(canvas: Canvas, page: OpenPage, viewport: PageViewport, edited: Boolean) {
         val start = System.currentTimeMillis()
         val key = thumbnailKey(page)
         val file = key?.let { thumbnailFile(context.cacheDir, page.pageId, it) }?.takeIf { it.exists() }
         val revision = page.backgroundFilePage?.let { pageDataManager.thumbnailBackgroundRevision(page.backgroundName) }
         val shown = file?.let { thumbnails.shownThumbnail(page.pageId)?.takeIf { shown -> shown.file == file } }
-        val canUseThumbnail = file != null && matchesThumbnailBackground(revision, shown?.backgroundRevision)
+        val canUseThumbnail = file != null && !edited && matchesThumbnailBackground(revision, shown?.backgroundRevision)
         val thumbnail = file?.takeIf { canUseThumbnail }?.let {
             decodeThumbnail(it) { thumbnails.repair(page.pageId, it, shown, fullWidth = true) }
         }
         val from = when {
             thumbnail != null -> "its thumbnail, ${thumbnail.width} px wide"
             key == null -> "its background (no page record)"
+            file != null && edited -> "its background (unsaved edits)"
             file != null && !canUseThumbnail -> "its background (the file changed since the thumbnail)"
             else -> "its background (no current thumbnail)"
         }
         canvas.drawColor(Color.WHITE)
         // The thumbnail includes the background, but on an infinite page it covers one screen
-        // only. A native background is cheap, so it is drawn under it for the rest; a file one
-        // only when there is no thumbnail. In page units, scaled by the canvas.
-        if (thumbnail == null || (page.sheet == null && page.backgroundType == BackgroundType.Native))
+        // only, so the ready background is drawn under it for the rest. In page units.
+        if (thumbnail == null || page.sheet == null)
             canvas.withScale(viewport.zoom, viewport.zoom) { pageBackground.drawReady(this, page, viewport) }
         thumbnail?.let { drawThumbnail(canvas, it, page.sheet, viewport, key.top) }
         val area = sheetAreaFor(page.sheet, viewport, canvas.width, canvas.height)

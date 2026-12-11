@@ -2,6 +2,7 @@ package com.ethran.notable.editor
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -23,10 +24,13 @@ import com.ethran.notable.io.thumbnailFile
 import com.ethran.notable.io.thumbnailKeyFor
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.ScreenSizeRule
+import com.ethran.notable.testing.testStroke
+import com.ethran.notable.testing.waitForCondition
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.spyk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -77,6 +81,43 @@ class FirstPaintTest {
         assertEquals("ink at the transformed position", Color.BLACK, paintPixel(page, viewport, 25, 35))
         assertEquals("left of the transformed ink", Color.WHITE, paintPixel(page, viewport, 14, 35))
         assertEquals("above the transformed ink", Color.WHITE, paintPixel(page, viewport, 51, 25))
+    }
+
+    @Test
+    fun aRecordReadWithUnsavedEditsDoesNotShowItsThumbnailEvenOnceSaved() = runBlocking {
+        val page = Page(sheet = SheetSize(80, 80))
+        data.db.pageDao().create(page)
+        writeInkThumbnail(page)
+        assertEquals(Color.BLACK, paintPixel(page, PageViewport(), 30, 30))
+
+        val releaseWrite = CompletableDeferred<Unit>()
+        data.beforeStrokeWrite = { releaseWrite.await() }
+        try {
+            data.pageDataManager.requestPageLoadJoin(page.id)
+            data.pageDataManager.addStrokes(page.id, listOf(testStroke(page.id)))
+            // As PageView reads them: the unsaved state, then the record, before the save commits.
+            val edited = data.pageDataManager.hasUnsavedEdits(page.id)
+            val record = checkNotNull(data.pageDataManager.getPageRecord(page.id))
+            releaseWrite.complete(Unit)
+            assertTrue(waitForCondition(5000) { !data.pageDataManager.hasUnsavedEdits(page.id) })
+            assertEquals("the edit may have removed this ink", Color.WHITE,
+                paintPixel(record, PageViewport(), 30, 30, edited))
+        } finally {
+            releaseWrite.complete(Unit)
+        }
+    }
+
+    @Test
+    fun aRepeatingBackgroundFillsTheViewBelowTheThumbnailWhenZoomedOut() {
+        val background = BackgroundType.ImageRepeating
+        val page = Page(background = BackgroundType.BUILT_IN_IMAGE, backgroundType = background.key)
+        val viewport = PageViewport(zoom = 0.5f)
+        // The thumbnail covers one screen, 80 px of the view at this zoom; the row is below it.
+        val withoutThumbnail = paintRow(page, viewport, 95)
+        assertTrue("the background is drawn", withoutThumbnail.any { it != Color.WHITE })
+
+        writeInkThumbnail(page, background)
+        assertEquals(withoutThumbnail.toList(), paintRow(page, viewport, 95).toList())
     }
 
     @Test
@@ -144,11 +185,17 @@ class FirstPaintTest {
         return file
     }
 
-    private fun paintPixel(page: Page, viewport: PageViewport, x: Int, y: Int): Int {
+    private fun paintPixel(page: Page, viewport: PageViewport, x: Int, y: Int, edited: Boolean = false): Int =
+        paint(page, viewport, edited) { getPixel(x, y) }
+
+    private fun paintRow(page: Page, viewport: PageViewport, y: Int): IntArray =
+        paint(page, viewport) { IntArray(width).also { getPixels(it, 0, width, 0, y, width, 1) } }
+
+    private fun <T> paint(page: Page, viewport: PageViewport, edited: Boolean = false, read: Bitmap.() -> T): T {
         val bitmap = createBitmap(100, 100)
         return try {
-            firstPaint.drawFirst(Canvas(bitmap), OpenPage(page.id, page), viewport)
-            bitmap.getPixel(x, y)
+            firstPaint.drawFirst(Canvas(bitmap), OpenPage(page.id, page), viewport, edited)
+            bitmap.read()
         } finally {
             bitmap.recycle()
         }

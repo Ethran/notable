@@ -20,6 +20,7 @@ import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.editor.OpenPage
 import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
@@ -453,6 +454,35 @@ class BackgroundFileChangeTest {
     }
 
     @Test(timeout = 30000)
+    fun turningRepeatOnOrOffDropsTheShelvedScreen_builtInImage() = runBlocking {
+        val page = Page(background = BackgroundType.BUILT_IN_IMAGE, backgroundType = BackgroundType.Image.key)
+        data.db.pageDao().create(page)
+        shelvedScreenIsDroppedWhenRepeatChanges(page)
+    }
+
+    @Test(timeout = 30000)
+    fun turningRepeatOnOrOffDropsTheShelvedScreen_imageFile() = runBlocking {
+        val image = File(dir, "repeat.png").also { writeImage(it, Color.BLUE) }
+        val pageId = createPage(notebookId = null, image, BackgroundType.Image)
+        shelvedScreenIsDroppedWhenRepeatChanges(checkNotNull(data.db.pageDao().getById(pageId)))
+    }
+
+    // Shelves a screen of [page], then reads it back once as drawn and once with repeat turned on.
+    private suspend fun shelvedScreenIsDroppedWhenRepeatChanges(page: Page) {
+        pageDataManager.requestPageLoadJoin(page.id)
+        val drawn = OpenPage(page.id, page)
+        val repeating = OpenPage(page.id, page.copy(backgroundType = BackgroundType.ImageRepeating.key))
+        fun shelve() {
+            val frame = pageDataManager.frameForFullDraw(page.id, drawn.backgroundStyle, drawn.backgroundFilePage != null)
+            pageDataManager.onExit(page.id, createBitmap(400, 600), PageViewport(), checkNotNull(frame))
+        }
+        shelve()
+        assertNotNull("same style reused", pageDataManager.takeBitmapToShow(page.id, PageViewport(), drawn.backgroundStyle))
+        shelve()
+        assertNull("drawn without repeat", pageDataManager.takeBitmapToShow(page.id, PageViewport(), repeating.backgroundStyle))
+    }
+
+    @Test(timeout = 30000)
     fun reopeningUsesTheNewTemplateAndDoesNotShelveAFailedDraw() = runBlocking {
         val page = Page(background = "dotted")
         data.db.pageDao().create(page)
@@ -460,7 +490,7 @@ class BackgroundFileChangeTest {
         data.db.ImageDao().create(Image(width = 40, height = 40, uri = missing.toURI().toString(), pageId = page.id))
         pageDataManager.requestPageLoadJoin(page.id)
         val oldFrame = createBitmap(400, 600).apply { eraseColor(Color.RED) }
-        val frame = pageDataManager.frameForFullDraw(page.id, page.background)
+        val frame = pageDataManager.frameForFullDraw(page.id, OpenPage(page.id, page).backgroundStyle, hasFile = false)
         pageDataManager.onExit(page.id, oldFrame, PageViewport(), frame)
         assertNotNull("fixture was shelved", pageDataManager.peekCachedBitmap(page.id))
         data.db.pageDao().update(page.copy(background = "blank"))

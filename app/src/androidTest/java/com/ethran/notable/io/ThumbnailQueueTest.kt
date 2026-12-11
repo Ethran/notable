@@ -21,6 +21,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.cancelAndJoin
@@ -32,6 +33,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+
+// Longer than the queue's settle delay of 2 s.
+private const val PAST_SETTLE_MS = 3000L
 
 /** The pages an editor leaves get a full-width thumbnail, once their edits are saved. */
 @RunWith(AndroidJUnit4::class)
@@ -68,13 +72,13 @@ class ThumbnailQueueTest {
             snackManager = SnackState(),
             onPageLeft = queue::pageLeft,
         )
-        assertTrue(waitForCondition(5000) {
-            view.isTransformationAllowed && data.pageDataManager.validatePageDataLoaded(pageId)
-        })
         try {
+            assertTrue(waitForCondition(5000) {
+                view.isTransformationAllowed && data.pageDataManager.validatePageDataLoaded(pageId)
+            })
             edit(view)
-            view.disposeOldPage()
         } finally {
+            view.disposeOldPage()
             viewScope.cancel()
         }
     }
@@ -116,10 +120,40 @@ class ThumbnailQueueTest {
         try {
             showAndClose(queue(), pageId) { it.addStrokes(listOf(stroke)) }
             withTimeout(10000) { writeStarted.await() }
+            delay(PAST_SETTLE_MS)
             assertFalse("render requested while the write was blocked", renders.tryReceive().isSuccess)
         } finally {
             releaseWrite.complete(Unit)
         }
+        assertEquals(Render(pageId, true, listOf(stroke.id)), nextRender())
+    }
+
+    @Test(timeout = 30000)
+    fun aSaveDuringNavigationWaitsForTheEditorToSettle() = runBlocking {
+        val pageId = createLoadedPage()
+        val stroke = testStroke(pageId)
+        val writeStarted = CompletableDeferred<Unit>()
+        val releaseWrite = CompletableDeferred<Unit>()
+        data.beforeStrokeWrite = {
+            writeStarted.complete(Unit)
+            releaseWrite.await()
+        }
+        val queue = queue()
+
+        try {
+            data.pageDataManager.addStrokes(pageId, listOf(stroke))
+            queue.pageLeft(pageId)
+            withTimeout(10000) { writeStarted.await() }
+            // The editor settled with the page unsaved; then another page is shown.
+            delay(PAST_SETTLE_MS)
+            queue.requestAhead(emptyList())
+        } finally {
+            releaseWrite.complete(Unit)
+        }
+        // Committed well before the new turn settles, 2 s after it began.
+        assertTrue("saved", waitForCondition(1500) { !data.pageSaver.hasUnsavedEdits(pageId) })
+        delay(200)
+        assertFalse("render started while navigating", renders.tryReceive().isSuccess)
         assertEquals(Render(pageId, true, listOf(stroke.id)), nextRender())
     }
 

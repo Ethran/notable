@@ -39,15 +39,12 @@ interface ThumbnailQueueEntryPoint {
 }
 
 /**
- * Checks and renders thumbnails one page at a time. The latest foreground request goes next.
- * Other pages wait in request order, with duplicate requests merged. A page asked for again
- * during its render, or changed meanwhile ([ThumbnailResult.SUPERSEDED]), is checked once more.
+ * Renders thumbnails one page at a time: the latest foreground request first, then other requests
+ * in order, then the editor's neighbours. A page asked for again during its render is checked once
+ * more.
  *
- * [request] is silent, as cards call it all the time; [enqueue] shows progress (imports). Pages the
- * editor leaves ([pageLeft]) and their neighbours ([requestAhead]) get a full-width thumbnail for
- * their first paint, once the editor has settled and their edits are saved.
- *
- * At startup it deletes the thumbnails of deleted pages and the old preview folders.
+ * Editor work ([pageLeft], [requestAhead]) is admitted only while the editor is settled, no page
+ * left or shown for [SETTLE_DELAY], and only for pages without unsaved edits.
  */
 @Singleton
 class ThumbnailQueue @Inject constructor(
@@ -86,12 +83,18 @@ class ThumbnailQueue @Inject constructor(
 
     private val leftPages = LinkedHashSet<String>()
     private val waitingForSave = LinkedHashSet<String>()
-    private val editorWork = Channel<Unit>(Channel.CONFLATED)
+    // Each page left or shown is a new editor turn; its number is sent, under the lock, to settle.
+    private val editorWork = Channel<Long>(Channel.CONFLATED)
+    private var editorTurn = 0L
+    private var editorSettled = true
 
     @OptIn(FlowPreview::class)
     private suspend fun settleEditorWork() {
-        editorWork.receiveAsFlow().debounce(SETTLE_DELAY).collect {
+        editorWork.receiveAsFlow().debounce(SETTLE_DELAY).collect { turn ->
             synchronized(lock) {
+                // A newer turn came in meanwhile; its own signal settles it.
+                if (turn != editorTurn) return@collect
+                editorSettled = true
                 waitingForSave += leftPages
                 leftPages.clear()
                 aheadPending += nextNeighbours.filterNot(pageSaver::hasUnsavedEdits)
@@ -111,7 +114,7 @@ class ThumbnailQueue @Inject constructor(
         applicationScope.launch(ioDispatcher) { settleEditorWork() }
         applicationScope.launch(ioDispatcher, start = CoroutineStart.UNDISPATCHED) {
             pageSaver.saves.collect {
-                synchronized(lock) { admitCommittedPagesLocked() }
+                synchronized(lock) { if (editorSettled) admitCommittedPagesLocked() }
                 wake.trySend(Unit)
             }
         }
@@ -120,8 +123,10 @@ class ThumbnailQueue @Inject constructor(
 
     /** Renders the page at full width after the editor settles and the saver commits its edits. */
     fun pageLeft(pageId: String) {
-        synchronized(lock) { leftPages += pageId }
-        editorWork.trySend(Unit)
+        synchronized(lock) {
+            leftPages += pageId
+            startEditorTurnLocked()
+        }
     }
 
     /** Replaces queued neighbour work with the neighbours of the latest shown page. */
@@ -129,8 +134,13 @@ class ThumbnailQueue @Inject constructor(
         synchronized(lock) {
             aheadPending.clear()
             nextNeighbours = pageIds
+            startEditorTurnLocked()
         }
-        editorWork.trySend(Unit)
+    }
+
+    private fun startEditorTurnLocked() {
+        editorSettled = false
+        editorWork.trySend(++editorTurn)
     }
 
     private fun admitCommittedPagesLocked() {

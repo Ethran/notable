@@ -865,15 +865,15 @@ class PageDataManager @Inject constructor(
     )
 
     /**
-     * Takes [pageId]'s bitmap off the shelf to draw into, if it shows [viewport]; the caller owns it
-     * from then on. Null if there is none.
+     * Takes [pageId]'s bitmap off the shelf to draw into, if it shows [viewport] and, given a
+     * [style], was drawn with it; the caller owns it from then on. Null if there is none.
      */
-    internal fun takeBitmapToShow(pageId: String, viewport: PageViewport, template: String? = null): BorrowedBitmap? =
+    internal fun takeBitmapToShow(pageId: String, viewport: PageViewport, style: String? = null): BorrowedBitmap? =
         synchronized(lock) {
             val entry = entries[pageId] ?: return null
             val shown = entry.bitmapViewport?.takeIf { it.matches(viewport) } ?: return null
             val bitmap = entry.bitmap?.get()?.takeIf { !it.isRecycled && it.isMutable }
-            val background = entry.bitmapBackground?.takeIf { isCurrentFrameLocked(entry, it, template) }
+            val background = entry.bitmapBackground?.takeIf { isCurrentFrameLocked(entry, it, style) }
             clearBitmapLocked(entry)
             if (bitmap != null && background != null) BorrowedBitmap(bitmap, shown, background) else null
         }
@@ -913,9 +913,10 @@ class PageDataManager @Inject constructor(
     }
 
     /** A full draw can go on the shelf once the page's content and background are both ready. */
-    internal fun frameForFullDraw(pageId: String, template: String?): BackgroundFrame? = synchronized(lock) {
+    internal fun frameForFullDraw(pageId: String, style: String, hasFile: Boolean): BackgroundFrame? = synchronized(lock) {
         if (!isUsableLocked(pageId)) return null
-        if (template != null) BackgroundFrame.NATIVE.copy(template = template) else drawnBackgroundLocked(pageId)
+        val frame = if (hasFile) drawnBackgroundLocked(pageId) else BackgroundFrame.NATIVE
+        frame?.copy(style = style)
     }
 
     private fun drawnBackgroundLocked(pageId: String): BackgroundFrame? {
@@ -924,12 +925,13 @@ class PageDataManager @Inject constructor(
         return entry.backgroundSource?.let(backgroundCache::get)?.takeIf { it.bitmap != null }?.frame
     }
 
-    internal fun isCurrentFrame(pageId: String, frame: BackgroundFrame, template: String?): Boolean = synchronized(lock) {
-        entries[pageId]?.let { isCurrentFrameLocked(it, frame, template) } == true
+    internal fun isCurrentFrame(pageId: String, frame: BackgroundFrame, style: String?): Boolean = synchronized(lock) {
+        entries[pageId]?.let { isCurrentFrameLocked(it, frame, style) } == true
     }
 
-    private fun isCurrentFrameLocked(entry: PageCacheEntry, frame: BackgroundFrame, template: String? = null): Boolean {
-        val source = frame.source ?: return entry.backgroundRequest == null && (template == null || frame.template == template)
+    private fun isCurrentFrameLocked(entry: PageCacheEntry, frame: BackgroundFrame, style: String? = null): Boolean {
+        if (style != null && frame.style != style) return false
+        val source = frame.source ?: return entry.backgroundRequest == null
         return source == entry.backgroundSource && versionOfLocked(source.path).number == frame.revision
     }
 

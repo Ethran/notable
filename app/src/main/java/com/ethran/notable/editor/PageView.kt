@@ -306,6 +306,8 @@ class PageView(
      * it back with [PageDataManager.onExit].
      */
     private suspend fun preparePage(pageId: String): PreparedPage? {
+        // Checked before the record is read: a page clean by then has its edits in the record.
+        val edited = pageDataManager.hasUnsavedEdits(pageId)
         val record = pageDataManager.getPageRecord(pageId)
         if (record == null)
             snackManager.showOrUpdateSnack(SnackConf(text = "Page not found", duration = 2000))
@@ -314,9 +316,9 @@ class PageView(
         val viewport = viewportToShow(page)
         requestBackgroundFor(page, viewport)
         if (page.backgroundFilePage != null) pageDataManager.revalidateReceivedBackground(pageId)
-        val shelved = pageDataManager.takeBitmapToShow(pageId, viewport, page.backgroundTemplate)
+        val shelved = pageDataManager.takeBitmapToShow(pageId, viewport, page.backgroundStyle)
             ?.takeIf { it.bitmap.width == viewWidth && it.bitmap.height == viewHeight }
-        return PreparedPage(page, viewport, shelved?.bitmap ?: newBitmap(page, viewport), shelved)
+        return PreparedPage(page, viewport, shelved?.bitmap ?: newBitmap(page, viewport, edited), shelved)
     }
 
     private fun viewportToShow(page: OpenPage): PageViewport = openingViewport(
@@ -360,7 +362,7 @@ class PageView(
             val bitmap = prepared.bitmap.takeIf {
                 prepared.viewport == shown && it.width == viewWidth && it.height == viewHeight &&
                     (prepared.shelved?.let { borrowed ->
-                        pageDataManager.isCurrentFrame(page.pageId, borrowed.background, page.backgroundTemplate)
+                        pageDataManager.isCurrentFrame(page.pageId, borrowed.background, page.backgroundStyle)
                     } != false)
             }?.also { prepared.inView = true }
                 ?: createBitmap(viewWidth, viewHeight).apply { eraseColor(Color.WHITE) }
@@ -399,8 +401,8 @@ class PageView(
     }
 
     /** A new bitmap of the view's size showing [page] at [viewport] ([FirstPaint.drawFirst]). */
-    private fun newBitmap(page: OpenPage, viewport: PageViewport): Bitmap =
-        createBitmap(viewWidth, viewHeight).also { firstPaint.drawFirst(Canvas(it), page, viewport) }
+    private fun newBitmap(page: OpenPage, viewport: PageViewport, edited: Boolean): Bitmap =
+        createBitmap(viewWidth, viewHeight).also { firstPaint.drawFirst(Canvas(it), page, viewport, edited) }
 
     /**
      * Puts the shown page's bitmap on the shelf for its next showing, closes its
@@ -470,7 +472,8 @@ class PageView(
             //  without seeing strokes, I have no idea why.
             withContext(Dispatchers.Main) {
                 if (openPage.pageId != pageId) return@withContext
-                val ready = if (filePage == null) null else pageDataManager.drawnBackground(pageId)
+                val ready = if (filePage == null) null
+                else pageDataManager.drawnBackground(pageId)?.copy(style = shown.backgroundStyle)
                 if (redraw || (ready != null && ready != windowedBackground)) {
                     CanvasEventBus.forceUpdate.emit(Unit)
                 } else if (redrawAroundSheet()) {
@@ -494,8 +497,6 @@ class PageView(
     fun addStrokes(strokesToAdd: List<Stroke>) {
         pageDataManager.addStrokes(currentPageId, strokesToAdd)
         updateContentHeight()
-
-//        persistBitmapDebounced()
     }
 
     fun applyPageCutOffset(cutLine: List<SimplePointF>, offset: Offset): PageCutMoveResult? {
@@ -530,14 +531,11 @@ class PageView(
     fun updateStrokes(strokesToUpdate: List<Stroke>) {
         pageDataManager.updateStrokes(currentPageId, strokesToUpdate)
         updateContentHeight()
-//        persistBitmapDebounced()
     }
 
     fun removeStrokes(strokeIds: List<String>) {
         pageDataManager.removeStrokes(currentPageId, strokeIds)
         updateContentHeight()
-
-//        persistBitmapDebounced()
     }
 
     fun getStrokes(strokeIds: List<String>): List<Stroke?> {
@@ -551,14 +549,11 @@ class PageView(
     fun addImage(imageToAdd: List<Image>) {
         pageDataManager.addImages(currentPageId, imageToAdd)
         updateContentHeight()
-
-//        persistBitmapDebounced()
     }
 
     fun removeImages(imageIds: List<String>) {
         pageDataManager.removeImages(currentPageId, imageIds)
         updateContentHeight()
-//        persistBitmapDebounced()
     }
 
     // Moves/updates existing images in place (same ids). Mirrors updateStrokes — used for a Move
@@ -618,7 +613,7 @@ class PageView(
         val fullDraw = screenArea.contains(0, 0, viewWidth, viewHeight)
         val frame = if (fullDraw && !omitsInk) {
             val page = openPage
-            pageDataManager.frameForFullDraw(page.pageId, page.backgroundTemplate)
+            pageDataManager.frameForFullDraw(page.pageId, page.backgroundStyle, page.backgroundFilePage != null)
         } else null
 
         if (fullDraw || omitsInk) windowedBackground = null
@@ -1004,7 +999,6 @@ class PageView(
             requestBackgroundFor(shown, viewport.value)
             log.i("Refreshed page $pageId, background: ${shown.backgroundName}")
             drawAreaScreenCoordinates(Rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT))
-//            persistBitmapDebounced()
         }
 
     }
@@ -1049,7 +1043,6 @@ class PageView(
         coroutineScope.launch {
             CanvasEventBus.forceUpdate.emit(Unit)
         }
-//        persistBitmapDebounced()
     }
 
 
