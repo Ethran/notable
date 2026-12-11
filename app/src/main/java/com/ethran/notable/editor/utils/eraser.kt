@@ -250,10 +250,9 @@ private fun handleTrim(page: PageView, history: History, lasso: List<SimplePoint
     if (trimmed.isEmpty()) return null
 
     page.replaceStrokes(trimmed.map { it.id }, pieces)
-    val undo = mutableListOf<Operation>()
-    if (pieces.isNotEmpty()) undo += Operation.DeleteStroke(pieces.map { it.id })
-    undo += Operation.AddStroke(trimmed)
-    history.addOperationsToHistory(page.currentPageId, undo)
+    history.addOperationsToHistory(
+        page.currentPageId, listOf(Operation.ReplaceStrokes(pieces.map { it.id }, trimmed))
+    )
 
     val effectedArea = page.toScreenCoordinates(strokeBounds(trimmed))
     page.drawAreaScreenCoordinates(screenArea = effectedArea)
