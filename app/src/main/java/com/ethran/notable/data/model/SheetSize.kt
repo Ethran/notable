@@ -22,6 +22,10 @@ data class SheetSize(
     val isValid: Boolean
         get() = width in 1..MAX_SIDE && height in 1..MAX_SIDE
 
+    /** Whether the page goes on down past the sheet's height; none does until sheets get a layout. */
+    val isEndless: Boolean
+        get() = false
+
     companion object {
         /** The longest side a sheet may have, in page pixels; a longer one is corrupt. */
         const val MAX_SIDE = 20_000

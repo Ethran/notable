@@ -135,9 +135,12 @@ private fun edgeOf(vertical: Boolean, toolbarAtTop: Boolean) = when {
     else -> Alignment.TopStart
 }
 
-/** The sheet's length along the indicator's axis; null on a page without one. */
+/**
+ * The sheet's length along the indicator's axis; null on a page without one, and vertically on an
+ * endless sheet, which is measured like a page without a sheet.
+ */
 private fun sheetLengthAlong(page: PageView, vertical: Boolean) =
-    page.sheet?.let { if (vertical) it.height else it.width }
+    page.sheet?.let { if (!vertical) it.width else if (it.isEndless) null else it.height }
 
 /** The handle's offset across its track: [insetOf] in from [edge]. */
 private fun insetFrom(vertical: Boolean, edge: Alignment) =

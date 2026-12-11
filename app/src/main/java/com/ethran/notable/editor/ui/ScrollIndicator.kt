@@ -226,8 +226,9 @@ private class Thumb(val range: ClosedFloatingPointRange<Float>, val pagePerFract
 }
 
 /**
- * The part of the page the view shows along one axis: of the sheet, or, without one, of the
- * content ([PageView.contentHeight] vertically, [PageView.viewWidth] horizontally).
+ * The part of the page the view shows along one axis: of the sheet, or, without one or vertically
+ * on an endless sheet, of the content ([PageView.contentHeight] vertically, [PageView.viewWidth]
+ * horizontally).
  */
 private class ScrollGeometry(
     page: PageView,
@@ -237,7 +238,8 @@ private class ScrollGeometry(
     viewWidth: Int,
     viewHeight: Int,
 ) {
-    private val sheetLength = page.sheet?.let { if (vertical) it.height else it.width }
+    private val sheetLength =
+        page.sheet?.let { if (!vertical) it.width else if (it.isEndless) null else it.height }
     private val scroll = if (vertical) viewport.scroll.y else viewport.scroll.x
     private val visible = (if (vertical) viewHeight else viewWidth) / viewport.zoom
     private val length = sheetLength?.toFloat()
