@@ -433,10 +433,11 @@ class BackgroundFileChangeTest {
         pageDataManager.requestPageLoadJoin(pageId)
         val ready = checkNotNull(pageDataManager.cachedBackgroundFrame(pageId))
         val shelf = createBitmap(400, 600).apply { eraseColor(Color.RED) }
-        pageDataManager.onExit(pageId, shelf, PageViewport(), ready.copy(renderWidth = ready.renderWidth / 2))
+        val style = OpenPage(pageId, data.db.pageDao().getById(pageId)).backgroundStyle
+        pageDataManager.onExit(pageId, shelf, PageViewport(), ready.copy(renderWidth = ready.renderWidth / 2, style = style))
         val repainted = CompletableDeferred<Unit>()
         val repaints = viewScope.launch(Dispatchers.Main, start = CoroutineStart.UNDISPATCHED) {
-            CanvasEventBus.forceUpdate.collect { repainted.complete(Unit) }
+            CanvasEventBus.refreshUi.collect { repainted.complete(Unit) }
         }
         val view = PageView(app, viewScope, pageDataManager, PageLeases(pageDataManager), data.appRepository,
             pageId, 400, 600, SnackState())
@@ -444,8 +445,7 @@ class BackgroundFileChangeTest {
             withTimeout(5000) { repainted.await() }
             withContext(Dispatchers.Main) {
                 assertTrue("opened from the shelf", view.windowedBitmap === shelf)
-                view.drawAreaScreenCoordinates(Rect(0, 0, 400, 600))
-                assertEquals(Color.BLUE, view.windowedBitmap.center())
+                assertEquals("redrawn once loaded", Color.BLUE, view.windowedBitmap.center())
             }
         } finally {
             repaints.cancel()

@@ -120,10 +120,10 @@ class CanvasObserverRegistry(
     private fun observeForceUpdate() {
         observerScope.launch(Dispatchers.Main) {
             CanvasEventBus.forceUpdate.collect {
-                // On loading, make sure that the loaded strokes are visible to it.
+                // Draws the page shown again (a background changed, the view resized) and shows it;
+                // before its data is in, its load does.
                 log.v("Force update, strokes to draw: ${page.strokes.size}")
-                page.drawAreaScreenCoordinates(Rect(0, 0, page.viewWidth, page.viewHeight))
-                launch(Dispatchers.Default) { drawCanvas.refreshUiSuspend() }
+                if (page.redrawIfLoaded()) launch(Dispatchers.Default) { drawCanvas.refreshUiSuspend() }
             }
         }
     }
@@ -211,8 +211,7 @@ class CanvasObserverRegistry(
     private fun observeReloadFromDb() {
         observerScope.launch {
             CanvasEventBus.reloadFromDb.collect {
-                page.refreshCurrentPage()
-                drawCanvas.refreshUiSuspend()
+                if (page.refreshCurrentPage()) drawCanvas.refreshUiSuspend()
             }
         }
     }

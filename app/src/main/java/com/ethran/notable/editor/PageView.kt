@@ -116,6 +116,13 @@ class PageView(
     @Volatile
     private var windowedBackground: BackgroundFrame? = null
 
+    // A full redraw asked for before the shown page's data was in; its load does it. Main thread.
+    private var redrawOnLoad = false
+
+    // Counts the pages shown, so that work started for one showing is dropped once another page,
+    // or the same page again, is shown. Guarded by [pageLock].
+    private var showing = 0L
+
     @Volatile
     var windowedBitmap = createBitmap(viewWidth, viewHeight)
         private set
@@ -376,6 +383,8 @@ class PageView(
             viewportBackBuffer = null
             transformPreview = null
 
+            redrawOnLoad = false
+            showing++
             openPageRef.set(page)
             shownSheetFlow.value = page.sheet
             viewportFlow.value = shown
@@ -468,22 +477,23 @@ class PageView(
             if (shown.pageId == pageId && filePage != null)
                 pageDataManager.renderBackground(pageId, shown.backgroundName, filePage,
                     backgroundRenderWidth(shown.sheet, viewport.value.zoom))
-            // TODO: If we put it in loadPage(…) sometimes it will try to refresh
-            //  without seeing strokes, I have no idea why.
-            withContext(Dispatchers.Main) {
-                if (openPage.pageId != pageId) return@withContext
+            // The redraw waits for the load: [loadPage] only starts it. The checks and the draw run
+            // in one main-thread task, so no other page is shown between them; a page without its
+            // data keeps its first paint.
+            val drawn = withContext(Dispatchers.Main) {
+                if (openPage.pageId != pageId) return@withContext false
+                if (!pageDataManager.validatePageDataLoaded(pageId)) {
+                    logCache.e("Page should be loaded, but it is not. $pageId")
+                    return@withContext false
+                }
                 val ready = if (filePage == null) null
                 else pageDataManager.cachedBackgroundFrame(pageId)?.copy(style = shown.backgroundStyle)
-                if (redraw || (ready != null && ready != windowedBackground)) {
-                    CanvasEventBus.forceUpdate.emit(Unit)
-                } else if (redrawAroundSheet()) {
-                    CanvasEventBus.refreshUi.emit(Unit)
-                }
+                val backgroundImproved = ready != null && ready != windowedBackground
+                if (redraw || redrawOnLoad || backgroundImproved) redrawIfLoaded()
+                else redrawAroundSheet()
             }
-
+            if (drawn) CanvasEventBus.refreshUi.emit(Unit)
             logCache.d("Loaded page from persistent layer $pageId")
-            if (!pageDataManager.validatePageDataLoaded(pageId))
-                logCache.e("Page should be loaded, but it is not. $pageId")
         } catch (_: CancellationException) {
             val dataStatus = pageDataManager.validatePageDataLoaded(pageId)
             logCache.d("Page loading cancelled, data was loaded correctly: $dataStatus")
@@ -675,6 +685,22 @@ class PageView(
         for (strip in stripsAround(area, viewWidth, viewHeight)) {
             if (!strip.isEmpty) drawAreaScreenCoordinates(strip)
         }
+        return true
+    }
+
+    /**
+     * Draws the whole page shown again and returns true, once its data is in. Before that it only
+     * leaves the redraw to the load: drawn without its strokes, the page would lose its first paint.
+     */
+    @MainThread
+    fun redrawIfLoaded(): Boolean {
+        checkMainThread("PageView.redrawIfLoaded")
+        if (!isPageDataLoaded) {
+            redrawOnLoad = true
+            return false
+        }
+        redrawOnLoad = false
+        drawAreaScreenCoordinates(Rect(0, 0, viewWidth, viewHeight))
         return true
     }
 
@@ -986,21 +1012,22 @@ class PageView(
     }
 
 
-    // updates page setting in db, (for instance type of background)
-    // and redraws page to view.
-    suspend fun refreshCurrentPage() {
-        val pageId = currentPageId
+    /**
+     * Reads the shown page's record again (after a change of its settings, such as its background)
+     * and redraws the page, once its data is in. Returns whether it drew. Dropped if another page,
+     * or the same page again, was shown meanwhile.
+     */
+    suspend fun refreshCurrentPage(): Boolean {
+        val (pageId, started) = synchronized(pageLock) { currentPageId to showing }
         log.d("Refresh page: $pageId")
         val loaded = OpenPage.load(appRepository, pageId, pageDataManager.getPageRecord(pageId))
-        // Dropped if this view has moved to another page meanwhile.
-        withContext(Dispatchers.Main) {
+        return withContext(Dispatchers.Main) {
+            if (synchronized(pageLock) { showing != started }) return@withContext false
             val shown = openPageRef.updateAndGet { it.withLoaded(loaded) }
-            if (shown.pageId != pageId) return@withContext
             requestBackgroundFor(shown, viewport.value)
             log.i("Refreshed page $pageId, background: ${shown.backgroundName}")
-            drawAreaScreenCoordinates(Rect(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT))
+            redrawIfLoaded()
         }
-
     }
 
     fun drawBgToCanvas(canvas: Canvas) = pageBackground.drawForEditor(canvas, openPage, viewport.value)
