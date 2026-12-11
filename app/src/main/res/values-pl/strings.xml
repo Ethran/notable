@@ -152,6 +152,9 @@
 
     <string name="toolbar_scribble_to_erase_two_lined_short">Zamaż\n→usuń</string>
     <string name="toolbar_position">Pozycja paska narzędzi</string>
+    <string name="scroll_indicator_style">Wskaźniki przewijania</string>
+    <string name="scroll_indicator_style_strip">Pasek</string>
+    <string name="scroll_indicator_style_handle">Uchwyt</string>
 
     <!-- Sync Settings Tab -->
     <string name="settings_tab_sync_name">Synchronizacja</string>

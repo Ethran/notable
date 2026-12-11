@@ -4,6 +4,8 @@ import android.graphics.Color
 import android.graphics.Rect
 import androidx.compose.ui.graphics.toAndroidRect
 import androidx.core.graphics.toRect
+import com.ethran.notable.data.datastore.AppSettings
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
@@ -109,7 +111,9 @@ class OnyxInputHandler(
         TouchHelperPenDevice(helper, drawCanvas, inputCallback) {
             val toolbarHeight = if (toolbarState.isToolbarOpen)
                 convertDpToPixel(TOOLBAR_HEIGHT, drawCanvas.context).toInt() else 0
-            val strips = if (!viewModel.scrollIndicatorsActive.value) emptyList()
+            val strips = if (!viewModel.scrollIndicatorsActive.value ||
+                GlobalAppSettings.current.scrollIndicatorStyle != AppSettings.ScrollIndicatorStyle.Strip
+            ) emptyList()
             else scrollStripRects(
                 page, drawCanvas.width, drawCanvas.height,
                 drawCanvas.resources.displayMetrics.density,

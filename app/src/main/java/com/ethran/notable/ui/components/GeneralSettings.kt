@@ -51,6 +51,15 @@ fun GeneralSettings(
                 onSettingsChange { s -> s.copy(toolbarPosition = newPosition) }
             })
         SelectorRow(
+            label = stringResource(R.string.scroll_indicator_style), options = listOf(
+                AppSettings.ScrollIndicatorStyle.Strip to
+                        stringResource(R.string.scroll_indicator_style_strip),
+                AppSettings.ScrollIndicatorStyle.Handle to
+                        stringResource(R.string.scroll_indicator_style_handle),
+            ), value = settings.scrollIndicatorStyle, onValueChange = {
+                onSettingsChange { s -> s.copy(scrollIndicatorStyle = it) }
+            })
+        SelectorRow(
             label = stringResource(R.string.link_format), options = listOf(
                 LinkFormat.Plain to "Plain",
                 LinkFormat.Markdown to "Markdown",

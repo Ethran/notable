@@ -83,6 +83,7 @@ data class AppSettings(
     val quickNavPages: List<String> = listOf(),
     val scribbleToEraseEnabled: Boolean = false,
     val toolbarPosition: Position = Position.Top,
+    val scrollIndicatorStyle: ScrollIndicatorStyle = ScrollIndicatorStyle.Strip,
     val smoothScroll: Boolean = true,
     /** Whether a pinch zooms (live). Off, two fingers only pan. Named for its earlier meaning. */
     val continuousZoom: Boolean = false,
@@ -135,6 +136,14 @@ data class AppSettings(
 
     enum class Position {
         Top, Bottom, // Left,Right,
+    }
+
+    /** How the scroll indicators look and are dragged while the view moves. */
+    enum class ScrollIndicatorStyle {
+        /** A short strip set in from the edge; a finger or the pen drags or taps it. */
+        Strip,
+        /** A small handle beside a thin edge bar; only a finger drags it. */
+        Handle,
     }
 
     /** This device's fit for sheets in a [landscape] or an upright view. */

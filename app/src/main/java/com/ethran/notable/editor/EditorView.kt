@@ -11,9 +11,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ethran.notable.data.datastore.AppSettings
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.ui.EditorSurface
+import com.ethran.notable.editor.ui.ScrollHandleIndicators
 import com.ethran.notable.editor.ui.ScrollIndicators
 import com.ethran.notable.editor.ui.SelectedBitmap
 import com.ethran.notable.editor.ui.toolbar.PositionedToolbar
@@ -215,13 +218,22 @@ fun EditorView(
                 context = context, controlTower = editorControlTower
             )
             PositionedToolbar(viewModel = viewModel)
-            ScrollIndicators(
-                page = page,
-                actions = editorControlTower,
-                active = scrollIndicatorsActive,
-                toolbarOpen = toolbarState.isToolbarOpen,
-                onHoldChange = viewModel::setScrollIndicatorHeld,
-            )
+            when (GlobalAppSettings.current.scrollIndicatorStyle) {
+                AppSettings.ScrollIndicatorStyle.Strip -> ScrollIndicators(
+                    page = page,
+                    actions = editorControlTower,
+                    active = scrollIndicatorsActive,
+                    toolbarOpen = toolbarState.isToolbarOpen,
+                    onHoldChange = viewModel::setScrollIndicatorHeld,
+                )
+                AppSettings.ScrollIndicatorStyle.Handle -> ScrollHandleIndicators(
+                    page = page,
+                    actions = editorControlTower,
+                    active = scrollIndicatorsActive,
+                    toolbarOpen = toolbarState.isToolbarOpen,
+                    onHoldChange = viewModel::setScrollIndicatorHeld,
+                )
+            }
         }
     }
 }
