@@ -12,6 +12,8 @@ import com.ethran.notable.editor.utils.cleanAllStrokes
 import com.ethran.notable.editor.utils.loadPagePreviewOrFallback
 import com.ethran.notable.editor.utils.refreshScreenRegion
 import com.ethran.notable.io.ThumbnailQueueEntryPoint
+import com.ethran.notable.data.datastore.AppSettings
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import dagger.hilt.EntryPoints
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
@@ -188,7 +190,9 @@ class CanvasObserverRegistry(
         }
         observerScope.launch {
             viewModel.scrollIndicatorsActive.drop(1).collect {
-                inputHandler.updateActiveSurface()
+                if (GlobalAppSettings.current.scrollIndicatorStyle == AppSettings.ScrollIndicatorStyle.Strip) {
+                    inputHandler.updateActiveSurface()
+                }
             }
         }
     }
@@ -300,11 +304,6 @@ class CanvasObserverRegistry(
                     // The session is rebuilt over the new area: it shows the page and arms the pen.
                     inputHandler.updateActiveSurface()
                 }
-        }
-        observerScope.launch {
-            viewModel.scrollIndicatorsActive.drop(1).collect {
-                inputHandler.updateActiveSurface()
-            }
         }
     }
 
