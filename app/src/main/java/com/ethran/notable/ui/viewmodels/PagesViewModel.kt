@@ -61,9 +61,11 @@ class PagesViewModel @Inject constructor(
                 }
                 val folderList = getFolderList(appRepository, book.parentFolderId)
                 // A page that moved shows another page of an automatic PDF, and its card stays on
-                // screen: have every page of this notebook checked.
+                // screen: have the pages of this notebook whose place changed checked.
                 val previous = _uiState.value.takeIf { it.bookId == bookId }?.pageIds.orEmpty()
-                if (previous.isNotEmpty() && previous != book.pageIds) book.pageIds.forEach(thumbnailQueue::request)
+                if (previous.isNotEmpty()) {
+                    thumbnailQueue.request(book.pageIds.filterIndexed { i, pageId -> previous.getOrNull(i) != pageId })
+                }
                 _uiState.update { it.copy(
                     bookId = bookId,
                     pageIds = book.pageIds,
@@ -84,7 +86,7 @@ class PagesViewModel @Inject constructor(
 
     fun deletePage(pageId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            deletePage(appRepository, pageId, context)
+            deletePage(appRepository, pageId, context.cacheDir)
         }
     }
 

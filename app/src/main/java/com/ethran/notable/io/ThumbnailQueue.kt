@@ -26,7 +26,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import java.io.File
-import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.seconds
@@ -78,8 +77,9 @@ class ThumbnailQueue @Inject constructor(
 
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
-    // The thumbnail files [repair]ed. A file of a later revision has another name.
-    private val repaired = ConcurrentHashMap.newKeySet<String>()
+    // The thumbnail files [repair]ed, by path and modification time, so a file rendered again at the
+    // same path can be repaired again. The latest [REPAIRED_KEPT]. Guarded by itself.
+    private val repaired = LinkedHashSet<String>()
 
     private val leftPages = LinkedHashSet<String>()
     private val waitingForSave = LinkedHashSet<String>()
@@ -174,6 +174,11 @@ class ThumbnailQueue @Inject constructor(
         add(listOf(pageId), track = false)
     }
 
+    /** As [request] for each of [pageIds], in one go. */
+    fun request(pageIds: List<String>) {
+        add(pageIds, track = false)
+    }
+
     /** Moves the user's latest preview target ahead of queued work. */
     fun requestForeground(pageId: String) {
         if (pageId.isBlank()) return
@@ -203,13 +208,18 @@ class ThumbnailQueue @Inject constructor(
     }
 
     internal fun repair(pageId: String, file: File, expected: Thumbnail?, fullWidth: Boolean) {
-        if (file.path in repaired) return
         applicationScope.launch(ioDispatcher) {
-            if (file.path !in repaired && thumbnailGenerator.discard(pageId, file, expected) && repaired.add(file.path)) {
+            val written = "${file.path}@${file.lastModified()}"
+            if (synchronized(repaired) { written in repaired }) return@launch
+            if (thumbnailGenerator.discard(pageId, file, expected) && firstRepair(written)) {
                 log.i("Thumbnail of page $pageId could not be decoded (${file.name}), rendering it again")
                 add(listOf(pageId), track = false, fullWidth = fullWidth)
             }
         }
+    }
+
+    private fun firstRepair(written: String): Boolean = synchronized(repaired) {
+        repaired.add(written).also { if (repaired.size > REPAIRED_KEPT) repaired.remove(repaired.first()) }
     }
 
     /** As [request] for each of [pageIds], showing progress until they are all done. */
@@ -218,6 +228,7 @@ class ThumbnailQueue @Inject constructor(
     }
 
     private fun add(pageIds: List<String>, track: Boolean, fullWidth: Boolean = false) {
+        if (pageIds.isEmpty()) return
         synchronized(lock) {
             if (track && tracked.isEmpty()) {
                 trackedTotal = 0
@@ -262,10 +273,13 @@ class ThumbnailQueue @Inject constructor(
             thumbnailGenerator.ensureThumbnail(pageId, fullWidth)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
-            // Not retried here: a later request tries again. Errors too (out of memory on a big
-            // page): the worker must outlive any page.
+        } catch (e: Exception) {
+            // Not retried here: a later request tries again.
             log.e("Thumbnail of page $pageId failed: ${e.message}", e)
+            null
+        } catch (e: OutOfMemoryError) {
+            // A big page: the worker must outlive any page.
+            log.e("Thumbnail of page $pageId failed: out of memory", e)
             null
         }
         synchronized(lock) {
@@ -301,6 +315,7 @@ class ThumbnailQueue @Inject constructor(
 
     private companion object {
         const val PROGRESS_INTERVAL_MS = 300L
+        const val REPAIRED_KEPT = 256
         val SETTLE_DELAY = 2.seconds
     }
 }

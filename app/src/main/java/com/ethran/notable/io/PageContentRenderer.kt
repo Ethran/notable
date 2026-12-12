@@ -53,9 +53,13 @@ class PageContentRenderer @Inject constructor(
 
     /**
      * Renders [data], a page as loaded at one moment, so the result shows exactly that: with
-     * [background] if given (resolved for export), else the background it resolves to now.
+     * [resolvedBackground] if given (resolved for export), else the background it resolves to now.
      */
-    suspend fun renderPageBitmap(data: PageWithData, target: RenderTarget, background: BackgroundType? = null): Bitmap {
+    suspend fun renderPageBitmap(
+        data: PageWithData,
+        target: RenderTarget,
+        resolvedBackground: BackgroundType? = null,
+    ): Bitmap {
         ensureNotMainThread("PageContentRenderer")
         return withContext(Dispatchers.Default) {
             val size = when (target) {
@@ -77,7 +81,7 @@ class PageContentRenderer @Inject constructor(
                     data = data,
                     scroll = if (target is RenderTarget.Thumbnail) Offset(0f, target.top.toFloat()) else Offset.Zero,
                     scaleFactor = size.scale,
-                    background = background,
+                    resolvedBackground = resolvedBackground,
                 )
             }
         }
@@ -109,9 +113,9 @@ class PageContentRenderer @Inject constructor(
         data: PageWithData,
         scroll: Offset,
         scaleFactor: Float,
-        background: BackgroundType? = null,
+        resolvedBackground: BackgroundType? = null,
     ) {
-        val resolvedBackgroundType = background ?: resolveExportBackgroundType(data)
+        val resolvedBackgroundType = resolvedBackground ?: resolveExportBackgroundType(data)
 
         val pageNumber = if (resolvedBackgroundType is BackgroundType.Pdf) {
             resolvedBackgroundType.page
