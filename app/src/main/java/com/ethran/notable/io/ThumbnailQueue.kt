@@ -210,11 +210,17 @@ class ThumbnailQueue @Inject constructor(
     internal fun repair(pageId: String, file: File, expected: Thumbnail?, fullWidth: Boolean) {
         if (file.path in repaired) return
         applicationScope.launch(ioDispatcher) {
-            if (file.path !in repaired && thumbnailGenerator.discard(pageId, file, expected) && repaired.add(file.path)) {
+            if (discardForRepair(pageId, file, expected)) {
                 log.i("Thumbnail of page $pageId could not be decoded (${file.name}), rendering it again")
                 add(listOf(pageId), track = false, fullWidth = fullWidth)
             }
         }
+    }
+
+    private fun discardForRepair(pageId: String, file: File, expected: Thumbnail?): Boolean {
+        if (file.path in repaired) return false
+        if (!thumbnailGenerator.discard(pageId, file, expected)) return false
+        return repaired.add(file.path)
     }
 
     /** As [request] for each of [pageIds], showing progress until they are all done. */
