@@ -291,6 +291,9 @@
     <string name="toolbar_element_menu">Menu</string>
     <string name="toolbar_element_divider">Separator</string>
     <string name="toolbar_element_fit_mode">Dopasowanie</string>
+    <string name="toolbar_shape">Kształty</string>
+    <string name="toolbar_shape_circle">Okrąg</string>
+    <string name="toolbar_shape_rectangle">Prostokąt</string>
     <string name="toolbar_fit_mode">Dopasowanie</string>
     <string name="toolbar_fit_mode_fit_to_width">Dopasuj do szerokości</string>
     <string name="toolbar_fit_mode_real">Rozmiar oryginalny</string>

@@ -3,6 +3,7 @@ package com.ethran.notable.editor.canvas
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -12,9 +13,32 @@ import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.OpenGLRenderer
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
+import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.onSurfaceChanged
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
+
+/**
+ * The region [DrawCanvas.drawOverFirmware] pushes for [dirty]: inflated by [inset], ordered, and
+ * clipped to the [viewWidth] x [viewHeight] view. Null when nothing should be pushed, which covers
+ * an empty [dirty] and a region that misses the view entirely.
+ *
+ * Split out of that method because the rest of it needs a `SurfaceHolder` and the EPD, while this
+ * arithmetic is what decides whether a rectify band reaches the panel at all — a null here is what
+ * tells the engine not to rectify.
+ */
+internal fun pushZoneFor(
+    dirty: Rect,
+    inset: Int,
+    viewWidth: Int,
+    viewHeight: Int,
+): Rect? {
+    if (dirty.isEmpty) return null
+    val zone = Rect(dirty).apply { inset(-inset, -inset) }
+    zone.sort()
+    if (!zone.intersect(0, 0, viewWidth, viewHeight) || zone.isEmpty) return null
+    return zone
+}
 
 
 @SuppressLint("ViewConstructor") // we never execute constructor from XML
@@ -85,6 +109,7 @@ class DrawCanvas(
         timer = ScopeMainTimer(coroutineScope),
         postSettleMillis = DeviceCompat::postSettleMillis,
         eraseSettleMillis = DeviceCompat::eraseSettleMillis,
+        holdFastRefresh = { EpdRefreshArbiter.acquire("rectify")::release },
     )
 
     private val observers = CanvasObserverRegistry(
@@ -108,6 +133,35 @@ class DrawCanvas(
     suspend fun refreshUiSuspend() {
         CanvasEventBus.waitForDrawing()
         refreshUi(null)
+    }
+
+    /** Last region [drawOverFirmware] pushed to the panel, in screen coordinates. */
+    private val pushedZone = Rect()
+
+    /**
+     * Draws [onCanvas] onto the surface during a pen gesture and returns the pushed area, inflated
+     * by [inset] so the caller can wipe it next time; null when nothing was pushed, which is always
+     * so outside [RawDrawingController.beginOverlay]. [dirty] is cleared by blitting the page bitmap
+     * into it first.
+     *
+     * Each call is one EPD transaction, so callers must throttle it: never per pen-move point.
+     */
+    fun drawOverFirmware(dirty: Rect, inset: Int = 24, onCanvas: (Canvas) -> Unit): Rect? {
+        val zone = pushZoneFor(dirty, inset, page.viewWidth, page.viewHeight) ?: return null
+        val pushed = rawDrawing.pushOverlay {
+            surfaceWriter.write(zone, bitmap = null, force = true, overlay = onCanvas)
+        }
+        if (!pushed) return null
+        pushedZone.set(zone)
+        return zone
+    }
+
+    /** Wipes what [drawOverFirmware] left on the panel. Call before the overlay ends. */
+    fun clearOverFirmware() {
+        val zone = Rect(pushedZone)
+        pushedZone.setEmpty()
+        if (zone.isEmpty) return
+        drawOverFirmware(zone, inset = 0) { /* blit only */ }
     }
 
     /**
