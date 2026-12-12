@@ -18,8 +18,9 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -33,8 +34,6 @@ import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
-import com.ethran.notable.editor.utils.EpdRefreshArbiter
-import com.ethran.notable.gestures.GESTURE_REFRESH_SETTLE_MS
 import com.ethran.notable.gestures.GestureActions
 import kotlin.math.abs
 import kotlin.math.max
@@ -118,63 +117,17 @@ private fun Strip(
     )
     val stripLength = (if (vertical) strip.height else strip.width).toFloat()
     val currentThumb by rememberUpdatedState(thumb)
-    val panPerPx by rememberUpdatedState(-thumb.pagePerFraction * zoom / stripLength)
     val currentZoom by rememberUpdatedState(zoom)
     val currentHold by rememberUpdatedState(onHoldChange)
-    fun along(d: Float) = if (vertical) Offset(0f, d) else Offset(d, 0f)
-    fun axis(o: Offset) = if (vertical) o.y else o.x
 
     Box(
         Modifier
             .offset { IntOffset(hit.left, hit.top) }
             .size(with(density) { hit.width.toDp() }, with(density) { hit.height.toDp() })
-            .pointerInput(vertical) {
-                val pad = hitPad.toFloat()
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    val p = down.position
-                    val onStrip = p.x in pad..size.width - pad && p.y in pad..size.height - pad
-                    if (down.type != PointerType.Touch && !onStrip) return@awaitEachGesture
-                    down.consume()
-                    currentHold(true)
-                    var token: Int? = null
-                    var refresh: EpdRefreshArbiter.Handle? = null
-                    try {
-                        var pending = 0f
-                        while (true) {
-                            val change = awaitPointerEvent().changes
-                                .firstOrNull { it.id == down.id } ?: break
-                            if (!change.pressed) {
-                                if (token == null) {
-                                    val at = ((axis(p) - pad) / stripLength).coerceIn(0f, 1f)
-                                    val th = currentThumb
-                                    if (at !in th.range) {
-                                        val center = (th.range.start + th.range.endInclusive) / 2
-                                        val target = (th.scroll + (at - center) * th.pagePerFraction)
-                                            .coerceIn(th.tapScrollRange)
-                                        refresh = EpdRefreshArbiter.acquire("scroll-indicator-tap")
-                                        actions.requestScroll(along((th.scroll - target) * currentZoom))
-                                    }
-                                }
-                                break
-                            }
-                            pending += axis(change.positionChange())
-                            change.consume()
-                            if (token == null) {
-                                if (abs(pending) < viewConfiguration.touchSlop) continue
-                                refresh = EpdRefreshArbiter.acquire("scroll-indicator")
-                                token = actions.beginTransform()
-                            }
-                            actions.requestTransform(token, along(pending * panPerPx), 1f, Offset.Zero)
-                            pending = 0f
-                        }
-                    } finally {
-                        token?.let(actions::settleTransform)
-                        refresh?.releaseAfterMillis(GESTURE_REFRESH_SETTLE_MS)
-                        currentHold(false)
-                    }
-                }
-            }
+            .stripScroll(
+                vertical, hitPad.toFloat(), stripLength, { currentThumb }, { currentZoom },
+                { currentHold(it) }, actions,
+            )
     ) {
         val stripLengthDp = with(density) { stripLength.toDp() }
         Box(
@@ -190,6 +143,60 @@ private fun Strip(
                 ).clip(ROUND).background(Color.Black)
             )
             Box(Modifier.matchParentSize().border(1.dp, Color.Black, ROUND))
+        }
+    }
+}
+
+/**
+ * Scrolls the page with a drag along the strip, [pad] in from each side of the hit area, or a tap
+ * off the [thumb]: by a finger anywhere in the hit area, by the pen only on the strip.
+ */
+private fun Modifier.stripScroll(
+    vertical: Boolean,
+    pad: Float,
+    stripLength: Float,
+    thumb: () -> Thumb,
+    zoom: () -> Float,
+    onHoldChange: (Boolean) -> Unit,
+    actions: GestureActions,
+) = pointerInput(vertical, pad, stripLength) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        val p = down.position
+        val onStrip = p.x in pad..size.width - pad && p.y in pad..size.height - pad
+        if (down.type != PointerType.Touch && !onStrip) return@awaitEachGesture
+        down.consume()
+        holdIndicator(vertical, actions, onHoldChange) { scroll ->
+            val tapped = dragPastSlop(down.id, vertical) {
+                scroll.pan(it * thumb().panPerPx(zoom(), stripLength))
+            }
+            if (!tapped) return@holdIndicator
+            val at = ((axis(vertical, p) - pad) / stripLength).coerceIn(0f, 1f)
+            thumb().tapScroll(at)?.let { scroll.jump(it * zoom()) }
+        }
+    }
+}
+
+/**
+ * Passes [onMove] each move of pointer [id] along the axis once it has gone past the touch slop.
+ * True when it lifts without having gone past it.
+ */
+private suspend fun AwaitPointerEventScope.dragPastSlop(
+    id: PointerId,
+    vertical: Boolean,
+    onMove: (Float) -> Unit,
+): Boolean {
+    var pending = 0f
+    var dragging = false
+    while (true) {
+        val change = awaitPointerEvent().changes.firstOrNull { it.id == id } ?: return false
+        if (!change.pressed) return !dragging
+        pending += axis(vertical, change.positionChange())
+        change.consume()
+        dragging = dragging || abs(pending) >= viewConfiguration.touchSlop
+        if (dragging) {
+            onMove(pending)
+            pending = 0f
         }
     }
 }
@@ -235,6 +242,19 @@ private class Thumb(
     val tapScrollRange: ClosedFloatingPointRange<Float>,
 ) {
     val size get() = range.endInclusive - range.start
+
+    /** Page units a drag of one pixel along a track [trackPx] long scrolls, at [zoom]. */
+    fun panPerPx(zoom: Float, trackPx: Float) = -pagePerFraction * zoom / trackPx
+
+    /**
+     * Page units a tap at [at] along the track scrolls, to bring the thumb's centre there; null on
+     * the thumb.
+     */
+    fun tapScroll(at: Float): Float? {
+        if (at in range) return null
+        val center = (range.start + range.endInclusive) / 2
+        return scroll - (scroll + (at - center) * pagePerFraction).coerceIn(tapScrollRange)
+    }
 }
 
 /**

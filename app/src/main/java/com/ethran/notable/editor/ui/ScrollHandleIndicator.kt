@@ -42,7 +42,6 @@ import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.fittedToSheet
 import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
-import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.gestures.GESTURE_REFRESH_SETTLE_MS
 import com.ethran.notable.gestures.GestureActions
 
@@ -248,39 +247,30 @@ private fun Modifier.dragToScroll(
     actions: GestureActions,
     onDrag: (Float?) -> Unit,
 ) = pointerInput(vertical) {
-    fun axis(o: Offset) = if (vertical) o.y else o.x
     awaitEachGesture {
         val down = awaitFirstDown()
         // Fingers only: the pen still draws here.
         if (down.type != PointerType.Touch) return@awaitEachGesture
         down.consume()
-        onHoldChange(true)
-        val start = scale()
-        var progress = start.progress
-        var token: Int? = null
-        var refreshHandle: EpdRefreshArbiter.Handle? = null
-        // The handle moves as the page scrolls, so the finger is followed in root coordinates.
-        val from = origin.inRoot + down.position
-        try {
-            drag(down.id) { change ->
-                change.consume()
-                val moved = axis(origin.inRoot + change.position - from) / rangePx()
-                val to = (start.progress + moved).coerceIn(0f, 1f)
-                val pan = -(to - progress) * start.spanPx
-                progress = to
-                if (pan == 0f) return@drag
-                onDrag(to)
-                val t = token ?: actions.beginTransform().also {
-                    token = it
-                    refreshHandle = EpdRefreshArbiter.acquire("scroll-indicator")
+        holdIndicator(vertical, actions, onHoldChange) { scroll ->
+            val start = scale()
+            var progress = start.progress
+            // The handle moves as the page scrolls, so the finger is followed in root coordinates.
+            val from = origin.inRoot + down.position
+            try {
+                drag(down.id) { change ->
+                    change.consume()
+                    val moved = axis(vertical, origin.inRoot + change.position - from) / rangePx()
+                    val to = (start.progress + moved).coerceIn(0f, 1f)
+                    val pan = -(to - progress) * start.spanPx
+                    progress = to
+                    if (pan == 0f) return@drag
+                    onDrag(to)
+                    scroll.pan(pan)
                 }
-                actions.requestTransform(t, if (vertical) Offset(0f, pan) else Offset(pan, 0f), 1f, Offset.Zero)
+            } finally {
+                onDrag(null)
             }
-        } finally {
-            token?.let(actions::settleTransform)
-            refreshHandle?.releaseAfterMillis(GESTURE_REFRESH_SETTLE_MS)
-            onDrag(null)
-            onHoldChange(false)
         }
     }
 }
