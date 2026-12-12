@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.time.Duration.Companion.seconds
@@ -77,9 +78,8 @@ class ThumbnailQueue @Inject constructor(
 
     private val wake = Channel<Unit>(Channel.CONFLATED)
 
-    // The thumbnail files [repair]ed, by path and modification time, so a file rendered again at the
-    // same path can be repaired again. The latest [REPAIRED_KEPT]. Guarded by itself.
-    private val repaired = LinkedHashSet<String>()
+    // The thumbnail files [repair]ed. A file of a later revision has another name.
+    private val repaired = ConcurrentHashMap.newKeySet<String>()
 
     private val leftPages = LinkedHashSet<String>()
     private val waitingForSave = LinkedHashSet<String>()
@@ -208,18 +208,13 @@ class ThumbnailQueue @Inject constructor(
     }
 
     internal fun repair(pageId: String, file: File, expected: Thumbnail?, fullWidth: Boolean) {
+        if (file.path in repaired) return
         applicationScope.launch(ioDispatcher) {
-            val written = "${file.path}@${file.lastModified()}"
-            if (synchronized(repaired) { written in repaired }) return@launch
-            if (thumbnailGenerator.discard(pageId, file, expected) && firstRepair(written)) {
+            if (file.path !in repaired && thumbnailGenerator.discard(pageId, file, expected) && repaired.add(file.path)) {
                 log.i("Thumbnail of page $pageId could not be decoded (${file.name}), rendering it again")
                 add(listOf(pageId), track = false, fullWidth = fullWidth)
             }
         }
-    }
-
-    private fun firstRepair(written: String): Boolean = synchronized(repaired) {
-        repaired.add(written).also { if (repaired.size > REPAIRED_KEPT) repaired.remove(repaired.first()) }
     }
 
     /** As [request] for each of [pageIds], showing progress until they are all done. */
@@ -315,7 +310,6 @@ class ThumbnailQueue @Inject constructor(
 
     private companion object {
         const val PROGRESS_INTERVAL_MS = 300L
-        const val REPAIRED_KEPT = 256
         val SETTLE_DELAY = 2.seconds
     }
 }
