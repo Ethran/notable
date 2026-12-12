@@ -28,7 +28,8 @@ private const val RECOVERY_ATTEMPTS = 5
  * - While the page moves ([pageMoving], a scroll, pan or zoom) the pen is off. Once it settles,
  *   the whole page is posted and the pen comes back [postSettleMillis] after that post.
  * - An erase commit pushes the erased area and the strokes only the firmware shows, exits raw
- *   drawing, and keeps the pen off for [eraseSettleMillis].
+ *   drawing, and keeps the pen off for [eraseSettleMillis]. After a side-button erase, the area
+ *   gets one GC refresh when the settle ends, before the pen comes back.
  * - While a preview is shown ([showPreview] until [endPreview] by the same owner) the page is not
  *   written and the pen is off; afterwards the whole page is shown.
  * - A failed write keeps its area stale and the pen off. It is retried every [RECOVERY_MS], at most
@@ -41,6 +42,8 @@ private const val RECOVERY_ATTEMPTS = 5
  * @param configurePen eraser channel and pen style; run after every [PenDevice.resetPenDefaults].
  * @param postToSurface draws an area (null: all) of the page or a preview and posts it; returns
  *   whether it was posted. Forced: the post reaches the panel while raw drawing owns the screen.
+ * @param clearMarkerGhost a full (GC) refresh of an area. Some panels (BOOX Go 10.3 Lumi) keep a
+ *   grey trace of the side-button eraser's marker after the erased area is posted; this clears it.
  */
 @MainThread
 class RawDrawingController<P : Any>(
@@ -51,6 +54,7 @@ class RawDrawingController<P : Any>(
     private val timer: MainTimer,
     private val postSettleMillis: () -> Long,
     private val eraseSettleMillis: (areaErase: Boolean) -> Long,
+    private val clearMarkerGhost: (ScreenArea) -> Unit = {},
     private val checkThread: () -> Unit = { checkMainThread("RawDrawingController") },
     private val log: (String) -> Unit = { rawDrawingLog.d(it) },
 ) {
@@ -75,6 +79,12 @@ class RawDrawingController<P : Any>(
      * commit pushes them with the erased area before exiting. null: none.
      */
     private var firmwareInk: ScreenArea? = null
+
+    /**
+     * Where the side-button eraser's marker was: refreshed with [clearMarkerGhost] when the erase
+     * settle ends. null: none.
+     */
+    private var markerGhost: ScreenArea? = null
 
     // --- Timing ---
 
@@ -122,6 +132,9 @@ class RawDrawingController<P : Any>(
         sessionOpen = false
         enabled = false
         newSurface()
+        // Only a closed session drops it; a rebuild keeps it, since the trace stays on the panel
+        // until the GC.
+        markerGhost = null
         steps += "session closed"
         applyState("session closed")
     }
@@ -195,14 +208,23 @@ class RawDrawingController<P : Any>(
     /**
      * Commits an erase over [area] (null: all of it), run by [applyState]: block input, push the
      * erased area while frozen, exit raw drawing (which clears the eraser track and scribble ink),
-     * and keep the pen off while the panel settles. With the pen off there is nothing to clear:
-     * the area is just shown. Call after the page bitmap is repainted.
+     * and keep the pen off while the panel settles. With the pen off the area is just shown.
+     * Call after the page bitmap is repainted.
+     *
+     * @param sideButton the erase came from the pen's eraser button (the firmware's eraser marker,
+     *   not a stroke drawn with the toolbar eraser): the area also gets a GC refresh once the
+     *   settle ends, see [clearMarkerGhost].
      */
-    fun commitErase(area: ScreenArea?, areaErase: Boolean) {
+    fun commitErase(area: ScreenArea?, areaErase: Boolean, sideButton: Boolean = false) {
         checkThread()
         if (enabled) {
-            applyState("erase commit", PendingErase(area, eraseSettleMillis(areaErase)))
+            applyState("erase commit", PendingErase(area, eraseSettleMillis(areaErase), sideButton))
         } else {
+            // A side-button erase with the pen off: its marker gets the GC too, after its settle.
+            if (sideButton && area != null && sessionOpen) {
+                addMarkerGhost(area)
+                holdPenFor(eraseSettleMillis(areaErase))
+            }
             markPage(Stale.of(area))
             applyState("erase commit")
         }
@@ -244,6 +266,7 @@ class RawDrawingController<P : Any>(
                 holdPenFor(postSettleMillis())
             }
             writeContent()
+            clearMarkerGhostIfSettled()
             // The page is on the panel, or recovery gave up on it (the pen should not stay off).
             val pageReadyOrRetriesExhausted = pageStale == null || failures > RECOVERY_ATTEMPTS
             if (!enabled && penAllowed() && pageReadyOrRetriesExhausted) turnPenOn()
@@ -267,8 +290,26 @@ class RawDrawingController<P : Any>(
         if (!pushed) markPage(Stale.of(area))
         exitRawDrawing()
         holdPenFor(erase.settleMillis)
+        // Only the marker's area: the firmware ink the push also covered left no trace to clear.
+        if (erase.sideButton) erase.area?.let { addMarkerGhost(it) }
         steps += "erase commit ${area ?: "whole"} " +
             "(${if (pushed) "pushed" else "push FAILED"}), settle ${erase.settleMillis} ms"
+    }
+
+    private fun addMarkerGhost(area: ScreenArea) {
+        markerGhost = markerGhost?.union(area) ?: area
+    }
+
+    /**
+     * Once the erase settle is over and the page is on the panel, with the pen still off: one GC
+     * over every side-button erase since the last one.
+     */
+    private fun clearMarkerGhostIfSettled() {
+        val ghost = markerGhost ?: return
+        if (enabled || preview != null || pageMoving || pageStale != null || timer.nowMillis < penOffUntil) return
+        markerGhost = null
+        clearMarkerGhost(ghost)
+        steps += "marker ghost cleared $ghost"
     }
 
     /** Freezes the render, shows the whole page, then exits raw drawing: no stroke blinks. */
@@ -395,7 +436,7 @@ class RawDrawingController<P : Any>(
         var shown = false
     }
 
-    private class PendingErase(val area: ScreenArea?, val settleMillis: Long)
+    private class PendingErase(val area: ScreenArea?, val settleMillis: Long, val sideButton: Boolean)
 }
 
 /** An area of the surface in screen pixels (Android's Rect, without the Android dependency). */

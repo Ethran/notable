@@ -2,6 +2,7 @@ package com.ethran.notable.editor.canvas
 
 import android.graphics.Color
 import android.graphics.Rect
+import androidx.annotation.MainThread
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toRect
 import com.ethran.notable.editor.EditorViewModel
@@ -9,6 +10,7 @@ import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
+import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.calculateBoundingBox
@@ -24,6 +26,7 @@ import com.ethran.notable.editor.utils.penToStroke
 import com.ethran.notable.editor.utils.rawDrawingArea
 import com.ethran.notable.editor.utils.transformToLine
 import com.ethran.notable.ui.convertDpToPixel
+import com.ethran.notable.utils.checkMainThread
 import com.onyx.android.sdk.data.note.TouchPoint
 import com.onyx.android.sdk.extension.isNullOrEmpty
 import com.onyx.android.sdk.pen.RawInputCallback
@@ -37,6 +40,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.max
 import kotlin.math.min
+
+/** How far the side button's eraser marker reaches beyond its track: half its width, plus 5 px. */
+private const val SIDE_BUTTON_MARKER_PADDING = ERASER_SWATH_WIDTH.toInt() / 2 + 5
 
 class OnyxInputHandler(
     private val drawCanvas: DrawCanvas,
@@ -96,7 +102,7 @@ class OnyxInputHandler(
         }
 
         override fun onRawErasingTouchPointListReceived(plist: TouchPointList?) =
-            onRawErasingList(plist, takeGesturePageId())
+            onRawErasingList(plist, takeGesturePageId(), sideButton = true)
 
         override fun onRawErasingTouchPointMoveReceived(p0: TouchPoint?) {
         }
@@ -192,7 +198,7 @@ class OnyxInputHandler(
         val pageId = takeGesturePageId()
 
         when (toolbarState.mode) {
-            Mode.Erase -> onRawErasingList(plist, pageId)
+            Mode.Erase -> onRawErasingList(plist, pageId, sideButton = false)
             Mode.Select -> {
                 // On the main thread, as drawing is: selecting draws into the page's screen bitmap.
                 coroutineScope.launch(Dispatchers.Main.immediate) {
@@ -321,9 +327,8 @@ class OnyxInputHandler(
         }
     }
 
-    // The screen area the firmware drew [plist]'s track over.
-    private fun trackArea(plist: TouchPointList): Rect {
-        val padding = 10
+    // The screen area the firmware drew [plist]'s track over, [padding] px beyond its points.
+    private fun trackArea(plist: TouchPointList, padding: Int = 10): Rect {
         val boundingBox = (calculateBoundingBox(plist.points) { Pair(it.x, it.y) }).toRect()
         return Rect(
             boundingBox.left - padding,
@@ -333,38 +338,30 @@ class OnyxInputHandler(
         )
     }
 
-    private fun onRawErasingList(plist: TouchPointList?, pageId: String) {
+    /**
+     * @param sideButton from the pen's eraser button: the firmware drew its eraser marker, not a
+     *   toolbar-eraser stroke.
+     */
+    @MainThread
+    private fun onRawErasingList(plist: TouchPointList?, pageId: String, sideButton: Boolean) {
+        checkMainThread("onRawErasingList")
         if (plist == null) return
-        val strokeArea = trackArea(plist)
+        // The side button's marker is ERASER_SWATH_WIDTH wide, so its area reaches half of that, plus
+        // a margin, beyond the track: the push and the GC then cover the marker's edges.
+        val dirty = trackArea(plist, padding = if (sideButton) SIDE_BUTTON_MARKER_PADDING else 10)
         if (pageId != page.currentPageId) {
             // Made on a page no longer shown: only the eraser track is cleared.
             log.i("Erasing made on page $pageId dropped, another page is shown")
-            rawDrawing.commitErase(
-                strokeArea.toScreenArea(), areaErase = toolbarState.eraser == Eraser.SELECT
-            )
-            return
+        } else {
+            val viewport = page.viewport.value
+            val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
+            val zoneEffected = handleErase(drawCanvas.page, history, points, eraser = toolbarState.eraser)
+            if (zoneEffected != null) dirty.union(zoneEffected)
         }
-        val viewport = page.viewport.value
-        val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
-
-        val zoneEffected = handleErase(
-            drawCanvas.page,
-            history,
-            points,
-            eraser = toolbarState.eraser
-        )
-
-        // Single atomic commit of the whole touched region: the native eraser indicator
-        // track spans strokeArea, the erased strokes' bounds are zoneEffected, so repainting
-        // their union both wipes the indicator and shows the erased result in one pass.
-        // commitErase blocks input, draws synchronously, then drops the firmware overlay so
-        // indicator + strokes disappear together (no double refresh, no gap to draw into).
-        val dirty = Rect(strokeArea)
-        if (zoneEffected != null) dirty.union(zoneEffected)
-        // Area (lasso/select) erase needs the longer 500ms settle; the
-        // pen/marker erase uses the 150ms stroke settle.
+        // One commit over the eraser's track and the erased strokes: both disappear in one
+        // refresh. A lasso erase settles longer (500 ms vs 150 ms).
         rawDrawing.commitErase(
-            dirty.toScreenArea(), areaErase = toolbarState.eraser == Eraser.SELECT
+            dirty.toScreenArea(), areaErase = toolbarState.eraser == Eraser.SELECT, sideButton = sideButton,
         )
     }
 

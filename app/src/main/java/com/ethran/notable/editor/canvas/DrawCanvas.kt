@@ -12,7 +12,10 @@ import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.OpenGLRenderer
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
+import com.ethran.notable.editor.utils.isRegalRefreshMode
 import com.ethran.notable.editor.utils.onSurfaceChanged
+import com.ethran.notable.editor.utils.refreshScreenRegion
+import com.onyx.android.sdk.api.device.epd.UpdateMode
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 
@@ -85,6 +88,11 @@ class DrawCanvas(
         timer = ScopeMainTimer(coroutineScope),
         postSettleMillis = DeviceCompat::postSettleMillis,
         eraseSettleMillis = DeviceCompat::eraseSettleMillis,
+        clearMarkerGhost = { area ->
+            // Under Regal the GC shows as a black flash.
+            if (isRegalRefreshMode()) log.d("Marker GC skipped under Regal")
+            else refreshScreenRegion(this, area.toRect(), UpdateMode.GC)
+        },
     )
 
     private val observers = CanvasObserverRegistry(
