@@ -15,6 +15,7 @@ import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Page
+import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.getBackgroundType
 import com.ethran.notable.data.events.AppEvent
@@ -71,6 +72,10 @@ private class PageCacheEntry(val pageId: String) {
     var strokes: List<Stroke>? = null
     var images: List<Image>? = null
 
+    // The page's updatedAt in the database that [strokes] and [images] match, unsaved edits aside.
+    // Null if not known.
+    var cachedContentUpdatedAt: Long? = null
+
     // Resident bytes of strokes+images only (backgrounds and windowed bitmaps excluded).
     var sizeBytes: Long = 0L
     var sizeComputed: Boolean = false
@@ -109,7 +114,16 @@ private class PageCacheEntry(val pageId: String) {
     var lastAccessSeq: Long = 0L
 
     val loaded: Boolean get() = strokes != null && images != null && sizeComputed
+
+    fun finishContentLoad(readUpdatedAt: Long) {
+        // Saved edits merged into the loaded rows may have moved the page past this timestamp.
+        cachedContentUpdatedAt = readUpdatedAt.takeUnless { savedWhileLoading?.hasEdits == true }
+        savedWhileLoading = null
+    }
 }
+
+/** A page's updatedAt just [before] and [after] a save wrote its edits. */
+internal data class PageSaveTimestamps(val before: Long, val after: Long)
 
 /**
  * Changes to one page that are not in the database yet: the latest version of each changed stroke
@@ -687,11 +701,11 @@ class PageDataManager @Inject constructor(
                     saving[pageId]?.let { putAll(it) }
                     unsaved[pageId]?.let { putAll(it) }
                 }
-                entry.savedWhileLoading = null
                 entry.strokes =
                     mergeLoadedLocked(entry.strokes, pageWithData.strokes, pending.strokes, Stroke::id)
                 entry.images =
                     mergeLoadedLocked(entry.images, pageWithData.images, pending.images, Image::id)
+                entry.finishContentLoad(pageWithData.page.updatedAt.time)
                 recomputeEntrySizeLocked(entry)
                 touchLocked(entry)
                 logEstimateVsActualLocked(entry)
@@ -968,6 +982,17 @@ class PageDataManager @Inject constructor(
         entries[pageId]?.images ?: emptyList()
     }
 
+    /**
+     * [page]'s strokes and images from memory, if they match its updatedAt and have no unsaved
+     * edits; null otherwise. Spares a thumbnail the database read.
+     */
+    internal fun savedContent(page: Page): PageWithData? = synchronized(lock) {
+        val entry = entries[page.id] ?: return null
+        if (!entry.loaded || entry.cachedContentUpdatedAt != page.updatedAt.time) return null
+        if (unsaved[page.id]?.hasEdits == true || saving[page.id]?.hasEdits == true) return null
+        PageWithData(page, entry.strokes ?: return null, entry.images ?: return null)
+    }
+
     /* ---------------- edits and saving ---------------- */
 
     // Each edit changes the cached page and records the change for [PageSaver] in one critical
@@ -1067,16 +1092,28 @@ class PageDataManager @Inject constructor(
     /**
      * Ends the save started by [takeUnsaved]. The changes of [failedPageIds] become unsaved again,
      * under any newer ones made meanwhile, to be written by a later save. The saved changes of a
-     * page whose rows are being read go to its load, for the merge.
+     * page whose rows are being read go to its load for the merge. [saveTimestamps] advances the
+     * cached timestamp if it matched before the save and clears it otherwise. With
+     * [wakeSaverOnFailure], a failed page wakes the saver, which retries it.
      */
-    internal fun finishSaving(failedPageIds: Set<String>, wakeSaverOnFailure: Boolean = false) {
+    internal fun finishSaving(
+        failedPageIds: Set<String>,
+        saveTimestamps: Map<String, PageSaveTimestamps> = emptyMap(),
+        wakeSaverOnFailure: Boolean = false,
+    ) {
         synchronized(lock) {
             for ((pageId, changes) in saving) {
                 if (pageId in failedPageIds) {
                     unsaved[pageId]?.let { changes.putAll(it) }
                     unsaved[pageId] = changes
                 } else {
-                    entries[pageId]?.savedWhileLoading?.putAll(changes)
+                    val entry = entries[pageId] ?: continue
+                    entry.savedWhileLoading?.putAll(changes)
+                    saveTimestamps[pageId]?.let { timestamps ->
+                        entry.cachedContentUpdatedAt = timestamps.after.takeIf {
+                            entry.cachedContentUpdatedAt == timestamps.before
+                        }
+                    }
                 }
             }
             saving.clear()

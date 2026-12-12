@@ -86,13 +86,14 @@ class PageSaver @Inject constructor(
     private suspend fun save(wakeSaverOnFailure: Boolean): AppResult<Unit, DomainError> = saveMutex.withLock {
         val changes = pageDataManager.takeUnsaved()
         if (changes.isEmpty()) return@withLock AppResult.Success(Unit)
-        val failed = try {
+        val written = try {
             write(changes)
         } catch (e: Throwable) {
-            pageDataManager.finishSaving(changes.keys, wakeSaverOnFailure)
+            pageDataManager.finishSaving(changes.keys, wakeSaverOnFailure = wakeSaverOnFailure)
             throw e
         }
-        pageDataManager.finishSaving(failed.keys, wakeSaverOnFailure)
+        val failed = written.failed
+        pageDataManager.finishSaving(failed.keys, written.saveTimestamps, wakeSaverOnFailure)
         if (failed.size < changes.size) committed.tryEmit(Unit)
 
         val cause = failed.values.firstOrNull()
@@ -134,16 +135,21 @@ class PageSaver @Inject constructor(
         }
     }
 
+    private class Written(val failed: Map<String, Exception>, val saveTimestamps: Map<String, PageSaveTimestamps>)
+
     /**
      * Writes [changes] in one transaction, or page by page if that fails, so one failing page
-     * doesn't hold back the others. Returns the pages whose changes could not be written, with why.
+     * doesn't hold back the others.
      */
-    private suspend fun write(changes: Map<String, PageChanges>): Map<String, Exception> {
+    private suspend fun write(changes: Map<String, PageChanges>): Written {
         try {
+            val saveTimestamps = HashMap<String, PageSaveTimestamps>()
             db.withTransaction {
-                changes.forEach { (pageId, pageChanges) -> writePage(pageId, pageChanges) }
+                for ((pageId, pageChanges) in changes) {
+                    writePage(pageId, pageChanges)?.let { saveTimestamps[pageId] = it }
+                }
             }
-            return emptyMap()
+            return Written(emptyMap(), saveTimestamps)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -151,9 +157,10 @@ class PageSaver @Inject constructor(
         }
 
         val failed = HashMap<String, Exception>()
+        val saveTimestamps = HashMap<String, PageSaveTimestamps>()
         for ((pageId, pageChanges) in changes) {
             try {
-                db.withTransaction { writePage(pageId, pageChanges) }
+                db.withTransaction { writePage(pageId, pageChanges) }?.let { saveTimestamps[pageId] = it }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -165,10 +172,11 @@ class PageSaver @Inject constructor(
                 }
             }
         }
-        return failed
+        return Written(failed, saveTimestamps)
     }
 
-    private suspend fun writePage(pageId: String, changes: PageChanges) {
+    // Returns the page's updatedAt before and after the write; null if it had no edits.
+    private suspend fun writePage(pageId: String, changes: PageChanges): PageSaveTimestamps? {
         val strokes = changes.strokes.values.filterNotNull()
         val removedStrokeIds = changes.strokes.filterValues { it == null }.keys.toList()
         val images = changes.images.values.filterNotNull()
@@ -186,11 +194,16 @@ class PageSaver @Inject constructor(
         // a later time stamped meanwhile. The notebook is stamped with when it was saved, which
         // keeps it further from its last sync: sync treats a notebook changed less than a second
         // after it as unchanged.
+        var timestamps: PageSaveTimestamps? = null
         if (changes.hasEdits) {
+            val before = appRepository.pageRepository.getUpdatedAt(pageId)
             appRepository.pageRepository.touchUpdatedAt(pageId, changes.editedAtMs)
             appRepository.bookRepository.touchUpdatedAtForPage(pageId, Date())
+            val after = appRepository.pageRepository.getUpdatedAt(pageId)
+            if (before != null && after != null) timestamps = PageSaveTimestamps(before, after)
         }
         changes.position?.let { appRepository.pageRepository.updatePosition(pageId, it.x, it.y) }
+        return timestamps
     }
 
     // On a read error assume the page exists, so its changes are kept and retried.

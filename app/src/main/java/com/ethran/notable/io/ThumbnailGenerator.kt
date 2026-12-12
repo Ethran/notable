@@ -48,10 +48,13 @@ internal fun matchesThumbnailBackground(current: Long?, rendered: Long?): Boolea
     current == null || current == (rendered ?: 0L)
 
 /**
- * Renders a page's thumbnail from the database, named by its [ThumbnailKey]: at half the screen's
- * width, or at its full width for the editor's first paint of pages visited and their neighbours.
- * Called only by [ThumbnailQueue], one page at a time. [thumbnail] is what to show: the newest file
- * on disk until the page is checked, then the current one.
+ * Renders a page's thumbnail of its saved content, named by its [ThumbnailKey]: at half the
+ * screen's width, or at its full width for the editor's first paint of pages visited and their
+ * neighbours. Called only by [ThumbnailQueue], one page at a time. [thumbnail] is what to show: the
+ * newest file on disk until the page is checked, then the current one.
+ *
+ * The content comes from memory when [PageDataManager.savedContent] has it, as for a page just
+ * left in the editor, or else from the database.
  */
 @Singleton
 class ThumbnailGenerator @Inject constructor(
@@ -113,7 +116,8 @@ class ThumbnailGenerator @Inject constructor(
         }
 
         // One snapshot gives both the pixels and the revision they show.
-        val data = pageContentRenderer.loadPageContent(pageId) ?: return@withContext gone(pageId)
+        val inMemory = pageDataManager.savedContent(page)
+        val data = inMemory ?: pageContentRenderer.loadPageContent(pageId) ?: return@withContext gone(pageId)
         val background = thumbnailBackgroundOf(data.page, bookRepository)
         val revision = backgroundRevision(data.page.background, background)
         val key = thumbnailKeyFor(data.page, background)
@@ -137,7 +141,7 @@ class ThumbnailGenerator @Inject constructor(
             thumbnailKeyOf(pageAfterRender, bookRepository) == key && backgroundRevision(data.page.background, background) == revision
         }
         if (result == ThumbnailResult.PUBLISHED)
-            log.d("Thumbnail of page $pageId written at ${key.stem}, $width px wide, rendered in $renderMs ms, $fileKiB KiB")
+            log.d("Thumbnail of page $pageId written at ${key.stem}, $width px wide, from ${if (inMemory != null) "memory" else "the database"}, rendered in $renderMs ms, $fileKiB KiB")
         result
     }
 
