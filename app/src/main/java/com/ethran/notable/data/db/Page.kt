@@ -184,13 +184,3 @@ class PageRepository @Inject constructor(
 fun Page.getBackgroundType(): BackgroundType {
     return BackgroundType.fromKey(backgroundType)
 }
-
-// TODO: make it better
-suspend fun Page.getParentFolder(bookRepository: BookRepository): String? {
-    return if (notebookId != null) {
-        val notebook = bookRepository.getById(notebookId)
-        notebook?.parentFolderId
-    } else {
-        parentFolderId
-    }
-}

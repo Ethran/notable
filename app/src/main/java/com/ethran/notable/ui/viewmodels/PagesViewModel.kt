@@ -6,10 +6,9 @@ import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageSaver
-import com.ethran.notable.data.deletePage
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.io.ThumbnailQueue
-import com.ethran.notable.ui.components.getFolderList
+import com.ethran.notable.io.deleteThumbnails
 import com.ethran.notable.utils.onSuccess
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -59,7 +58,7 @@ class PagesViewModel @Inject constructor(
                     _uiState.update { it.copy(bookId = bookId, isLoading = false, bookMissing = true) }
                     return@collect
                 }
-                val folderList = getFolderList(appRepository, book.parentFolderId)
+                val folderList = appRepository.folderRepository.getFolderPath(book.parentFolderId)
                 // A page that moved shows another page of an automatic PDF, and its card stays on
                 // screen: have the pages of this notebook whose place changed checked.
                 val previous = _uiState.value.takeIf { it.bookId == bookId }?.pageIds.orEmpty()
@@ -86,7 +85,8 @@ class PagesViewModel @Inject constructor(
 
     fun deletePage(pageId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            deletePage(appRepository, pageId, context.cacheDir)
+            appRepository.deletePage(pageId)
+            deleteThumbnails(context.cacheDir, pageId)
         }
     }
 
