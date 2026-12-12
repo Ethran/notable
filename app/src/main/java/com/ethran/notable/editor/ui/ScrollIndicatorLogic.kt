@@ -76,15 +76,15 @@ internal class ScrollGeometry(
     private val end = sheetLength?.toFloat() ?: (if (vertical) contentHeight else page.viewWidth).toFloat()
     val onSheet = sheetLength != null
     val length = if (onSheet) end else maxOf(end, scroll + visible, reach)
+    private val showsAll = scroll <= 0f && scroll + visible >= length
 
     /**
-     * Null when the view shows all of it, except on a sheet with [onSheetAlways], where it then fills
-     * the track. Never shorter than [minSize], stretching the mapping; cut where the view reaches
-     * past the page's ends.
+     * Null when the view shows all of it, unless [held] on a sheet, where it then fills the track.
+     * Never shorter than [minSize], stretching the mapping; cut where the view reaches past the
+     * page's ends.
      */
-    fun thumb(minSize: Float, onSheetAlways: Boolean = false): Thumb? {
-        val keep = onSheetAlways && onSheet
-        if (!keep && scroll <= 0f && scroll + visible >= length) return null
+    fun thumb(minSize: Float, held: Boolean = false): Thumb? {
+        if (showsAll && !(held && onSheet)) return null
         val start = scroll / length
         val size = visible / length
         val stretch = if (size >= minSize || minSize >= 1f) 1f else (1f - size) / (1f - minSize)
@@ -98,10 +98,11 @@ internal class ScrollGeometry(
 
     /**
      * On a sheet the view's centre goes from one end of the sheet to the other ([fittedToSheet]);
-     * without one the view's start goes from 0 to where its end meets [length]. Null when there is
-     * nothing to scroll.
+     * without one the view's start goes from 0 to where its end meets [length]. Null when the view
+     * shows all of it, unless [held] on a sheet.
      */
-    fun handle(): HandleScale? {
+    fun handle(held: Boolean): HandleScale? {
+        if (showsAll && !(held && onSheet)) return null
         val span = if (onSheet) length else length - visible
         if (span <= 0f) return null
         val at = if (onSheet) scroll + visible / 2 else scroll

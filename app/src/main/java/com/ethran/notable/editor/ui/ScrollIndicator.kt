@@ -14,7 +14,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +63,7 @@ fun ScrollIndicators(
     val viewport by page.viewport.collectAsStateWithLifecycle()
     val contentHeight by page.contentHeight.collectAsStateWithLifecycle()
     val toolbarAtTop = toolbarAtTop()
+    var heldVertical by remember { mutableStateOf<Boolean?>(null) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val width = with(density) { maxWidth.roundToPx() }
@@ -70,9 +74,14 @@ fun ScrollIndicators(
             if (active) {
                 val strip = stripRect(vertical, width, height, density.density, toolbarAtTop)
                 val stripLength = if (vertical) strip.height else strip.width
-                val thumb = geometry.thumb(with(density) { MIN_THUMB.toPx() } / stripLength, onSheetAlways = true)
+                val thumb = geometry.thumb(
+                    with(density) { MIN_THUMB.toPx() } / stripLength, held = heldVertical == vertical,
+                )
                 if (thumb != null) {
-                    Strip(vertical, strip, thumb, actions, viewport.zoom, onHoldChange)
+                    Strip(vertical, strip, thumb, actions, viewport.zoom) {
+                        heldVertical = if (it) vertical else null
+                        onHoldChange(it)
+                    }
                 }
             }
         }
@@ -220,6 +229,6 @@ fun scrollStripRects(page: PageView, width: Int, height: Int, density: Float): L
     val toolbarAtTop = toolbarAtTop()
     return listOf(true, false).filter {
         ScrollGeometry(page, page.viewport.value, page.contentHeight.value, it, width, height)
-            .thumb(0f, onSheetAlways = true) != null
+            .thumb(0f) != null
     }.map { stripRect(it, width, height, density, toolbarAtTop) }
 }

@@ -85,6 +85,7 @@ private fun IndicatorTrack(
     val viewport by page.viewport.collectAsStateWithLifecycle()
     val contentHeight by page.contentHeight.collectAsStateWithLifecycle()
     val reach = remember(active, page.currentPageId) { Reach() }
+    var held by remember { mutableStateOf(false) }
     if (!active && !toolbarOpen) return
     val toolbarAtTop = toolbarAtTop()
     val edge = edgeOf(vertical, toolbarAtTop)
@@ -103,7 +104,7 @@ private fun IndicatorTrack(
         // Without a sheet the page has no width beyond the view's, so a horizontal handle has
         // nowhere to go.
         if (!active || (!vertical && !geometry.onSheet)) return@BoxWithConstraints
-        val scale = geometry.handle() ?: return@BoxWithConstraints
+        val scale = geometry.handle(held) ?: return@BoxWithConstraints
         val (startPad, endPad) = handlePads(vertical, toolbarAtTop, toolbarOpen)
         ScrollHandle(
             vertical = vertical,
@@ -111,7 +112,10 @@ private fun IndicatorTrack(
             startPad = startPad,
             range = trackDp - startPad - endPad - HANDLE_LENGTH,
             inset = insetFrom(vertical, edge),
-            onHoldChange = onHoldChange,
+            onHoldChange = {
+                held = it
+                onHoldChange(it)
+            },
             actions = actions,
             modifier = Modifier.align(edge),
         )
