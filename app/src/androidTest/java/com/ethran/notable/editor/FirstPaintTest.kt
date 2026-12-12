@@ -55,7 +55,7 @@ class FirstPaintTest {
     private val repo = data.appRepository
     private val realRenderer = PageContentRenderer(context, repo.pageRepository, repo)
     private val renderer = spyk(realRenderer)
-    private val generator = ThumbnailGenerator(context, renderer, repo.pageRepository, repo.bookRepository, data.pageDataManager, Dispatchers.IO)
+    private val generator = ThumbnailGenerator(context, renderer, repo, data.pageDataManager, Dispatchers.IO)
     private val queue = mockk<ThumbnailQueue>().apply {
         every { shownThumbnail(any()) } answers { generator.thumbnail(firstArg()).value }
     }

@@ -166,8 +166,11 @@ editor and the code around it.
   failed and tried again once its size or modification time changes, which each draw checks.
 - **Memory signals.** `onTrimMemory` shrinks the cache back to its budget, or drops every
   unpinned page when the app is hidden; `onLowMemory` drops every unpinned page.
-- **Thumbnails.** `ThumbnailQueue` renders from committed page data, one page at a time. Two seconds
-  after navigation settles, it admits the latest neighbours and pages left whose edits are saved.
+- **Thumbnails.** `ThumbnailQueue` renders from committed page data, one page at a time. It draws
+  the strokes and images `PageDataManager` holds when they are the page's saved content at its
+  revision (its `updatedAt`, which loads and saves record), as for a page just left; otherwise, as
+  after a sync, it reads the database. Two seconds after navigation settles, it admits the latest
+  neighbours and pages left whose edits are saved.
   `PageSaver` handles pending writes and retries and signals the queue after a commit. First paint
   can use a full-width thumbnail. Cards can request half width. The PNG is named by the page's key
   (`io/ThumbnailKey.kt`). An observed background replacement also requires a render of the new

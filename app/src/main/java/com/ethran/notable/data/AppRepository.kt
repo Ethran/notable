@@ -22,12 +22,39 @@ import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.sync.downloadedPageRow
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Date
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
 
 private val log = ShipBook.getLogger("appRepository")
+
+/** Tracks replacements that can change a page's content without changing its stored `updatedAt`. */
+internal class PageReplacement {
+    private val mutex = Mutex()
+
+    @Volatile
+    var version: Long? = 0L // null while a replacement is running
+        private set
+
+    /** Keeps a replacement from committing during a thumbnail's final validation and publication. */
+    suspend fun <T> withStableVersion(action: suspend (Long) -> T): T = mutex.withLock {
+        action(checkNotNull(version))
+    }
+
+    suspend fun replace(write: suspend () -> Unit) = mutex.withLock {
+        val next = checkNotNull(version) + 1
+        version = null
+        try {
+            write()
+        } finally {
+            version = next
+        }
+    }
+}
 
 @Singleton
 class AppRepository @Inject constructor(
@@ -41,6 +68,11 @@ class AppRepository @Inject constructor(
     val kvProxy: KvProxy,
     private val db: AppDatabase
 ) {
+    private val pageReplacements = ConcurrentHashMap<String, PageReplacement>()
+
+    internal fun pageReplacement(pageId: String): PageReplacement =
+        pageReplacements.computeIfAbsent(pageId) { PageReplacement() }
+
     fun recordLastOpenedPage(pageId: String) {
         kvProxy.updateAppSettings { it.withLastOpenedPage(pageId) }
     }
@@ -81,18 +113,20 @@ class AppRepository @Inject constructor(
      * The row keeps this device's view position and sheet ([downloadedPageRow]).
      */
     suspend fun replaceDownloadedPage(page: Page, strokes: List<Stroke>, images: List<Image>) {
-        db.withTransaction {
-            val existing = pageRepository.getWithDataById(page.id)
-            val row = downloadedPageRow(page, existing?.page)
-            if (existing != null) {
-                strokeRepository.deleteAll(existing.strokes.map { it.id })
-                imageRepository.deleteAll(existing.images.map { it.id })
-                pageRepository.update(row)
-            } else {
-                pageRepository.create(row)
+        pageReplacement(page.id).replace {
+            db.withTransaction {
+                val existing = pageRepository.getWithDataById(page.id)
+                val row = downloadedPageRow(page, existing?.page)
+                if (existing != null) {
+                    strokeRepository.deleteAll(existing.strokes.map { it.id })
+                    imageRepository.deleteAll(existing.images.map { it.id })
+                    pageRepository.update(row)
+                } else {
+                    pageRepository.create(row)
+                }
+                strokeRepository.create(strokes)
+                imageRepository.create(images)
             }
-            strokeRepository.create(strokes)
-            imageRepository.create(images)
         }
     }
 

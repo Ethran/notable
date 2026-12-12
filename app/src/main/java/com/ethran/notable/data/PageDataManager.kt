@@ -15,6 +15,7 @@ import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Page
+import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.getBackgroundType
 import com.ethran.notable.data.events.AppEvent
@@ -59,6 +60,8 @@ private class BackgroundVersion(val number: Long, val publishIfCurrent: IfCurren
 
 private data class BackgroundDecode(val source: BackgroundPage, val width: Int, val version: BackgroundVersion)
 
+private data class SavedContentVersion(val updatedAt: Long, val replacement: Long)
+
 /**
  * All in-memory state for a single cached page, owned by [PageDataManager] behind its single
  * [PageDataManager.lock]. One object per page, so a page's fields can't disagree with each other.
@@ -70,6 +73,9 @@ private class PageCacheEntry(val pageId: String) {
     // holding the lock.
     var strokes: List<Stroke>? = null
     var images: List<Image>? = null
+
+    // The committed content these lists were built from, before any pending edits.
+    var savedContentVersion: SavedContentVersion? = null
 
     // Resident bytes of strokes+images only (backgrounds and windowed bitmaps excluded).
     var sizeBytes: Long = 0L
@@ -110,6 +116,9 @@ private class PageCacheEntry(val pageId: String) {
 
     val loaded: Boolean get() = strokes != null && images != null && sizeComputed
 }
+
+/** A page's updatedAt just [before] and [after] a save wrote its edits. */
+internal data class SavedUpdatedAt(val before: Long, val after: Long)
 
 /**
  * Changes to one page that are not in the database yet: the latest version of each changed stroke
@@ -659,6 +668,7 @@ class PageDataManager @Inject constructor(
             }
 
             // Suspend I/O happens OUTSIDE the lock.
+            val replacementVersion = appRepository.pageReplacement(pageId).version
             val pageWithData = appRepository.pageRepository.getWithDataById(pageId)
             if (pageWithData == null) {
                 synchronized(lock) {
@@ -668,6 +678,7 @@ class PageDataManager @Inject constructor(
                 appEventBus.tryEmit(AppEvent.ActionHint("Missing Page Data", 2000))
                 return
             }
+            val readVersion = replacementVersion?.let { SavedContentVersion(pageWithData.page.updatedAt.time, it) }
 
             synchronized(lock) {
                 // Commit only if this load still owns the entry. A cancel landing after
@@ -681,6 +692,8 @@ class PageDataManager @Inject constructor(
                 }
                 if (entry.strokes != null || entry.images != null)
                     log.d("Joining edits made during page loading with the loaded page")
+                // A save during the read moved the page past the updatedAt read.
+                val savedDuringRead = entry.savedWhileLoading?.hasEdits == true
                 // Later ones win: saved during the read, being saved, unsaved.
                 val pending = PageChanges().apply {
                     entry.savedWhileLoading?.let { putAll(it) }
@@ -692,6 +705,7 @@ class PageDataManager @Inject constructor(
                     mergeLoadedLocked(entry.strokes, pageWithData.strokes, pending.strokes, Stroke::id)
                 entry.images =
                     mergeLoadedLocked(entry.images, pageWithData.images, pending.images, Image::id)
+                entry.savedContentVersion = if (savedDuringRead) null else readVersion
                 recomputeEntrySizeLocked(entry)
                 touchLocked(entry)
                 logEstimateVsActualLocked(entry)
@@ -968,6 +982,19 @@ class PageDataManager @Inject constructor(
         entries[pageId]?.images ?: emptyList()
     }
 
+    /**
+     * [page]'s strokes and images from memory if they still match the saved content.
+     */
+    internal fun savedContent(page: Page): PageWithData? = synchronized(lock) {
+        val entry = entries[page.id] ?: return null
+        val saved = entry.savedContentVersion ?: return null
+        if (!entry.loaded || saved.updatedAt != page.updatedAt.time ||
+            saved.replacement != appRepository.pageReplacement(page.id).version
+        ) return null
+        if (unsaved[page.id]?.hasEdits == true || saving[page.id]?.hasEdits == true) return null
+        PageWithData(page, entry.strokes ?: return null, entry.images ?: return null)
+    }
+
     /* ---------------- edits and saving ---------------- */
 
     // Each edit changes the cached page and records the change for [PageSaver] in one critical
@@ -1067,16 +1094,27 @@ class PageDataManager @Inject constructor(
     /**
      * Ends the save started by [takeUnsaved]. The changes of [failedPageIds] become unsaved again,
      * under any newer ones made meanwhile, to be written by a later save. The saved changes of a
-     * page whose rows are being read go to its load, for the merge.
+     * page whose rows are being read go to its load, for the merge. A page in memory at the
+     * [updatedAt] before the write moves to the one after; at any other, it no longer knows its
+     * own. With [wakeSaverOnFailure], a failed page wakes the saver, which retries it.
      */
-    internal fun finishSaving(failedPageIds: Set<String>, wakeSaverOnFailure: Boolean = false) {
+    internal fun finishSaving(
+        failedPageIds: Set<String>,
+        updatedAt: Map<String, SavedUpdatedAt> = emptyMap(),
+        wakeSaverOnFailure: Boolean = false,
+    ) {
         synchronized(lock) {
             for ((pageId, changes) in saving) {
                 if (pageId in failedPageIds) {
                     unsaved[pageId]?.let { changes.putAll(it) }
                     unsaved[pageId] = changes
                 } else {
-                    entries[pageId]?.savedWhileLoading?.putAll(changes)
+                    val entry = entries[pageId] ?: continue
+                    entry.savedWhileLoading?.putAll(changes)
+                    updatedAt[pageId]?.let { saved ->
+                        entry.savedContentVersion = entry.savedContentVersion
+                            ?.takeIf { it.updatedAt == saved.before }?.copy(updatedAt = saved.after)
+                    }
                 }
             }
             saving.clear()

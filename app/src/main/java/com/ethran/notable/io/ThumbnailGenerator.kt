@@ -1,10 +1,10 @@
 package com.ethran.notable.io
 
 import android.content.Context
+import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.Page
-import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.di.IoDispatcher
 import com.ethran.notable.editor.utils.storedThumbnailWidth
@@ -48,22 +48,26 @@ internal fun matchesThumbnailBackground(current: Long?, rendered: Long?): Boolea
     current == null || current == (rendered ?: 0L)
 
 /**
- * Renders a page's thumbnail from the database, named by its [ThumbnailKey]: at half the screen's
- * width, or at its full width for the editor's first paint of pages visited and their neighbours.
- * Called only by [ThumbnailQueue], one page at a time. [thumbnail] is what to show: the newest file
- * on disk until the page is checked, then the current one.
+ * Renders a page's thumbnail of its saved content, named by its [ThumbnailKey]: at half the
+ * screen's width, or at its full width for the editor's first paint of pages visited and their
+ * neighbours. Called only by [ThumbnailQueue], one page at a time. [thumbnail] is what to show: the
+ * newest file on disk until the page is checked, then the current one.
+ *
+ * The content comes from memory when [PageDataManager.savedContent] has it, as for a page just
+ * left in the editor, or else from the database.
  */
 @Singleton
 class ThumbnailGenerator @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val pageContentRenderer: PageContentRenderer,
-    private val pageRepository: PageRepository,
-    private val bookRepository: BookRepository,
+    private val appRepository: AppRepository,
     private val pageDataManager: PageDataManager,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) {
     private val log = ShipBook.getLogger("ThumbnailGenerator")
     private val cacheDir: File get() = context.cacheDir
+    private val pageRepository = appRepository.pageRepository
+    private val bookRepository = appRepository.bookRepository
 
     // What to show, per page asked about. Pages are few enough to keep for the process's life.
     private val shown = ConcurrentHashMap<String, MutableStateFlow<Thumbnail?>>()
@@ -94,6 +98,8 @@ class ThumbnailGenerator @Inject constructor(
      * if rendering or writing fails.
      */
     suspend fun ensureThumbnail(pageId: String, fullWidth: Boolean = false): ThumbnailResult = withContext(ioDispatcher) {
+        val replacement = appRepository.pageReplacement(pageId)
+        val replacementVersion = replacement.withStableVersion { it }
         val page = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
         val currentBackground = thumbnailBackgroundOf(page, bookRepository)
         val currentKey = thumbnailKeyFor(page, currentBackground)
@@ -113,7 +119,8 @@ class ThumbnailGenerator @Inject constructor(
         }
 
         // One snapshot gives both the pixels and the revision they show.
-        val data = pageContentRenderer.loadPageContent(pageId) ?: return@withContext gone(pageId)
+        val inMemory = pageDataManager.savedContent(page)
+        val data = inMemory ?: pageContentRenderer.loadPageContent(pageId) ?: return@withContext gone(pageId)
         val background = thumbnailBackgroundOf(data.page, bookRepository)
         val revision = backgroundRevision(data.page.background, background)
         val key = thumbnailKeyFor(data.page, background)
@@ -133,11 +140,15 @@ class ThumbnailGenerator @Inject constructor(
             error("Writing the thumbnail of page $pageId failed")
         }
         val fileKiB = stagingFile(file).length() / 1024
-        val result = publishIfCurrent(pageId, file, key, revision) { pageAfterRender ->
-            thumbnailKeyOf(pageAfterRender, bookRepository) == key && backgroundRevision(data.page.background, background) == revision
+        val result = replacement.withStableVersion { currentVersion ->
+            publishIfCurrent(pageId, file, key, revision) { pageAfterRender ->
+                currentVersion == replacementVersion &&
+                    thumbnailKeyOf(pageAfterRender, bookRepository) == key &&
+                    backgroundRevision(data.page.background, background) == revision
+            }
         }
         if (result == ThumbnailResult.PUBLISHED)
-            log.d("Thumbnail of page $pageId written at ${key.stem}, $width px wide, rendered in $renderMs ms, $fileKiB KiB")
+            log.d("Thumbnail of page $pageId written at ${key.stem}, $width px wide, from ${if (inMemory != null) "memory" else "the database"}, rendered in $renderMs ms, $fileKiB KiB")
         result
     }
 
