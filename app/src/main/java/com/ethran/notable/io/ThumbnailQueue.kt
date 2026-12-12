@@ -174,6 +174,11 @@ class ThumbnailQueue @Inject constructor(
         add(listOf(pageId), track = false)
     }
 
+    /** As [request] for each of [pageIds], in one go. */
+    fun request(pageIds: List<String>) {
+        add(pageIds, track = false)
+    }
+
     /** Moves the user's latest preview target ahead of queued work. */
     fun requestForeground(pageId: String) {
         if (pageId.isBlank()) return
@@ -205,11 +210,17 @@ class ThumbnailQueue @Inject constructor(
     internal fun repair(pageId: String, file: File, expected: Thumbnail?, fullWidth: Boolean) {
         if (file.path in repaired) return
         applicationScope.launch(ioDispatcher) {
-            if (file.path !in repaired && thumbnailGenerator.discard(pageId, file, expected) && repaired.add(file.path)) {
+            if (discardForRepair(pageId, file, expected)) {
                 log.i("Thumbnail of page $pageId could not be decoded (${file.name}), rendering it again")
                 add(listOf(pageId), track = false, fullWidth = fullWidth)
             }
         }
+    }
+
+    private fun discardForRepair(pageId: String, file: File, expected: Thumbnail?): Boolean {
+        if (file.path in repaired) return false
+        if (!thumbnailGenerator.discard(pageId, file, expected)) return false
+        return repaired.add(file.path)
     }
 
     /** As [request] for each of [pageIds], showing progress until they are all done. */
@@ -218,6 +229,7 @@ class ThumbnailQueue @Inject constructor(
     }
 
     private fun add(pageIds: List<String>, track: Boolean, fullWidth: Boolean = false) {
+        if (pageIds.isEmpty()) return
         synchronized(lock) {
             if (track && tracked.isEmpty()) {
                 trackedTotal = 0
@@ -262,10 +274,13 @@ class ThumbnailQueue @Inject constructor(
             thumbnailGenerator.ensureThumbnail(pageId, fullWidth)
         } catch (e: CancellationException) {
             throw e
-        } catch (e: Throwable) {
-            // Not retried here: a later request tries again. Errors too (out of memory on a big
-            // page): the worker must outlive any page.
+        } catch (e: Exception) {
+            // Not retried here: a later request tries again.
             log.e("Thumbnail of page $pageId failed: ${e.message}", e)
+            null
+        } catch (e: OutOfMemoryError) {
+            // A big page: the worker must outlive any page.
+            log.e("Thumbnail of page $pageId failed: out of memory", e)
             null
         }
         synchronized(lock) {
