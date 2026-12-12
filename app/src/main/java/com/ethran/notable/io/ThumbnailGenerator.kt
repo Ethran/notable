@@ -1,10 +1,10 @@
 package com.ethran.notable.io
 
 import android.content.Context
+import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.Page
-import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.di.IoDispatcher
 import com.ethran.notable.editor.utils.storedThumbnailWidth
@@ -60,13 +60,14 @@ internal fun matchesThumbnailBackground(current: Long?, rendered: Long?): Boolea
 class ThumbnailGenerator @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val pageContentRenderer: PageContentRenderer,
-    private val pageRepository: PageRepository,
-    private val bookRepository: BookRepository,
+    private val appRepository: AppRepository,
     private val pageDataManager: PageDataManager,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
 ) {
     private val log = ShipBook.getLogger("ThumbnailGenerator")
     private val cacheDir: File get() = context.cacheDir
+    private val pageRepository = appRepository.pageRepository
+    private val bookRepository = appRepository.bookRepository
 
     // What to show, per page asked about. Pages are few enough to keep for the process's life.
     private val shown = ConcurrentHashMap<String, MutableStateFlow<Thumbnail?>>()
@@ -97,6 +98,8 @@ class ThumbnailGenerator @Inject constructor(
      * if rendering or writing fails.
      */
     suspend fun ensureThumbnail(pageId: String, fullWidth: Boolean = false): ThumbnailResult = withContext(ioDispatcher) {
+        val replacement = appRepository.pageReplacement(pageId)
+        val replacementVersion = replacement.withStableVersion { it }
         val page = pageRepository.getById(pageId) ?: return@withContext gone(pageId)
         val currentBackground = thumbnailBackgroundOf(page, bookRepository)
         val currentKey = thumbnailKeyFor(page, currentBackground)
@@ -137,8 +140,12 @@ class ThumbnailGenerator @Inject constructor(
             error("Writing the thumbnail of page $pageId failed")
         }
         val fileKiB = stagingFile(file).length() / 1024
-        val result = publishIfCurrent(pageId, file, key, revision) { pageAfterRender ->
-            thumbnailKeyOf(pageAfterRender, bookRepository) == key && backgroundRevision(data.page.background, background) == revision
+        val result = replacement.withStableVersion { currentVersion ->
+            publishIfCurrent(pageId, file, key, revision) { pageAfterRender ->
+                currentVersion == replacementVersion &&
+                    thumbnailKeyOf(pageAfterRender, bookRepository) == key &&
+                    backgroundRevision(data.page.background, background) == revision
+            }
         }
         if (result == ThumbnailResult.PUBLISHED)
             log.d("Thumbnail of page $pageId written at ${key.stem}, $width px wide, from ${if (inMemory != null) "memory" else "the database"}, rendered in $renderMs ms, $fileKiB KiB")

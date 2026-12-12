@@ -18,7 +18,9 @@ import com.ethran.notable.editor.utils.storedThumbnailWidth
 import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
+import com.ethran.notable.testing.testStroke
 import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.spyk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -58,7 +60,7 @@ class ThumbnailGeneratorTest {
         pages = data.appRepository.pageRepository
         books = data.appRepository.bookRepository
         renderer = spyk(PageContentRenderer(context, pages, data.appRepository))
-        generator = ThumbnailGenerator(context, renderer, pages, books, data.pageDataManager, Dispatchers.IO)
+        generator = ThumbnailGenerator(context, renderer, data.appRepository, data.pageDataManager, Dispatchers.IO)
     }
 
     @After
@@ -94,6 +96,26 @@ class ThumbnailGeneratorTest {
         val current = thumbnailFile(context.cacheDir, pageId, thumbnailKeyOf(pages.getById(pageId)!!, books))
         assertEquals(current, generator.thumbnail(pageId).value?.file)
         assertEquals(listOf(current), thumbnailFolders(context.cacheDir).single { it.name == pageId }.listFiles()!!.toList())
+    }
+
+    @Test(timeout = 60000)
+    fun aSameTimestampDownloadDiscardsTheMemoryRenderAndTheRetryUsesRoom() = runBlocking {
+        val pageId = seedPage()
+        data.pageDataManager.requestPageLoadJoin(pageId)
+        val page = requireNotNull(pages.getById(pageId))
+        val downloaded = testStroke(pageId)
+        duringFirstRender { data.appRepository.replaceDownloadedPage(page, listOf(downloaded), emptyList()) }
+
+        assertEquals(ThumbnailResult.SUPERSEDED, generator.ensureThumbnail(pageId))
+        coVerify(exactly = 0) { renderer.loadPageContent(pageId) }
+        assertNull(latestThumbnail(context.cacheDir, pageId))
+        assertEquals(page.updatedAt, pages.getById(pageId)?.updatedAt)
+
+        assertEquals(ThumbnailResult.PUBLISHED, generator.ensureThumbnail(pageId))
+        coVerify(exactly = 1) { renderer.loadPageContent(pageId) }
+        coVerify(exactly = 1) {
+            renderer.renderPageBitmap(match { it.strokes.singleOrNull()?.id == downloaded.id }, any(), any())
+        }
     }
 
     @Test(timeout = 60000)

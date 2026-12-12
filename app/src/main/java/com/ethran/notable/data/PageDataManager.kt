@@ -60,6 +60,8 @@ private class BackgroundVersion(val number: Long, val publishIfCurrent: IfCurren
 
 private data class BackgroundDecode(val source: BackgroundPage, val width: Int, val version: BackgroundVersion)
 
+private data class SavedContentVersion(val updatedAt: Long, val replacement: Long)
+
 /**
  * All in-memory state for a single cached page, owned by [PageDataManager] behind its single
  * [PageDataManager.lock]. One object per page, so a page's fields can't disagree with each other.
@@ -72,9 +74,8 @@ private class PageCacheEntry(val pageId: String) {
     var strokes: List<Stroke>? = null
     var images: List<Image>? = null
 
-    // The page's updatedAt in the database that [strokes] and [images] match, unsaved edits aside.
-    // Null if not known.
-    var savedUpdatedAt: Long? = null
+    // The committed content these lists were built from, before any pending edits.
+    var savedContentVersion: SavedContentVersion? = null
 
     // Resident bytes of strokes+images only (backgrounds and windowed bitmaps excluded).
     var sizeBytes: Long = 0L
@@ -667,6 +668,7 @@ class PageDataManager @Inject constructor(
             }
 
             // Suspend I/O happens OUTSIDE the lock.
+            val replacementVersion = appRepository.pageReplacement(pageId).version
             val pageWithData = appRepository.pageRepository.getWithDataById(pageId)
             if (pageWithData == null) {
                 synchronized(lock) {
@@ -676,6 +678,7 @@ class PageDataManager @Inject constructor(
                 appEventBus.tryEmit(AppEvent.ActionHint("Missing Page Data", 2000))
                 return
             }
+            val readVersion = replacementVersion?.let { SavedContentVersion(pageWithData.page.updatedAt.time, it) }
 
             synchronized(lock) {
                 // Commit only if this load still owns the entry. A cancel landing after
@@ -702,7 +705,7 @@ class PageDataManager @Inject constructor(
                     mergeLoadedLocked(entry.strokes, pageWithData.strokes, pending.strokes, Stroke::id)
                 entry.images =
                     mergeLoadedLocked(entry.images, pageWithData.images, pending.images, Image::id)
-                entry.savedUpdatedAt = if (savedDuringRead) null else pageWithData.page.updatedAt.time
+                entry.savedContentVersion = if (savedDuringRead) null else readVersion
                 recomputeEntrySizeLocked(entry)
                 touchLocked(entry)
                 logEstimateVsActualLocked(entry)
@@ -980,12 +983,14 @@ class PageDataManager @Inject constructor(
     }
 
     /**
-     * [page]'s strokes and images from memory, if they match its updatedAt and have no unsaved
-     * edits; null otherwise. Spares a thumbnail the database read.
+     * [page]'s strokes and images from memory if they still match the saved content.
      */
     internal fun savedContent(page: Page): PageWithData? = synchronized(lock) {
         val entry = entries[page.id] ?: return null
-        if (!entry.loaded || entry.savedUpdatedAt != page.updatedAt.time) return null
+        val saved = entry.savedContentVersion ?: return null
+        if (!entry.loaded || saved.updatedAt != page.updatedAt.time ||
+            saved.replacement != appRepository.pageReplacement(page.id).version
+        ) return null
         if (unsaved[page.id]?.hasEdits == true || saving[page.id]?.hasEdits == true) return null
         PageWithData(page, entry.strokes ?: return null, entry.images ?: return null)
     }
@@ -1107,7 +1112,8 @@ class PageDataManager @Inject constructor(
                     val entry = entries[pageId] ?: continue
                     entry.savedWhileLoading?.putAll(changes)
                     updatedAt[pageId]?.let { saved ->
-                        entry.savedUpdatedAt = saved.after.takeIf { entry.savedUpdatedAt == saved.before }
+                        entry.savedContentVersion = entry.savedContentVersion
+                            ?.takeIf { it.updatedAt == saved.before }?.copy(updatedAt = saved.after)
                     }
                 }
             }

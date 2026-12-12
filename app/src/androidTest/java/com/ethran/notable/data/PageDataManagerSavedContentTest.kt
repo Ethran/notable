@@ -7,7 +7,10 @@ import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.rows
 import com.ethran.notable.testing.testStroke
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -16,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * A page in memory serves as its saved content only while it matches the page's updatedAt with
@@ -67,5 +71,31 @@ class PageDataManagerSavedContentTest {
         val reloaded = pageDataManager.savedContent(record(pageId))
         assertNotNull("loaded again", reloaded)
         assertEquals(data.storedStrokes(pageId).rows(), reloaded!!.strokes.rows())
+    }
+
+    @Test(timeout = 30000)
+    fun aLoadThatReadBeforeASameTimestampDownloadCannotSupplySavedContent() = runBlocking {
+        val pageId = TestNotebookSeeder.seedNotebook(data.db, pageCount = 1).pageIds.single()
+        val page = record(pageId)
+        val read = CompletableDeferred<Unit>()
+        val resumeLoad = CompletableDeferred<Unit>()
+        data.afterPageRead = {
+            data.afterPageRead = {}
+            read.complete(Unit)
+            resumeLoad.await()
+        }
+        val load = async { pageDataManager.requestPageLoadJoin(pageId) }
+        try {
+            withTimeout(5.seconds) { read.await() }
+            data.appRepository.replaceDownloadedPage(page, listOf(testStroke(pageId)), emptyList())
+        } finally {
+            resumeLoad.complete(Unit)
+        }
+        load.await()
+
+        assertNull(pageDataManager.savedContent(record(pageId)))
+        assertTrue(pageDataManager.removePage(pageId))
+        pageDataManager.requestPageLoadJoin(pageId)
+        assertEquals(data.storedStrokes(pageId).rows(), pageDataManager.savedContent(record(pageId))?.strokes?.rows())
     }
 }
