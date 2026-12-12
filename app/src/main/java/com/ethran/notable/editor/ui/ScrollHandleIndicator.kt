@@ -7,15 +7,14 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,16 +35,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.ethran.notable.data.datastore.AppSettings
-import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.fittedToSheet
 import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
-import com.ethran.notable.gestures.GESTURE_REFRESH_SETTLE_MS
 import com.ethran.notable.gestures.GestureActions
 
-private val THIN = 5.dp
 private val HANDLE_THICKNESS = 36.dp
 private val HANDLE_LENGTH = 72.dp
 
@@ -92,30 +86,24 @@ private fun IndicatorTrack(
     val contentHeight by page.contentHeight.collectAsStateWithLifecycle()
     val reach = remember(active, page.currentPageId) { Reach() }
     if (!active && !toolbarOpen) return
-    val toolbarAtTop = GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top
+    val toolbarAtTop = toolbarAtTop()
     val edge = edgeOf(vertical, toolbarAtTop)
 
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val trackDp = if (vertical) maxHeight else maxWidth
-        val trackPx = with(LocalDensity.current) { trackDp.toPx() }
-        val scroll = if (vertical) viewport.scroll.y else viewport.scroll.x
-        // The view's length in page units.
-        val visible = trackPx / viewport.zoom
-        val sheetLength = sheetLengthAlong(page, vertical)
-        // Without a sheet: the content's length, or more where the view reaches, or has reached
-        // while [active], past its end.
-        val content = if (vertical) contentHeight else page.viewWidth
-        val total = sheetLength?.toFloat()
-            ?: maxOf(content.toFloat(), scroll + visible, reach.end).also { reach.end = it }
-        barAlong(sheetLength != null, total, visible, scroll)?.let {
-            EdgeBar(vertical, trackDp, it, Modifier.align(edge))
+        val geometry = with(LocalDensity.current) {
+            ScrollGeometry(
+                page, viewport, contentHeight, vertical, maxWidth.roundToPx(), maxHeight.roundToPx(),
+                reach.end,
+            )
         }
+        SideEffect { reach.end = geometry.length }
+        geometry.thumb(0f)?.let { SideBar(vertical, toolbarAtTop, it) }
 
         // Without a sheet the page has no width beyond the view's, so a horizontal handle has
         // nowhere to go.
-        if (!active || (!vertical && sheetLength == null)) return@BoxWithConstraints
-        val scale = handleScale(sheetLength != null, total, visible, scroll, viewport.zoom)
-            ?: return@BoxWithConstraints
+        if (!active || (!vertical && !geometry.onSheet)) return@BoxWithConstraints
+        val scale = geometry.handle() ?: return@BoxWithConstraints
         val (startPad, endPad) = handlePads(vertical, toolbarAtTop, toolbarOpen)
         ScrollHandle(
             vertical = vertical,
@@ -129,20 +117,6 @@ private fun IndicatorTrack(
         )
     }
 }
-
-/** The vertical indicator is on the right, the horizontal one on the edge opposite the toolbar. */
-private fun edgeOf(vertical: Boolean, toolbarAtTop: Boolean) = when {
-    vertical -> Alignment.TopEnd
-    toolbarAtTop -> Alignment.BottomStart
-    else -> Alignment.TopStart
-}
-
-/**
- * The sheet's length along the indicator's axis; null on a page without one, and vertically on an
- * endless sheet, which is measured like a page without a sheet.
- */
-private fun sheetLengthAlong(page: PageView, vertical: Boolean) =
-    page.sheet?.let { if (!vertical) it.width else if (it.isEndless) null else it.height }
 
 /** The handle's offset across its track: [insetOf] in from [edge]. */
 private fun insetFrom(vertical: Boolean, edge: Alignment) =
@@ -161,30 +135,6 @@ private fun handlePads(vertical: Boolean, toolbarAtTop: Boolean, toolbarOpen: Bo
         !vertical -> GAP to corner
         toolbarAtTop -> toolbarEnd to corner
         else -> corner to toolbarEnd
-    }
-}
-
-/** The part of the track [bar] covers, drawn black on a [THIN] strip [trackDp] long. */
-@Composable
-private fun EdgeBar(
-    vertical: Boolean,
-    trackDp: Dp,
-    bar: ClosedFloatingPointRange<Float>,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier.then(
-            if (vertical) Modifier.width(THIN).fillMaxHeight()
-            else Modifier.height(THIN).fillMaxWidth()
-        )
-    ) {
-        val start = trackDp * bar.start
-        val size = trackDp * (bar.endInclusive - bar.start)
-        Box(
-            (if (vertical) Modifier.fillMaxWidth().offset(y = start).height(size)
-            else Modifier.fillMaxHeight().offset(x = start).width(size))
-                .background(Color.Black)
-        )
     }
 }
 
@@ -275,22 +225,6 @@ private fun Modifier.dragToScroll(
     }
 }
 
-/** Where a handle is along its range, from 0 to 1, and how many screen pixels its whole range scrolls. */
-private data class HandleScale(val progress: Float, val spanPx: Float)
-
-/**
- * The handle's [HandleScale] for a view [visible] page units long at [scroll] and [zoom]. On a
- * sheet [total] long the view's centre goes from one end of the sheet to the other
- * ([fittedToSheet]); without one the view's start goes from 0 to where its end meets [total].
- * Null when there is nothing to scroll.
- */
-private fun handleScale(onSheet: Boolean, total: Float, visible: Float, scroll: Float, zoom: Float): HandleScale? {
-    val span = if (onSheet) total else total - visible
-    if (span <= 0f) return null
-    val at = if (onSheet) scroll + visible / 2 else scroll
-    return HandleScale((at / span).coerceIn(0f, 1f), span * zoom)
-}
-
 /**
  * The furthest end of the page the view has reached while the indicators are active, so the handle
  * keeps its scale when the view comes back within the content.
@@ -320,15 +254,4 @@ private fun CacheDrawScope.arrows(vertical: Boolean): List<Path> {
             close()
         }
     }
-}
-
-/**
- * Which part of the page a view [visible] page units long at [scroll] shows, as fractions of
- * [total]; null when it shows all of it. On a sheet ([onSheet]) the part of the sheet on the screen.
- */
-private fun barAlong(onSheet: Boolean, total: Float, visible: Float, scroll: Float): ClosedFloatingPointRange<Float>? {
-    val from = if (onSheet) scroll.coerceAtLeast(0f) else scroll
-    val to = if (onSheet) (scroll + visible).coerceAtMost(total) else scroll + visible
-    if (from <= 0f && to >= total) return null
-    return from / total..to / total
 }

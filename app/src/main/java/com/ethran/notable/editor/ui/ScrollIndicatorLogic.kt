@@ -1,7 +1,13 @@
 package com.ethran.notable.editor.ui
 
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import com.ethran.notable.data.datastore.AppSettings
+import com.ethran.notable.data.datastore.GlobalAppSettings
+import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.PageViewport
+import com.ethran.notable.editor.fittedToSheet
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.gestures.GESTURE_REFRESH_SETTLE_MS
 import com.ethran.notable.gestures.GestureActions
@@ -9,6 +15,99 @@ import com.ethran.notable.gestures.GestureActions
 internal fun along(vertical: Boolean, d: Float) = if (vertical) Offset(0f, d) else Offset(d, 0f)
 
 internal fun axis(vertical: Boolean, o: Offset) = if (vertical) o.y else o.x
+
+internal fun toolbarAtTop() = GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top
+
+/** The vertical indicator is on the right, the horizontal one on the edge opposite the toolbar. */
+internal fun edgeOf(vertical: Boolean, toolbarAtTop: Boolean) = when {
+    vertical -> Alignment.TopEnd
+    toolbarAtTop -> Alignment.BottomStart
+    else -> Alignment.TopStart
+}
+
+/**
+ * [range] as fractions of the track; the page moves [pagePerFraction] page units per track. The view
+ * is at [scroll], and a tap moves it within [tapScrollRange], so it stays on the page.
+ */
+internal class Thumb(
+    val range: ClosedFloatingPointRange<Float>,
+    val pagePerFraction: Float,
+    val scroll: Float,
+    val tapScrollRange: ClosedFloatingPointRange<Float>,
+) {
+    val size get() = range.endInclusive - range.start
+
+    /** Page units a drag of one pixel along a track [trackPx] long scrolls, at [zoom]. */
+    fun panPerPx(zoom: Float, trackPx: Float) = -pagePerFraction * zoom / trackPx
+
+    /**
+     * Page units a tap at [at] along the track scrolls, to bring the thumb's centre there; null on
+     * the thumb.
+     */
+    fun tapScroll(at: Float): Float? {
+        if (at in range) return null
+        val center = (range.start + range.endInclusive) / 2
+        return scroll - (scroll + (at - center) * pagePerFraction).coerceIn(tapScrollRange)
+    }
+}
+
+/** Where a handle is along its range, from 0 to 1, and how many screen pixels its whole range scrolls. */
+internal data class HandleScale(val progress: Float, val spanPx: Float)
+
+/**
+ * The part of the page the view shows along one axis: of the sheet, or, without one or vertically
+ * on an endless sheet, of the content ([PageView.contentHeight] vertically, [PageView.viewWidth]
+ * horizontally), or more where the view reaches past its end, or up to [reach].
+ */
+internal class ScrollGeometry(
+    page: PageView,
+    viewport: PageViewport,
+    contentHeight: Int,
+    vertical: Boolean,
+    viewWidth: Int,
+    viewHeight: Int,
+    reach: Float = 0f,
+) {
+    private val sheetLength =
+        page.sheet?.let { if (!vertical) it.width else if (it.isEndless) null else it.height }
+    private val scroll = if (vertical) viewport.scroll.y else viewport.scroll.x
+    private val zoom = viewport.zoom
+    private val visible = (if (vertical) viewHeight else viewWidth) / zoom
+    private val end = sheetLength?.toFloat() ?: (if (vertical) contentHeight else page.viewWidth).toFloat()
+    val onSheet = sheetLength != null
+    val length = if (onSheet) end else maxOf(end, scroll + visible, reach)
+
+    /**
+     * Null when the view shows all of it, except on a sheet with [onSheetAlways], where it then fills
+     * the track. Never shorter than [minSize], stretching the mapping; cut where the view reaches
+     * past the page's ends.
+     */
+    fun thumb(minSize: Float, onSheetAlways: Boolean = false): Thumb? {
+        val keep = onSheetAlways && onSheet
+        if (!keep && scroll <= 0f && scroll + visible >= length) return null
+        val start = scroll / length
+        val size = visible / length
+        val stretch = if (size >= minSize || minSize >= 1f) 1f else (1f - size) / (1f - minSize)
+        val from = start / stretch
+        val to = from + if (stretch == 1f) size else minSize
+        return Thumb(
+            from.coerceIn(0f, 1f)..to.coerceIn(0f, 1f), length * stretch,
+            scroll, 0f..(end - visible).coerceAtLeast(0f),
+        )
+    }
+
+    /**
+     * On a sheet the view's centre goes from one end of the sheet to the other ([fittedToSheet]);
+     * without one the view's start goes from 0 to where its end meets [length]. Null when there is
+     * nothing to scroll.
+     */
+    fun handle(): HandleScale? {
+        val span = if (onSheet) length else length - visible
+        if (span <= 0f) return null
+        val at = if (onSheet) scroll + visible / 2 else scroll
+        return HandleScale((at / span).coerceIn(0f, 1f), span * zoom)
+    }
+}
 
 /** The page scroll of one gesture on a scroll indicator, made through [actions]. */
 internal class IndicatorScroll(private val vertical: Boolean, private val actions: GestureActions) {

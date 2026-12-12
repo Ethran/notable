@@ -30,13 +30,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.ethran.notable.data.datastore.AppSettings
-import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.gestures.GestureActions
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 private val SIDE_BAR = 5.dp
@@ -63,7 +59,7 @@ fun ScrollIndicators(
 ) {
     val viewport by page.viewport.collectAsStateWithLifecycle()
     val contentHeight by page.contentHeight.collectAsStateWithLifecycle()
-    val toolbarAtTop = GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top
+    val toolbarAtTop = toolbarAtTop()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = LocalDensity.current
         val width = with(density) { maxWidth.roundToPx() }
@@ -83,13 +79,10 @@ fun ScrollIndicators(
     }
 }
 
+/** A thin bar on the screen edge over the part of it [thumb] covers. */
 @Composable
-private fun SideBar(vertical: Boolean, toolbarAtTop: Boolean, thumb: Thumb) {
-    val edge = when {
-        vertical -> Alignment.TopEnd
-        toolbarAtTop -> Alignment.BottomStart
-        else -> Alignment.TopStart
-    }
+internal fun SideBar(vertical: Boolean, toolbarAtTop: Boolean, thumb: Thumb) {
+    val edge = edgeOf(vertical, toolbarAtTop)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val length = if (vertical) maxHeight else maxWidth
         Box(
@@ -224,75 +217,9 @@ fun stripRect(vertical: Boolean, width: Int, height: Int, density: Float, toolba
 
 /** The strips' rects in view pixels, for those the page can scroll along. */
 fun scrollStripRects(page: PageView, width: Int, height: Int, density: Float): List<IntRect> {
-    val toolbarAtTop = GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top
+    val toolbarAtTop = toolbarAtTop()
     return listOf(true, false).filter {
         ScrollGeometry(page, page.viewport.value, page.contentHeight.value, it, width, height)
             .thumb(0f, onSheetAlways = true) != null
     }.map { stripRect(it, width, height, density, toolbarAtTop) }
-}
-
-/**
- * [range] as fractions of the track; the page moves [pagePerFraction] page units per track. The view
- * is at [scroll], and a tap moves it within [tapScrollRange], so it stays on the page.
- */
-private class Thumb(
-    val range: ClosedFloatingPointRange<Float>,
-    val pagePerFraction: Float,
-    val scroll: Float,
-    val tapScrollRange: ClosedFloatingPointRange<Float>,
-) {
-    val size get() = range.endInclusive - range.start
-
-    /** Page units a drag of one pixel along a track [trackPx] long scrolls, at [zoom]. */
-    fun panPerPx(zoom: Float, trackPx: Float) = -pagePerFraction * zoom / trackPx
-
-    /**
-     * Page units a tap at [at] along the track scrolls, to bring the thumb's centre there; null on
-     * the thumb.
-     */
-    fun tapScroll(at: Float): Float? {
-        if (at in range) return null
-        val center = (range.start + range.endInclusive) / 2
-        return scroll - (scroll + (at - center) * pagePerFraction).coerceIn(tapScrollRange)
-    }
-}
-
-/**
- * The part of the page the view shows along one axis: of the sheet, or, without one or vertically
- * on an endless sheet, of the content ([PageView.contentHeight] vertically, [PageView.viewWidth]
- * horizontally).
- */
-private class ScrollGeometry(
-    page: PageView,
-    viewport: PageViewport,
-    contentHeight: Int,
-    vertical: Boolean,
-    viewWidth: Int,
-    viewHeight: Int,
-) {
-    private val sheetLength =
-        page.sheet?.let { if (!vertical) it.width else if (it.isEndless) null else it.height }
-    private val scroll = if (vertical) viewport.scroll.y else viewport.scroll.x
-    private val visible = (if (vertical) viewHeight else viewWidth) / viewport.zoom
-    private val end = sheetLength?.toFloat() ?: (if (vertical) contentHeight else page.viewWidth).toFloat()
-    private val length = if (sheetLength != null) end else max(end, scroll + visible)
-
-    /**
-     * Null when the view shows all of it, except on a sheet with [onSheetAlways], where it then fills
-     * the track. Never shorter than [minSize], stretching the mapping; cut where the view reaches
-     * past the page's ends.
-     */
-    fun thumb(minSize: Float, onSheetAlways: Boolean = false): Thumb? {
-        val keep = onSheetAlways && sheetLength != null
-        if (!keep && scroll <= 0f && scroll + visible >= length) return null
-        val start = scroll / length
-        val size = visible / length
-        val stretch = if (size >= minSize || minSize >= 1f) 1f else (1f - size) / (1f - minSize)
-        val from = start / stretch
-        val to = from + if (stretch == 1f) size else minSize
-        return Thumb(
-            from.coerceIn(0f, 1f)..to.coerceIn(0f, 1f), length * stretch,
-            scroll, 0f..(end - visible).coerceAtLeast(0f),
-        )
-    }
 }
