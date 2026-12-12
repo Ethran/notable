@@ -73,15 +73,24 @@ class DrawCanvas(
 
     private val surfaceWriter = SurfaceWriter(this, page, viewModel)
 
+    // The showing of the page last posted whole once loaded. The pen comes on only once the showing
+    // up now is, never on a timer between its load and that post. Main thread.
+    private var loadedShowingPosted: Long? = null
+
     /**
      * The only owner of this surface's content and, with an Onyx pen, of raw drawing. Without
      * one it drives [NoPenDevice] under the same surface rules.
      */
     val rawDrawing: RawDrawingController<Bitmap> = RawDrawingController(
         pen = inputHandler.pen ?: NoPenDevice,
-        drawingWanted = { inputHandler.pen != null && viewModel.toolbarState.value.isDrawing },
+        drawingWanted = {
+            inputHandler.pen != null && viewModel.toolbarState.value.isDrawing &&
+                page.pageReady && loadedShowingPosted == page.currentShowing
+        },
         configurePen = inputHandler::configurePen,
-        postToSurface = { area, preview, force -> surfaceWriter.write(area?.toRect(), preview, force) },
+        postToSurface = { area, preview, force ->
+            surfaceWriter.write(area?.toRect(), preview, force).also { if (it && preview == null) pagePosted(area) }
+        },
         timer = ScopeMainTimer(coroutineScope),
         postSettleMillis = DeviceCompat::postSettleMillis,
         eraseSettleMillis = DeviceCompat::eraseSettleMillis,
@@ -92,6 +101,11 @@ class DrawCanvas(
     )
 
     fun registerObservers() = observers.registerAll()
+
+    // [area] of the page (null: all of it) is on the panel now.
+    private fun pagePosted(area: ScreenArea?) {
+        if (area == null && page.pageReady) loadedShowingPosted = page.currentShowing
+    }
 
     /**
      * Shows [dirtyRect] of the page (screen coordinates; null: all of it) on this surface, from any
@@ -138,6 +152,7 @@ class DrawCanvas(
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             log.i("surface destroyed ${this@DrawCanvas.hashCode()}")
             // Closes the session of this canvas's own TouchHelper; surfaceCreated reopens it.
+            loadedShowingPosted = null // the next surface has nothing on it
             rawDrawing.closeSession()
         }
     }

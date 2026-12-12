@@ -397,6 +397,10 @@ class EditorControlTower(
 
 
     fun pasteFromClipboard() {
+        if (!page.pageReady) {
+            showHint("The page is still loading")
+            return
+        }
         // finish ongoing movement
         applySelectionDisplace()
 
@@ -442,6 +446,9 @@ class EditorControlTower(
 
         showHint("Pasted content from clipboard")
     }
+
+    override val isPageReady: Boolean
+        get() = page.pageReady
 
     override fun showHint(text: String) = viewModel.showHint(text)
 
