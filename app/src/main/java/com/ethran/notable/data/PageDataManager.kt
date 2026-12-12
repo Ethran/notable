@@ -114,6 +114,12 @@ private class PageCacheEntry(val pageId: String) {
     var lastAccessSeq: Long = 0L
 
     val loaded: Boolean get() = strokes != null && images != null && sizeComputed
+
+    fun finishContentLoad(readUpdatedAt: Long) {
+        // Saved edits merged into the loaded rows may have moved the page past this timestamp.
+        cachedContentUpdatedAt = readUpdatedAt.takeUnless { savedWhileLoading?.hasEdits == true }
+        savedWhileLoading = null
+    }
 }
 
 /** A page's updatedAt just [before] and [after] a save wrote its edits. */
@@ -689,20 +695,17 @@ class PageDataManager @Inject constructor(
                 }
                 if (entry.strokes != null || entry.images != null)
                     log.d("Joining edits made during page loading with the loaded page")
-                // A save during the read moved the page past the updatedAt read.
-                val savedDuringRead = entry.savedWhileLoading?.hasEdits == true
                 // Later ones win: saved during the read, being saved, unsaved.
                 val pending = PageChanges().apply {
                     entry.savedWhileLoading?.let { putAll(it) }
                     saving[pageId]?.let { putAll(it) }
                     unsaved[pageId]?.let { putAll(it) }
                 }
-                entry.savedWhileLoading = null
                 entry.strokes =
                     mergeLoadedLocked(entry.strokes, pageWithData.strokes, pending.strokes, Stroke::id)
                 entry.images =
                     mergeLoadedLocked(entry.images, pageWithData.images, pending.images, Image::id)
-                entry.cachedContentUpdatedAt = if (savedDuringRead) null else pageWithData.page.updatedAt.time
+                entry.finishContentLoad(pageWithData.page.updatedAt.time)
                 recomputeEntrySizeLocked(entry)
                 touchLocked(entry)
                 logEstimateVsActualLocked(entry)
