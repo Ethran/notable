@@ -1,10 +1,6 @@
 package com.ethran.notable.editor
 
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -12,15 +8,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ethran.notable.data.datastore.AppSettings
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.ui.EditorSurface
-import com.ethran.notable.editor.ui.HorizontalScrollIndicator
-import com.ethran.notable.editor.ui.ScrollIndicator
+import com.ethran.notable.editor.ui.ScrollHandleIndicators
+import com.ethran.notable.editor.ui.ScrollIndicators
 import com.ethran.notable.editor.ui.SelectedBitmap
 import com.ethran.notable.editor.ui.toolbar.PositionedToolbar
 import com.ethran.notable.gestures.EditorGestureReceiver
@@ -183,6 +180,7 @@ fun EditorView(
         }
 
         val toolbarState by viewModel.toolbarState.collectAsStateWithLifecycle()
+        val scrollIndicatorsActive by viewModel.scrollIndicatorsActive.collectAsStateWithLifecycle()
 
         // Observe pageId changes from ViewModel state for navigation
         LaunchedEffect(viewModel) {
@@ -219,16 +217,30 @@ fun EditorView(
             SelectedBitmap(
                 context = context, controlTower = editorControlTower
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .fillMaxHeight()
-            ) {
-                Spacer(modifier = Modifier.weight(1f))
-                ScrollIndicator(viewModel = viewModel, page = page)
-            }
             PositionedToolbar(viewModel = viewModel)
-            HorizontalScrollIndicator(viewModel = viewModel, page = page)
+            when (GlobalAppSettings.current.scrollIndicatorStyle) {
+                AppSettings.ScrollIndicatorStyle.Strip -> ScrollIndicators(
+                    page = page,
+                    actions = editorControlTower,
+                    active = scrollIndicatorsActive,
+                    toolbarOpen = toolbarState.isToolbarOpen,
+                    onHoldChange = viewModel::setScrollIndicatorHeld,
+                )
+                AppSettings.ScrollIndicatorStyle.Handle -> ScrollHandleIndicators(
+                    page = page,
+                    actions = editorControlTower,
+                    active = scrollIndicatorsActive,
+                    toolbarOpen = toolbarState.isToolbarOpen,
+                    onHoldChange = viewModel::setScrollIndicatorHeld,
+                )
+                AppSettings.ScrollIndicatorStyle.None -> ScrollIndicators(
+                    page = page,
+                    actions = editorControlTower,
+                    active = false,
+                    toolbarOpen = toolbarState.isToolbarOpen,
+                    onHoldChange = {},
+                )
+            }
         }
     }
 }
