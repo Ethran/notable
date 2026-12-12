@@ -2,7 +2,6 @@ package com.ethran.notable.editor.canvas
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
@@ -687,11 +686,31 @@ class RawDrawingControllerTest {
         h.endPreview(scrub = 1) // ignored: scrub 2 owns the surface
         assertEquals(writes, h.writes.size)
         assertFalse(h.device.input)
-        assertEquals("the preview's page goes with its owner", "page-p2", h.controller.previewTarget)
+        assertTrue(h.controller.retainPreview(owner = 2, target = "page-p2"))
         h.endPreview(scrub = 2)
-        assertNull(h.controller.previewTarget)
+        assertFalse(h.controller.retainPreview(owner = 2, target = "page-p2"))
         assertTrue(h.pageWrites().last().wholePage)
         h.assertConverged("after scrub 2")
+    }
+
+    @Test
+    fun anEarlierScrubCannotEndAPreviewReusedByTheNextOne() {
+        val h = Harness()
+        h.rebuildSession()
+        h.showPreview("p1", scrub = 1)
+        val writes = h.writes.size
+
+        assertFalse(h.controller.retainPreview(owner = 2, target = "page-p2"))
+        assertTrue(h.controller.retainPreview(owner = 2, target = "page-p1"))
+        h.previewOwner = 2
+        assertFalse(h.controller.retainPreview(owner = 1, target = "page-p1"))
+        h.endPreview(scrub = 1)
+
+        assertEquals(writes, h.writes.size)
+        assertFalse(h.device.input)
+        h.endPreview(scrub = 2)
+        assertTrue(h.pageWrites().last().wholePage)
+        h.assertConverged("after the second scrub")
     }
 
     @Test
@@ -723,15 +742,15 @@ class RawDrawingControllerTest {
     }
 
     @Test
-    fun aPreviewWhosePostFailedHasNoTarget_untilItIsShown() {
+    fun aPreviewCanBeRetainedOnlyAfterItIsPosted() {
         val h = Harness()
         h.rebuildSession()
         h.surfaceValid = false
         h.showPreview("p1") // fails: a release now must not keep it up for the page to open
-        assertNull(h.controller.previewTarget)
+        assertFalse(h.controller.retainPreview(owner = 1, target = "page-p1"))
         h.surfaceValid = true
         h.timer.advanceBy(500) // the retry shows it
-        assertEquals("page-p1", h.controller.previewTarget)
+        assertTrue(h.controller.retainPreview(owner = 1, target = "page-p1"))
     }
 
     @Test

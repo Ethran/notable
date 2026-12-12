@@ -62,11 +62,12 @@ internal class FirstPaint(
                     ?.let { it.copy(it.config ?: Bitmap.Config.ARGB_8888, false) }
             } finally {
                 pageDataManager.putBack(page.pageId, shelved)
-            }
-            if (copy != null) {
+            } ?: return@let
+            if (pageDataManager.isCurrentFrame(page.pageId, shelved.background, page.backgroundStyle)) {
                 log.d("First bitmap of page ${page.pageId}: a copy of its bitmap on the shelf")
                 return copy
             }
+            copy.recycle()
         }
         val choice = thumbnailChoice(page, edited)
         val filePage = page.backgroundFilePage

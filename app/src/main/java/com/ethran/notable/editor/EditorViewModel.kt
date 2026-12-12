@@ -44,14 +44,15 @@ import com.ethran.notable.ui.SnackDispatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -238,8 +239,7 @@ class EditorViewModel @Inject constructor(
     private val _toolbarState = MutableStateFlow(ToolbarUiState())
     val toolbarState: StateFlow<ToolbarUiState> = _toolbarState.asStateFlow()
 
-    // The page the [PageView] shows, set by [onPageShown], or null while no view is open; drives
-    // [prefetchAround] and the notebook's stored open page.
+    // The page to prefetch around, or null while no view is open.
     private val shownPageId = MutableStateFlow<String?>(null)
 
     init {
@@ -279,13 +279,6 @@ class EditorViewModel @Inject constructor(
         }
         viewModelScope.launch(Dispatchers.IO) {
             shownPageId.collectLatest { pageId -> pageId?.let { prefetchAround(it) } }
-        }
-        // The page a notebook reopens on is the page shown: written in the order pages are shown,
-        // the last one always.
-        viewModelScope.launch(Dispatchers.IO) {
-            shownPageId.filterNotNull().collect { pageId ->
-                bookId?.let { appRepository.bookRepository.setOpenPageId(it, pageId) }
-            }
         }
     }
 
@@ -775,11 +768,17 @@ class EditorViewModel @Inject constructor(
      * its lease by then, so [prefetchAround] can cancel that page's load.
      */
     @MainThread
-    fun onPageShown(pageId: String) {
+    fun onPageShown(pageId: String, notebookId: String?) {
         checkMainThread("EditorViewModel.onPageShown")
         // A selection belongs to the page it was made on, which was just left.
         selectionState.reset()
         shownPageId.value = pageId
+        if (notebookId == null) return
+        val logFailure = CoroutineExceptionHandler { _, error -> log.e("Failed to save open page $pageId", error) }
+        // Enter the repository's write queue in show order. The application scope drains it after close.
+        appScope.launch(logFailure, start = CoroutineStart.UNDISPATCHED) {
+            appRepository.bookRepository.setOpenPageId(notebookId, pageId)
+        }
     }
 
     /** Called by the [PageView] once it has left [pageId], to render the page's thumbnail. */

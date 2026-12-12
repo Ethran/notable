@@ -16,6 +16,9 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Work queued for a QuickNav scrub (a preview request through its debounce, the scrub's end)
@@ -27,9 +30,9 @@ class QuickNavScrubTest {
 
     /** Listens for the next preview request; a request sent with nobody listening is dropped. */
     private fun CoroutineScope.nextPreview(
-        timeoutMillis: Long = 1000,
+        timeout: Duration = 1.seconds,
     ): Deferred<PreviewRequest?> = async(start = CoroutineStart.UNDISPATCHED) {
-        withTimeoutOrNull(timeoutMillis) { scrubs.previews.first() }
+        withTimeoutOrNull(timeout) { scrubs.previews.first() }
     }
 
     @Test
@@ -55,7 +58,7 @@ class QuickNavScrubTest {
     @Test
     fun noRequestWithoutAScrub() = runBlocking {
         scrubs.end(scrubs.start())
-        val sent = nextPreview(timeoutMillis = 100)
+        val sent = nextPreview(timeout = 100.milliseconds)
         scrubs.requestPreview("page-1")
         assertNull(sent.await())
     }
@@ -97,7 +100,7 @@ class QuickNavScrubTest {
     @Test
     fun everyEndIsReported_withThePageRequestMade() = runBlocking {
         val ends = async(start = CoroutineStart.UNDISPATCHED) {
-            withTimeoutOrNull(1000) { scrubs.ends.take(3).toList() }
+            withTimeoutOrNull(1.seconds) { scrubs.ends.take(3).toList() }
         }
         val chosen = PageRequest(1, "page-1")
         val first = scrubs.start()
@@ -110,16 +113,6 @@ class QuickNavScrubTest {
             listOf(ScrubEnd(first, chosen), ScrubEnd(second, null), ScrubEnd(third, null)),
             ends.await(),
         )
-    }
-
-    @Test
-    fun thePreviewStaysForTheChosenPage_onlyIfItShowsThatPage() {
-        // Let go on C while it still shows B's preview (C's not drawn yet): it ends at once.
-        assertFalse(keepsPreviewUntilShown(chosenPageId = "C", shownPageId = "A", previewPageId = "B"))
-        assertTrue(keepsPreviewUntilShown(chosenPageId = "C", shownPageId = "A", previewPageId = "C"))
-        // The page shown chosen, or no preview on the surface.
-        assertFalse(keepsPreviewUntilShown(chosenPageId = "A", shownPageId = "A", previewPageId = "A"))
-        assertFalse(keepsPreviewUntilShown(chosenPageId = "C", shownPageId = "A", previewPageId = null))
     }
 
     @Test

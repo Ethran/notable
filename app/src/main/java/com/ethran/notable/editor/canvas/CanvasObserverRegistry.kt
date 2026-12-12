@@ -30,6 +30,9 @@ import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 
 
@@ -60,11 +63,11 @@ class CanvasObserverRegistry(
         private var activeObserverJob: Job? = null
 
         // How long the pen's area on the screen stays put before the pen session follows.
-        private const val PEN_AREA_SETTLE_MS = 150L
+        private val PEN_AREA_SETTLE = 150.milliseconds
 
         // How long a QuickNav preview waits for the chosen page before it ends anyway. A page
         // shows within a few hundred ms; this only covers a page change that never came.
-        private const val LOST_PAGE_CHANGE_MS = 3000L
+        private val HANDOVER_TIMEOUT = 3.seconds
     }
 
     fun registerAll() {
@@ -188,7 +191,7 @@ class CanvasObserverRegistry(
         // it has settled: a pan or pinch changes it at every step, and a rebuild takes tens of
         // milliseconds.
         observerScope.launch {
-            page.penAreas.drop(1).debounce(PEN_AREA_SETTLE_MS).collect { area ->
+            page.penAreas.drop(1).debounce(PEN_AREA_SETTLE).collect { area ->
                     log.v("pen area now at $area on the screen")
                     inputHandler.updateActiveSurface()
                 }
@@ -321,7 +324,7 @@ class CanvasObserverRegistry(
     @OptIn(FlowPreview::class)
     private fun observeQuickNav() {
         observerScope.launch {
-            CanvasEventBus.quickNav.previews.debounce(50).collectLatest { request ->
+            CanvasEventBus.quickNav.previews.debounce(50.milliseconds).collectLatest { request ->
                 val (scrub, pageId) = request
                 // The preview belongs to the scrub it was asked for in; dropped once that is over.
                 if (!CanvasEventBus.quickNav.isCurrent(scrub)) return@collectLatest
@@ -389,8 +392,9 @@ class CanvasObserverRegistry(
     private fun observeScrubEnd() {
         observerScope.launch(Dispatchers.Main) {
             CanvasEventBus.quickNav.ends.collect { (scrub, chosen) ->
-                val target = drawCanvas.rawDrawing.previewTarget
-                if (chosen == null || !keepsPreviewUntilShown(chosen.pageId, page.currentPageId, target)) {
+                if (chosen == null || chosen.pageId == page.currentPageId ||
+                    !drawCanvas.rawDrawing.retainPreview(scrub, chosen.pageId)
+                ) {
                     log.d("Scrub $scrub ended")
                     endPreview(scrub)
                     return@collect
@@ -398,12 +402,12 @@ class CanvasObserverRegistry(
                 log.d("Scrub $scrub ended on page ${chosen.pageId}: its preview stays until request ${chosen.number} is shown")
                 launch {
                     // The time limit only keeps a lost page change from keeping the pen off.
-                    val start = System.nanoTime()
-                    val shown = withTimeoutOrNull(LOST_PAGE_CHANGE_MS) {
+                    val start = TimeSource.Monotonic.markNow()
+                    val shown = withTimeoutOrNull(HANDOVER_TIMEOUT) {
                         page.shownRequests.first { it >= chosen.number }
                     }
                     if (shown == null) log.w("Scrub $scrub: request ${chosen.number} not shown in time, preview ended")
-                    else log.d("Scrub $scrub: preview ended ${(System.nanoTime() - start) / 1_000_000} ms after the scrub, request $shown shown")
+                    else log.d("Scrub $scrub: preview ended after ${start.elapsedNow()}, request $shown shown")
                     endPreview(scrub)
                 }
             }

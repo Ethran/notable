@@ -178,15 +178,14 @@ class RawDrawingController<P : Any>(
         return next.shown
     }
 
-    /**
-     * The page the preview on the surface shows, or null if none is: none owns the surface, or its
-     * post failed and is still retried.
-     */
-    val previewTarget: String?
-        get() {
-            checkThread()
-            return preview?.takeIf { it.shown }?.target
-        }
+    /** Keeps a posted preview of [target] on the surface under [owner]. */
+    internal fun retainPreview(owner: Int, target: String): Boolean {
+        checkThread()
+        val shown = preview ?: return false
+        if (!shown.shown || shown.target != target || shown.owner > owner) return false
+        shown.owner = owner
+        return true
+    }
 
     /**
      * The preview of [upToOwner] or of any earlier owner (one kept up while its page opens) ends,
@@ -403,7 +402,7 @@ class RawDrawingController<P : Any>(
     }
 
     /** A preview of page [target] on the surface, shown by [owner] (a QuickNav scrub). */
-    private class Preview<P>(val owner: Int, val target: String, val bitmap: P) {
+    private class Preview<P>(var owner: Int, val target: String, val bitmap: P) {
         /** [bitmap] is on the surface. */
         var shown = false
     }

@@ -1,6 +1,9 @@
 package com.ethran.notable.editor
 
 import android.app.Application
+import androidx.lifecycle.asFlow
+import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.MemorySnapshot
@@ -24,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
@@ -39,6 +43,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Turning pages in the editor: the [PageView] shows the pages asked for one at a time and leases
@@ -217,9 +222,9 @@ class PageChangeTest {
         coEvery { pdm.prefetch(any()) } coAnswers { prefetched.complete(firstArg()) }
         val viewModel = createEditorViewModelForTest(app, data.db, pageDataManager = pdm)
 
-        withContext(Dispatchers.Main) { viewModel.onPageShown(pages[1]) }
+        withContext(Dispatchers.Main) { viewModel.onPageShown(pages[1], notebookId = null) }
         withTimeout(5000) { firstJoinStarted.await() }
-        withContext(Dispatchers.Main) { viewModel.onPageShown(pages[3]) }
+        withContext(Dispatchers.Main) { viewModel.onPageShown(pages[3], notebookId = null) }
 
         assertEquals(listOf(pages[4], pages[2]), withTimeout(5000) { prefetched.await() })
         coVerifyOrder {
@@ -231,5 +236,31 @@ class PageChangeTest {
             pdm.prefetch(listOf(pages[4], pages[2]))
         }
         coVerify(exactly = 1) { pdm.prefetch(any()) }
+    }
+
+    @Test(timeout = 30000)
+    fun closingEditorWithWritesPendingPersistsTheLastShownPage() = runBlocking {
+        val notebook = TestNotebookSeeder.seedNotebook(data.db, pageCount = 3, strokesPerPage = 5)
+        val (first, next, last) = notebook.pageIds
+        val viewModel = createEditorViewModelForTest(app, data.db)
+        val view = createPageView(first) {}
+        try {
+            assertTrue(waitForCondition(5000) { isLoaded(first) })
+            // Hold Room's writer so the editor closes before either queued write can finish.
+            data.db.withTransaction {
+                withContext(Dispatchers.Main) {
+                    viewModel.onPageShown(next, notebook.notebookId)
+                    viewModel.onPageShown(last, notebook.notebookId)
+                    viewModel.onDispose(view)
+                    viewModel.viewModelScope.cancel()
+                }
+            }
+            withTimeout(5.seconds) {
+                data.db.notebookDao().getByIdLive(notebook.notebookId).asFlow().first { it?.openPageId == last }
+            }
+        } finally {
+            viewModel.viewModelScope.cancel()
+            view.disposeOldPage()
+        }
     }
 }

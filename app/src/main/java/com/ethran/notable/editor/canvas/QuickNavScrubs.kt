@@ -100,15 +100,6 @@ class QuickNavScrubs(
     }
 }
 
-/**
- * Whether a scrub that ended choosing [chosenPageId] keeps its preview up until the page request
- * is shown: only if the preview on the surface shows that very page ([previewPageId]), and the
- * page is not the one shown already ([shownPageId]). A preview of another page (a release before
- * the chosen page's preview came) ends at once.
- */
-internal fun keepsPreviewUntilShown(chosenPageId: String, shownPageId: String?, previewPageId: String?) =
-    chosenPageId != shownPageId && chosenPageId == previewPageId
-
 /** A QuickNav page preview asked for during [scrub]. */
 data class PreviewRequest(val scrub: Int, val pageId: String)
 

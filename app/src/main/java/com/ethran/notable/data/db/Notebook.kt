@@ -15,6 +15,8 @@ import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.io.canonicalPath
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Date
 import java.util.UUID
 import javax.inject.Inject
@@ -117,6 +119,7 @@ class BookRepository @Inject constructor(
     private val pageDao: PageDao
 ) {
     private val log = ShipBook.getLogger("BookRepository")
+    private val openPageWrites = Mutex()
 
     fun getAll(): List<Notebook> {
         return notebookDao.getAll()
@@ -183,7 +186,7 @@ class BookRepository @Inject constructor(
         notebookDao.touchUpdatedAtForPage(pageId, updatedAt)
     }
 
-    suspend fun setOpenPageId(id: String, pageId: String) {
+    suspend fun setOpenPageId(id: String, pageId: String) = openPageWrites.withLock {
         notebookDao.setOpenPageId(id, pageId)
     }
 

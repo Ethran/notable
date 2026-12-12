@@ -140,7 +140,7 @@ class EditorSelectionThreadSafetyTests {
             // The page left is still shown while the next one is prepared: a selection made on it
             // now must not reach the next page either.
             viewModel.selectionState.selectedStrokes = listOf(dummyStroke(seeded.pageIds.first()))
-            viewModel.onPageShown(next) // as the view swaps the pages
+            viewModel.onPageShown(next, seeded.notebookId)
             assertNull("cleared as the pages swap", viewModel.selectionState.selectedStrokes)
             // Selected on the next page before the notebook's open page is written.
             viewModel.selectionState.selectedStrokes = listOf(dummyStroke(next))
