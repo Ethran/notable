@@ -9,12 +9,11 @@ import android.graphics.Path
 import android.graphics.PointF
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
-import androidx.core.graphics.ColorUtils
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.utils.pointsToPath
 import io.shipbook.shipbooksdk.ShipBook
-import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private val penStrokesLog = ShipBook.getLogger("PenStrokesLog")
 
@@ -36,8 +35,6 @@ fun drawBallPenStroke(
     path.moveTo(prePoint.x, prePoint.y)
 
     for (point in points) {
-        // skip strange jump point.
-        if (abs(prePoint.y - point.y) >= 30) continue
         path.quadTo(prePoint.x, prePoint.y, point.x, point.y)
         prePoint.x = point.x
         prePoint.y = point.y
@@ -69,7 +66,6 @@ fun drawEraserStroke(canvas: Canvas, points: List<StrokePoint>, strokeSize: Floa
 
     for (i in 1 until points.size) {
         val point = points[i]
-        if (abs(prePoint.y - point.y) >= 30) continue
         reusablePath.quadTo(prePoint.x, prePoint.y, point.x, point.y)
         prePoint.x = point.x
         prePoint.y = point.y
@@ -83,8 +79,17 @@ fun drawEraserStroke(canvas: Canvas, points: List<StrokePoint>, strokeSize: Floa
 }
 
 
-/** How much of the highlighter colour its band keeps; the rest is white. */
-private const val MARKER_STRENGTH = 0.4f
+// The thumbnail palette also uses this calculation in JVM tests. A separate object lets it run
+// without initializing the Android Paint and Path properties in this file.
+internal object MarkerTint {
+    private const val MARKER_STRENGTH = 0.4f
+
+    /** The opaque shade of [colour] mixed with white. */
+    fun forColour(colour: Int): Int {
+        fun channel(shift: Int) = (255 + ((colour shr shift and 0xFF) - 255) * MARKER_STRENGTH).roundToInt() shl shift
+        return (0xFF shl 24) or channel(16) or channel(8) or channel(0)
+    }
+}
 
 /**
  * A highlighter band, drawn opaque in a light shade of its colour with [BlendMode.DARKEN]: each
@@ -100,9 +105,7 @@ fun drawMarkerStroke(
         this.strokeCap = Paint.Cap.ROUND
         this.strokeJoin = Paint.Join.ROUND
         this.isAntiAlias = true
-        this.color = ColorUtils.setAlphaComponent(
-            ColorUtils.blendARGB(Color.WHITE, paint.color, MARKER_STRENGTH), 255
-        )
+        this.color = MarkerTint.forColour(paint.color)
         this.blendMode = BlendMode.DARKEN
     }
 

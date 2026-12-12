@@ -49,18 +49,22 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ethran.notable.R
 import com.ethran.notable.data.AppRepository
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.editor.EditorDestination
 import com.ethran.notable.editor.ui.Topbar
 import com.ethran.notable.editor.utils.autoEInkAnimationOnScroll
 import com.ethran.notable.navigation.NavigationDestination
+import com.ethran.notable.receiver.DirectGroup
 import com.ethran.notable.sync.SyncBadge
 import com.ethran.notable.ui.LocalSnackContext
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.components.BreadCrumb
 import com.ethran.notable.ui.components.NotebookCard
 import com.ethran.notable.ui.components.ShowPagesRow
+import com.ethran.notable.ui.components.rememberDirectToggle
+import com.ethran.notable.ui.icons.CastOff
 import com.ethran.notable.ui.dialogs.ConflictResolutionDialog
 import com.ethran.notable.ui.dialogs.EmptyBookWarningHandler
 import com.ethran.notable.ui.dialogs.FolderConfigDialog
@@ -70,6 +74,7 @@ import com.ethran.notable.ui.noRippleClickable
 import com.ethran.notable.ui.viewmodels.LibraryUiState
 import com.ethran.notable.ui.viewmodels.LibraryViewModel
 import compose.icons.FeatherIcons
+import compose.icons.feathericons.Cast
 import compose.icons.feathericons.FilePlus
 import compose.icons.feathericons.Folder
 import compose.icons.feathericons.FolderPlus
@@ -103,6 +108,15 @@ fun Library(
         viewModel.loadFolder(folderId)
     }
 
+    val settings = GlobalAppSettings.current
+    val directUsed by viewModel.directUsed.collectAsStateWithLifecycle()
+    val snackState = LocalSnackContext.current
+    val needsPermission = stringResource(R.string.direct_needs_permission)
+    val direct = rememberDirectToggle(
+        settings, viewModel::updateSettings,
+        onDenied = { snackState.showOrUpdateSnack(SnackConf(text = needsPermission, duration = 5000)) },
+    )
+
     LibraryContent(
         appRepository = viewModel.appRepository,
         uiState = uiState,
@@ -120,8 +134,9 @@ fun Library(
         },
         onImportPdf = viewModel::onPdfFile,
         onImportXopp = viewModel::onXoppFile,
-        onPreviewMissing = viewModel::onPreviewRequested
-
+        // For those who have used Wi-Fi Direct: its network uses battery while it is up.
+        directOn = settings.receiveOverDirect.takeIf { settings.receivePdfs && directUsed && DirectGroup.isSupported },
+        onToggleDirect = direct.toggle,
     )
 }
 
@@ -141,12 +156,14 @@ fun LibraryContent(
     onCreateNewNotebook: () -> Unit,
     onImportPdf: (Uri, Boolean) -> Unit,
     onImportXopp: (Uri) -> Unit,
-    onPreviewMissing: (String) -> Unit
+    directOn: Boolean? = null,
+    onToggleDirect: (Boolean) -> Unit = {},
 ) {
     Column(Modifier.fillMaxSize()) {
         Topbar {
             Row(Modifier.fillMaxWidth()) {
                 Spacer(modifier = Modifier.weight(1f))
+                if (directOn != null) DirectButton(directOn, onToggleDirect)
                 BadgedBox(
                     badge = {
                         if (!uiState.isLatestVersion) Badge(
@@ -188,7 +205,6 @@ fun LibraryContent(
                 title = stringResource(R.string.home_quick_pages), onSelectPage = goToPage,
                 showAddQuickPage = true,
                 onCreateNewQuickPage = onCreateNewQuickPage,
-                onPreviewMissing = onPreviewMissing
             )
 
             Spacer(Modifier.height(10.dp))
@@ -202,12 +218,23 @@ fun LibraryContent(
                 onCreateNewNotebook = onCreateNewNotebook,
                 onImportPdf = onImportPdf,
                 onImportXopp = onImportXopp,
-                onPreviewMissing = onPreviewMissing
             )
         }
     }
 
 
+}
+
+/** Turns receiving over Wi-Fi Direct on and off, and shows which: its network uses battery. */
+@Composable
+private fun DirectButton(on: Boolean, onToggle: (Boolean) -> Unit) {
+    Icon(
+        imageVector = if (on) FeatherIcons.Cast else FeatherIcons.CastOff,
+        contentDescription = stringResource(if (on) R.string.direct_icon_on else R.string.direct_icon_off),
+        modifier = Modifier
+            .padding(8.dp)
+            .noRippleClickable(onClick = { onToggle(!on) })
+    )
 }
 
 @Composable
@@ -279,7 +306,6 @@ fun NotebookGrid(
     onCreateNewNotebook: () -> Unit,
     onImportPdf: (Uri, Boolean) -> Unit,
     onImportXopp: (Uri) -> Unit,
-    onPreviewMissing: (String) -> Unit
 ) {
     Text(text = stringResource(R.string.home_notebooks))
     Spacer(Modifier.height(10.dp))
@@ -324,7 +350,6 @@ fun NotebookGrid(
                         else onNavigateToEditor(pageId, bookId)
                     },
                     onOpenSettings = { isSettingsOpen = true },
-                    onPreviewMissing = onPreviewMissing
                 )
 
                 if (isSettingsOpen) {

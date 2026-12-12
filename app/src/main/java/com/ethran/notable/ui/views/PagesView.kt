@@ -54,7 +54,7 @@ import com.ethran.notable.navigation.NavigationDestination
 import com.ethran.notable.ui.components.BreadCrumb
 import com.ethran.notable.ui.components.FastScroller
 import com.ethran.notable.ui.components.PageCard
-import com.ethran.notable.ui.components.PagePreview
+import com.ethran.notable.ui.components.PageThumbnail
 import com.ethran.notable.ui.dialogs.ShowSimpleConfirmationDialog
 import com.ethran.notable.ui.viewmodels.PagesUiState
 import com.ethran.notable.ui.viewmodels.PagesViewModel
@@ -286,8 +286,8 @@ fun PagesContent(
                         .offset { IntOffset(localStartX, localStartY) }
                         .size(width = wDp, height = hDp)
                         .background(Color.White)) {
-                        // PagePreview fills the proxy without adding extra outer borders
-                        PagePreview(
+                        // PageThumbnail fills the proxy without adding extra outer borders
+                        PageThumbnail(
                             modifier = Modifier
                                 .matchParentSize()
                                 .border(

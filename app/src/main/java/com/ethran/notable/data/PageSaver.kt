@@ -5,13 +5,17 @@ import androidx.room.withTransaction
 import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
+import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -35,10 +39,7 @@ import kotlin.time.Duration.Companion.milliseconds
  * Code that reads page content from the database — export, sync, duplicating a page — calls
  * [saveAll] first, so it sees every edit made so far, and stops if it returns an error. The editor
  * never needs to: [PageDataManager] lays unsaved edits over whatever it loads. Thumbnails don't call
- * it. They miss the edits not saved yet — usually those of the last [IDLE_DELAY_MS], up to
- * [MAX_DELAY_MS] of them during continuous editing, more while writes fail. A thumbnail counts as
- * stale until a margin after the page's edit timestamp, so one rendered before an edit was saved is
- * rendered again, unless the save came more than that margin after the edit.
+ * it before each render: [ThumbnailQueue] waits for a page's edits to commit.
  *
  * A failed write keeps its changes unsaved and is retried, at most a minute apart, for as long as
  * the app runs. Until a save succeeds a warning stays on screen: edits still unsaved when the process
@@ -64,24 +65,35 @@ class PageSaver @Inject constructor(
     // Whether the warning that edits can't be saved is up. Guarded by [saveMutex].
     private var warningShown = false
 
+    private val committed = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** A signal to recheck pages waiting for committed edits. */
+    internal val saves = committed.asSharedFlow()
+
     init {
         scope.launch { saveAfterEdits() }
     }
+
+    /** [pageId] has edits not in the database yet: unsaved, or being saved. */
+    fun hasUnsavedEdits(pageId: String): Boolean = pageDataManager.hasUnsavedEdits(pageId)
 
     /**
      * Writes every edit made so far and returns once it is in the database, or has failed to be
      * written and stays unsaved. Returns an error if any page could not be saved.
      */
-    suspend fun saveAll(): AppResult<Unit, DomainError> = saveMutex.withLock {
+    suspend fun saveAll(): AppResult<Unit, DomainError> = save(wakeSaverOnFailure = true)
+
+    private suspend fun save(wakeSaverOnFailure: Boolean): AppResult<Unit, DomainError> = saveMutex.withLock {
         val changes = pageDataManager.takeUnsaved()
         if (changes.isEmpty()) return@withLock AppResult.Success(Unit)
         val failed = try {
             write(changes)
         } catch (e: Throwable) {
-            pageDataManager.finishSaving(changes.keys)
+            pageDataManager.finishSaving(changes.keys, wakeSaverOnFailure)
             throw e
         }
-        pageDataManager.finishSaving(failed.keys)
+        pageDataManager.finishSaving(failed.keys, wakeSaverOnFailure)
+        if (failed.size < changes.size) committed.tryEmit(Unit)
 
         val cause = failed.values.firstOrNull()
         if (cause == null) {
@@ -115,7 +127,7 @@ class PageSaver @Inject constructor(
                 if (wait <= 0 || withTimeoutOrNull(wait.milliseconds) { edited.receive() } == null) break
             }
             var retryDelay = RETRY_MIN_DELAY_MS
-            while (saveAll() is AppResult.Error) {
+            while (save(wakeSaverOnFailure = false) is AppResult.Error) {
                 delay(retryDelay.milliseconds)
                 retryDelay = (retryDelay * 2).coerceAtMost(RETRY_MAX_DELAY_MS)
             }

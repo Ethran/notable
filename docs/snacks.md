@@ -34,7 +34,7 @@ Publish `AppEvent` to `AppEventBus` (do not build `SnackConf` in domain code).
 
 - `AppEventBus` is bound in Hilt (`EventModule`, `DefaultAppEventBus`).
 - `AppEventUiBridge` is a singleton injected into `MainActivity`; on creation it starts collecting `AppEventBus` on the application scope and translates events to `SnackDispatcher` calls.
-- Publishers include `PageSaver` (edits not saved), `PageDataManager` / `BackgroundFileWatcher`, `ImportEngine`, `ExportEngine`, `XoppFile`, `ThumbnailBackfillQueue`, `History`, `StrokeMigrationHelper` (`StrokeReencoding.kt`) and the version check (`utils/versionChecker.kt`).
+- Publishers include `PageSaver` (edits not saved), `PageDataManager` / `BackgroundFileWatcher`, `ImportEngine`, `ExportEngine`, `XoppFile`, `ThumbnailQueue`, `History`, `StrokeMigrationHelper` (`StrokeReencoding.kt`) and the version check (`utils/versionChecker.kt`).
 
 ## Best Practices
 

@@ -3,14 +3,15 @@ package com.ethran.notable.navigation
 import android.graphics.Bitmap
 import android.net.Uri
 import com.ethran.notable.data.AppRepository
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.di.ApplicationScope
-import com.ethran.notable.editor.utils.PreviewSaveMode
 import com.ethran.notable.io.ImportEngine
 import com.ethran.notable.io.ImportOptions
-import com.ethran.notable.io.ThumbnailBackfillQueue
+import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.io.canonicalPath
 import com.ethran.notable.io.getPdfPageCount
+import com.ethran.notable.io.isReceivedFile
 import com.ethran.notable.io.renderPdfPageAndroid
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
@@ -24,12 +25,15 @@ import java.io.File
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Finds what a [DeepLink] points at in the database, and imports the PDF of a [DeepLink.Pdf]. */
+/**
+ * Finds what a [DeepLink] points at in the database, and the page to reopen at launch. Imports the
+ * PDF of a [DeepLink.Pdf].
+ */
 @Singleton
 class DeepLinkResolver @Inject constructor(
     private val appRepository: AppRepository,
     private val importEngine: ImportEngine,
-    private val thumbnailBackfillQueue: ThumbnailBackfillQueue,
+    private val thumbnailQueue: ThumbnailQueue,
     @param:ApplicationScope private val applicationScope: CoroutineScope,
 ) {
     sealed interface Target {
@@ -38,8 +42,19 @@ class DeepLinkResolver @Inject constructor(
         data class Pages(val bookId: String) : Target
 
         /** No notebook links this PDF yet; importing it needs the user's consent. */
-        data class AskToImport(val link: DeepLink.Pdf) : Target
+        data class AskToImport(val link: DeepLink.Pdf, val isReceived: Boolean) : Target
         data class Failed(val message: String) : Target
+    }
+
+    /**
+     * The page open when the app was last used, while reopening is on. A page deleted since gives
+     * null, so the launch stays on the library without an error.
+     */
+    suspend fun lastOpenedPage(): Target? = withContext(Dispatchers.IO) {
+        val settings = GlobalAppSettings.current
+        settings.lastOpenedPageId?.takeIf { settings.reopenLastNoteOnLaunch }
+            ?.let { appRepository.pageRepository.getById(it) }
+            ?.let { Target.Editor(it.id, it.notebookId) }
     }
 
     suspend fun resolve(link: DeepLink): Target = withContext(Dispatchers.IO) {
@@ -59,7 +74,7 @@ class DeepLinkResolver @Inject constructor(
                 when {
                     book != null -> openBook(book, link.page)
                     !isReadablePdf(link.path) -> Target.Failed("No PDF at ${link.path}")
-                    else -> Target.AskToImport(link)
+                    else -> Target.AskToImport(link, isReceivedFile(link.path))
                 }
             }
         }
@@ -101,7 +116,7 @@ class DeepLinkResolver @Inject constructor(
         )) {
             is AppResult.Error -> result
             is AppResult.Success -> {
-                thumbnailBackfillQueue.enqueue(result.data, PreviewSaveMode.STRICT_BW)
+                thumbnailQueue.enqueue(result.data)
                 result.data.firstOrNull()
                     ?.let { appRepository.pageRepository.getById(it)?.notebookId }
                     ?.let { appRepository.bookRepository.getById(it) }

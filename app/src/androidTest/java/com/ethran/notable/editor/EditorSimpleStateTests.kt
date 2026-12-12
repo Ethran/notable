@@ -5,7 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageDataManager
-import com.ethran.notable.data.PagePreviewStore
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.datastore.EditorSettingCacheManager
 import com.ethran.notable.data.db.AppDatabase
@@ -105,7 +104,7 @@ class EditorSimpleStateTests {
             pageDataManager = pageDataManager,
             pageLeases = PageLeases(pageDataManager),
             pageSaver = pageSaver,
-            pagePreviewStore = PagePreviewStore(context, pageDataManager, appRepository),
+            thumbnailQueue = mockk(relaxed = true),
             syncOrchestrator = syncOrchestrator,
             snackDispatcher = snackDispatcher,
             historyFactory = historyFactory,

@@ -8,7 +8,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageDataManager
-import com.ethran.notable.data.PagePreviewStore
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.copyImageToDatabase
 import com.ethran.notable.data.datastore.EditorSettingCacheManager
@@ -34,6 +33,7 @@ import com.ethran.notable.io.ExportEngine
 import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.io.ExportFormat
 import com.ethran.notable.io.ExportTarget
+import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.io.copyLink
 import com.ethran.notable.io.pageLinkTitle
 import com.ethran.notable.sync.SyncOrchestrator
@@ -232,7 +232,7 @@ class EditorViewModel @Inject constructor(
     val pageDataManager: PageDataManager,
     val pageLeases: PageLeases,
     private val pageSaver: PageSaver,
-    private val pagePreviewStore: PagePreviewStore,
+    private val thumbnailQueue: ThumbnailQueue,
     private val syncOrchestrator: SyncOrchestrator,
     val snackDispatcher: SnackDispatcher,
     private val historyFactory: History.Factory,
@@ -506,23 +506,20 @@ class EditorViewModel @Inject constructor(
      * The preset is the setting: write it back to AppSettings. [ToolbarUiState.penSettings]
      * is updated directly so the drawing pipeline never reads a stale value; the init-block
      * snapshotFlow re-emits the same map (deduped by StateFlow equality) and exists for
-     * *other* writers (the settings editor). [GlobalAppSettings] is updated synchronously
+     * *other* writers (the settings editor). The settings are updated synchronously
      * so rapid StrokeMenu slider changes stay ordered; only the DB write is async.
      */
     private fun handlePenSettingChange(presetId: String, setting: PenSetting) {
-        val settings = GlobalAppSettings.current
-        val updated = settings.copy(
-            toolbarPens = settings.toolbarPens.map {
-                if (it.id == presetId) it.copy(color = setting.color, size = setting.strokeSize)
-                else it
-            }
-        )
-        GlobalAppSettings.update(updated)
+        appRepository.kvProxy.updateAppSettings { settings ->
+            settings.copy(
+                toolbarPens = settings.toolbarPens.map {
+                    if (it.id == presetId) it.copy(color = setting.color, size = setting.strokeSize)
+                    else it
+                }
+            )
+        }
         _toolbarState.update {
             it.copy(penSettings = it.penSettings + (presetId to setting))
-        }
-        viewModelScope.launch(Dispatchers.IO) {
-            appRepository.kvProxy.setAppSettings(updated)
         }
     }
 
@@ -534,13 +531,8 @@ class EditorViewModel @Inject constructor(
         }
     }
 
-    private fun updateScribbleToErase(enabled: Boolean) {
-        viewModelScope.launch(Dispatchers.IO) {
-            appRepository.kvProxy.setAppSettings(
-                GlobalAppSettings.current.copy(scribbleToEraseEnabled = enabled)
-            )
-        }
-    }
+    private fun updateScribbleToErase(enabled: Boolean) =
+        appRepository.kvProxy.updateAppSettings { it.copy(scribbleToEraseEnabled = enabled) }
 
     private fun handleImagePicked(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
@@ -794,13 +786,13 @@ class EditorViewModel @Inject constructor(
         shownPageId.value = pageId
     }
 
-    /** Called by the [PageView] once it has left [pageId], to write the page's preview. */
-    fun onPageLeft(pageId: String) = pagePreviewStore.request(pageId)
+    /** Called by the [PageView] once it has left [pageId], to render the page's thumbnail. */
+    fun onPageLeft(pageId: String) = thumbnailQueue.pageLeft(pageId)
 
     /**
-     * Loads the pages next to the shown [pageId] ahead of a page turn. Loads of pages left behind
-     * stop first, so they don't compete with it; the neighbours load once the shown page has, into
-     * the budget it leaves.
+     * Loads the pages next to the shown [pageId] ahead of a page turn, and has their thumbnails
+     * rendered at full width for their first paint. Loads of pages left behind stop first, so they
+     * don't compete with it; the neighbours load once the shown page has, into the budget it leaves.
      */
     private suspend fun prefetchAround(pageId: String) {
         try {
@@ -811,6 +803,7 @@ class EditorViewModel @Inject constructor(
             // Admission control evicts to fit before a load; this only catches an under-estimate.
             pageDataManager.trimToBudget()
             pageDataManager.prefetch(neighborIds)
+            thumbnailQueue.requestAhead(neighborIds)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -909,15 +902,8 @@ class EditorViewModel @Inject constructor(
     }
 
     /** Saves [fit] as this device's fit for sheets held [landscape] or upright. */
-    fun saveFit(landscape: Boolean, fit: FitMode) {
-        val settings = GlobalAppSettings.current
-        val updated = settings.withFit(landscape, fit)
-        if (updated == settings) return
-        GlobalAppSettings.update(updated)
-        viewModelScope.launch(Dispatchers.IO) {
-            appRepository.kvProxy.setAppSettings(updated)
-        }
-    }
+    fun saveFit(landscape: Boolean, fit: FitMode) =
+        appRepository.kvProxy.updateAppSettings { it.withFit(landscape, fit) }
 
     // --------------------------------------------------------
     // Event / Command Helpers

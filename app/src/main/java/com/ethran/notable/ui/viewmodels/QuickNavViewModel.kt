@@ -8,7 +8,7 @@ import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.editor.canvas.CanvasEventBus
-import com.ethran.notable.io.ThumbnailBackfillQueue
+import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
 import com.ethran.notable.ui.components.getFolderList
@@ -46,7 +46,7 @@ data class QuickNavUiState(
 
 class QuickNavViewModel(
     private val appRepository: AppRepository,
-    private val thumbnailBackfillQueue: ThumbnailBackfillQueue,
+    private val thumbnailQueue: ThumbnailQueue,
     private val snackDispatcher: SnackDispatcher,
 ) : ViewModel() {
     private val pageRepository = appRepository.pageRepository
@@ -108,22 +108,24 @@ class QuickNavViewModel(
     }
 
     fun toggleFavorite() {
-        val pageId = _uiState.value.pageId ?: return
+        val state = _uiState.value
+        val pageId = state.pageId ?: return
+        // Sets the opposite of the heart shown rather than toggling, so the change means the same
+        // if it is applied again to settings loaded later.
+        val favorite = !state.isCurrentPageFavorite
 
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                val settings = GlobalAppSettings.current
-                val currentFavorites = settings.quickNavPages
-                val newFavorites = if (pageId in currentFavorites) {
-                    currentFavorites.filterNot { it == pageId }
-                } else {
-                    currentFavorites + pageId
+        kv.updateAppSettings { settings ->
+            val favorites = settings.quickNavPages
+            settings.copy(
+                quickNavPages = when {
+                    !favorite -> favorites.filterNot { it == pageId }
+                    pageId in favorites -> favorites
+                    else -> favorites + pageId
                 }
-                kv.setAppSettings(settings.copy(quickNavPages = newFavorites))
-            }
-            // Reloading settings.
-            loadPageData(requestedPageId)
+            )
         }
+        // Reload, to show the changed favorite.
+        loadPageData(requestedPageId)
     }
 
     // --- Scrubber Actions ---
@@ -180,6 +182,6 @@ class QuickNavViewModel(
 
     fun generateThumbnailsForCurrentBook() {
         val pageIds = _uiState.value.scrubber?.pageIds ?: return
-        thumbnailBackfillQueue.enqueue(pageIds)
+        thumbnailQueue.enqueue(pageIds)
     }
 }

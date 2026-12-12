@@ -7,18 +7,19 @@ import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageDataManager
+import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.io.ImportEngine
 import com.ethran.notable.io.ImportOptions
-import com.ethran.notable.io.ThumbnailBackfillQueue
-import com.ethran.notable.editor.utils.PreviewSaveMode
+import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
 import com.ethran.notable.utils.fold
 import com.ethran.notable.utils.isLatestVersion
 import com.ethran.notable.data.events.AppEventBus
+import com.ethran.notable.receiver.ReceiverSecrets
 import com.ethran.notable.sync.NotebookSyncStatusStore
 import com.ethran.notable.sync.SyncBadge
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -59,10 +61,11 @@ class LibraryViewModel @Inject constructor(
     val appRepository: AppRepository,
     private val appEventBus: AppEventBus,
     val importEngine: ImportEngine,
-    private val thumbnailBackfillQueue: ThumbnailBackfillQueue,
+    private val thumbnailQueue: ThumbnailQueue,
     val pageDataManager: PageDataManager,
     private val snackDispatcher: SnackDispatcher,
     private val syncStatusStore: NotebookSyncStatusStore,
+    private val receiverSecrets: ReceiverSecrets,
     @param:ApplicationContext private val context: Context // Kept strictly for ImportEngine
 ) : ViewModel() {
 
@@ -111,15 +114,21 @@ class LibraryViewModel @Inject constructor(
     )
 
 
+    /**
+     * Whether the user has turned Wi-Fi Direct on at some point: its network name and password are
+     * made then, and kept when it is turned off.
+     */
+    val directUsed: StateFlow<Boolean> = receiverSecrets.directCredentials
+        .map { it != null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
     init {
         // Run network/heavy checks in the background
         viewModelScope.launch(Dispatchers.IO) {
             _isLatestVersion.value = isLatestVersion(context, appEventBus, true)
         }
-    }
-
-    fun onPreviewRequested(pageId: String) {
-        thumbnailBackfillQueue.enqueue(listOf(pageId))
+        // Only read: they are made when Wi-Fi Direct is first turned on.
+        viewModelScope.launch { receiverSecrets.loadDirectCredentials(create = false) }
     }
 
     fun loadFolder(folderId: String?) {
@@ -149,6 +158,9 @@ class LibraryViewModel @Inject constructor(
         }
         return list.reversed()
     }
+
+    fun updateSettings(transform: (AppSettings) -> AppSettings) =
+        appRepository.kvProxy.updateAppSettings(transform)
 
     fun createNewFolder() {
         viewModelScope.launch(Dispatchers.IO) {
@@ -180,7 +192,7 @@ class LibraryViewModel @Inject constructor(
                 result.fold(
                     onSuccess = { importedPageIds ->
                         if (importedPageIds.isNotEmpty()) {
-                            thumbnailBackfillQueue.enqueue(importedPageIds, PreviewSaveMode.STRICT_BW)
+                            thumbnailQueue.enqueue(importedPageIds)
                         }
                         snackDispatcher.showOrUpdateSnack(SnackConf(text = "PDF Import Successful"))
                     },
@@ -209,7 +221,8 @@ class LibraryViewModel @Inject constructor(
             try {
                 val result = importEngine.import(uri, ImportOptions(folderId = _folderId.value))
                 result.fold(
-                    onSuccess = { _ -> 
+                    onSuccess = { importedPageIds ->
+                        if (importedPageIds.isNotEmpty()) thumbnailQueue.enqueue(importedPageIds)
                         snackDispatcher.showOrUpdateSnack(SnackConf(text = "XOPP Import Successful", duration = 3000))
                     },
                     onError = { error ->

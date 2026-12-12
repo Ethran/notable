@@ -66,10 +66,12 @@ import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.components.DebugSettings
 import com.ethran.notable.ui.components.GeneralSettings
 import com.ethran.notable.ui.components.PdfReceiverSettings
+import com.ethran.notable.ui.components.ReceiverSettingsCallbacks
 import com.ethran.notable.ui.components.GesturesSettings
 import com.ethran.notable.ui.components.ToolbarSettings
 import com.ethran.notable.ui.theme.InkaTheme
 import com.ethran.notable.ui.viewmodels.GestureRowModel
+import com.ethran.notable.ui.viewmodels.ReceiverUiState
 import com.ethran.notable.ui.viewmodels.SettingsViewModel
 import com.ethran.notable.ui.viewmodels.SyncSettingsUiState
 import com.ethran.notable.utils.isNext
@@ -89,7 +91,7 @@ fun SettingsView(
 ) {
     val context = LocalContext.current
     val settings = viewModel.settings
-    val receiverToken by viewModel.receiverToken.collectAsState()
+    val receiver by viewModel.receiver.collectAsState()
 
     LaunchedEffect(Unit) {
         viewModel.checkUpdate(context, force = false)
@@ -109,7 +111,7 @@ fun SettingsView(
         onCheckUpdate = { force ->
             viewModel.checkUpdate(context, force)
         },
-        onUpdateSettings = { viewModel.updateSettings(it) },
+        onUpdateSettings = viewModel::updateSettings,
         listOfGestures = viewModel.getGestureRows(),
         availableGestures = viewModel.availableGestures,
         syncUiState = viewModel.syncUiState,
@@ -128,8 +130,11 @@ fun SettingsView(
                 onConfirmForceDownload = viewModel::onConfirmForceDownload,
             ),
         ),
-        receiverToken = receiverToken,
-        onNewReceiverToken = viewModel::onNewReceiverToken,
+        receiver = receiver,
+        receiverCallbacks = ReceiverSettingsCallbacks(
+            onNewToken = viewModel::onNewReceiverToken,
+            onDirectPermissionGranted = viewModel::onDirectPermissionGranted,
+        ),
     )
 }
 
@@ -142,14 +147,14 @@ fun SettingsContent(
     goToWelcome: () -> Unit,
     goToSystemInfo: () -> Unit,
     onCheckUpdate: (Boolean) -> Unit,
-    onUpdateSettings: (AppSettings) -> Unit,
+    onUpdateSettings: ((AppSettings) -> AppSettings) -> Unit,
     selectedTabInitial: Int = 0,
     listOfGestures: List<GestureRowModel> = emptyList(),
     availableGestures: List<Pair<AppSettings.GestureAction, Any>> = emptyList(),
     syncUiState: SyncSettingsUiState = SyncSettingsUiState(),
     syncCallbacks: SyncSettingsCallbacks = SyncSettingsCallbacks(),
-    receiverToken: String? = null,
-    onNewReceiverToken: () -> Unit = {},
+    receiver: ReceiverUiState = ReceiverUiState(),
+    receiverCallbacks: ReceiverSettingsCallbacks = ReceiverSettingsCallbacks(),
 ) {
     var selectedTab by remember { mutableIntStateOf(selectedTabInitial) }
     val tabs = listOf(
@@ -184,9 +189,7 @@ fun SettingsContent(
                 when (selectedTab) {
                     0 -> Column {
                         GeneralSettings(settings, onUpdateSettings)
-                        PdfReceiverSettings(
-                            settings, onUpdateSettings, receiverToken, onNewReceiverToken
-                        )
+                        PdfReceiverSettings(settings, onUpdateSettings, receiver, receiverCallbacks)
                     }
                     1 -> GesturesSettings(
                         settings, onUpdateSettings, listOfGestures, availableGestures

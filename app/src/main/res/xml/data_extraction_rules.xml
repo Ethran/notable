@@ -1,19 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?><!--
-   Sample data extraction rules file; uncomment and customize as necessary.
+   Backup and device transfer on Android 12 and newer. Everything is included except the PDF
+   receiver's secrets (token, Wi-Fi Direct name and password; ReceiverSecrets): a restored or moved
+   Notable starts with new ones.
    See https://developer.android.com/about/versions/12/backup-restore#xml-changes
-   for details.
 -->
 <data-extraction-rules>
     <cloud-backup>
-        <!-- TODO: Use <include> and <exclude> to control what is backed up.
-        <include .../>
-        <exclude .../>
-        -->
+        <exclude domain="sharedpref" path="pdf_receiver.xml" />
     </cloud-backup>
-    <!--
     <device-transfer>
-        <include .../>
-        <exclude .../>
+        <exclude domain="sharedpref" path="pdf_receiver.xml" />
     </device-transfer>
-    -->
 </data-extraction-rules>

@@ -23,7 +23,7 @@ The `EditorViewModel` is an Android `ViewModel` that holds the editor UI state.
     - Owns the `SelectionState` (`selectionState`), which is the only writer of `ToolbarUiState.isSelectionActive`.
     - Injects required global state components and caches user preferences.
     - Once the `PageView` shows a page (`onPageShown`), cancels loads of pages left behind and
-      prefetches the neighbouring pages through `PageDataManager`. When the view leaves a page (`onPageLeft`), asks `PagePreviewStore` for its preview.
+      prefetches the neighbouring pages through `PageDataManager`. When the view leaves a page (`onPageLeft`), asks `ThumbnailQueue` for its thumbnail.
     - When the editor closes (`onDispose`), releases the selection, disposes the `PageView`, asks `PageSaver` to write the remaining edits right away and starts the sync-on-close.
 
 See [editor-data-flow.md](editor-data-flow.md) for how page content is loaded, cached and saved.

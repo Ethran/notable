@@ -41,6 +41,10 @@ class AppRepository @Inject constructor(
     val kvProxy: KvProxy,
     private val db: AppDatabase
 ) {
+    fun recordLastOpenedPage(pageId: String) {
+        kvProxy.updateAppSettings { it.withLastOpenedPage(pageId) }
+    }
+
     /**
      * The atomic sync commit point, at page granularity. In one Room
      * transaction: mark the notebook synced, upsert the freshly transferred pages' [PageSyncState]
@@ -185,6 +189,8 @@ class AppRepository @Inject constructor(
         return id
     }
 
+    /** Whether [notebookId]'s pages follow its PDF. The page loader checks separately whether to watch the file. */
+    @Deprecated(OBSERVING_FILES_DEPRECATED)
     suspend fun isObservable(notebookId: String?): Boolean {
         if (notebookId == null) return false
         val book = bookRepository.getById(notebookId = notebookId) ?: return false

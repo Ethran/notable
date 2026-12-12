@@ -17,6 +17,7 @@ import android.provider.OpenableColumns
 import androidx.core.net.toUri
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
+import com.ethran.notable.data.OBSERVING_FILES_DEPRECATED
 import com.ethran.notable.data.dbDirPath
 import com.onyx.android.sdk.utils.UriUtils.getDataColumn
 import io.shipbook.shipbooksdk.ShipBook
@@ -43,8 +44,21 @@ fun getLinkedFilesDir(): File {
     return dbDir
 }
 
-/** Where the PDF receiver writes the files pushed to it: `Received` in the database folder. */
+/**
+ * Where the PDF receiver writes the files pushed to it: `Received` in the database folder. The
+ * receiver manages it: it redraws the pages of a file it writes, and the files aren't watched, so a
+ * file changed there by another app shows only when its page is next rendered.
+ */
 fun getReceivedFilesDir(): File = File(dbDirPath(), "Received")
+
+/**
+ * Whether [path] is a file in [getReceivedFilesDir], under any spelling of its path (`/sdcard/...`
+ * too), as the receiver redraws it so (see `PageDataManager.refreshReceivedBackground`). Resolves paths.
+ */
+fun isReceivedFile(path: String): Boolean {
+    val folder = File(path).parent ?: return false
+    return canonicalPath(folder) == canonicalPath(getReceivedFilesDir().path)
+}
 
 
 fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): File {
@@ -262,6 +276,7 @@ fun getPdfPageCount(path: String): Int {
     return readPdf(path) { it.pageCount } ?: 0
 }
 
+@Deprecated(OBSERVING_FILES_DEPRECATED)
 suspend fun waitForFileAvailable(
     filePath: String,
     timeoutMs: Long = 5000
@@ -418,6 +433,8 @@ fun getFilePathFromUri(context: Context, uri: Uri): String? {
 }
 
 const val IN_IGNORED = 32768
+
+@Deprecated(OBSERVING_FILES_DEPRECATED)
 fun fileObserverEventNames(event: Int): String {
     val names = mutableListOf<String>()
     if (event and FileObserver.ACCESS != 0) names += "ACCESS"

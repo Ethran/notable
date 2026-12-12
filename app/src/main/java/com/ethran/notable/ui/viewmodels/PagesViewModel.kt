@@ -6,8 +6,9 @@ import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageSaver
+import com.ethran.notable.data.deletePage
 import com.ethran.notable.data.db.Folder
-import com.ethran.notable.io.ThumbnailBackfillQueue
+import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.ui.components.getFolderList
 import com.ethran.notable.utils.onSuccess
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -37,7 +38,7 @@ data class PagesUiState(
 class PagesViewModel @Inject constructor(
     private val appRepository: AppRepository,
     private val pageSaver: PageSaver,
-    private val thumbnailBackfillQueue: ThumbnailBackfillQueue,
+    private val thumbnailQueue: ThumbnailQueue,
     @param:ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -59,6 +60,10 @@ class PagesViewModel @Inject constructor(
                     return@collect
                 }
                 val folderList = getFolderList(appRepository, book.parentFolderId)
+                // A page that moved shows another page of an automatic PDF, and its card stays on
+                // screen: have every page of this notebook checked.
+                val previous = _uiState.value.takeIf { it.bookId == bookId }?.pageIds.orEmpty()
+                if (previous.isNotEmpty() && previous != book.pageIds) book.pageIds.forEach(thumbnailQueue::request)
                 _uiState.update { it.copy(
                     bookId = bookId,
                     pageIds = book.pageIds,
@@ -79,7 +84,7 @@ class PagesViewModel @Inject constructor(
 
     fun deletePage(pageId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            com.ethran.notable.data.deletePage(appRepository, pageId, context.filesDir)
+            deletePage(appRepository, pageId, context)
         }
     }
 
@@ -98,6 +103,6 @@ class PagesViewModel @Inject constructor(
     fun generateThumbnailsForCurrentBook() {
         val pageIds = _uiState.value.pageIds
         if (pageIds.isEmpty()) return
-        thumbnailBackfillQueue.enqueue(pageIds)
+        thumbnailQueue.enqueue(pageIds)
     }
 }

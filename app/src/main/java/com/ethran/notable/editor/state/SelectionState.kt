@@ -83,6 +83,9 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     var initialSelectedStrokes: List<Stroke>? = null
     var initialSelectedImages: List<Image>? = null
 
+    // Where the selected ink was lifted from, in page coordinates; null for a paste.
+    var liftedZone: Rect? = null
+
     // TODO: Bitmap should be change, if scale changes.
     var selectedBitmap by mutableStateOf<Bitmap?>(null)
 
@@ -113,6 +116,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         selectedImages = null
         initialSelectedStrokes = null
         initialSelectedImages = null
+        liftedZone = null
         secondPageCut = null
         firstPageCut = null
         selectedBitmap = null
@@ -266,7 +270,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         val selectedStrokesCopy = selectedStrokes
         val selectedImagesCopy = selectedImages
         val offset = selectionDisplaceOffset!!
-        val finalZone = selectionRect!!
+        val finalZone = Rect(selectionRect!!)
         finalZone.offset(offset.x, offset.y)
 
         // collect undo operations for strokes and images together, as a single change
@@ -320,7 +324,16 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
                     Operation.DeleteImage(displacedImages.map { it.id })
             }
         }
-        page.drawAreaPageCoordinates(finalZone)
+        // Where the ink was lifted from too, at its size then: a whole-screen draw while it was
+        // lifted (a background loaded, a resume) drew it there again. One draw when the two
+        // overlap, so a moved image is not decoded twice.
+        val lifted = liftedZone
+        if (lifted != null && Rect.intersects(lifted, finalZone)) {
+            page.drawAreaPageCoordinates(Rect(lifted).apply { union(finalZone) })
+        } else {
+            lifted?.let { page.drawAreaPageCoordinates(it) }
+            page.drawAreaPageCoordinates(finalZone)
+        }
         return operationList
     }
 

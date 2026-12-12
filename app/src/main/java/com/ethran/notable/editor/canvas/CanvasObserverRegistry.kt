@@ -9,8 +9,10 @@ import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.utils.ImageHandler
 import com.ethran.notable.editor.utils.cleanAllStrokes
-import com.ethran.notable.editor.utils.loadPagePreviewOrFallback
+import com.ethran.notable.editor.utils.loadThumbnailForScrub
 import com.ethran.notable.editor.utils.refreshScreenRegion
+import com.ethran.notable.io.ThumbnailQueueEntryPoint
+import dagger.hilt.EntryPoints
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -118,10 +120,10 @@ class CanvasObserverRegistry(
     private fun observeForceUpdate() {
         observerScope.launch(Dispatchers.Main) {
             CanvasEventBus.forceUpdate.collect {
-                // On loading, make sure that the loaded strokes are visible to it.
+                // Draws the page shown again (a background changed, the view resized) and shows it;
+                // before its data is in, its load does.
                 log.v("Force update, strokes to draw: ${page.strokes.size}")
-                page.drawAreaScreenCoordinates(Rect(0, 0, page.viewWidth, page.viewHeight))
-                launch(Dispatchers.Default) { drawCanvas.refreshUiSuspend() }
+                if (page.redrawIfLoaded()) launch(Dispatchers.Default) { drawCanvas.refreshUiSuspend() }
             }
         }
     }
@@ -209,8 +211,7 @@ class CanvasObserverRegistry(
     private fun observeReloadFromDb() {
         observerScope.launch {
             CanvasEventBus.reloadFromDb.collect {
-                page.refreshCurrentPage()
-                drawCanvas.refreshUiSuspend()
+                if (page.refreshCurrentPage()) drawCanvas.refreshUiSuspend()
             }
         }
     }
@@ -321,17 +322,20 @@ class CanvasObserverRegistry(
                 // Null for a loose page, or if sync has just deleted the notebook.
                 val pageNumber = page.openPage.record?.notebookId
                     ?.let { viewModel.appRepository.bookRepository.getPageIndex(it, pageId) }
-                val pageUpdatedAtMs = pageDataManager.getPageUpdatedAt(pageId)
+                // The thumbnail is the fallback below; a stale one is rendered again for next time.
+                val thumbnailQueue = EntryPoints.get(
+                    drawCanvas.context.applicationContext, ThumbnailQueueEntryPoint::class.java
+                ).thumbnailQueue()
+                thumbnailQueue.requestForeground(pageId)
 
                 log.d("QuickNav IO load started for page $pageId")
                 val previewBitmap = withContext(Dispatchers.IO) {
-                    loadPagePreviewOrFallback(
-                        context = drawCanvas.context,
+                    loadThumbnailForScrub(
+                        thumbnailQueue = thumbnailQueue,
                         pageIdToLoad = pageId,
                         expectedWidth = page.viewWidth,
                         expectedHeight = page.viewHeight,
                         pageNumber = pageNumber,
-                        pageUpdatedAtMs = pageUpdatedAtMs
                     )
                 }
 

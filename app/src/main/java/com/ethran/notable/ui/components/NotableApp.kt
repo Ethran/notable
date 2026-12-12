@@ -14,7 +14,7 @@ import com.ethran.notable.gestures.quickNavGesture
 import com.ethran.notable.io.ExportEngine
 import com.ethran.notable.navigation.DeepLinkHandler
 import com.ethran.notable.navigation.DeepLinkResolver
-import com.ethran.notable.navigation.LinkRequests
+import com.ethran.notable.navigation.NavRequests
 import com.ethran.notable.navigation.NotableNavHost
 import com.ethran.notable.navigation.rememberNotableAppState
 import com.ethran.notable.ui.SnackBar
@@ -29,11 +29,11 @@ fun NotableApp(
     snackState: SnackState,
     snackDispatcher: SnackDispatcher,
     appRepository: AppRepository,
-    linkRequests: Flow<LinkRequests.Request>,
+    navRequests: Flow<NavRequests.Request>,
     deepLinkResolver: DeepLinkResolver,
 ) {
     val appNavState = rememberNotableAppState()
-    DeepLinkHandler(linkRequests, deepLinkResolver, appNavState, snackDispatcher)
+    DeepLinkHandler(navRequests, deepLinkResolver, appNavState, snackDispatcher)
     Box(
         Modifier
             .background(Color.White)

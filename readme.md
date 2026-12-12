@@ -123,7 +123,7 @@ Default gestures in the editor. Most can be changed in **Settings → Gestures**
 ## System Requirements and Permissions
 The app targets Onyx BOOX devices and requires Android 10 (SDK 29) or higher. Limited support for Android 9 (SDK 28) may be possible if [issue #93](https://github.com/Ethran/notable/issues/93) is resolved. Handwriting functionality is currently not available on non-Onyx devices. Enabling handwriting on other devices may be possible in the future but is not supported at the moment.
 
-Storage access is required to manage notes, assets, and to observe PDF backgrounds, which need “all files access”. The database is stored at `Documents/notabledb` to simplify backups and reduce the risk of accidental deletion. Exports are written to `Documents/notable`.
+Storage access is required to manage notes, assets, and to observe PDF backgrounds (deprecated), which need “all files access”. The database is stored at `Documents/notabledb` to simplify backups and reduce the risk of accidental deletion. Exports are written to `Documents/notable`.
 
 ---
 
@@ -131,7 +131,7 @@ Storage access is required to manage notes, assets, and to observe PDF backgroun
 
 The app supports the following formats:
 
-- **PDF** — export and import supported. You can also link a page to an external PDF so that changes on your computer are reflected live on the tablet (see [Working with LaTeX](#working-with-latex)).  
+- **PDF** — export and import supported. A computer can also push a PDF to the tablet, and the notebook shows each new version (see [Receiving PDFs from a computer](#receiving-pdfs-from-a-computer)).
 - **PNG** — export supported for handwriting selections, individual pages, and entire books.  
 - **JPEG** — export supported for individual pages.  
 - **XOPP** — export and import partially supported. Only stroke and image data are preserved; tool information for strokes may be lost when files are opened and saved with [Xournal++](https://xournalpp.github.io/). Backgrounds are not exported.  
@@ -211,9 +211,75 @@ If the app crashes, attach the log from **Settings → Debug → Crash logs**.
 ## Working with LaTeX
 
 The app can be used as a **primitive second monitor** for LaTeX editing — previewing compiled PDFs
-in real time on your tablet.
+in real time on your tablet. Push each build with the receiver below. Copying the PDF to the tablet
+and letting Notable observe it still works, but is deprecated.
 
-### Steps:
+### Receiving PDFs from a computer
+
+Notable can take the PDF itself, in one request that writes it, redraws the notebook and, if
+asked, turns to a page, and answers with what happened. Turn on Settings → General → **Receive PDFs from a
+computer**, and copy the token shown there. The receiver runs while Notable is open. To reach it
+over USB, forward the port through adb.
+
+```sh
+adb forward tcp:8765 tcp:8765   # again after unplugging or a reboot
+curl --fail-with-body -sS -T build/main.pdf -H "Expect:" \
+  -H "Authorization: Bearer $TOKEN" \
+  --url-query "name=My paper.pdf" --url-query "page=12" http://localhost:8765/pdf
+```
+
+The file is written as `Documents/notabledb/Received/<name>`, so a push can't touch anything else.
+That folder belongs to the receiver. Changes made by other apps are checked when the page reopens.
+The first push of a name imports it as a new notebook and opens it. Later pushes redraw that
+notebook. To navigate on a later push, provide `page` with the PDF page number, as in a [link](#links).
+A `page` past the end of the notebook opens its last open page, or its first page if none
+was open; a 200 then says how many pages there are. The answer is one line, and its status code
+says what happened:
+
+| Code | Meaning |
+|---|---|
+| 200 | Written; the pages showing it on screen and the page it opens are rendered anew |
+| 202 | Written. The response indicates whether the notebook import failed or a page failed to render |
+| 400 | `name` missing or not a plain `.pdf` file name; `page` not a number from 1; or the upload isn't as long as its `Content-Length` |
+| 401 | Wrong or missing token |
+| 403 | Request from outside the listener's allowed network |
+| 404 | Unknown request: an older Notable |
+| 409 | A later push of the same name won; its file and page stay |
+| 411, 413, 415, 422 | No `Content-Length`; larger than 200 MB; not a PDF; a PDF with no readable page |
+| 503 | Setup isn't finished |
+| 500 | Writing failed; the old file is kept |
+
+A 409 can also follow a write that was replaced by a later push. `GET /` answers `Notable <version>` without a token: when it
+fails, the receiver is off, Notable is in the background, or the tablet is asleep. Like links,
+requests that work now keep working in later versions, and parameters Notable doesn't know are
+ignored. In the query a `+` is a space, as curl and other HTTP clients write it.
+
+#### Wi-Fi Direct
+
+On Android 13 or later, turn on **Also over Wi-Fi Direct (experimental)** to send PDFs over the
+tablet's own Wi-Fi network. Allow Nearby devices and open **Show password and commands**.
+
+On Linux, run the join commands to create the `notable-direct` NetworkManager profile on a second
+Wi-Fi interface, `notable0`. The second interface lets the computer keep its existing Wi-Fi
+connection. The commands show how to recreate the interface after a reboot. The profile is in
+firewalld's `block` zone, which refuses connections from the tablet only if firewalld runs.
+
+If you have only one interface, replace `notable0` with its name in both commands. The computer
+loses internet access while joined. The push command then can't tell the tablet's network from
+another one: run it only while joined to the tablet's network, or it sends the token to whatever
+answers at that address.
+
+After suspend, some Intel cards need `nmcli radio wifi off && nmcli radio wifi on` to find the network.
+
+Keep Notable in the foreground while sending. The group can stay connected while the receiver
+is stopped, and another app on the tablet could accept a push and its token in that interval.
+Apps on the tablet that accept connections can also be reached from this network.
+
+### Observing a copied PDF (deprecated)
+
+Deprecated: use the receiver above instead. Observing needs Notable to read any file on the tablet
+("all files access") and to watch the file for changes, and it shows a change only once the watcher
+reports it. Notebooks that already observe a file keep following it.
 
 - Connect your device to your computer via USB (MTP).
 - Set up automatic copying of the compiled PDF to the tablet:
@@ -232,7 +298,7 @@ in real time on your tablet.
       postprocess();
   }
   ```
-  
+
   It was also tested with `adb push`, instead of `cp`.
 
   </details>
@@ -250,44 +316,6 @@ adb shell am start -a android.intent.action.VIEW \
   -d "'notable://pdf?path=/sdcard/Documents/main.pdf&page=12'"
 ```
 
-### Receiving PDFs from a computer
-
-Notable can take the PDF itself, in one request that writes it, redraws the notebook and, if
-asked, turns to a page, and answers with what happened. Turn on Settings → General → **Receive PDFs from a
-computer**, and copy the token shown there. The receiver runs while Notable is open, and listens
-only on the tablet itself, so over USB reach it through adb:
-
-```sh
-adb forward tcp:8765 tcp:8765   # again after unplugging or a reboot
-curl --fail-with-body -sS -T build/main.pdf -H "Expect:" \
-  -H "Authorization: Bearer $TOKEN" \
-  --url-query "name=My paper.pdf" --url-query "page=12" http://localhost:8765/pdf
-```
-
-The file is written as `Documents/notabledb/Received/<name>`, so a push can't touch anything else.
-That folder belongs to the receiver: other apps changing files there go unnoticed.
-The first push of a name imports it as a new notebook that observes the file, and shows it; later
-pushes redraw that notebook. A push moves you only when it gives `page`, which means what it
-means in a [link](#links): page N of the PDF. Without it you stay where you are, also in another
-notebook. A `page` past the end of the PDF still answers 200, and the line says how many pages
-there are. The answer is one line, and its status code says what happened:
-
-| Code | Meaning |
-|---|---|
-| 200 | Written, and the notebook that observes it shows the new version |
-| 202 | Written, but no notebook observes it (the import failed; the line says why) |
-| 400 | `name` missing or not a plain `.pdf` file name; `page` not a number from 1; or the upload isn't as long as its `Content-Length` |
-| 401 | Wrong or missing token |
-| 404 | Unknown request: an older Notable |
-| 411, 413, 415, 422 | No `Content-Length`; larger than 200 MB; not a PDF; a PDF with no readable page |
-| 503 | Setup isn't finished |
-| 500 | Writing failed; the old file is kept |
-
-Only 200 and 202 write the file. `GET /` answers `Notable <version>` without a token: when it
-fails, the receiver is off, Notable is in the background, or the tablet is asleep. Like links,
-requests that work now keep working in later versions, and parameters Notable doesn't know are
-ignored. In the query a `+` is a space, as curl and other HTTP clients write it.
-
 ---
 
 ## Links
@@ -298,7 +326,7 @@ Notable opens `notable://` links, from a notes app such as Obsidian or Logseq, a
 |---|---|
 | `notable://page/<pageId>` | the page |
 | `notable://book/<bookId>` | the notebook, at the page last open |
-| `notable://pdf?path=<absolute path>&page=<N>` | the notebook that observes this PDF, at page N of the PDF (counted from 1; `page` is optional). If several notebooks observe it, the one edited last |
+| `notable://pdf?path=<absolute path>&page=<N>` | The notebook linked to this PDF, including PDFs sent through the receiver. The optional `page` parameter starts at 1. If several notebooks link to the same file, the most recently edited one opens |
 
 To get a link, use **Copy link to page** or **Copy link to book** in the editor menu, **Copy link**
 in a page's menu, or **Copy link** in the notebook's settings. The link is copied as Markdown,

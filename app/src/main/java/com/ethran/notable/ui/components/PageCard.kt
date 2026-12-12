@@ -46,7 +46,7 @@ fun PageCard(
     isReorderDragging: Boolean = false,
 ) {
     Box(modifier = modifier) {
-        PagePreview(
+        PageThumbnail(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(3f / 4f)

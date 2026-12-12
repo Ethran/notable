@@ -3,10 +3,8 @@ package com.ethran.notable.data
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
-import com.ethran.notable.APP_SETTINGS_KEY
-import com.ethran.notable.data.datastore.AppSettings
-import com.ethran.notable.editor.utils.deletePagePreviews
 import com.ethran.notable.io.createFileFromContentUri
+import com.ethran.notable.io.deleteThumbnails
 import com.ethran.notable.io.isImageUri
 import com.ethran.notable.io.saveImageFromContentUri
 import kotlinx.coroutines.Dispatchers
@@ -86,10 +84,9 @@ fun copyImageToDatabase(context: Context, fileUri: Uri, subfolder: String? = nul
 
 
 // TODO move this to repository
-suspend fun deletePage(appRepository: AppRepository, pageId: String, filesDir: File) = withContext(Dispatchers.IO) {
+suspend fun deletePage(appRepository: AppRepository, pageId: String, context: Context) = withContext(Dispatchers.IO) {
     val page = appRepository.pageRepository.getById(pageId) ?: return@withContext
     val proxy = appRepository.kvProxy
-    val settings = proxy.get(APP_SETTINGS_KEY, AppSettings.serializer())
 
     // remove from book
     if (page.notebookId != null) {
@@ -97,13 +94,9 @@ suspend fun deletePage(appRepository: AppRepository, pageId: String, filesDir: F
     }
 
     // remove from quick nav
-    if (settings != null && settings.quickNavPages.contains(pageId)) {
-        proxy.setKv(
-            APP_SETTINGS_KEY,
-            settings.copy(quickNavPages = settings.quickNavPages - pageId),
-            AppSettings.serializer()
-        )
+    proxy.updateAppSettings { s ->
+        s.copy(quickNavPages = s.quickNavPages.filterNot { it == pageId })
     }
     appRepository.pageRepository.delete(pageId)
-    deletePagePreviews(filesDir, pageId)
+    deleteThumbnails(context.cacheDir, pageId)
 }

@@ -61,22 +61,24 @@ editor and the code around it.
    bitmap for the viewport the page will be shown at: the viewport it had when this editor left it,
    or else unzoomed at its saved vertical scroll. It takes the page's bitmap off the shelf in
    `PageDataManager` if that shows this viewport at the view's size; otherwise it draws a new one
-   from the page's preview or background.
+   (`FirstPaint.drawFirst`): the background as far as it is ready, with the page's current
+   thumbnail over it if there is one, so that drawing the strokes over it changes few pixels.
 3. **Swapping pages.** On the main thread, in one step under its page lock, `PageView`:
    - puts the old page's screen bitmap on the shelf (`onExit`), tagged with the viewport it shows,
-     for the page's next showing and its preview, if the page's data is loaded, and reports the
-     page left through `onPageLeft` (`EditorViewModel.onPageLeft` asks `PagePreviewStore` for its
-     preview);
+     for the page's next showing, if the page's data is loaded, and reports the page left through
+     `onPageLeft` (`EditorViewModel.onPageLeft` asks `ThumbnailQueue` for its thumbnail);
    - takes the new page's lease and closes the old one;
    - puts in the new page's `OpenPage` snapshot (record and page number), its viewport and its
      bitmap.
 
    Scroll and zoom steps run on the main thread too, so a step never sees one page with another
    page's viewport or bitmap.
-4. **Drawing.** The page's strokes and images load in the background and the screen is redrawn once
-   they are in.
+4. **Drawing.** The page's strokes and images load in the background. A matching shelf bitmap only
+   needs its margins drawn again unless a better background is ready. A complete screen enters the
+   shelf after the full draw succeeds. Its frame identifies the file render or native template.
 5. **Neighbours.** `EditorViewModel.onPageShown` is called once the page holds its lease; it
-   cancels loads of pages left behind and prefetches the neighbours.
+   cancels loads of pages left behind and prefetches the neighbours, and asks for their thumbnails
+   at full width.
 6. **Closing.** `PageView.disposeOldPage` puts the shown page's bitmap on the shelf (reporting it
    through `onPageLeft` too), releases the lease and marks the view disposed. A disposed view shows, draws and loads nothing more, even if a page
    change was running. `EditorViewModel.onDispose` then stops loading the pages around it.
@@ -151,9 +153,7 @@ editor and the code around it.
   Eviction picks the least recently used pages that are neither held nor loading.
 - **Screen bitmaps on a shelf.** A screen bitmap has one user at a time. While no one uses it, it
   sits on the page's shelf in `PageDataManager`. A view takes it off to draw into it and puts it
-  back when it leaves the page; the preview save takes it off while it reads it and puts it back
-  after. A view that finds the shelf empty draws a new bitmap. So no one draws into a bitmap that
-  someone else is reading.
+  back when it leaves the page. A view that finds the shelf empty draws a new bitmap.
 - **Budget.** Stroke and image pages may use a fraction of the app heap. A page's cost is
   estimated before loading from its stored stroke size. A page loaded for showing evicts unpinned
   pages to fit and loads even if it still doesn't; a prefetched page is loaded only into spare
@@ -166,10 +166,9 @@ editor and the code around it.
   failed and tried again once its size or modification time changes, which each draw checks.
 - **Memory signals.** `onTrimMemory` shrinks the cache back to its budget, or drops every
   unpinned page when the app is hidden; `onLowMemory` drops every unpinned page.
-- **Previews.** `PagePreviewStore` (`data/PagePreviewStore.kt`, app-wide) writes the thumbnail and
-  page preview of each page left, from the bitmap put on the shelf, within about 2 s after the page
-  is left, one page at a time and even after the editor closes. A page shown again by then is not
-  written; the view has its bitmap. Both are written only for an unzoomed page scrolled to its
-  left edge, and the preview's file name carries the vertical scroll it was captured at. It counts as fresh
-  while it is newer than the page's `updatedAt`, which `PageSaver` sets to the time of the page's
-  last edit. Deleting a page deletes its previews, including those written after it was deleted.
+- **Thumbnails.** `ThumbnailQueue` renders from committed page data, one page at a time. Two seconds
+  after navigation settles, it admits the latest neighbours and pages left whose edits are saved.
+  `PageSaver` handles pending writes and retries and signals the queue after a commit. First paint
+  can use a full-width thumbnail. Cards can request half width. The PNG is named by the page's key
+  (`io/ThumbnailKey.kt`). An observed background replacement also requires a render of the new
+  background revision. Deleting a page deletes its thumbnail.

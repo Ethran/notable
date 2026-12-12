@@ -19,11 +19,13 @@ fun EInkButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     inverted: Boolean = false,
+    enabled: Boolean = true,
     content: @Composable RowScope.() -> Unit,
 ) {
     OutlinedButton(
         onClick = onClick,
         modifier = modifier,
+        enabled = enabled,
         shape = RectangleShape,
         border = BorderStroke(1.dp, Color.Black),
         colors = ButtonDefaults.outlinedButtonColors(

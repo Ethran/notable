@@ -19,7 +19,6 @@ com.ethran.notable/
     - PageCache.kt — Cache sizing and eviction policy for PageDataManager.
     - PageMemoryReport.kt — Memory snapshot types for PageDataManager, shown in the debug memory view.
     - PageSaver.kt — Writes unsaved page edits to the database.
-    - PagePreviewStore.kt — Writes the previews and thumbnails of the pages the editor leaves.
     - BackgroundFileWatcher.kt — Watches the image/PDF files pages use as backgrounds and reports changes.
     - dbUtils.kt — Location of the database directory.
 
@@ -41,12 +40,14 @@ com.ethran.notable/
         - EditorTypes.kt — Basic editor enums (Mode, PlacementMode, Shape).
     - ui/ — Editor-specific UI components (EditorSurface, Topbar, PageMenu, ScrollIndicator, selection bitmap and cues, Select dropdown).
         - toolbar/ — The data-driven toolbar (see `docs/toolbar-architecture.md`); model/ holds its elements, layout and pen presets.
-    - utils/ — Internal editor utilities: drawing and erasing (draw.kt, eraser.kt), lasso selection (Select.kt), input conversion (handleInput.kt), pens (pen.kt), images (ImageHandler.kt), page previews and thumbnails (PreviewBitmapStore.kt), e-ink refresh modes (einkHelper.kt, EpdRefreshArbiter.kt), geometry and operations.
+    - utils/ — Internal editor utilities: drawing and erasing (draw.kt, eraser.kt), lasso selection (Select.kt), input conversion (handleInput.kt), pens (pen.kt), images (ImageHandler.kt), page thumbnails: reading and writing them (ThumbnailBitmaps.kt), the thumbnails' colours (ThumbnailPalette.kt) and PNG format (PalettePng.kt), e-ink refresh modes (einkHelper.kt, EpdRefreshArbiter.kt), geometry and operations.
     - EditorView.kt — The editor screen (navigation destination); creates the PageView, History and EditorControlTower.
     - EditorViewModel.kt — Editor UI state (`ToolbarUiState`) and the actions on it.
     - EditorControlTower.kt — High-level coordination of editor components; the gesture actions.
     - PageView.kt — The editor's view of the shown page: page changes, scroll and zoom, the screen bitmap.
     - OpenPage.kt — Snapshot of the page a PageView shows.
+    - FirstPaint.kt — Draws the opening viewport while page content loads.
+    - PageBackground.kt — Draws a ready background and requests more detail for the live editor when needed.
     - PageLeases.kt — Leases on the pages the views show; keeps them held in PageDataManager.
     - PageViewport.kt — Scroll and zoom of a page.
     - ScreenTransform.kt — One pan and zoom sample of a two-finger gesture, applied to a viewport; the zoom bounds and snapping to the fit or 100%.
@@ -55,7 +56,7 @@ com.ethran.notable/
     - ImportEngine.kt / ExportEngine.kt — Import (.xopp, PDF) and export (PDF, PNG, JPEG, .xopp); see `docs/import-formats.md`, `docs/export-formats.md`.
     - ExportGeometry.kt — A page's size and scale in an export, and its PDF pages.
     - XoppFile.kt, importPdf.kt, renderPdf.kt, renderFromFile.kt — Format-specific reading, writing and rendering.
-    - PageContentRenderer.kt / ThumbnailGenerator.kt / ThumbnailBackfillQueue.kt — Generating visuals from page data.
+    - PageContentRenderer.kt / ThumbnailGenerator.kt / ThumbnailQueue.kt — Generating visuals from page data.
     - FileUtils.kt, share.kt — Generic file and sharing helpers.
 
 - navigation/ — App-wide routing: NotableNavHost, NotableNavigator, NavigationDestination; `notable://` links (DeepLink.kt format, DeepLinkResolver finds or imports the target, DeepLinkHandler opens it).
