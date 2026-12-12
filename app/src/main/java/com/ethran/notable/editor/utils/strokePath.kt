@@ -1,0 +1,81 @@
+package com.ethran.notable.editor.utils
+
+import com.ethran.notable.data.db.StrokePoint
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+/** Distance along the path from the first point to each point. */
+internal fun List<StrokePoint>.cumulativeDistances(): FloatArray {
+    val distances = FloatArray(size)
+    for (i in 1 until size) {
+        distances[i] = distances[i - 1] + hypot(this[i].x - this[i - 1].x, this[i].y - this[i - 1].y)
+    }
+    return distances
+}
+
+/** The points between two lengths along the path, their dt starting from 0. */
+internal fun List<StrokePoint>.slicePath(
+    from: Float, to: Float, cumulative: FloatArray
+): List<StrokePoint> {
+    val first = pointAt(from, cumulative)
+    val startDt = first.dt?.toInt() ?: 0
+    val start = cumulative.firstIndexAbove(from)
+    val end = cumulative.firstIndexAtLeast(to)
+    val piece = ArrayList<StrokePoint>(maxOf(end - start, 0) + 2)
+    piece.add(first.shiftDt(startDt))
+    for (i in start until end) piece.add(this[i].shiftDt(startDt))
+    piece.add(pointAt(to, cumulative).shiftDt(startDt))
+    return piece
+}
+
+private fun StrokePoint.shiftDt(startDt: Int): StrokePoint {
+    if (startDt == 0) return this
+    val dt = dt ?: return this
+    return copy(dt = (dt.toInt() - startDt).coerceAtLeast(0).toUShort())
+}
+
+/** The point [distance] along the path, interpolated. */
+internal fun List<StrokePoint>.pointAt(distance: Float, cumulative: FloatArray): StrokePoint {
+    val next = cumulative.firstIndexAtLeast(distance).coerceAtMost(lastIndex)
+    if (next == 0) return first()
+    val a = this[next - 1]
+    val b = this[next]
+    val length = cumulative[next] - cumulative[next - 1]
+    if (length <= 0f) return a
+    val t = ((distance - cumulative[next - 1]) / length).coerceIn(0f, 1f)
+    return a.copy(
+        x = lerp(a.x, b.x, t),
+        y = lerp(a.y, b.y, t),
+        pressure = lerpOrNull(a.pressure, b.pressure, t),
+        tiltX = lerpOrNull(a.tiltX?.toFloat(), b.tiltX?.toFloat(), t)?.roundToInt(),
+        tiltY = lerpOrNull(a.tiltY?.toFloat(), b.tiltY?.toFloat(), t)?.roundToInt(),
+        dt = lerpOrNull(a.dt?.toFloat(), b.dt?.toFloat(), t)?.roundToInt()?.toUShort(),
+    )
+}
+
+/** First index whose value is >= [value] in this ascending array, or its size if none. */
+private fun FloatArray.firstIndexAtLeast(value: Float): Int {
+    var low = 0
+    var high = size
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        if (this[mid] < value) low = mid + 1 else high = mid
+    }
+    return low
+}
+
+/** First index whose value is > [value] in this ascending array, or its size if none. */
+private fun FloatArray.firstIndexAbove(value: Float): Int {
+    var low = 0
+    var high = size
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        if (this[mid] <= value) low = mid + 1 else high = mid
+    }
+    return low
+}
+
+internal fun lerp(a: Float, b: Float, t: Float) = a + (b - a) * t
+
+private fun lerpOrNull(a: Float?, b: Float?, t: Float) =
+    if (a == null || b == null) null else lerp(a, b, t)

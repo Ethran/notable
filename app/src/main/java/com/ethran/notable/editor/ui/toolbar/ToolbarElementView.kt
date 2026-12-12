@@ -3,11 +3,8 @@ package com.ethran.notable.editor.ui.toolbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -26,15 +23,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.PopupProperties
 import com.ethran.notable.R
 import com.ethran.notable.data.datastore.BUTTON_SIZE
 import com.ethran.notable.data.datastore.GlobalAppSettings
@@ -50,13 +44,14 @@ import com.ethran.notable.editor.ui.toolbar.model.EraserSubmenuSpec
 import com.ethran.notable.editor.ui.toolbar.model.FitModeElement
 import com.ethran.notable.editor.ui.toolbar.model.FitModeSubmenuSpec
 import com.ethran.notable.editor.ui.toolbar.model.IconRef
+import com.ethran.notable.editor.ui.toolbar.model.LassoSubmenuSpec
 import com.ethran.notable.editor.ui.toolbar.model.ModeElement
 import com.ethran.notable.editor.ui.toolbar.model.PenElement
 import com.ethran.notable.editor.ui.toolbar.model.ShapeElement
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarElement
 import com.ethran.notable.editor.utils.Eraser
+import com.ethran.notable.editor.utils.LassoMode
 import com.ethran.notable.ui.components.OnOffSwitch
-import com.ethran.notable.ui.components.ScaledPopup
 import com.ethran.notable.ui.noRippleClickable
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Maximize
@@ -197,10 +192,12 @@ private fun ModeElementView(
     val isSelected = element.isSelected(uiState)
     val submenu = element.submenu
 
-    // The eraser button reflects the active eraser type, not its static spec icon.
-    val iconId =
-        if (submenu is EraserSubmenuSpec) eraserIcon(uiState.eraser)
-        else (element.icon as? IconRef.Drawable)?.resId
+    // The eraser and lasso buttons reflect the active type, not their static spec icon.
+    val iconId = when (submenu) {
+        is EraserSubmenuSpec -> eraserIcon(uiState.eraser)
+        is LassoSubmenuSpec -> lassoIcon(uiState.lassoMode)
+        else -> (element.icon as? IconRef.Drawable)?.resId
+    }
 
     Box {
         ToolbarButton(
@@ -208,6 +205,8 @@ private fun ModeElementView(
             onSelect = {
                 if (isSelected && submenu is EraserSubmenuSpec)
                     onAction(ToolbarAction.ToggleEraserMenu(!uiState.isEraserMenuOpen))
+                else if (isSelected && submenu is LassoSubmenuSpec)
+                    onAction(ToolbarAction.ToggleLassoMenu(!uiState.isLassoMenuOpen))
                 else if (!isSelected)
                     onAction(ToolbarAction.ChangeMode(element.mode))
             },
@@ -223,13 +222,41 @@ private fun ModeElementView(
                 onAction = onAction,
             )
         }
+
+        if (submenu is LassoSubmenuSpec && uiState.isLassoMenuOpen) {
+            LassoSubmenu(
+                spec = submenu,
+                uiState = uiState,
+                onAction = onAction,
+            )
+        }
     }
 }
+
+private fun lassoIcon(mode: LassoMode): Int =
+    when (mode) {
+        LassoMode.TOUCH -> R.drawable.lasso
+        LassoMode.INSIDE -> R.drawable.lasso_inside
+    }
 
 private fun eraserIcon(eraser: Eraser): Int =
     when (eraser) {
         Eraser.PEN -> R.drawable.eraser
         Eraser.SELECT -> R.drawable.eraser_select
+        Eraser.TRIM -> R.drawable.eraser_trim
+    }
+
+private fun lassoLabel(mode: LassoMode): Int =
+    when (mode) {
+        LassoMode.TOUCH -> R.string.toolbar_lasso_touch
+        LassoMode.INSIDE -> R.string.toolbar_lasso_inside
+    }
+
+private fun eraserLabel(eraser: Eraser): Int =
+    when (eraser) {
+        Eraser.PEN -> R.string.toolbar_eraser_pen
+        Eraser.SELECT -> R.string.toolbar_eraser_select
+        Eraser.TRIM -> R.string.toolbar_eraser_trim
     }
 
 /** The sheet-fit button: back to the fit, or, once there, a popup listing every [FitMode]. */
@@ -323,23 +350,8 @@ private fun EraserSubmenu(
         title = stringResource(R.string.toolbar_eraser),
         onDismiss = { onAction(ToolbarAction.ToggleEraserMenu(false)) },
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max)
-                .border(1.dp, Color.Black),
-            horizontalArrangement = Arrangement.SpaceEvenly
-        ) {
-            spec.erasers.forEach { eraser ->
-                ToolbarButton(
-                    iconId = eraserIcon(eraser),
-                    isSelected = uiState.eraser == eraser,
-                    onSelect = {
-                        onAction(ToolbarAction.ChangeEraser(eraser))
-                    },
-                    modifier = Modifier.height(BUTTON_SIZE.dp)
-                )
-            }
+        SubmenuIconRow(spec.erasers, uiState.eraser, ::eraserIcon, ::eraserLabel) {
+            onAction(ToolbarAction.ChangeEraser(it))
         }
 
         Row(
@@ -381,38 +393,19 @@ private fun EraserSubmenu(
     }
 }
 
-/** A toolbar button's popup: below the button, boxed, with [title] above its [content]. */
+/** The lasso popup: which strokes the lasso selects. */
 @Composable
-private fun ToolbarSubmenuPopup(
-    title: String,
-    onDismiss: () -> Unit,
-    content: @Composable ColumnScope.() -> Unit,
+private fun LassoSubmenu(
+    spec: LassoSubmenuSpec,
+    uiState: ToolbarUiState,
+    onAction: (ToolbarAction) -> Unit,
 ) {
-    val density = LocalDensity.current
-    ScaledPopup(
-        offset = with(density) { IntOffset(0, 43.dp.roundToPx()) },
-        onDismissRequest = onDismiss,
-        properties = PopupProperties(focusable = true),
-        alignment = Alignment.TopCenter
+    ToolbarSubmenuPopup(
+        title = stringResource(R.string.toolbar_element_select),
+        onDismiss = { onAction(ToolbarAction.ToggleLassoMenu(false)) },
     ) {
-        Column(
-            modifier = Modifier
-                .width(IntrinsicSize.Max)
-                .padding(bottom = (BUTTON_SIZE + 5).dp)
-                .background(Color.White)
-                .border(1.dp, Color.Black)
-                .height(IntrinsicSize.Max)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Text(text = title, color = Color.Black, fontWeight = FontWeight.Bold)
-            }
-            content()
+        SubmenuIconRow(spec.modes, uiState.lassoMode, ::lassoIcon, ::lassoLabel) {
+            onAction(ToolbarAction.ChangeLassoMode(it))
         }
     }
 }

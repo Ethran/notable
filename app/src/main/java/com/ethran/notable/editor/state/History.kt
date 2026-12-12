@@ -24,6 +24,9 @@ private const val GROUP_DRAWN_STROKES_MS: Long = 150
 sealed class Operation {
     data class DeleteStroke(val strokeIds: List<String>) : Operation()
     data class AddStroke(val strokes: List<Stroke>) : Operation()
+
+    /** Removes [removedIds] and adds [added] in one edit, so no save holds only half of it. */
+    data class ReplaceStrokes(val removedIds: List<String>, val added: List<Stroke>) : Operation()
     data class AddImage(val images: List<Image>) : Operation()
     data class DeleteImage(val imageIds: List<String>) : Operation()
 
@@ -107,6 +110,13 @@ class History @AssistedInject constructor(
                 val strokes = pageModel.getStrokes(operation.strokeIds).filterNotNull()
                 pageModel.removeStrokes(operation.strokeIds)
                 return Operation.AddStroke(strokes = strokes) to strokeBounds(strokes)
+            }
+
+            is Operation.ReplaceStrokes -> {
+                val removed = pageModel.getStrokes(operation.removedIds).filterNotNull()
+                pageModel.replaceStrokes(operation.removedIds, operation.added)
+                return Operation.ReplaceStrokes(operation.added.map { it.id }, removed) to
+                        strokeBounds(removed + operation.added)
             }
 
             is Operation.AddImage -> {
