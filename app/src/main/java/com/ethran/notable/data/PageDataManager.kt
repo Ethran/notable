@@ -74,7 +74,7 @@ private class PageCacheEntry(val pageId: String) {
 
     // The page's updatedAt in the database that [strokes] and [images] match, unsaved edits aside.
     // Null if not known.
-    var savedUpdatedAt: Long? = null
+    var cachedContentUpdatedAt: Long? = null
 
     // Resident bytes of strokes+images only (backgrounds and windowed bitmaps excluded).
     var sizeBytes: Long = 0L
@@ -117,7 +117,7 @@ private class PageCacheEntry(val pageId: String) {
 }
 
 /** A page's updatedAt just [before] and [after] a save wrote its edits. */
-internal data class SavedUpdatedAt(val before: Long, val after: Long)
+internal data class PageSaveTimestamps(val before: Long, val after: Long)
 
 /**
  * Changes to one page that are not in the database yet: the latest version of each changed stroke
@@ -702,7 +702,7 @@ class PageDataManager @Inject constructor(
                     mergeLoadedLocked(entry.strokes, pageWithData.strokes, pending.strokes, Stroke::id)
                 entry.images =
                     mergeLoadedLocked(entry.images, pageWithData.images, pending.images, Image::id)
-                entry.savedUpdatedAt = if (savedDuringRead) null else pageWithData.page.updatedAt.time
+                entry.cachedContentUpdatedAt = if (savedDuringRead) null else pageWithData.page.updatedAt.time
                 recomputeEntrySizeLocked(entry)
                 touchLocked(entry)
                 logEstimateVsActualLocked(entry)
@@ -985,7 +985,7 @@ class PageDataManager @Inject constructor(
      */
     internal fun savedContent(page: Page): PageWithData? = synchronized(lock) {
         val entry = entries[page.id] ?: return null
-        if (!entry.loaded || entry.savedUpdatedAt != page.updatedAt.time) return null
+        if (!entry.loaded || entry.cachedContentUpdatedAt != page.updatedAt.time) return null
         if (unsaved[page.id]?.hasEdits == true || saving[page.id]?.hasEdits == true) return null
         PageWithData(page, entry.strokes ?: return null, entry.images ?: return null)
     }
@@ -1089,13 +1089,13 @@ class PageDataManager @Inject constructor(
     /**
      * Ends the save started by [takeUnsaved]. The changes of [failedPageIds] become unsaved again,
      * under any newer ones made meanwhile, to be written by a later save. The saved changes of a
-     * page whose rows are being read go to its load, for the merge. A page in memory at the
-     * [updatedAt] before the write moves to the one after; at any other, it no longer knows its
-     * own. With [wakeSaverOnFailure], a failed page wakes the saver, which retries it.
+     * page whose rows are being read go to its load for the merge. [saveTimestamps] advances the
+     * cached timestamp if it matched before the save and clears it otherwise. With
+     * [wakeSaverOnFailure], a failed page wakes the saver, which retries it.
      */
     internal fun finishSaving(
         failedPageIds: Set<String>,
-        updatedAt: Map<String, SavedUpdatedAt> = emptyMap(),
+        saveTimestamps: Map<String, PageSaveTimestamps> = emptyMap(),
         wakeSaverOnFailure: Boolean = false,
     ) {
         synchronized(lock) {
@@ -1106,8 +1106,10 @@ class PageDataManager @Inject constructor(
                 } else {
                     val entry = entries[pageId] ?: continue
                     entry.savedWhileLoading?.putAll(changes)
-                    updatedAt[pageId]?.let { saved ->
-                        entry.savedUpdatedAt = saved.after.takeIf { entry.savedUpdatedAt == saved.before }
+                    saveTimestamps[pageId]?.let { timestamps ->
+                        entry.cachedContentUpdatedAt = timestamps.after.takeIf {
+                            entry.cachedContentUpdatedAt == timestamps.before
+                        }
                     }
                 }
             }
