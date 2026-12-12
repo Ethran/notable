@@ -228,7 +228,7 @@ private fun applyModeTransitions(recognizer: Recognizer, ctx: GestureContext) {
         )
         return
     }
-    if (isHoldingOneFinger(tracker, recognizer.mode, ctx.thresholds)) {
+    if (ctx.actions.isPageReady && isHoldingOneFinger(tracker, recognizer.mode, ctx.thresholds)) {
         applyGestureMode(recognizer, GestureMode.Selection, ctx)
         ctx.updateSelectionCues(
             tracker.lastPosition()?.toIntOffset(),
