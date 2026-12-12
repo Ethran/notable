@@ -110,7 +110,7 @@ class PageViewportTest {
         val leftScreen = screen()
         val leaving = left != pageId && isTransformationAllowed &&
             data.pageDataManager.validatePageDataLoaded(left)
-        changePage(pageId)
+        changePage(PageRequest.to(pageId))
         assertTrue(waitForCondition(5000) { currentPageId == pageId && isTransformationAllowed })
         if (leaving) {
             leftScreens[left] = leftScreen

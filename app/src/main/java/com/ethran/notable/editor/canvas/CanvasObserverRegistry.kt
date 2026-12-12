@@ -9,7 +9,6 @@ import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.utils.ImageHandler
 import com.ethran.notable.editor.utils.cleanAllStrokes
-import com.ethran.notable.editor.utils.loadThumbnailForScrub
 import com.ethran.notable.editor.utils.refreshScreenRegion
 import com.ethran.notable.io.ThumbnailQueueEntryPoint
 import dagger.hilt.EntryPoints
@@ -20,13 +19,20 @@ import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 
 
@@ -57,7 +63,11 @@ class CanvasObserverRegistry(
         private var activeObserverJob: Job? = null
 
         // How long the pen's area on the screen stays put before the pen session follows.
-        private const val PEN_AREA_SETTLE_MS = 150L
+        private val PEN_AREA_SETTLE = 150.milliseconds
+
+        // How long a QuickNav preview waits for the chosen page before it ends anyway. A page
+        // shows within a few hundred ms; this only covers a page change that never came.
+        private val HANDOVER_TIMEOUT = 3.seconds
     }
 
     fun registerAll() {
@@ -181,7 +191,7 @@ class CanvasObserverRegistry(
         // it has settled: a pan or pinch changes it at every step, and a rebuild takes tens of
         // milliseconds.
         observerScope.launch {
-            page.penAreas.drop(1).debounce(PEN_AREA_SETTLE_MS).collect { area ->
+            page.penAreas.drop(1).debounce(PEN_AREA_SETTLE).collect { area ->
                     log.v("pen area now at $area on the screen")
                     inputHandler.updateActiveSurface()
                 }
@@ -314,60 +324,55 @@ class CanvasObserverRegistry(
     @OptIn(FlowPreview::class)
     private fun observeQuickNav() {
         observerScope.launch {
-            CanvasEventBus.quickNav.previews.debounce(50).collectLatest { request ->
-                // The preview belongs to the scrub it was asked for in; dropped once that is over.
+            CanvasEventBus.quickNav.previews.debounce(50.milliseconds).collectLatest { request ->
                 val (scrub, pageId) = request
+                // The preview belongs to the scrub it was asked for in; dropped once that is over.
                 if (!CanvasEventBus.quickNav.isCurrent(scrub)) return@collectLatest
-                // Null for a loose page, or if sync has just deleted the notebook.
-                val pageNumber = page.openPage.record?.notebookId
-                    ?.let { viewModel.appRepository.bookRepository.getPageIndex(it, pageId) }
-                // The thumbnail is the fallback below; a stale one is rendered again for next time.
-                val thumbnailQueue = EntryPoints.get(
-                    drawCanvas.context.applicationContext, ThumbnailQueueEntryPoint::class.java
-                ).thumbnailQueue()
-                thumbnailQueue.requestForeground(pageId)
-
-                log.d("QuickNav IO load started for page $pageId")
-                val previewBitmap = withContext(Dispatchers.IO) {
-                    loadThumbnailForScrub(
-                        thumbnailQueue = thumbnailQueue,
-                        pageIdToLoad = pageId,
-                        expectedWidth = page.viewWidth,
-                        expectedHeight = page.viewHeight,
-                        pageNumber = pageNumber,
-                    )
-                }
-
-                if (previewBitmap.isRecycled) {
-                    log.e("Failed to preview page for $pageId, skipping draw")
+                // Back on the page shown: this scrub's preview, or one an earlier scrub kept up
+                // while its page opens, gives way to the page itself.
+                if (pageId == page.currentPageId) {
+                    log.d("QuickNav scrub $scrub is on the page shown, $pageId")
+                    endPreview(scrub)
                     return@collectLatest
                 }
-
-                if (!CanvasEventBus.quickNav.isCurrent(scrub)) return@collectLatest
-                log.d("QuickNav preview: scrub=$scrub, page=$pageId, bitmap=${previewBitmap.hashCode()}")
-                showPreview(scrub, previewBitmap)
+                // What the page opens with, so letting go on it changes nothing on the screen. Drawn
+                // again each time the page's thumbnail changes while the scrub stays on it: a page
+                // without a current one has it rendered, ahead of other pages, and shows it.
+                val queue = EntryPoints.get(drawCanvas.context.applicationContext, ThumbnailQueueEntryPoint::class.java)
+                    .thumbnailQueue()
+                queue.requestForeground(pageId)
+                val thumbnails = queue.thumbnail(pageId)
+                combine(thumbnails, CanvasEventBus.quickNav.active) { _, active -> active == scrub }
+                    .takeWhile { it }
+                    .collect {
+                        val preview = withContext(Dispatchers.IO) { page.firstBitmap(pageId) }
+                        log.d("QuickNav preview: scrub=$scrub, page=$pageId, bitmap=${preview.hashCode()}")
+                        showPreview(request, preview)
+                    }
             }
         }
     }
 
     /**
-     * Shows QuickNav [scrub]'s [preview] over the whole surface until the scrub ends
-     * ([endPreview]). Dropped if that scrub is over by the time it reaches the main thread.
+     * Shows [preview] for [request] over the whole surface until its scrub ends ([endPreview]).
+     * Dropped if, by the time it reaches the main thread, the scrub is over or the finger has moved
+     * on to another page.
      */
-    private fun showPreview(scrub: Int, preview: Bitmap) {
+    private fun showPreview(request: PreviewRequest, preview: Bitmap) {
         drawCanvas.post {
-            if (!CanvasEventBus.quickNav.isCurrent(scrub)) {
-                log.d("QuickNav preview of scrub $scrub dropped: the scrub is over")
+            if (!CanvasEventBus.quickNav.isLatest(request)) {
+                log.d("QuickNav preview of $request dropped: not the last one asked for")
                 return@post
             }
-            if (drawCanvas.rawDrawing.showPreview(scrub, preview)) refreshWholeScreen()
+            if (drawCanvas.rawDrawing.showPreview(request.scrub, request.pageId, preview)) refreshWholeScreen()
         }
     }
 
     /**
-     * QuickNav [scrub] ended: its preview (if it still owns the surface) gives way to the whole
-     * page. Once the controller accepts the end, a full panel refresh is requested, whether or not
-     * the page post succeeded (a retry posts it later).
+     * The preview of QuickNav [scrub], or of an earlier scrub (if it still owns the surface), gives
+     * way to the whole page: the scrub ended, or is on the page shown. Once the controller accepts
+     * the end, a full panel refresh is requested, whether or not the page post succeeded (a retry
+     * posts it later).
      */
     private fun endPreview(scrub: Int) {
         drawCanvas.post {
@@ -379,18 +384,31 @@ class CanvasObserverRegistry(
         refreshScreenRegion(drawCanvas, Rect(0, 0, page.viewWidth, page.viewHeight))
 
     /**
-     * A scrub's lifetime is its preview's: whichever way it ends (a page chosen, the same page,
-     * nothing, or straight into the next scrub), its preview ends and the canvas shows its page.
+     * A scrub's end ends its preview. A preview posted of the page chosen stays until the view
+     * swaps in the page of the scrub's request, or of a later one ([PageView.shownRequests]), or
+     * the time limit passes: the preview is what the page opens with ([PageView.firstBitmap]), so
+     * the screen never goes back to the page left.
      */
     private fun observeScrubEnd() {
-        observerScope.launch {
-            var current: Int? = null
-            CanvasEventBus.quickNav.active.collect { scrub ->
-                val ended = current
-                current = scrub
-                if (ended != null) { // a StateFlow never repeats a value: this one ended
-                    log.d("Scrub $ended ended")
-                    endPreview(ended)
+        observerScope.launch(Dispatchers.Main) {
+            CanvasEventBus.quickNav.ends.collect { (scrub, chosen) ->
+                if (chosen == null || chosen.pageId == page.currentPageId ||
+                    !drawCanvas.rawDrawing.retainPreview(scrub, chosen.pageId)
+                ) {
+                    log.d("Scrub $scrub ended")
+                    endPreview(scrub)
+                    return@collect
+                }
+                log.d("Scrub $scrub ended on page ${chosen.pageId}: its preview stays until request ${chosen.number} is shown")
+                launch {
+                    // The time limit only keeps a lost page change from keeping the pen off.
+                    val start = TimeSource.Monotonic.markNow()
+                    val shown = withTimeoutOrNull(HANDOVER_TIMEOUT) {
+                        page.shownRequests.first { it >= chosen.number }
+                    }
+                    if (shown == null) log.w("Scrub $scrub: request ${chosen.number} not shown in time, preview ended")
+                    else log.d("Scrub $scrub: preview ended after ${start.elapsedNow()}, request $shown shown")
+                    endPreview(scrub)
                 }
             }
         }

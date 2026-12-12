@@ -29,8 +29,8 @@ private const val RECOVERY_ATTEMPTS = 5
  *   the whole page is posted and the pen comes back [postSettleMillis] after that post.
  * - An erase commit pushes the erased area and the strokes only the firmware shows, exits raw
  *   drawing, and keeps the pen off for [eraseSettleMillis].
- * - While a preview is shown ([showPreview] until [endPreview] by the same owner) the page is not
- *   written and the pen is off; afterwards the whole page is shown.
+ * - While a preview is shown ([showPreview] until [endPreview] by its owner or a later one) the
+ *   page is not written and the pen is off; afterwards the whole page is shown.
  * - A failed write keeps its area stale and the pen off. It is retried every [RECOVERY_MS], at most
  *   [RECOVERY_ATTEMPTS] times, then the pen comes back anyway. A new surface, a new preview owner
  *   and the end of a preview start a fresh run of retries. A post after a failure settles like a
@@ -164,27 +164,39 @@ class RawDrawingController<P : Any>(
     }
 
     /**
-     * [owner] (a QuickNav scrub) shows [preview] over the whole surface until it calls
-     * [endPreview]; the pen is off meanwhile. A later owner takes the surface over. Returns
-     * whether the preview is on the surface now (if not, it is retried).
+     * [owner] (a QuickNav scrub) shows [preview], a picture of page [target], over the whole
+     * surface until it calls [endPreview]; the pen is off meanwhile. A later owner takes the
+     * surface over. Returns whether the preview is on the surface now (if not, it is retried).
      */
-    fun showPreview(owner: Int, preview: P): Boolean {
+    fun showPreview(owner: Int, target: String, preview: P): Boolean {
         checkThread()
         // A new owner gets its own retries; later previews of the same owner share them.
         if (owner != this.preview?.owner) failures = 0
-        val next = Preview(owner, preview)
+        val next = Preview(owner, target, preview)
         this.preview = next
         applyState("show preview")
         return next.shown
     }
 
-    /**
-     * [owner]'s preview ends and the whole page is shown again. Returns false, doing nothing, if
-     * no preview of [owner] owns the surface (none was shown, or a later owner's is).
-     */
-    fun endPreview(owner: Int): Boolean {
+    /** Keeps a posted preview of [target] on the surface under [owner]. */
+    internal fun retainPreview(owner: Int, target: String): Boolean {
         checkThread()
-        if (preview?.owner != owner) return false
+        val shown = preview ?: return false
+        if (!shown.shown || shown.target != target || shown.owner > owner) return false
+        shown.owner = owner
+        return true
+    }
+
+    /**
+     * The preview of [upToOwner] or of any earlier owner (one kept up while its page opens) ends,
+     * and the whole page is shown again; a later [showPreview] by the same owner shows one again.
+     * Returns false, doing nothing, if no such preview owns the surface (none was shown, or a later
+     * owner's is). Owners are increasing (scrub ids).
+     */
+    fun endPreview(upToOwner: Int): Boolean {
+        checkThread()
+        val shown = preview ?: return false
+        if (shown.owner > upToOwner) return false
         preview = null
         failures = 0
         markPage(Stale.Whole)
@@ -389,8 +401,8 @@ class RawDrawingController<P : Any>(
             "wake=${wake?.let { "in ${it - now} ms" } ?: "none"}"
     }
 
-    /** A preview on the surface, shown by [owner] (a QuickNav scrub). */
-    private class Preview<P>(val owner: Int, val bitmap: P) {
+    /** A preview of page [target] on the surface, shown by [owner] (a QuickNav scrub). */
+    private class Preview<P>(var owner: Int, val target: String, val bitmap: P) {
         /** [bitmap] is on the surface. */
         var shown = false
     }

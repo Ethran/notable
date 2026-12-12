@@ -4,6 +4,7 @@ import android.content.Context
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.PageLeases
+import com.ethran.notable.editor.PageRequest
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.ui.SnackState
 import kotlinx.coroutines.CoroutineScope
@@ -52,7 +53,7 @@ internal class SheetPageViews(private val context: Context) : AutoCloseable {
 
     /** Pages [view] to [pageId] and waits until it shows it loaded. */
     fun show(view: PageView, pageId: String) {
-        view.changePage(pageId)
+        view.changePage(PageRequest.to(pageId))
         awaitShown(view, pageId)
     }
 

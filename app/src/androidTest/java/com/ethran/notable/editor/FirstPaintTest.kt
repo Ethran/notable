@@ -15,7 +15,6 @@ import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.writeThumbnail
-import com.ethran.notable.editor.utils.loadThumbnailForScrub
 import com.ethran.notable.io.PageContentRenderer
 import com.ethran.notable.io.ThumbnailGenerator
 import com.ethran.notable.io.ThumbnailQueue
@@ -102,6 +101,24 @@ class FirstPaintTest {
     }
 
     @Test
+    fun aPreviewOfAWideSheetIsTheFrameThePageOpensWith() = runBlocking {
+        val page = Page(sheet = SheetSize(80, 40))
+        writeInkThumbnail(page)
+        // The sheet is 40 x 20 px at this zoom, from the view's left edge.
+        val viewport = PageViewport(scroll = Offset(20f, 0f), zoom = 0.5f)
+        val preview = firstPaint.firstBitmap(OpenPage(page.id, page), viewport, 100, 100, edited = false)
+        try {
+            assertEquals("ink, stretched with the sheet", Color.BLACK, preview.getPixel(5, 7))
+            assertEquals("the sheet beside it", Color.WHITE, preview.getPixel(25, 7))
+            val below = IntArray(100 * 70).also { preview.getPixels(it, 0, 100, 0, 30, 100, 70) }
+            assertTrue("strips below the sheet", below.any { it != Color.WHITE })
+            assertTrue("what the page opens with", paint(page, viewport) { sameAs(preview) })
+        } finally {
+            preview.recycle()
+        }
+    }
+
+    @Test
     fun aRepeatingBackgroundFillsTheViewBelowTheThumbnailWhenZoomedOut() {
         val background = BackgroundType.ImageRepeating
         val page = Page(background = BackgroundType.BUILT_IN_IMAGE, backgroundType = background.key)
@@ -149,21 +166,6 @@ class FirstPaintTest {
         assertEquals(ThumbnailResult.PUBLISHED, generator.ensureThumbnail(page.id))
         assertEquals("fresh PDF background now showing", Color.BLACK, paintPixel(page, PageViewport(), 30, 30))
         assertEquals(ThumbnailResult.CURRENT, generator.ensureThumbnail(page.id))
-    }
-
-    @Test
-    fun aWideThumbnailStaysWideInTheQuickNavPreview() = runBlocking {
-        val page = Page(sheet = SheetSize(80, 40))
-        data.db.pageDao().create(page)
-        assertEquals(ThumbnailResult.PUBLISHED, generator.ensureThumbnail(page.id))
-
-        val preview = loadThumbnailForScrub(queue, page.id, expectedWidth = 100, expectedHeight = 100, pageNumber = null)
-        try {
-            assertEquals(Color.LTGRAY, preview.getPixel(50, 10))
-            assertEquals(Color.WHITE, preview.getPixel(50, 50))
-        } finally {
-            preview.recycle()
-        }
     }
 
     private fun writeInkThumbnail(page: Page, background: BackgroundType = BackgroundType.Native): File {

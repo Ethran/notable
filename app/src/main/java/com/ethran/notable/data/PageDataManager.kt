@@ -859,13 +859,22 @@ class PageDataManager @Inject constructor(
     )
 
     /**
-     * Takes [pageId]'s bitmap off the shelf to draw into, if it shows [viewport] and, given a
-     * [style], was drawn with it; the caller owns it from then on. Null if there is none.
+     * Takes [pageId]'s bitmap off the shelf to draw into, if it shows [viewport]; the caller owns it
+     * from then on. Null if there is none. [style] and [background], if given, are what the page
+     * shows now ([OpenPage.backgroundStyle], [OpenPage.backgroundSource]). A bitmap drawn over
+     * another file page (a notebook reordered moves an automatic PDF page to another page of the
+     * file) is not given, and left.
      */
-    internal fun takeBitmapToShow(pageId: String, viewport: PageViewport, style: String? = null): BorrowedBitmap? =
+    internal fun takeBitmapToShow(
+        pageId: String,
+        viewport: PageViewport,
+        style: String? = null,
+        background: BackgroundPage? = null,
+    ): BorrowedBitmap? =
         synchronized(lock) {
             val entry = entries[pageId] ?: return null
             val shown = entry.bitmapViewport?.takeIf { it.matches(viewport) } ?: return null
+            if (background != null && entry.bitmapBackground?.source != background) return null
             val bitmap = entry.bitmap?.get()?.takeIf { !it.isRecycled && it.isMutable }
             val background = entry.bitmapBackground?.takeIf { isCurrentFrameLocked(entry, it, style) }
             clearBitmapLocked(entry)
@@ -1194,6 +1203,19 @@ class PageDataManager @Inject constructor(
     }
 
     /**
+     * Renders page [pageNumber] of [path] at least [renderWidth] wide into the shared background
+     * cache, joining a decode under way, for a preview ahead of a page's opening. No page's
+     * request changes: the page opening later finds the render there. Null if it failed.
+     */
+    internal suspend fun warmBackground(path: String, pageNumber: Int, renderWidth: Int): Bitmap? =
+        withContext(Dispatchers.IO) {
+            val source = BackgroundPage(canonicalPath(path), pageNumber)
+            val version = synchronized(lock) { versionOfLocked(source.path) }
+            if (!version.publish {}) return@withContext null
+            decodeBackground(source, renderWidth, version, entry = null)?.bitmap
+        }
+
+    /**
      * Makes [entry] want page [pageNumber] of [path] rendered [width] wide, keeping a request for
      * that page whose width is in [keep].
      */
@@ -1280,7 +1302,7 @@ class PageDataManager @Inject constructor(
         source: BackgroundPage,
         width: Int,
         version: BackgroundVersion,
-        entry: PageCacheEntry,
+        entry: PageCacheEntry?,
         joinWider: Boolean = true,
     ): CachedBackground? {
         val failure = synchronized(lock) { failedRenderLocked(entry, source, width, version) }
@@ -1309,11 +1331,11 @@ class PageDataManager @Inject constructor(
      * file is unchanged. A wider one may only have run out of memory, so it doesn't count.
      */
     private fun failedRenderLocked(
-        entry: PageCacheEntry,
+        entry: PageCacheEntry?,
         source: BackgroundPage,
         width: Int,
         version: BackgroundVersion,
-    ): CachedBackground? = listOfNotNull(entry.failedBackground, backgroundCache[source]).firstOrNull {
+    ): CachedBackground? = listOfNotNull(entry?.failedBackground, backgroundCache[source]).firstOrNull {
         it.bitmap == null && it.frame.revision == version.number && it.renderWidth <= width
     }
 

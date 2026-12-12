@@ -85,12 +85,12 @@ class EditorControlTower(
         if (changePageObserverJob?.isActive == true) return
 
         changePageObserverJob = scope.launch {
-            CanvasEventBus.changePage.collect { pageId ->
-                logEditorControlTower.d("Change to page $pageId")
+            CanvasEventBus.changePage.collect { request ->
+                logEditorControlTower.d("Change to page ${request.pageId}")
 
                 // Switch to Main thread for Compose state mutations
                 withContext(Dispatchers.Main) {
-                    viewModel.changePage(pageId)
+                    viewModel.changePage(request.pageId, request.number)
                 }
                 // no need for this, we are listening for change of current page,
                 // in EditorView

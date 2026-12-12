@@ -2,17 +2,10 @@ package com.ethran.notable.editor.utils
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.RectF
-import androidx.core.graphics.createBitmap
-import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.utils.ensureNotMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import java.io.File
 import java.io.OutputStream
-import kotlin.math.min
 
 private val log = ShipBook.getLogger("ThumbnailBitmaps")
 
@@ -24,75 +17,6 @@ fun storedThumbnailWidth(file: File): Int? {
     val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(file.path, options)
     return options.outWidth.takeIf { it > 0 }
-}
-
-/** Fits [pageIdToLoad]'s newest thumbnail in the view, or builds a placeholder. */
-internal fun loadThumbnailForScrub(
-    thumbnailQueue: ThumbnailQueue,
-    pageIdToLoad: String,
-    expectedWidth: Int,
-    expectedHeight: Int,
-    pageNumber: Int?,
-): Bitmap {
-    ensureNotMainThread("loadThumbnailForScrub")
-    val bitmapFromDisk = thumbnailQueue.shownThumbnail(pageIdToLoad)?.let { thumbnail ->
-        decodeThumbnail(thumbnail.file) { thumbnailQueue.repair(pageIdToLoad, thumbnail) }
-    }
-
-    return when {
-        bitmapFromDisk == null -> {
-            log.d("No thumbnail for page $pageIdToLoad, showing a placeholder")
-            createPlaceholderPreview(expectedWidth, expectedHeight, pageNumber)
-        }
-
-        bitmapFromDisk.width == expectedWidth && bitmapFromDisk.height == expectedHeight -> {
-            log.d("Thumbnail of page $pageIdToLoad fits the view")
-            bitmapFromDisk
-        }
-
-        else -> {
-            log.d("Scaling the thumbnail of page $pageIdToLoad to ${expectedWidth}x${expectedHeight}")
-            val scaled = createBitmap(
-                expectedWidth, expectedHeight, bitmapFromDisk.config ?: Bitmap.Config.ARGB_8888
-            )
-            val canvas = Canvas(scaled).apply { drawColor(Color.LTGRAY) }
-            val paint = Paint().apply {
-                isAntiAlias = true
-                isFilterBitmap = true
-                isDither = true
-            }
-            val scale = min(expectedWidth.toFloat() / bitmapFromDisk.width, expectedHeight.toFloat() / bitmapFromDisk.height)
-            val width = bitmapFromDisk.width * scale
-            val height = bitmapFromDisk.height * scale
-            val left = (expectedWidth - width) / 2
-            val top = (expectedHeight - height) / 2
-            canvas.drawBitmap(bitmapFromDisk, null, RectF(left, top, left + width, top + height), paint)
-            bitmapFromDisk.recycle()
-            scaled
-        }
-    }
-}
-
-private fun createPlaceholderPreview(
-    width: Int, height: Int, pageNumber: Int?
-): Bitmap {
-    val bmp = createBitmap(width.coerceAtLeast(1), height.coerceAtLeast(1))
-    val canvas = Canvas(bmp)
-    canvas.drawColor(Color.WHITE)
-
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.DKGRAY
-        textAlign = Paint.Align.CENTER
-        textSize = (min(width, height) * 0.05f).coerceAtLeast(16f)
-    }
-    val msg = pageNumber?.let { "Page $it — No Preview" } ?: "No Preview"
-
-    val fm = paint.fontMetrics
-    val x = width / 2f
-    val y = height / 2f - (fm.ascent + fm.descent) / 2f
-    canvas.drawText(msg, x, y, paint)
-
-    return bmp
 }
 
 internal fun decodeThumbnail(file: File, onFailure: () -> Unit): Bitmap? {

@@ -11,11 +11,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.ui.EditorSurface
@@ -30,8 +28,6 @@ import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
 import com.ethran.notable.ui.theme.InkaTheme
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterNotNull
 
 private val log = ShipBook.getLogger("EditorView")
@@ -101,7 +97,7 @@ fun EditorView(
                 viewWidth = width,
                 viewHeight = height,
                 snackManager = snackManager,
-                onPageShown = viewModel::onPageShown,
+                onPageShown = { viewModel.onPageShown(it, bookId) },
                 onPageLeft = viewModel::onPageLeft,
             )
         }
@@ -182,20 +178,15 @@ fun EditorView(
             }
         }
 
-        val toolbarState by viewModel.toolbarState.collectAsStateWithLifecycle()
-
-        // Observe pageId changes from ViewModel state for navigation
+        // Each page request applied: the view shows it, and the navigation state follows a change.
         LaunchedEffect(viewModel) {
-            snapshotFlow { toolbarState.pageId }.filterNotNull().distinctUntilChanged()
-                .drop(1) // Skip initial emission from loadBookData
-                .collect { newPageId ->
-                    log.v("EditorView: snapshotFlow detected pageId change to $newPageId, triggering onPageChange")
-                    // update the PageView
-                    page.changePage(newPageId)
-
-                    // update the navigation state
-                    onPageChange(newPageId)
-                }
+            var pageId = page.currentPageId
+            viewModel.pageRequest.filterNotNull().collect { request ->
+                log.v("EditorView: page request ${request.number} for ${request.pageId}")
+                page.changePage(request)
+                if (request.pageId != pageId) onPageChange(request.pageId)
+                pageId = request.pageId
+            }
         }
 
         // Sync PageView state to ViewModel for Toolbar rendering.
