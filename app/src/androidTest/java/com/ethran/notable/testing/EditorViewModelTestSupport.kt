@@ -27,11 +27,6 @@ import kotlinx.coroutines.SupervisorJob
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
 
-/**
- * Shared helpers for the EditorViewModel page-switch regression tests
- * ([EditorUnsupportedConcurrentChangeTests] and [EditorUnsupportedConcurrentChangeComposeTests]).
- */
-
 /** Builds a real [EditorViewModel] backed by an in-memory Room DB, mocking side-effecting deps. */
 internal fun createEditorViewModelForTest(
     context: Context,

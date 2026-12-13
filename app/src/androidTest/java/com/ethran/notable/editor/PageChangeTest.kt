@@ -239,7 +239,7 @@ class PageChangeTest {
     }
 
     @Test(timeout = 30000)
-    fun closingEditorWithWritesPendingPersistsTheLastShownPage() = runBlocking {
+    fun closingEditorWithWritesPendingPersistsTheLastShownPage() = runBlocking<Unit> {
         val notebook = TestNotebookSeeder.seedNotebook(data.db, pageCount = 3, strokesPerPage = 5)
         val (first, next, last) = notebook.pageIds
         val viewModel = createEditorViewModelForTest(app, data.db)
