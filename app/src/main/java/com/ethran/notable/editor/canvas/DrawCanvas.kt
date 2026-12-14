@@ -3,6 +3,7 @@ package com.ethran.notable.editor.canvas
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.SurfaceHolder
@@ -158,6 +159,7 @@ class DrawCanvas(
     }
 
     init {
+        holder.setFormat(PixelFormat.RGBX_8888)
         holder.addCallback(surfaceCallback)
     }
 
