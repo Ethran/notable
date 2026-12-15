@@ -6,13 +6,13 @@
 
 - **Idiomatic Kotlin** — prefer `val`, data classes, scope functions; no dead code or unused imports.
 - **Small, focused functions** — one responsibility per function; extract well-named helpers.
-- **MVVM + Hilt** — all ViewModels use `@HiltViewModel`; never pass `Context` into a ViewModel.
+- **MVVM + Hilt** — new ViewModels use `@HiltViewModel`; never hold an Activity or View `Context` in a ViewModel (inject `@ApplicationContext` when one is needed).
 - **Immutability** — update state via `copy()`, not direct field mutation.
 - **Threading** — never block the main thread or the canvas/render thread with I/O or database work; use coroutines. No allocations in per-point or per-frame loops (touch handling, stroke drawing).
 - **E-ink refresh** — flag Onyx SDK or refresh calls that could add full-screen refreshes or flicker; changes to their order or timing need a test on a BOOX device.
 - **Comments** — describe the code as it is; no "previously this did X" and no references to plans or review findings.
 - **Compose** — use `remember`/`derivedStateOf` to limit recomposition; keep Composables stateless.
-- **Room migrations** — any `@Entity` change requires a DB version bump in `data/db/Db.kt` (`AppDatabase`), an `AutoMigration` there or a manual migration in `data/db/Migrations.kt`, and a new schema snapshot in `app/schemas/`. Run `MigrationTest`.
+- **Room migrations** — any `@Entity` change requires a DB version bump in `data/db/Db.kt` (`AppDatabase`), an `AutoMigration` there or a manual migration in `data/db/Migrations.kt`, and a new schema snapshot in `app/schemas/`. Run `MigrationTest` (an instrumented test in `app/src/androidTest/`; CI runs it only when the `run-android-tests` label is added).
 - **Package placement** — follow `docs/file-structure.md`.
 - **Compatibility with older versions:**
   - New sync or settings fields need defaults.
@@ -38,7 +38,7 @@
 - **Use smart casts** — rely on Kotlin type checks (`is`) instead of manual casting (`as`).
 - **Use delegated properties** — for common patterns like lazy initialization (`by lazy`).
 - **Consistent naming and APIs** — keep parameter ordering and naming predictable across functions.
-- **Static analysis required** — keep code compatible with linting tools (e.g., ktlint/detekt); do not suppress warnings without justification.
+- **Static analysis required** — keep code clean under detekt (`config/detekt/detekt.yml`, with the Compose rules; old findings are in `config/detekt/baseline.xml`); do not suppress warnings without justification.
 
 
 
@@ -53,7 +53,7 @@
 
 | Package | Contents                                                                      |
 |---|-------------------------------------------------------------------------------|
-| `data/` | Room DB (`db/`), settings (`datastore/`), `events/`, `AppRepository`, `PageDataManager`, `PageSaver`, `PagePreviewStore` |
+| `data/` | Room DB (`db/`), settings (`datastore/`), `events/`, value types (`model/`), `AppRepository`, `PageDataManager`, `PageSaver` |
 | `editor/` | `canvas/` (surface, Onyx input, refresh), `drawing/`, `state/`, `utils/`, `ui/` (incl. `toolbar/`), `EditorViewModel`, `PageView` |
 | `gestures/` | Touch gesture classification and actions                                     |
 | `sync/` | WebDAV sync                                                                   |
@@ -61,13 +61,16 @@
 | `ui/` | `views/` (screens), `viewmodels/`, `components/` (reusable), `dialogs/`, `theme/` |
 | `io/` | Import/export engines, PDF rendering, thumbnails                              |
 | `navigation/` | `NotableNavHost`, `NavigationDestination`, `notable://` deep links            |
+| `receiver/` | PDF receiver: HTTP server (`PdfReceiver`, `ReceiverRoutes`) and Wi-Fi Direct group |
 | `utils/` | Generic shared helpers                                                        |
 
 ## Build & Test
 
 ```bash
-./gradlew assembleDebug   # debug build (no signing required)
-./gradlew test            # unit tests
+./gradlew assembleDebug              # debug build (no signing required)
+./gradlew testDebugUnitTest          # unit tests (run on every PR)
+./gradlew :app:detekt                # static analysis (run on every PR; errors fail it)
+./gradlew connectedDebugAndroidTest  # instrumented tests (CI: only with the run-android-tests label)
 ```
 
 Most tasks (code review, refactoring) do not require a build. Signed release builds are CI-only.

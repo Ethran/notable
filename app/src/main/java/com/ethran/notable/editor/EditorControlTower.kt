@@ -85,12 +85,12 @@ class EditorControlTower(
         if (changePageObserverJob?.isActive == true) return
 
         changePageObserverJob = scope.launch {
-            CanvasEventBus.changePage.collect { pageId ->
-                logEditorControlTower.d("Change to page $pageId")
+            CanvasEventBus.changePage.collect { request ->
+                logEditorControlTower.d("Change to page ${request.pageId}")
 
                 // Switch to Main thread for Compose state mutations
                 withContext(Dispatchers.Main) {
-                    viewModel.changePage(pageId)
+                    viewModel.changePage(request.pageId, request.number)
                 }
                 // no need for this, we are listening for change of current page,
                 // in EditorView
@@ -399,6 +399,10 @@ class EditorControlTower(
 
 
     fun pasteFromClipboard() {
+        if (!page.pageReady) {
+            showHint("The page is still loading")
+            return
+        }
         // finish ongoing movement
         applySelectionDisplace()
 
@@ -444,6 +448,9 @@ class EditorControlTower(
 
         showHint("Pasted content from clipboard")
     }
+
+    override val isPageReady: Boolean
+        get() = page.pageReady
 
     override fun showHint(text: String) = viewModel.showHint(text)
 

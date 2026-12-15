@@ -23,7 +23,7 @@ Contents:
 | Writing edits to the database | `PageSaver` (singleton) | the process |
 | Which page an editor shows | `PageView` (`OpenPage` snapshot) | the editor |
 | Keeping shown pages cached | `PageLeases` (views per page), through `PageDataManager.hold` | while any view shows the page |
-| Scroll and zoom | `PageView` (`PageViewport`) | the editor; vertical scroll also in `Page.positionY` |
+| Scroll and zoom | `PageView` (`PageViewport`) | the editor; the scroll also in `Page.positionX` and `Page.positionY` |
 
 `PageDataManager` holds page data only. It knows nothing about which page is in front, nor tracks
 how a page is scrolled or zoomed: it only keeps the viewport a cached bitmap shows and the scroll
@@ -55,31 +55,38 @@ editor and the code around it.
 
 ## Showing a page
 
-1. **Request.** `PageView.changePage(pageId)` sets the requested page. Page changes run one at a
-   time in the order asked for; when several are asked for while one runs, only the last is shown.
-2. **Reading the new page.** Off the main thread, `PageView` reads the page record and gets the
-   bitmap for the viewport the page will be shown at: the viewport it had when this editor left it,
-   or else unzoomed at its saved vertical scroll. It takes the page's bitmap off the shelf in
-   `PageDataManager` if that shows this viewport at the view's size; otherwise it draws a new one
-   from the page's preview or background.
+1. **Request.** `PageView.changePage(request)` (a numbered `PageRequest`) sets the requested page.
+   Page changes run one at a time in the order asked for; when several are asked for while one
+   runs, only the last is shown.
+2. **Reading the new page.** Off the main thread, `PageView` reads the page record.
+   `openingViewport` restores the scroll from the last visit in this editor, falling back
+   to the saved position. It restores zoom only if the view size matches. Otherwise it
+   applies the current fit and frames the page on its sheet.
+   `PageView` reuses a cached bitmap if the viewport and view size match. Otherwise
+   `FirstPaint.drawFirst` draws the available background and overlays the page thumbnail
+   if present.
 3. **Swapping pages.** On the main thread, in one step under its page lock, `PageView`:
    - puts the old page's screen bitmap on the shelf (`onExit`), tagged with the viewport it shows,
-     for the page's next showing and its preview, if the page's data is loaded, and reports the
-     page left through `onPageLeft` (`EditorViewModel.onPageLeft` asks `PagePreviewStore` for its
-     preview);
+     for the page's next showing, if the page's data is loaded, and reports the page left through
+     `onPageLeft` (`EditorViewModel.onPageLeft` asks `ThumbnailQueue` for its thumbnail);
    - takes the new page's lease and closes the old one;
    - puts in the new page's `OpenPage` snapshot (record and page number), its viewport and its
-     bitmap.
+     bitmap, and marks its request shown (`PageView.shownRequests`).
 
    Scroll and zoom steps run on the main thread too, so a step never sees one page with another
    page's viewport or bitmap.
-4. **Drawing.** The page's strokes and images load in the background and the screen is redrawn once
-   they are in.
+4. **Drawing.** The page's strokes and images load in the background. A matching shelf bitmap only
+   needs its margins drawn again unless a better background is ready. A complete screen enters the
+   shelf after the full draw succeeds. Its frame identifies the file render or native template.
+   Until its load ends (or fails) the page takes no pen, scroll or zoom input (`PageView.pageReady`).
 5. **Neighbours.** `EditorViewModel.onPageShown` is called once the page holds its lease; it
-   cancels loads of pages left behind and prefetches the neighbours.
+   clears the selection, records the notebook's open page and cancels loads of pages left behind.
+   Once the shown page has loaded, it prefetches the neighbours and asks for their thumbnails at
+   full width.
 6. **Closing.** `PageView.disposeOldPage` puts the shown page's bitmap on the shelf (reporting it
-   through `onPageLeft` too), releases the lease and marks the view disposed. A disposed view shows, draws and loads nothing more, even if a page
-   change was running. `EditorViewModel.onDispose` then stops loading the pages around it.
+   through `onPageLeft` too), releases the lease and marks the view disposed. A disposed view
+   shows, draws and loads nothing more, even if a page change was running.
+   `EditorViewModel.onDispose` then stops loading the pages around it.
 
 ---
 
@@ -106,14 +113,13 @@ editor and the code around it.
 
 ## Scroll, zoom and content height
 
-- `PageView` owns a `StateFlow<PageViewport>` (`scroll`, `zoom`) for the shown page, and a map of
-  the viewports of pages this editor has left, so returning to a page brings back its scroll and
-  zoom.
+- `PageView` keeps the visible page's `StateFlow<PageViewport>` and remembers each
+  page's viewport when you leave it.
 - Each scroll or zoom step is for the page its gesture was made on. It first waits for drawing to
   finish, then reads that page's viewport and commits the new one without suspending, on the main
   thread, where page swaps run too, so nothing changes the viewport in between. A step for a page
   no longer shown is dropped instead of being applied to the new page. Scroll and zoom are ignored
-  until the first page is shown.
+  until the shown page has loaded (`PageView.isTransformationAllowed`).
 - A two-finger gesture pans and zooms together, the page point between the fingers staying between
   them. Each input sample is one `ScreenTransform` (pan, then zoom about the fingers' center).
   A one-finger scroll is a transform too, of vertical pans, and a swipe scroll (smooth scrolling
@@ -130,7 +136,7 @@ editor and the code around it.
   the first gesture's start until the last one has settled (each two-finger gesture or one-finger
   scroll has its own token, `beginTransform`): the tower sends `CanvasEventBus.pageMoving`, in order, to
   `RawDrawingController.pageMoving`, which posts the settled page once and brings the pen back
-  `postSettleMillis` after that post.
+  `postSettleMillis` after that post. A swipe scroll (`requestScroll`) does not hold the pen off.
 - Each committed step records the scroll, both axes, with `PageDataManager.recordPosition`;
   `PageSaver` writes it to `Page.positionX` and `Page.positionY` with the other edits, without
   bumping `updatedAt`. A page shown for the first time in an editor opens at that saved position,
@@ -151,27 +157,26 @@ editor and the code around it.
   Eviction picks the least recently used pages that are neither held nor loading.
 - **Screen bitmaps on a shelf.** A screen bitmap has one user at a time. While no one uses it, it
   sits on the page's shelf in `PageDataManager`. A view takes it off to draw into it and puts it
-  back when it leaves the page; the preview save takes it off while it reads it and puts it back
-  after. A view that finds the shelf empty draws a new bitmap. So no one draws into a bitmap that
-  someone else is reading.
+  back when it leaves the page. A view that finds the shelf empty draws a new bitmap.
 - **Budget.** Stroke and image pages may use a fraction of the app heap. A page's cost is
   estimated before loading from its stored stroke size. A page loaded for showing evicts unpinned
   pages to fit and loads even if it still doesn't; a prefetched page is loaded only into spare
   budget. The pure sizing and eviction policy lives in `data/PageCache.kt`.
 - **Backgrounds.** Background bitmaps are pooled and shared between pages, on their own budget
   line, so a page full of cheap strokes is never evicted because backgrounds are large.
-  `BackgroundFileWatcher` watches background files and reports changed pages; their backgrounds are
-  dropped, for every page sharing them, then reloaded, and held pages repainted. A render begun
-  before such a change is not cached. A file that fails to render, or is missing, is cached as
-  failed and tried again once its size or modification time changes, which each draw checks.
+  The PDF receiver redraws pages for incoming PDFs. For other observed PDFs and images,
+  `BackgroundFileWatcher` reports external changes. The cache reloads affected
+  backgrounds across all pages that share them and repaints held pages.
+  The cache discards renders started before the change. For missing files or failed
+  renders, each draw checks the file size and modification time and retries if either changes.
 - **Memory signals.** `onTrimMemory` shrinks the cache back to its budget, or drops every
   unpinned page when the app is hidden; `onLowMemory` drops every unpinned page.
-- **Previews.** About 2 s after a page is left, `PagePreviewStore` (`data/PagePreviewStore.kt`)
-  writes its preview from the bitmap put on the shelf, for the editor's next first paint. Only an
-  unzoomed page scrolled to its left edge gets one. It is fresh while newer than the page's
-  `updatedAt`.
-- **Thumbnails.** `ThumbnailQueue` renders a page's thumbnail from the database, one page at a
-  time, once the page is left and its edits are saved, and when a card shows a stale one. The file
-  is named after the page's key (`io/ThumbnailKey.kt`), so it is current while the key is the same.
-  It is a PNG in the pens' colours (`editor/utils/ThumbnailPalette.kt`, `PalettePng.kt`).
-  Deleting a page deletes its preview and thumbnail.
+- **Thumbnails.** `ThumbnailQueue` renders from committed page data, one page at a time. It draws
+  the strokes and images `PageDataManager` holds when they are the page's saved content at its
+  revision (its `updatedAt`, which loads and saves record), as for a page just left; otherwise, as
+  after a sync, it reads the database. Two seconds after navigation settles, it admits the latest
+  neighbours and pages left whose edits are saved.
+  `PageSaver` handles pending writes and retries and signals the queue after a commit. First paint
+  can use a full-width thumbnail. Cards can request half width. The PNG is named by the page's key
+  (`io/ThumbnailKey.kt`). An observed background replacement also requires a render of the new
+  background revision. Deleting a page deletes its thumbnail.

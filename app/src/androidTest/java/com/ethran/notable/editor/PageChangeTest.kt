@@ -1,11 +1,15 @@
 package com.ethran.notable.editor
 
 import android.app.Application
+import androidx.lifecycle.asFlow
+import androidx.lifecycle.viewModelScope
+import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.MemorySnapshot
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageMemoryRow
+import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.createEditorViewModelForTest
@@ -17,15 +21,20 @@ import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -33,6 +42,8 @@ import org.junit.runner.RunWith
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Turning pages in the editor: the [PageView] shows the pages asked for one at a time and leases
@@ -94,19 +105,58 @@ class PageChangeTest {
         }
         assertTrue(waitForCondition(5000) { first in shown })
 
-        view.changePage(slow)
+        view.changePage(PageRequest.to(slow))
         assertTrue(slowShown.await(5, TimeUnit.SECONDS))
-        view.changePage(skipped)
-        view.changePage(last)
+        view.changePage(PageRequest.to(skipped))
+        view.changePage(PageRequest.to(last))
         slowMayFinish.countDown()
 
         assertTrue(waitForCondition(5000) { view.currentPageId == last && isLoaded(last) })
         // Page changes run in order, so one still pending would show its page before this one.
-        view.changePage(after)
+        view.changePage(PageRequest.to(after))
         assertTrue(waitForCondition(5000) { view.currentPageId == after && isLoaded(after) })
         assertEquals(listOf(first, slow, last, after), shown.toList())
         assertEquals(listOf(after), pageDataManager.memorySnapshot().heldPageIds)
         assertEquals(data.storedStrokes(after).rows(), view.strokes.rows())
+    }
+
+    @Test(timeout = 30000)
+    fun noFullRedrawBeforeThePageShownHasItsData_theLoadDoesItThen() = runBlocking {
+        val (first, next) = seedPages(2)
+        val readStarted = mapOf(first to CompletableDeferred<Unit>(), next to CompletableDeferred())
+        val release = mapOf(first to CompletableDeferred<Unit>(), next to CompletableDeferred())
+        data.beforePageRead = { pageId ->
+            readStarted[pageId]?.complete(Unit)
+            release[pageId]?.await()
+        }
+        val redraws = AtomicInteger()
+        val counting = viewScope.launch(start = CoroutineStart.UNDISPATCHED) {
+            CanvasEventBus.refreshUi.collect { redraws.incrementAndGet() }
+        }
+        try {
+            val view = createPageView(first) {}
+            withTimeout(5000) { readStarted.getValue(first).await() }
+            view.changePage(PageRequest.to(next))
+            withTimeout(5000) { readStarted.getValue(next).await() }
+
+            // The page left finishes loading; anything it posts to the main thread runs first.
+            release.getValue(first).complete(Unit)
+            pageDataManager.requestPageLoadJoin(first)
+            withContext(Dispatchers.Main) {
+                assertEquals(next, view.currentPageId)
+                // As a background render finishing now asks: left to the load.
+                assertFalse("drawn without its strokes", view.redrawIfLoaded())
+            }
+            assertEquals("redrawn for the page left", 0, redraws.get())
+
+            release.getValue(next).complete(Unit)
+            assertTrue("redrawn once its data is in", waitForCondition(5000) { redraws.get() > 0 })
+            assertTrue(view.isPageDataLoaded)
+            assertEquals(data.storedStrokes(next).rows(), view.strokes.rows())
+        } finally {
+            release.values.forEach { it.complete(Unit) }
+            counting.cancel()
+        }
     }
 
     private enum class CloseStep { ReadingFirstPage, ReadingNextPage, LeasingNextPage, LoadingNextPage }
@@ -133,7 +183,7 @@ class PageChangeTest {
             })
             if (step != CloseStep.ReadingFirstPage) {
                 assertTrue(waitForCondition(5000) { isLoaded(first) })
-                view.await().changePage(next)
+                view.await().changePage(PageRequest.to(next))
             }
 
             val closed = withTimeout(5000) { atClose.await() }
@@ -172,9 +222,9 @@ class PageChangeTest {
         coEvery { pdm.prefetch(any()) } coAnswers { prefetched.complete(firstArg()) }
         val viewModel = createEditorViewModelForTest(app, data.db, pageDataManager = pdm)
 
-        viewModel.onPageShown(pages[1])
+        withContext(Dispatchers.Main) { viewModel.onPageShown(pages[1], notebookId = null) }
         withTimeout(5000) { firstJoinStarted.await() }
-        viewModel.onPageShown(pages[3])
+        withContext(Dispatchers.Main) { viewModel.onPageShown(pages[3], notebookId = null) }
 
         assertEquals(listOf(pages[4], pages[2]), withTimeout(5000) { prefetched.await() })
         coVerifyOrder {
@@ -186,5 +236,31 @@ class PageChangeTest {
             pdm.prefetch(listOf(pages[4], pages[2]))
         }
         coVerify(exactly = 1) { pdm.prefetch(any()) }
+    }
+
+    @Test(timeout = 30000)
+    fun closingEditorWithWritesPendingPersistsTheLastShownPage() = runBlocking<Unit> {
+        val notebook = TestNotebookSeeder.seedNotebook(data.db, pageCount = 3, strokesPerPage = 5)
+        val (first, next, last) = notebook.pageIds
+        val viewModel = createEditorViewModelForTest(app, data.db)
+        val view = createPageView(first) {}
+        try {
+            assertTrue(waitForCondition(5000) { isLoaded(first) })
+            // Hold Room's writer so the editor closes before either queued write can finish.
+            data.db.withTransaction {
+                withContext(Dispatchers.Main) {
+                    viewModel.onPageShown(next, notebook.notebookId)
+                    viewModel.onPageShown(last, notebook.notebookId)
+                    viewModel.onDispose(view)
+                    viewModel.viewModelScope.cancel()
+                }
+            }
+            withTimeout(5.seconds) {
+                data.db.notebookDao().getByIdLive(notebook.notebookId).asFlow().first { it?.openPageId == last }
+            }
+        } finally {
+            viewModel.viewModelScope.cancel()
+            view.disposeOldPage()
+        }
     }
 }

@@ -15,6 +15,7 @@ import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Page
+import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.getBackgroundType
 import com.ethran.notable.data.events.AppEvent
@@ -71,6 +72,10 @@ private class PageCacheEntry(val pageId: String) {
     var strokes: List<Stroke>? = null
     var images: List<Image>? = null
 
+    // The page's updatedAt in the database that [strokes] and [images] match, unsaved edits aside.
+    // Null if not known.
+    var cachedContentUpdatedAt: Long? = null
+
     // Resident bytes of strokes+images only (backgrounds and windowed bitmaps excluded).
     var sizeBytes: Long = 0L
     var sizeComputed: Boolean = false
@@ -109,7 +114,16 @@ private class PageCacheEntry(val pageId: String) {
     var lastAccessSeq: Long = 0L
 
     val loaded: Boolean get() = strokes != null && images != null && sizeComputed
+
+    fun finishContentLoad(readUpdatedAt: Long) {
+        // Saved edits merged into the loaded rows may have moved the page past this timestamp.
+        cachedContentUpdatedAt = readUpdatedAt.takeUnless { savedWhileLoading?.hasEdits == true }
+        savedWhileLoading = null
+    }
 }
+
+/** A page's updatedAt just [before] and [after] a save wrote its edits. */
+internal data class PageSaveTimestamps(val before: Long, val after: Long)
 
 /**
  * Changes to one page that are not in the database yet: the latest version of each changed stroke
@@ -687,11 +701,11 @@ class PageDataManager @Inject constructor(
                     saving[pageId]?.let { putAll(it) }
                     unsaved[pageId]?.let { putAll(it) }
                 }
-                entry.savedWhileLoading = null
                 entry.strokes =
                     mergeLoadedLocked(entry.strokes, pageWithData.strokes, pending.strokes, Stroke::id)
                 entry.images =
                     mergeLoadedLocked(entry.images, pageWithData.images, pending.images, Image::id)
+                entry.finishContentLoad(pageWithData.page.updatedAt.time)
                 recomputeEntrySizeLocked(entry)
                 touchLocked(entry)
                 logEstimateVsActualLocked(entry)
@@ -707,12 +721,6 @@ class PageDataManager @Inject constructor(
             // inconsistency repair in [validatePageDataLoaded] would eventually notice — so drop the
             // half-built entry here and let the next request start a clean load.
             log.e("Loading of page $pageId failed", e)
-            appEventBus.tryEmit(
-                AppEvent.LogMessage(
-                    reason = "PageDataManager.loadPageFromDb",
-                    message = "Page load failed for $pageId: ${e::class.simpleName}: ${e.message}"
-                )
-            )
             appEventBus.tryEmit(AppEvent.ActionHint("Could not load page", 3000))
             dropUnfinishedLoad(pageId, myJob)
         } finally {
@@ -852,8 +860,7 @@ class PageDataManager @Inject constructor(
     }
 
     // A page's screen bitmap sits on a shelf here while no one uses it. A view takes it to draw
-    // into, and the preview save to read it; each puts it back when done. So no one draws into a
-    // bitmap someone else is reading.
+    // into, and puts it back when done.
 
     /**
      * A screen bitmap taken off the shelf, showing [viewport]. It goes back with [putBack], or, once
@@ -867,14 +874,23 @@ class PageDataManager @Inject constructor(
 
     /**
      * Takes [pageId]'s bitmap off the shelf to draw into, if it shows [viewport]; the caller owns it
-     * from then on. Null if there is none.
+     * from then on. Null if there is none. [style] and [background], if given, are what the page
+     * shows now ([OpenPage.backgroundStyle], [OpenPage.backgroundSource]). A bitmap drawn over
+     * another file page (a notebook reordered moves an automatic PDF page to another page of the
+     * file) is not given, and left.
      */
-    internal fun takeBitmapToShow(pageId: String, viewport: PageViewport): BorrowedBitmap? =
+    internal fun takeBitmapToShow(
+        pageId: String,
+        viewport: PageViewport,
+        style: String? = null,
+        background: BackgroundPage? = null,
+    ): BorrowedBitmap? =
         synchronized(lock) {
             val entry = entries[pageId] ?: return null
             val shown = entry.bitmapViewport?.takeIf { it.matches(viewport) } ?: return null
+            if (background != null && entry.bitmapBackground?.source != background) return null
             val bitmap = entry.bitmap?.get()?.takeIf { !it.isRecycled && it.isMutable }
-            val background = entry.bitmapBackground?.takeIf { isCurrentFrameLocked(entry, it) }
+            val background = entry.bitmapBackground?.takeIf { isCurrentFrameLocked(entry, it, style) }
             clearBitmapLocked(entry)
             if (bitmap != null && background != null) BorrowedBitmap(bitmap, shown, background) else null
         }
@@ -884,19 +900,6 @@ class PageDataManager @Inject constructor(
         val entry = entries[pageId] ?: return null
         val bitmap = entry.bitmap?.get() ?: return null
         bitmap to (entry.bitmapViewport ?: return null)
-    }
-
-    /**
-     * Takes [pageId]'s bitmap off the shelf, with the viewport it shows, to write its preview; the
-     * caller puts it back with [putBack]. Null if there is none.
-     */
-    internal fun takeBitmapToSave(pageId: String): BorrowedBitmap? = synchronized(lock) {
-        val entry = entries[pageId] ?: return null
-        val bitmap = entry.bitmap?.get()?.takeIf { !it.isRecycled } ?: return null
-        val viewport = entry.bitmapViewport ?: return null
-        val background = entry.bitmapBackground?.takeIf { isCurrentFrameLocked(entry, it) } ?: return null
-        clearBitmapLocked(entry)
-        BorrowedBitmap(bitmap, viewport, background)
     }
 
     /**
@@ -922,17 +925,29 @@ class PageDataManager @Inject constructor(
     }
 
     /** The background the next full canvas draw can use, including a previous version while loading. */
-    internal fun drawnBackground(pageId: String): BackgroundFrame? = synchronized(lock) {
-        val entry = entries[pageId] ?: return@synchronized null
-        if (entry.backgroundRequest == null) return@synchronized BackgroundFrame.NATIVE
-        entry.backgroundSource?.let(backgroundCache::get)?.takeIf { it.bitmap != null }?.frame
+    internal fun cachedBackgroundFrame(pageId: String): BackgroundFrame? = synchronized(lock) {
+        cachedBackgroundFrameLocked(pageId)
     }
 
-    internal fun isCurrentFrame(pageId: String, frame: BackgroundFrame): Boolean = synchronized(lock) {
-        entries[pageId]?.let { isCurrentFrameLocked(it, frame) } == true
+    /** A full draw can go on the shelf once the page's content and background are both ready. */
+    internal fun frameForFullDraw(pageId: String, style: String, hasFile: Boolean): BackgroundFrame? = synchronized(lock) {
+        if (!isUsableLocked(pageId)) return null
+        val frame = if (hasFile) cachedBackgroundFrameLocked(pageId) else BackgroundFrame.NATIVE
+        frame?.copy(style = style)
     }
 
-    private fun isCurrentFrameLocked(entry: PageCacheEntry, frame: BackgroundFrame): Boolean {
+    private fun cachedBackgroundFrameLocked(pageId: String): BackgroundFrame? {
+        val entry = entries[pageId] ?: return null
+        if (entry.backgroundRequest == null) return BackgroundFrame.NATIVE
+        return entry.backgroundSource?.let(backgroundCache::get)?.takeIf { it.bitmap != null }?.frame
+    }
+
+    internal fun isCurrentFrame(pageId: String, frame: BackgroundFrame, style: String?): Boolean = synchronized(lock) {
+        entries[pageId]?.let { isCurrentFrameLocked(it, frame, style) } == true
+    }
+
+    private fun isCurrentFrameLocked(entry: PageCacheEntry, frame: BackgroundFrame, style: String? = null): Boolean {
+        if (style != null && frame.style != style) return false
         val source = frame.source ?: return entry.backgroundRequest == null
         return source == entry.backgroundSource && versionOfLocked(source.path).number == frame.revision
     }
@@ -965,6 +980,17 @@ class PageDataManager @Inject constructor(
 
     fun getImages(pageId: String): List<Image> = synchronized(lock) {
         entries[pageId]?.images ?: emptyList()
+    }
+
+    /**
+     * [page]'s strokes and images from memory, if they match its updatedAt and have no unsaved
+     * edits; null otherwise. Spares a thumbnail the database read.
+     */
+    internal fun savedContent(page: Page): PageWithData? = synchronized(lock) {
+        val entry = entries[page.id] ?: return null
+        if (!entry.loaded || entry.cachedContentUpdatedAt != page.updatedAt.time) return null
+        if (unsaved[page.id]?.hasEdits == true || saving[page.id]?.hasEdits == true) return null
+        PageWithData(page, entry.strokes ?: return null, entry.images ?: return null)
     }
 
     /* ---------------- edits and saving ---------------- */
@@ -1066,20 +1092,33 @@ class PageDataManager @Inject constructor(
     /**
      * Ends the save started by [takeUnsaved]. The changes of [failedPageIds] become unsaved again,
      * under any newer ones made meanwhile, to be written by a later save. The saved changes of a
-     * page whose rows are being read go to its load, for the merge.
+     * page whose rows are being read go to its load for the merge. [saveTimestamps] advances the
+     * cached timestamp if it matched before the save and clears it otherwise. With
+     * [wakeSaverOnFailure], a failed page wakes the saver, which retries it.
      */
-    internal fun finishSaving(failedPageIds: Set<String>) {
+    internal fun finishSaving(
+        failedPageIds: Set<String>,
+        saveTimestamps: Map<String, PageSaveTimestamps> = emptyMap(),
+        wakeSaverOnFailure: Boolean = false,
+    ) {
         synchronized(lock) {
             for ((pageId, changes) in saving) {
                 if (pageId in failedPageIds) {
                     unsaved[pageId]?.let { changes.putAll(it) }
                     unsaved[pageId] = changes
                 } else {
-                    entries[pageId]?.savedWhileLoading?.putAll(changes)
+                    val entry = entries[pageId] ?: continue
+                    entry.savedWhileLoading?.putAll(changes)
+                    saveTimestamps[pageId]?.let { timestamps ->
+                        entry.cachedContentUpdatedAt = timestamps.after.takeIf {
+                            entry.cachedContentUpdatedAt == timestamps.before
+                        }
+                    }
                 }
             }
             saving.clear()
         }
+        if (wakeSaverOnFailure && failedPageIds.isNotEmpty()) unsavedSignal.trySend(Unit)
     }
 
     // Id -> object resolution for the undo/redo path only. Builds a transient lookup from the list
@@ -1135,10 +1174,6 @@ class PageDataManager @Inject constructor(
     /** The page record for [pageId]. */
     suspend fun getPageRecord(pageId: String): Page? =
         appRepository.pageRepository.getById(pageId)
-
-    suspend fun getPageUpdatedAt(pageId: String): Long? {
-        return appRepository.pageRepository.getById(pageId)?.updatedAt?.time
-    }
 
     /** Records what the view is opening before it tries to reuse a screen bitmap. */
     internal fun setBackgroundRequest(pageId: String, path: String, pageNumber: Int?, width: Int) {
@@ -1203,6 +1238,19 @@ class PageDataManager @Inject constructor(
         }
         return loadBackground(entry, request)?.bitmap
     }
+
+    /**
+     * Renders page [pageNumber] of [path] at least [renderWidth] wide into the shared background
+     * cache, joining a decode under way, for a preview ahead of a page's opening. No page's
+     * request changes: the page opening later finds the render there. Null if it failed.
+     */
+    internal suspend fun warmBackground(path: String, pageNumber: Int, renderWidth: Int): Bitmap? =
+        withContext(Dispatchers.IO) {
+            val source = BackgroundPage(canonicalPath(path), pageNumber)
+            val version = synchronized(lock) { versionOfLocked(source.path) }
+            if (!version.publish {}) return@withContext null
+            decodeBackground(source, renderWidth, version, entry = null)?.bitmap
+        }
 
     /**
      * Makes [entry] want page [pageNumber] of [path] rendered [width] wide, keeping a request for
@@ -1291,7 +1339,7 @@ class PageDataManager @Inject constructor(
         source: BackgroundPage,
         width: Int,
         version: BackgroundVersion,
-        entry: PageCacheEntry,
+        entry: PageCacheEntry?,
         joinWider: Boolean = true,
     ): CachedBackground? {
         val failure = synchronized(lock) { failedRenderLocked(entry, source, width, version) }
@@ -1320,11 +1368,11 @@ class PageDataManager @Inject constructor(
      * file is unchanged. A wider one may only have run out of memory, so it doesn't count.
      */
     private fun failedRenderLocked(
-        entry: PageCacheEntry,
+        entry: PageCacheEntry?,
         source: BackgroundPage,
         width: Int,
         version: BackgroundVersion,
-    ): CachedBackground? = listOfNotNull(entry.failedBackground, backgroundCache[source]).firstOrNull {
+    ): CachedBackground? = listOfNotNull(entry?.failedBackground, backgroundCache[source]).firstOrNull {
         it.bitmap == null && it.frame.revision == version.number && it.renderWidth <= width
     }
 
@@ -1350,7 +1398,7 @@ class PageDataManager @Inject constructor(
         val previous = backgroundCache[source]
         if (previous?.bitmap != null) {
             if (rendered.bitmap == null) return rendered // The old bitmap is still usable as a fallback.
-            if (previous.frame == rendered.frame && previous.renderWidth >= rendered.renderWidth) return previous
+            if (previous.frame.revision == rendered.frame.revision && previous.renderWidth >= rendered.renderWidth) return previous
         }
         rendered.lastAccessSeq = ++bgAccessSeq
         backgroundCache[source] = rendered
@@ -1460,12 +1508,27 @@ class PageDataManager @Inject constructor(
         }
     }
 
-    /** An on-disk preview does not carry the revision of the PDF that was drawn into it. */
+    /**
+     * The render of page [pageNumber] of the background file at [path] in its current version, at
+     * whatever width it is ready, without asking for one; null if there is none.
+     */
     @WorkerThread
-    internal fun canUseBackgroundPreview(path: String): Boolean {
-        ensureNotMainThread("canUseBackgroundPreview")
+    internal fun readyBackground(path: String, pageNumber: Int): Bitmap? {
+        ensureNotMainThread("readyBackground")
+        val source = BackgroundPage(canonicalPath(path), pageNumber)
+        return synchronized(lock) {
+            backgroundCache[source]?.takeIf { it.frame.revision == versionOfLocked(source.path).number }?.bitmap
+        }
+    }
+
+    /**
+     * The last observed change to a file, including changes its on-disk metadata cannot distinguish.
+     */
+    @WorkerThread
+    internal fun thumbnailBackgroundRevision(path: String): Long {
+        ensureNotMainThread("thumbnailBackgroundRevision")
         val file = canonicalPath(path)
-        return synchronized(lock) { versionOfLocked(file) === initialBackgroundVersion }
+        return synchronized(lock) { versionOfLocked(file).number }
     }
 
     private fun invalidateBackgroundsLocked(
@@ -1492,7 +1555,7 @@ class PageDataManager @Inject constructor(
 
     /**
      * Puts [windowedBitmap], showing [targetPageId] at [viewport], on the shelf for the page's next
-     * showing and its preview, if the page's data is loaded. The view no longer draws into it.
+     * showing, if the page's data is loaded. The view no longer draws into it.
      */
     internal fun onExit(targetPageId: String, windowedBitmap: Bitmap, viewport: PageViewport, frame: BackgroundFrame?) {
         if (frame == null || !validatePageDataLoaded(targetPageId)) return

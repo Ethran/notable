@@ -224,12 +224,13 @@ class RawDrawingControllerTest {
         fun showPreview(token: String, scrub: Int = this.scrub) {
             preview = token
             previewOwner = scrub
-            controller.showPreview(scrub, token)
+            controller.showPreview(scrub, "page-$token", token)
         }
 
-        /** [scrub] ended; its preview ends only if it still owns the surface. */
+        /** [scrub] ended; its preview, or an earlier scrub's, ends if it still owns the surface. */
         fun endPreview(scrub: Int = this.scrub) {
-            val ends = preview != null && previewOwner == scrub
+            val owner = previewOwner
+            val ends = preview != null && owner != null && owner <= scrub
             if (!ends) {
                 assertFalse("ended someone else's preview", controller.endPreview(scrub))
                 return
@@ -685,7 +686,39 @@ class RawDrawingControllerTest {
         h.endPreview(scrub = 1) // ignored: scrub 2 owns the surface
         assertEquals(writes, h.writes.size)
         assertFalse(h.device.input)
+        assertTrue(h.controller.retainPreview(owner = 2, target = "page-p2"))
         h.endPreview(scrub = 2)
+        assertFalse(h.controller.retainPreview(owner = 2, target = "page-p2"))
+        assertTrue(h.pageWrites().last().wholePage)
+        h.assertConverged("after scrub 2")
+    }
+
+    @Test
+    fun anEarlierScrubCannotEndAPreviewReusedByTheNextOne() {
+        val h = Harness()
+        h.rebuildSession()
+        h.showPreview("p1", scrub = 1)
+        val writes = h.writes.size
+
+        assertFalse(h.controller.retainPreview(owner = 2, target = "page-p2"))
+        assertTrue(h.controller.retainPreview(owner = 2, target = "page-p1"))
+        h.previewOwner = 2
+        assertFalse(h.controller.retainPreview(owner = 1, target = "page-p1"))
+        h.endPreview(scrub = 1)
+
+        assertEquals(writes, h.writes.size)
+        assertFalse(h.device.input)
+        h.endPreview(scrub = 2)
+        assertTrue(h.pageWrites().last().wholePage)
+        h.assertConverged("after the second scrub")
+    }
+
+    @Test
+    fun aNextScrubEndingBeforeItsPreviewEndsTheOneKeptUp() {
+        val h = Harness()
+        h.rebuildSession()
+        h.showPreview("p1", scrub = 1) // kept up while its chosen page opens
+        h.endPreview(scrub = 2) // the next scrub ends, choosing nothing, before it showed a preview
         assertTrue(h.pageWrites().last().wholePage)
         h.assertConverged("after scrub 2")
     }
@@ -706,6 +739,18 @@ class RawDrawingControllerTest {
         assertFalse(h.device.input)
         h.timer.advanceBy(1)
         h.assertConverged("after the page was shown")
+    }
+
+    @Test
+    fun aPreviewCanBeRetainedOnlyAfterItIsPosted() {
+        val h = Harness()
+        h.rebuildSession()
+        h.surfaceValid = false
+        h.showPreview("p1") // fails: a release now must not keep it up for the page to open
+        assertFalse(h.controller.retainPreview(owner = 1, target = "page-p1"))
+        h.surfaceValid = true
+        h.timer.advanceBy(500) // the retry shows it
+        assertTrue(h.controller.retainPreview(owner = 1, target = "page-p1"))
     }
 
     @Test

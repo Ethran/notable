@@ -67,7 +67,7 @@ class PageScopedInputTest {
     private suspend fun <T> onMain(step: suspend () -> T): T = withContext(Dispatchers.Main) { step() }
 
     private fun PageView.showAndWait(pageId: String) {
-        changePage(pageId)
+        changePage(PageRequest.to(pageId))
         assertTrue(waitForCondition(5000) {
             currentPageId == pageId && isTransformationAllowed &&
                 data.pageDataManager.validatePageDataLoaded(pageId)

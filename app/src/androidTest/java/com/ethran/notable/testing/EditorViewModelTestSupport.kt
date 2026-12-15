@@ -4,7 +4,6 @@ import android.content.Context
 import android.os.Looper
 import androidx.compose.runtime.snapshots.Snapshot
 import com.ethran.notable.data.PageDataManager
-import com.ethran.notable.data.PagePreviewStore
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.datastore.EditorSettingCacheManager
 import com.ethran.notable.data.db.AppDatabase
@@ -27,11 +26,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import java.util.UUID
 import java.util.concurrent.ConcurrentLinkedQueue
-
-/**
- * Shared helpers for the EditorViewModel page-switch regression tests
- * ([EditorUnsupportedConcurrentChangeTests] and [EditorUnsupportedConcurrentChangeComposeTests]).
- */
 
 /** Builds a real [EditorViewModel] backed by an in-memory Room DB, mocking side-effecting deps. */
 internal fun createEditorViewModelForTest(
@@ -63,7 +57,7 @@ internal fun createEditorViewModelForTest(
         pageDataManager = pageDataManager,
         pageLeases = PageLeases(pageDataManager),
         pageSaver = pageSaver,
-        pagePreviewStore = PagePreviewStore(context, pageDataManager, appRepository, pageSaver),
+        thumbnailQueue = mockk(relaxed = true),
         syncOrchestrator = syncOrchestrator,
         snackDispatcher = snackDispatcher,
         historyFactory = historyFactory,

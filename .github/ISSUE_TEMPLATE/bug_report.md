@@ -19,3 +19,4 @@ Steps to reproduce the behavior:
 
 **Logs from the app**
 Please reproduce the bug, and from the hamburger menu in the toolbar, select 'Bug Report' and copy the provided logs and system information.
+If the app crashed, also attach the log from Settings > Debug > Crash logs.
