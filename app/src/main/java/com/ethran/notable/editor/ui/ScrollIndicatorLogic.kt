@@ -59,7 +59,7 @@ internal data class HandleScale(val progress: Float, val spanPx: Float)
  * on an endless sheet, of the content ([PageView.contentHeight] vertically, [PageView.viewWidth]
  * horizontally), or more where the view reaches past its end, or up to [reach].
  */
-internal class ScrollGeometry(
+internal fun scrollGeometry(
     page: PageView,
     viewport: PageViewport,
     contentHeight: Int,
@@ -67,14 +67,26 @@ internal class ScrollGeometry(
     viewWidth: Int,
     viewHeight: Int,
     reach: Float = 0f,
+): ScrollGeometry {
+    val sheetLength = page.sheet?.let { if (!vertical) it.width else if (it.isEndless) null else it.height }
+    return ScrollGeometry(
+        end = (sheetLength ?: if (vertical) contentHeight else page.viewWidth).toFloat(),
+        onSheet = sheetLength != null,
+        scroll = if (vertical) viewport.scroll.y else viewport.scroll.x,
+        zoom = viewport.zoom,
+        visible = (if (vertical) viewHeight else viewWidth) / viewport.zoom,
+        reach = reach,
+    )
+}
+
+internal class ScrollGeometry(
+    private val end: Float,
+    val onSheet: Boolean,
+    private val scroll: Float,
+    private val zoom: Float,
+    private val visible: Float,
+    reach: Float = 0f,
 ) {
-    private val sheetLength =
-        page.sheet?.let { if (!vertical) it.width else if (it.isEndless) null else it.height }
-    private val scroll = if (vertical) viewport.scroll.y else viewport.scroll.x
-    private val zoom = viewport.zoom
-    private val visible = (if (vertical) viewHeight else viewWidth) / zoom
-    private val end = sheetLength?.toFloat() ?: (if (vertical) contentHeight else page.viewWidth).toFloat()
-    val onSheet = sheetLength != null
     val length = if (onSheet) end else maxOf(end, scroll + visible, reach)
     private val showsAll = scroll <= 0f && scroll + visible >= length
 

@@ -68,7 +68,7 @@ fun ScrollIndicators(
         val width = with(density) { maxWidth.roundToPx() }
         val height = with(density) { maxHeight.roundToPx() }
         for (vertical in listOf(true, false)) {
-            val geometry = ScrollGeometry(page, viewport, contentHeight, vertical, width, height)
+            val geometry = scrollGeometry(page, viewport, contentHeight, vertical, width, height)
             if (toolbarOpen && !active) geometry.thumb(0f)?.let { SideBar(vertical, toolbarAtTop, it) }
             if (active) {
                 val strip = stripRect(vertical, width, height, density.density, toolbarAtTop)

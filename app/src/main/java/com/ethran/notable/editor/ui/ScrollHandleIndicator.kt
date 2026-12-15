@@ -93,7 +93,7 @@ private fun IndicatorTrack(
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val trackDp = if (vertical) maxHeight else maxWidth
         val geometry = with(LocalDensity.current) {
-            ScrollGeometry(
+            scrollGeometry(
                 page, viewport, contentHeight, vertical, maxWidth.roundToPx(), maxHeight.roundToPx(),
                 reach.end,
             )
