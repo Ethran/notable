@@ -64,6 +64,7 @@ Future plans include exploring how AI can enhance the app, with a focus on solut
 ## Features
 * ⚡ **Fast page turns with caching:** smooth, swift page transitions, including quick navigation to the next and previous pages.
 * ↕️ **Infinite vertical scroll:** a virtually endless canvas for notes with smooth vertical scrolling.
+* 📄 **Page sizes:** notebooks with A4, Letter, Legal or Tabloid pages in portrait or landscape, shown at original size or fitted to the screen width. Imported PDF pages keep their size.
 * 📝 **Quick Pages:** instantly create a new page.
 * 📒 **Notebooks:** group related notes and switch easily between notebooks.
 * 📁 **Folders:** organize notes with folders.
@@ -121,7 +122,7 @@ Default gestures in the editor. Most can be changed in **Settings → Gestures**
 ---
 
 ## System Requirements and Permissions
-The app targets Onyx BOOX devices and requires Android 10 (SDK 29) or higher. Limited support for Android 9 (SDK 28) may be possible if [issue #93](https://github.com/Ethran/notable/issues/93) is resolved. Handwriting functionality is currently not available on non-Onyx devices. Enabling handwriting on other devices may be possible in the future but is not supported at the moment.
+The app targets Onyx BOOX devices and requires Android 10 (SDK 29) or higher. Android 9 (SDK 28) is not supported: [issue #93](https://github.com/Ethran/notable/issues/93). Handwriting functionality is currently not available on non-Onyx devices. Enabling handwriting on other devices may be possible in the future but is not supported at the moment.
 
 Storage access is required to manage notes, assets, and to observe PDF backgrounds (deprecated), which need “all files access”. The database is stored at `Documents/notabledb` to simplify backups and reduce the risk of accidental deletion. Exports are written to `Documents/notable`.
 
@@ -180,7 +181,7 @@ NeoTools are components of the Onyx E-Ink toolset, made available through Onyx�
 If you encounter unexpected behavior, please include an app log with your report. To do this:  
 1. Navigate to the page where the issue occurs.  
 2. Reproduce the problem.  
-3. Open the page menu.  
+3. Open the editor menu in the toolbar.
 4. Select **“Bug Report”** and either copy the log or submit it directly.  
 
 This will open a new GitHub issue in your browser with useful device information attached, which greatly helps in diagnosing and resolving the problem.  

@@ -18,7 +18,9 @@ Contents:
 The database is a Room database (`AppDatabase`, `data/db/Db.kt`), stored as
 `Documents/notabledb/app_database` on shared storage (`dbDirPath()` in `data/dbUtils.kt`). Files the
 rows point to live next to it: inserted images in `Documents/notabledb/images`, copied backgrounds and
-PDFs in `Documents/notabledb/backgrounds/<type>/`; rows store paths to them, not their bytes.
+PDFs in `Documents/notabledb/backgrounds/<type>/`, and PDFs pushed by the PDF receiver in
+`Documents/notabledb/Received/` (`getReceivedFilesDir()` in `io/FileUtils.kt`); rows store paths to
+them, not their bytes.
 
 - Folder https://github.com/Ethran/notable/blob/main/app/src/main/java/com/ethran/notable/data/db/Folder.kt
   - Hierarchical container. Fields in code: `id` (String UUID PK), `title`, `parentFolderId` (nullable FK to Folder), `createdAt`, `updatedAt`.

@@ -9,7 +9,9 @@ Overview
 - Entrypoint: `ImportEngine.import(uri, options)` — a suspend `@WorkerThread` function returning
   `AppResult<List<String>, DomainError>` (the ids of the imported pages, or the error).
 - Callers: the library's import buttons (`LibraryViewModel.onXoppFile` / `onPdfFile`) and
-  `notable://` PDF links (`DeepLinkResolver.import`, which always links the file).
+  `notable://` PDF links (`DeepLinkResolver.import`, which always links the file). The PDF receiver
+  imports the first push of a file name through the same `DeepLinkResolver.import`
+  (`PdfReceiver.findOrImport`).
 - Options (ImportOptions):
     - saveToBookId: import into an existing book (TODO; `import` currently fails with `TODO()`)
     - folderId: parent folder for a newly created notebook
@@ -35,9 +37,10 @@ Currently supported formats
     - Creates a notebook with defaultBackgroundType = Native (blank)
     - XoppFile.importBook streams the gzipped XML with a pull parser: each `<page>` becomes a Page,
       strokes are saved in batches of 500, images (decoded into `notabledb/images`) are saved when
-      the page ends. Coordinates and widths are scaled from Xournal++ A4 units to Notable's page
-      width; per-point pressure (from the `width` attribute) is stored normalized to [0, 1].
-      Page backgrounds and page sizes from the file are not imported.
+      the page ends. Coordinates and widths are scaled so that A4's width spans this screen's
+      short side; per-point pressure (from the `width` attribute) is stored normalized to [0, 1].
+      Page backgrounds and page sizes from the file are not imported: every page is an infinite
+      canvas.
 - PDF — Maintainer: @Ethran
     - Detection: isPdfFile(mimeType, fileName) — MIME `application/pdf` or a `.pdf` name
     - Handler: handleImportPDF
@@ -46,7 +49,8 @@ Currently supported formats
       is created
     - Creates a notebook with defaultBackgroundType = AutoPdf and defaultBackground = that file path
     - importPdf creates one empty page per PDF page: backgroundType `pdf<N>` when copied,
-      `autoPdf` when linked (so the notebook follows changes to the file)
+      `autoPdf` when linked (so the notebook follows changes to the file). If a page fails to
+      save, the notebook is deleted again and the import returns the error
     - Each page gets a sheet with its PDF page's proportions (`pdfPageSheets`), as wide as the
       importing screen held that page's way: its short side for an upright page, its long side for
       a wide one. The PDF is drawn, and rendered, at the sheet's width. The notebook's

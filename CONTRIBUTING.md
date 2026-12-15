@@ -42,6 +42,12 @@ Small PRs get reviewed. Big PRs wait.
 
 Run `./gradlew :app:detekt` before pushing. Errors fail the PR check; warnings (size, complexity, naming) are hints for you and the reviewer.
 
+### Tests
+
+Every PR runs the unit tests (`./gradlew testDebugUnitTest`). Instrumented tests
+(`app/src/androidTest`) run on an emulator only when a maintainer adds the `run-android-tests`
+label to the PR. The label is removed when the run ends, so it can be added again to rerun.
+
 ## The PR description must be written by you
 
 **Write the PR description yourself, in your own words.** 
