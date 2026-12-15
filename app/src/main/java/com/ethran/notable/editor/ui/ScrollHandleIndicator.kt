@@ -159,6 +159,8 @@ private fun ScrollHandle(
     modifier: Modifier = Modifier,
 ) {
     if (range <= 0.dp) return
+    ScrollIndicatorRefreshEffect()
+
     val rangePx by rememberUpdatedState(with(LocalDensity.current) { range.toPx() })
     val currentScale by rememberUpdatedState(scale)
     // While dragged, it follows the finger: the page, and so [scale], catch up only once drawn.
