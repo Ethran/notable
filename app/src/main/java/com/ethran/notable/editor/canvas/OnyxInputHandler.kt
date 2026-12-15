@@ -2,22 +2,18 @@ package com.ethran.notable.editor.canvas
 
 import android.graphics.Color
 import android.graphics.Rect
-import androidx.compose.ui.graphics.toAndroidRect
 import androidx.core.graphics.toRect
-import com.ethran.notable.data.datastore.AppSettings
-import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.state.History
-import com.ethran.notable.editor.ui.scrollStripRects
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.calculateBoundingBox
 import com.ethran.notable.editor.utils.copyInput
 import com.ethran.notable.editor.utils.copyInputToSimplePointF
-import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.utils.getModifiedStrokeEndpoints
 import com.ethran.notable.editor.utils.handleDraw
 import com.ethran.notable.editor.utils.handleErase
@@ -115,14 +111,7 @@ class OnyxInputHandler(
         TouchHelperPenDevice(helper, drawCanvas, inputCallback) {
             val toolbarHeight = if (toolbarState.isToolbarOpen)
                 convertDpToPixel(TOOLBAR_HEIGHT, drawCanvas.context).toInt() else 0
-            val strips = if (!viewModel.scrollIndicatorsActive.value ||
-                GlobalAppSettings.current.scrollIndicatorStyle != AppSettings.ScrollIndicatorStyle.Strip
-            ) emptyList()
-            else scrollStripRects(
-                page, drawCanvas.width, drawCanvas.height,
-                drawCanvas.resources.displayMetrics.density,
-            ).map { it.toAndroidRect() }
-            rawDrawingArea(drawCanvas, toolbarHeight, page.penArea, strips)
+            rawDrawingArea(drawCanvas, toolbarHeight, page.penArea)
         }
     }
 

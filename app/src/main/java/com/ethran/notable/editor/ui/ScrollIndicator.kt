@@ -49,8 +49,7 @@ private val ROUND = RoundedCornerShape(50)
 
 /**
  * Thin bars on the screen edges while the toolbar is open, and, while [active], a shorter strip
- * set in from each edge that scrolls the page when dragged or tapped: by a finger anywhere near
- * it, by the pen only on the strip itself.
+ * that responds to finger taps and drags within a wider hit area.
  */
 @Composable
 fun ScrollIndicators(
@@ -151,7 +150,7 @@ private fun Strip(
 
 /**
  * Scrolls the page with a drag along the strip, [pad] in from each side of the hit area, or a tap
- * off the [thumb]: by a finger anywhere in the hit area, by the pen only on the strip.
+ * off the [thumb] anywhere in the finger hit area.
  */
 private fun Modifier.stripScroll(
     vertical: Boolean,
@@ -164,9 +163,8 @@ private fun Modifier.stripScroll(
 ) = pointerInput(vertical, pad, stripLength) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
+        if (down.type != PointerType.Touch) return@awaitEachGesture
         val p = down.position
-        val onStrip = p.x in pad..size.width - pad && p.y in pad..size.height - pad
-        if (down.type != PointerType.Touch && !onStrip) return@awaitEachGesture
         down.consume()
         holdIndicator(vertical, actions, onHoldChange) { scroll ->
             val tapped = dragPastSlop(down.id, vertical) {
@@ -211,7 +209,7 @@ private fun Modifier.alongAxis(vertical: Boolean, start: Dp, length: Dp, thickne
  * The strip's rect in view pixels: [STRIP_LENGTH] of the screen, centred, [SIDE_STRIP_INSET] in
  * from the right edge, or, horizontally, [STRIP_INSET] from the edge away from the toolbar.
  */
-fun stripRect(vertical: Boolean, width: Int, height: Int, density: Float, toolbarAtTop: Boolean): IntRect {
+private fun stripRect(vertical: Boolean, width: Int, height: Int, density: Float, toolbarAtTop: Boolean): IntRect {
     val inset = ((if (vertical) SIDE_STRIP_INSET else STRIP_INSET).value * density).roundToInt()
     val thickness = (STRIP.value * density).roundToInt()
     return if (vertical) {
@@ -222,13 +220,4 @@ fun stripRect(vertical: Boolean, width: Int, height: Int, density: Float, toolba
         val top = if (toolbarAtTop) height - inset - thickness else inset
         IntRect(margin, top, width - margin, top + thickness)
     }
-}
-
-/** The strips' rects in view pixels, for those the page can scroll along. */
-fun scrollStripRects(page: PageView, width: Int, height: Int, density: Float): List<IntRect> {
-    val toolbarAtTop = toolbarAtTop()
-    return listOf(true, false).filter {
-        ScrollGeometry(page, page.viewport.value, page.contentHeight.value, it, width, height)
-            .thumb(0f) != null
-    }.map { stripRect(it, width, height, density, toolbarAtTop) }
 }

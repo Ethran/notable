@@ -11,8 +11,6 @@ import com.ethran.notable.editor.utils.ImageHandler
 import com.ethran.notable.editor.utils.cleanAllStrokes
 import com.ethran.notable.editor.utils.refreshScreenRegion
 import com.ethran.notable.io.ThumbnailQueueEntryPoint
-import com.ethran.notable.data.datastore.AppSettings
-import com.ethran.notable.data.datastore.GlobalAppSettings
 import dagger.hilt.EntryPoints
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
@@ -197,13 +195,6 @@ class CanvasObserverRegistry(
                     log.v("pen area now at $area on the screen")
                     inputHandler.updateActiveSurface()
                 }
-        }
-        observerScope.launch {
-            viewModel.scrollIndicatorsActive.drop(1).collect {
-                if (GlobalAppSettings.current.scrollIndicatorStyle == AppSettings.ScrollIndicatorStyle.Strip) {
-                    inputHandler.updateActiveSurface()
-                }
-            }
         }
     }
 

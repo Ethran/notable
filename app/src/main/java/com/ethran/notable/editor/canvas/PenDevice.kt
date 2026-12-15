@@ -131,7 +131,7 @@ class TouchHelperPenDevice(
             // replaces the visible rect bindHostView sets.
             helper.bindHostView(hostView, callback)
             helper.setLimitRect(mutableListOf(area.limit))
-                .setExcludeRect(area.exclude)
+                .setExcludeRect(listOf(area.exclude))
                 .openRawDrawing()
         }
     }
