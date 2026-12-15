@@ -64,7 +64,7 @@ Future plans include exploring how AI can enhance the app, with a focus on solut
 ## Features
 * ⚡ **Fast page turns with caching:** smooth, swift page transitions, including quick navigation to the next and previous pages.
 * ↕️ **Infinite vertical scroll:** a virtually endless canvas for notes with smooth vertical scrolling.
-* 📄 **Page sizes:** notebooks with A4, Letter, Legal or Tabloid pages in portrait or landscape, shown at original size or fitted to the screen width. Imported PDF pages keep their size.
+* 📄 **Page sizes:** choose A4, Letter, Legal or Tabloid in portrait or landscape. View at 100% or fit to width. Imported PDF pages keep their proportions.
 * 📝 **Quick Pages:** instantly create a new page.
 * 📒 **Notebooks:** group related notes and switch easily between notebooks.
 * 📁 **Folders:** organize notes with folders.

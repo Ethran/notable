@@ -58,13 +58,13 @@ editor and the code around it.
 1. **Request.** `PageView.changePage(request)` (a numbered `PageRequest`) sets the requested page.
    Page changes run one at a time in the order asked for; when several are asked for while one
    runs, only the last is shown.
-2. **Reading the new page.** Off the main thread, `PageView` reads the page record and gets the
-   bitmap for the viewport the page will be shown at (`openingViewport`): the viewport it had when
-   this editor left it, if the view still has the same size, or else its saved position at the
-   fit's zoom, framed on its sheet. It takes the page's bitmap off the shelf in
-   `PageDataManager` if that shows this viewport at the view's size; otherwise it draws a new one
-   (`FirstPaint.drawFirst`): the background as far as it is ready, with the page's current
-   thumbnail over it if there is one, so that drawing the strokes over it changes few pixels.
+2. **Reading the new page.** Off the main thread, `PageView` reads the page record.
+   `openingViewport` restores the scroll from the last visit in this editor, falling back
+   to the saved position. It restores zoom only if the view size matches. Otherwise it
+   applies the current fit and frames the page on its sheet.
+   `PageView` reuses a cached bitmap if the viewport and view size match. Otherwise
+   `FirstPaint.drawFirst` draws the available background and overlays the page thumbnail
+   if present.
 3. **Swapping pages.** On the main thread, in one step under its page lock, `PageView`:
    - puts the old page's screen bitmap on the shelf (`onExit`), tagged with the viewport it shows,
      for the page's next showing, if the page's data is loaded, and reports the page left through
@@ -113,9 +113,8 @@ editor and the code around it.
 
 ## Scroll, zoom and content height
 
-- `PageView` owns a `StateFlow<PageViewport>` (`scroll`, `zoom`) for the shown page, and a map of
-  the viewports of pages this editor has left, so returning to a page brings back its scroll and
-  zoom.
+- `PageView` keeps the visible page's `StateFlow<PageViewport>` and remembers each
+  page's viewport when you leave it.
 - Each scroll or zoom step is for the page its gesture was made on. It first waits for drawing to
   finish, then reads that page's viewport and commits the new one without suspending, on the main
   thread, where page swaps run too, so nothing changes the viewport in between. A step for a page
@@ -165,11 +164,11 @@ editor and the code around it.
   budget. The pure sizing and eviction policy lives in `data/PageCache.kt`.
 - **Backgrounds.** Background bitmaps are pooled and shared between pages, on their own budget
   line, so a page full of cheap strokes is never evicted because backgrounds are large.
-  `BackgroundFileWatcher` (deprecated; the PDF receiver redraws the pages of the files it replaces)
-  reports which observed files changed; their backgrounds are dropped, for every page sharing them,
-  then reloaded, and held pages repainted. A render begun before such a change is not cached. A
-  file that fails to render, or is missing, is cached as failed and tried again once its size or
-  modification time changes, which each draw checks.
+  The PDF receiver redraws pages for incoming PDFs. For other observed PDFs and images,
+  `BackgroundFileWatcher` reports external changes. The cache reloads affected
+  backgrounds across all pages that share them and repaints held pages.
+  The cache discards renders started before the change. For missing files or failed
+  renders, each draw checks the file size and modification time and retries if either changes.
 - **Memory signals.** `onTrimMemory` shrinks the cache back to its budget, or drops every
   unpinned page when the app is hidden; `onLowMemory` drops every unpinned page.
 - **Thumbnails.** `ThumbnailQueue` renders from committed page data, one page at a time. It draws

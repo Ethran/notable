@@ -20,7 +20,7 @@ com.ethran.notable/
     - PageCache.kt — Cache sizing and eviction policy for PageDataManager.
     - PageMemoryReport.kt — Memory snapshot types for PageDataManager, shown in the debug memory view.
     - PageSaver.kt — Writes unsaved page edits to the database.
-    - BackgroundFileWatcher.kt — Watches the image/PDF files that notebooks observe and reports changes (deprecated; the PDF receiver replaces it).
+    - BackgroundFileWatcher.kt — Reports external changes to observed images and PDFs outside the receive folder (deprecated).
     - dbUtils.kt — The database directory, and copying images and backgrounds into it.
 
 - editor/ — The core note-taking engine
