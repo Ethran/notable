@@ -8,6 +8,7 @@ import com.ethran.notable.data.model.PageFormat
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarLayout
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
 import com.ethran.notable.navigation.LinkFormat
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 
@@ -140,12 +141,13 @@ data class AppSettings(
 
     /** How the scroll indicators look and are dragged while the view moves. */
     enum class ScrollIndicatorStyle {
-        /** A short strip set in from the edge; a finger or the pen drags or taps it. */
+        /** A short strip set in from the edge; a finger drags or taps it. */
         Strip,
         /** A small handle beside a thin edge bar; only a finger drags it. */
         Handle,
         /** Only the thin edge bars while the toolbar is open; nothing to drag. */
-        None,
+        @SerialName("None")
+        Passive,
     }
 
     /** This device's fit for sheets in a [landscape] or an upright view. */

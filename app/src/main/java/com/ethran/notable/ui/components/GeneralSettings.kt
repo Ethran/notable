@@ -56,8 +56,8 @@ fun GeneralSettings(
                         stringResource(R.string.scroll_indicator_style_strip),
                 AppSettings.ScrollIndicatorStyle.Handle to
                         stringResource(R.string.scroll_indicator_style_handle),
-                AppSettings.ScrollIndicatorStyle.None to
-                        stringResource(R.string.scroll_indicator_style_none),
+                AppSettings.ScrollIndicatorStyle.Passive to
+                        stringResource(R.string.scroll_indicator_style_passive),
             ), value = settings.scrollIndicatorStyle, onValueChange = {
                 onSettingsChange { s -> s.copy(scrollIndicatorStyle = it) }
             })
