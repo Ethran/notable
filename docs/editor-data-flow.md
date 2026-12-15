@@ -1,6 +1,7 @@
 # Editor Data Flow
 
 This document describes how page content is loaded, cached, edited and saved in the editor.
+See [editor concurrency](editor-concurrency.md) for handling late results and overlapping requests.
 
 **It was created by AI, and should be checked for correctness. Refer to code for actual implementation.**
 

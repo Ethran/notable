@@ -1,5 +1,7 @@
 # Copilot Instructions for Notable
 
+Follow the [shared project rules](../AGENTS.md) when writing or reviewing changes.
+
 **Notable** is an Android note-taking app for **Onyx BOOX e-ink tablets** (Kotlin · Jetpack Compose · Hilt · Room · Onyx SDK raw drawing · MuPDF · WorkManager · minSdk 29). Performance and responsiveness are the top priorities. Architecture docs are in `docs/` (start with `docs/file-structure.md`, `docs/editor-data-flow.md` and `docs/editor-state-and-view.md`); contribution rules are in `CONTRIBUTING.md`.
 
 ## Code Review Guidelines
