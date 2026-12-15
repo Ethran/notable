@@ -14,7 +14,7 @@ unnecessary screen refreshes. Keep other Android devices working.
 - Before editor work, read [data flow](docs/editor-data-flow.md),
   [state and views](docs/editor-state-and-view.md) and
   [concurrency](docs/editor-concurrency.md). For pen or surface work also read
-  [raw drawing](docs/raw-drawing.md) and the [BOOX guide](docs/boox.md).
+  [raw drawing](docs/raw-drawing.md).
 
 ## Build and test
 

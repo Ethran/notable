@@ -8,8 +8,6 @@ Note Air 4C, restarting firmware rendering immediately after a plain post could
 make the update invisible. Leaving input active while firmware rendering was frozen could
 also leave strokes without live ink.
 
-For device checks, see [BOOX pen, refresh and gesture troubleshooting](boox.md).
-
 ## Ownership
 
 - [`RawDrawingController`](../app/src/main/java/com/ethran/notable/editor/canvas/RawDrawingController.kt)

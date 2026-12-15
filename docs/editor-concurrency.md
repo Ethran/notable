@@ -59,4 +59,3 @@ in that controller. Cancel screen-specific observers when their owner goes away.
   `RawDrawingControllerTest`. Check the intermediate state as well as the
   result after timers run. Include a second event during the wait.
 - Run `RawDrawingOwnershipTest` when moving SDK calls or surface writes.
-  Follow the [BOOX checks](boox.md) for visible ink and panel behaviour.
