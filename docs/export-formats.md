@@ -48,7 +48,8 @@ Core (Maintainer: @Ethran)
 - XOPP (Xournal++)
     - Book/Page: gzipped XML via XoppFile.writeToXoppStream
     - Includes tools, colors, pressure-derived widths; images embedded as base64
-    - Each page is A4 wide, as tall as its sheet (or content); every stroke and image is kept
+    - Each page is A4 wide, as tall as its sheet (or content); every stroke and image is kept,
+      also beside the sheet, except strokes with fewer than three points, which are skipped
 
 ### Minimal interface for new exporters
 - Keep in mind that the export logic should evolve so ExportEngine provides the data and the format handler does the rest (similar to imports). See TODO in ExportEngine.

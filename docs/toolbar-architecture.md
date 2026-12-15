@@ -44,14 +44,15 @@ sealed interface ToolbarElement {
 // ShapeElement — one SHAPE button; LINE is the only shape, so it toggles Draw/Line
 //                instead of opening a picker; isSelected: mode == Line
 // ModeElement  — eraser / select; isSelected: mode == this.mode
+// FitModeElement - the sheet-fit button; never selected, highlighted while at the fit
 // ActionElement— undo, redo, paste, reset-view, home, toggle; stateless
 // CustomElement— PAGE_NAV / MENU / IMAGE_PICKER; bespoke rendering
 // DividerElement (data object) — placeable separator, no button
 ```
 </details>
 
-- **`visibleWhen`** absorbs every legacy conditional (`hasClipboard` → PASTE,
-  `showResetView` → RESET_VIEW, `notebookId != null` → PAGE_NAV). Settings are passed in, not
+- **`visibleWhen`** absorbs every legacy conditional (`hasClipboard` for PASTE, `isOffFit` for
+  RESET_VIEW, `sheet != null` for FIT_MODE, `notebookId != null` for PAGE_NAV). Settings are passed in, not
   read from `GlobalAppSettings`, so the model stays Compose-free and unit-testable; the
   renderer supplies `GlobalAppSettings.current` at composition time as a snapshot read.
 - **`IconRef`** wraps the two icon sources in use: `Drawable(@DrawableRes)` and
@@ -134,10 +135,11 @@ Row(toolbar):
 [`ToolbarElementView`](../app/src/main/java/com/ethran/notable/editor/ui/toolbar/ToolbarElementView.kt)
 is the one generic renderer — a `when(element)` over the subtypes. It draws the button via
 `ToolbarButton`, handles selected state, and shows the element's declared submenu
-(`StrokeMenu` for pens, the eraser popup for `ModeElement`, `ToolbarMenu` for `MENU`). **All
-mutation flows `ToolbarAction → onToolbarAction() → new ToolbarUiState`**, including which
-popup is open: `penMenuPresetId`, `isEraserMenuOpen` and `isMenuOpen` live in `ToolbarUiState`,
-so an open popup turns the pen off (`isDrawing` is derived from them). Tapping a pen button sends
+(`StrokeMenu` for pens, the eraser popup for `ModeElement`, the fit popup for `FitModeElement`,
+`ToolbarMenu` for `MENU`). **All mutation flows `ToolbarAction → onToolbarAction() → new
+ToolbarUiState`**, including which popup is open: `penMenuPresetId`, `isEraserMenuOpen`,
+`isFitModeMenuOpen` and `isMenuOpen` live in `ToolbarUiState`, so an open popup turns the pen
+off (`isDrawing` is derived from them). Tapping a pen button sends
 `PenButtonTapped`; the ViewModel selects the pen, or toggles its stroke menu if it is already
 selected. The image picker routes through an `onPickImage` callback because its
 activity-result launcher is Compose infrastructure owned by `ToolbarContent`, not a
@@ -215,8 +217,8 @@ Import replaces `toolbarLayout` **and** `toolbarPens` wholesale, behind a confir
 
 | To add… | Do this | Don't touch |
 | :-- | :-- | :-- |
-| A static tool (button/action) | one `ToolbarElements.all` entry + a `ToolbarElementId` | `ToolbarContent`, `ToolbarElementView` |
-| A new pen type | a `Pen` value + a `StrokeStyleRegistry` entry + its `ToolbarElements.penIcon` and `ToolbarPen.BASE_TYPES` entries | `ToolbarContent`, `ToolbarElementView` |
+| A static tool (button/action) | one `ToolbarElements.all` entry + a `ToolbarElementId` + `elementNameRes` (ToolbarSettings) | `ToolbarContent`, `ToolbarElementView` |
+| A new pen type | a `Pen` value + a `StrokeStyleRegistry` entry + its `penToStroke`, `ToolbarElements.penIcon`, `ToolbarPen.BASE_TYPES` and `penNameRes` entries | `ToolbarContent`, `ToolbarElementView` |
 | A new shape | extend the `Shape` enum + `ShapeElement.shapes`; the SHAPE button is a plain Draw/Line toggle while `LINE` is the only shape, so a picker is still to be built | |
 | A text tool (future) | `Mode.Text` + a `TextElement` spec + its submenu | the render loop |
 

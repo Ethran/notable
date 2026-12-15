@@ -16,7 +16,8 @@ also leave strokes without live ink.
 - `SurfaceWriter` locks, draws and posts the editor surface. `PenDevice` wraps
   the Onyx SDK. Without an Onyx pen, the controller uses `NoPenDevice` and OpenGL
   provides live ink (to be change later probably).
-- Call `DrawCanvas.refreshUi(dirtyRect)` to request a redraw. The rect is
+- Call `DrawCanvas.refreshUi(dirtyRect)` to show a changed area of the page
+  bitmap. The rect is
   in screen coordinates (pixels of the view, after scroll and zoom; see
   [Coordinates](editor-state-and-view.md#pageview)). Pass `null` for the whole page. `OnyxInputHandler` reports strokes
   and commits erases after updating the page bitmap.
@@ -33,6 +34,10 @@ also leave strokes without live ink.
   popup closes, allows immediate enable if there is no active settle. A successful
   page post during a settle or after a failure holds the pen off for at least the
   post-settle interval.
+- **New page.** The pen comes on only once the shown page has loaded
+  (`PageView.pageReady`) and been posted whole.
+- **Page moving.** During a scroll, pan or zoom (`pageMoving`) the pen stays off.
+  Once the page settles it is posted whole, then the post settle applies.
 - **Erase.** With the pen active, the controller blocks input and forces through
   a post covering the erase and any firmware-only ink before clearing the
   firmware layer. The erase settle is 150 ms for a stroke erase and 500 ms for

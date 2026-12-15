@@ -7,20 +7,21 @@ app/src/main/AndroidManifest.xml
 
 com.ethran.notable/
 - MainActivity.kt — The single activity: storage check, deep links received, snack and sync bridges, Compose root.
-- NotableApp.kt — The `Application` (Hilt entry point, crash handler, Onyx SDK setup).
+- NotableApp.kt — The `Application` (Hilt entry point, crash handler, Onyx SDK setup, PDF receiver lifecycle).
 
 - data/ — Data and persistence
-    - db/ — Room database (Db.kt), entities (Notebook, Page, Stroke, Image, Folder, Kv, sync state), DAOs/repositories, migrations (Migrations.kt), stroke point encoding (EncodePolyline.kt, StrokePointConverter.kt, StrokeReencoding.kt).
+    - db/ — Room database (Db.kt), entities (Notebook, Page, Stroke, Image, Folder, Kv, sync state), DAOs/repositories, migrations (Migrations.kt), stroke point encoding (EncodePolyline.kt, StrokePointConverter.kt, StrokeReencoding.kt), settings storage (`KvProxy` in Kv.kt; CryptoHelper.kt encrypts the sync password).
     - datastore/ — App settings (AppSettings.kt, `GlobalAppSettings`) and the editor settings cache (EditorSettingCacheManager.kt).
     - events/ — `AppEvent` and `AppEventBus`: domain events turned into snacks by the UI (see `docs/snacks.md`).
-    - model/ — Common data types (BackgroundType, SimplePointF).
+    - model/ — Common data types (BackgroundType, SimplePointF, SheetSize, PageFormat, FitMode).
     - AppRepository.kt — Main entry point for data operations, coordinating multiple repositories.
+    - CachedBackground.kt — A background bitmap shared by pages that use the same file and PDF page.
     - PageDataManager.kt — In-memory page content (strokes, images, backgrounds) by page id: loading, held pages, unsaved edits.
     - PageCache.kt — Cache sizing and eviction policy for PageDataManager.
     - PageMemoryReport.kt — Memory snapshot types for PageDataManager, shown in the debug memory view.
     - PageSaver.kt — Writes unsaved page edits to the database.
-    - BackgroundFileWatcher.kt — Watches the image/PDF files pages use as backgrounds and reports changes.
-    - dbUtils.kt — Location of the database directory.
+    - BackgroundFileWatcher.kt — Reports external changes to observed images and PDFs outside the receive folder (deprecated).
+    - dbUtils.kt — The database directory, and copying images and backgrounds into it.
 
 - editor/ — The core note-taking engine
     - canvas/ — The drawing surface and its hardware-specific logic (see `docs/raw-drawing.md`):
@@ -46,6 +47,8 @@ com.ethran.notable/
     - EditorControlTower.kt — High-level coordination of editor components; the gesture actions.
     - PageView.kt — The editor's view of the shown page: page changes, scroll and zoom, the screen bitmap.
     - OpenPage.kt — Snapshot of the page a PageView shows.
+    - PageRequest.kt — A numbered page change request.
+    - SheetLayout.kt — Where a page's sheet sits in the view, the opening viewport and the fit's zoom.
     - FirstPaint.kt — Draws the opening viewport while page content loads, and gives the bitmap a page opens with (QuickNav previews it).
     - PageBackground.kt — Draws a ready background and requests more detail for the live editor when needed.
     - PageLeases.kt — Leases on the pages the views show; keeps them held in PageDataManager.
@@ -57,9 +60,12 @@ com.ethran.notable/
     - ExportGeometry.kt — A page's size and scale in an export, and its PDF pages.
     - XoppFile.kt, importPdf.kt, renderPdf.kt, renderFromFile.kt — Format-specific reading, writing and rendering.
     - PageContentRenderer.kt / ThumbnailGenerator.kt / ThumbnailQueue.kt — Generating visuals from page data.
+    - ThumbnailKey.kt / ThumbnailFiles.kt — Thumbnail file names and their cache folder.
     - FileUtils.kt, share.kt — Generic file and sharing helpers.
 
-- navigation/ — App-wide routing: NotableNavHost, NotableNavigator, NavigationDestination; `notable://` links (DeepLink.kt format, DeepLinkResolver finds or imports the target, DeepLinkHandler opens it).
+- navigation/ — App-wide routing: NotableNavHost, NotableNavigator, NavigationDestination; `notable://` links (DeepLink.kt format, DeepLinkResolver finds or imports the target, DeepLinkHandler opens it); NavRequests (where to go next).
+
+- receiver/ — PDF receiver: a computer pushes PDFs over HTTP (PdfReceiver, ReceiverRoutes), via USB or Notable's Wi-Fi Direct network (DirectGroup, GroupKeeper; experimental).
 
 - ui/ — General application UI (Compose-based)
     - views/ — Main screen destinations (Home/library, Pages, Settings with SyncSettingsTab, Welcome, NewNotebook, bug report (LogView), SystemInformation).
@@ -69,13 +75,13 @@ com.ethran.notable/
     - theme/ — App styling (Colors, Type, Shape, Theme).
     - SnackBar.kt, SnackDispatcher.kt, AppEventUiBridge.kt, SyncWorkUiBridge.kt — Snackbars (see `docs/snacks.md`).
 
-- gestures/ — Touch gesture recognition: EditorGestureReceiver (editor finger gestures), GestureClassifier, PointerTracker, GestureThresholds, GestureActions (what a gesture triggers), QuickNavGesture (app-wide three-finger swipe).
+- gestures/ — Touch gesture recognition: EditorGestureReceiver (editor finger gestures), GestureClassifier, GestureEvent, PointerTracker, GestureThresholds, GestureActions (what a gesture triggers), QuickNavGesture (app-wide three-finger swipe).
 
 - sync/ — WebDAV synchronization (SyncOrchestrator, SyncWorker/SyncScheduler, WebDAVClient, serializers/; see `docs/webdav-sync-technical.md`).
 
 - di/ — Dependency injection (Hilt modules: coroutine scopes and dispatchers, AppEventBus, SnackDispatcher).
 
-- utils/ — Generic helpers (AppResult/ErrorAccumulator, permissions, debugging, timing, flow extensions, version check).
+- utils/ — Generic helpers (AppResult/ErrorAccumulator, permissions, debugging, timing, flow extensions, version check, drag-to-reorder in grids).
 
 app/schemas/com.ethran.notable.data.db.AppDatabase/
 - Room schema snapshots (versioned JSON files).
