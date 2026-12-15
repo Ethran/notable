@@ -16,10 +16,10 @@ import io.shipbook.shipbooksdk.Log
 import java.util.Date
 import java.util.UUID
 
-enum class Eraser(val _name: String) {
-    PEN("PEN"), SELECT("SELECT"), TRIM("TRIM");
+enum class Eraser {
+    PEN, SELECT, TRIM;
 
-    val isLasso get() = this != PEN
+    val isLasso get() = this == SELECT || this == TRIM
 }
 
 const val SCRIBBLE_TO_ERASE_GRACE_PERIOD_MS = 150L
@@ -180,12 +180,7 @@ fun handleScribbleToErase(
 }
 
 
-// points is in page coordinates, returns effected area.
-fun handleErase(
-    page: PageView, history: History, points: List<SimplePointF>, eraser: Eraser
-): Rect? {
-    if (eraser == Eraser.TRIM) return handleTrim(page, history, points)
-
+private fun eraserSwath(points: List<SimplePointF>): Path {
     val paint = Paint().apply {
         this.strokeWidth = ERASER_SWATH_WIDTH
         this.style = Paint.Style.STROKE
@@ -193,24 +188,20 @@ fun handleErase(
         this.strokeJoin = Paint.Join.ROUND
         this.isAntiAlias = true
     }
-    val path = pointsToPath(points)
-    var outPath = Path()
+    return Path().also { paint.getFillPath(pointsToPath(points), it) }
+}
 
-    if (eraser == Eraser.SELECT) {
-        path.close()
-        outPath = path
+/** Erases in page coordinates and returns the affected screen area. */
+fun handleErase(
+    page: PageView, history: History, points: List<SimplePointF>, eraser: Eraser
+): Rect? {
+    val deletedStrokes = when (eraser) {
+        Eraser.TRIM -> return handleTrim(page, history, points)
+        Eraser.SELECT -> selectStrokesInLasso(page.strokes, points, LassoMode.TOUCH)
+        Eraser.PEN -> selectStrokesFromPath(page.strokes, eraserSwath(points))
     }
-
-
-    if (eraser == Eraser.PEN) {
-        paint.getFillPath(path, outPath)
-    }
-
-    val deletedStrokes = selectStrokesFromPath(page.strokes, outPath)
-
-    val deletedStrokeIds = deletedStrokes.map { it.id }
-
     if (deletedStrokes.isEmpty()) return null
+    val deletedStrokeIds = deletedStrokes.map { it.id }
     page.removeStrokes(deletedStrokeIds)
 
     history.addOperationsToHistory(page.currentPageId, listOf(Operation.AddStroke(deletedStrokes)))
@@ -237,6 +228,7 @@ private fun handleTrim(page: PageView, history: History, lasso: List<SimplePoint
         val spans = splitByLasso(stroke.points, index, cumulative)
         if (spans.none { it.inside }) continue
         trimmed += stroke
+        // Leave room for the round cap at each cut, keeping the original ends intact.
         val capInset = stroke.size / 2
         val total = cumulative.last()
         for (span in spans) {

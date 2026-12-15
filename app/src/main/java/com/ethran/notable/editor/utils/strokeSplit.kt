@@ -42,11 +42,12 @@ fun splitByLasso(
  */
 fun Lasso.sideOf(stroke: Stroke): Boolean? {
     if (stroke.points.isEmpty()) return false
-    if (touches(
-            stroke.left - MIN_SPAN, stroke.top - MIN_SPAN,
-            stroke.right + MIN_SPAN, stroke.bottom + MIN_SPAN
-        )
-    ) return null
+    val nearEdge = touches(
+        stroke.left - MIN_SPAN, stroke.top - MIN_SPAN,
+        stroke.right + MIN_SPAN, stroke.bottom + MIN_SPAN
+    )
+    if (nearEdge) return null
+    // No edge reaches the box, so every point in it is on the same side.
     return encloses(stroke.points[0])
 }
 
@@ -60,5 +61,6 @@ fun insideFraction(stroke: Stroke, lasso: Lasso): Float {
 fun insideFraction(spans: List<StrokeSpan>): Float {
     val total = spans.sumOf { (it.to - it.from).toDouble() }
     if (total <= 0.0) return if (spans.any { it.inside }) 1f else 0f
-    return (spans.filter { it.inside }.sumOf { (it.to - it.from).toDouble() } / total).toFloat()
+    val inside = spans.sumOf { if (it.inside) (it.to - it.from).toDouble() else 0.0 }
+    return (inside / total).toFloat()
 }

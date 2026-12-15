@@ -38,6 +38,7 @@ private fun StrokePoint.shiftDt(startDt: Int): StrokePoint {
 internal fun List<StrokePoint>.pointAt(distance: Float, cumulative: FloatArray): StrokePoint {
     val next = cumulative.firstIndexAtLeast(distance).coerceAtMost(lastIndex)
     if (next == 0) return first()
+    if (cumulative[next] == distance) return this[next]
     val a = this[next - 1]
     val b = this[next]
     val length = cumulative[next] - cumulative[next - 1]

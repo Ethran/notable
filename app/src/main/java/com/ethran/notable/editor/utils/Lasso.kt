@@ -7,7 +7,26 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
-/** A closed lasso, its edges bucketed into horizontal bands. Not thread-safe. */
+private const val LASSO_SELECT_THRESHOLD = 0.5f
+
+internal fun selectStrokesInLasso(
+    strokes: List<Stroke>, points: List<SimplePointF>, mode: LassoMode
+): List<Stroke> {
+    val lasso = Lasso(points)
+    return strokes.filter { stroke ->
+        if (!lasso.overlaps(stroke)) return@filter false
+        val fraction = insideFraction(stroke, lasso)
+        when (mode) {
+            LassoMode.TOUCH -> fraction > 0f
+            LassoMode.INSIDE -> fraction >= LASSO_SELECT_THRESHOLD
+        }
+    }
+}
+
+/**
+ * A closed lasso with edges grouped into horizontal bands. Query one stroke at a time
+ * because queries reuse edge markers and a crossing buffer.
+ */
 class Lasso(points: List<SimplePointF>) {
     // Edge i runs from point i - 1 (wrapping) to point i.
     private val n = if (points.size < 3) 0 else points.size

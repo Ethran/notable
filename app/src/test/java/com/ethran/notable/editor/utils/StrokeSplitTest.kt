@@ -10,7 +10,7 @@ import org.junit.Test
 
 class StrokeSplitTest {
 
-    // x = 0, 10, … 100; dt = x, pressure = x / 100
+    // x = 0, 10, ... 100, dt = x, pressure = x / 100
     private val line = (0..10).map {
         StrokePoint(it * 10f, 0f, pressure = it / 10f, tiltX = it * 10, dt = (it * 10).toUShort())
     }
@@ -87,6 +87,18 @@ class StrokeSplitTest {
     }
 
     @Test
+    fun `lasso selection counts the segment between samples and includes exactly half`() {
+        val strokes = listOf(Stroke(
+            size = 2f, pen = Pen.BALLPEN, top = -2f, bottom = 2f, left = -2f, right = 102f,
+            points = listOf(line.first(), line.last()), pageId = "page",
+        ))
+        val narrow = rect(40f, 60f)
+        assertEquals(strokes, selectStrokesInLasso(strokes, narrow, LassoMode.TOUCH))
+        assertTrue(selectStrokesInLasso(strokes, narrow, LassoMode.INSIDE).isEmpty())
+        assertEquals(strokes, selectStrokesInLasso(strokes, rect(25f, 75f), LassoMode.INSIDE))
+    }
+
+    @Test
     fun `dot is inside or outside`() {
         val dot = listOf(StrokePoint(1f, 1f))
         assertEquals(1f, insideFraction(splitByLasso(dot, rect(0f, 5f))), 0f)
@@ -159,6 +171,14 @@ class StrokeSplitTest {
         assertEquals(40, spans.count { it.inside })
         assertTrue(spans.zipWithNext().all { (a, b) -> a.to == b.from && a.inside != b.inside })
         assertEquals(0.5f, insideFraction(spans), 0.001f)
+    }
+
+    @Test
+    fun `cut on a sample preserves its pressure even when the previous sample has none`() {
+        val points = listOf(StrokePoint(0f, 0f), StrokePoint(10f, 0f, pressure = 0.8f))
+        val piece = points.slicePath(5f, 10f, points.cumulativeDistances())
+        assertNull(piece.first().pressure)
+        assertEquals(points.last(), piece.last())
     }
 
     @Test

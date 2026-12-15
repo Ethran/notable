@@ -291,6 +291,12 @@
     <string name="toolbar_element_menu">Menu</string>
     <string name="toolbar_element_divider">Separator</string>
     <string name="toolbar_element_fit_mode">Dopasowanie</string>
+    <string name="toolbar_eraser">Gumka</string>
+    <string name="toolbar_eraser_pen">Wymaż całe kreski dotknięte gumką</string>
+    <string name="toolbar_eraser_select">Wymaż całe kreski zaznaczone lassem</string>
+    <string name="toolbar_eraser_trim">Wymaż tylko fragmenty kresek wewnątrz lassa</string>
+    <string name="toolbar_lasso_touch">Zaznacz kreski dotknięte lassem</string>
+    <string name="toolbar_lasso_inside">Zaznacz kreski, których co najmniej połowa znajduje się wewnątrz lassa</string>
     <string name="toolbar_fit_mode">Dopasowanie</string>
     <string name="toolbar_fit_mode_fit_to_width">Dopasuj do szerokości</string>
     <string name="toolbar_fit_mode_real">Rozmiar oryginalny</string>
