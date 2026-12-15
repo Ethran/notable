@@ -5,7 +5,7 @@ import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
 
 /** Cuts closer than this (px) are treated as one. */
-internal const val MIN_SPAN = 0.1f
+private const val MIN_SPAN = 0.1f
 
 /** A run of a stroke, as lengths along its path, wholly inside or outside a lasso. */
 data class StrokeSpan(val from: Float, val to: Float, val inside: Boolean)
@@ -42,11 +42,7 @@ fun splitByLasso(
  */
 fun Lasso.sideOf(stroke: Stroke): Boolean? {
     if (stroke.points.isEmpty()) return false
-    val nearEdge = touches(
-        stroke.left - MIN_SPAN, stroke.top - MIN_SPAN,
-        stroke.right + MIN_SPAN, stroke.bottom + MIN_SPAN
-    )
-    if (nearEdge) return null
+    if (touches(stroke.left, stroke.top, stroke.right, stroke.bottom)) return null
     // No edge reaches the box, so every point in it is on the same side.
     return encloses(stroke.points[0])
 }

@@ -3,7 +3,6 @@ package com.ethran.notable.editor.utils
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
-import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -126,21 +125,15 @@ class Lasso(points: List<SimplePointF>) {
         for (i in bandStart[band] until bandStart[band + 1]) {
             val b = bandEdges[i]
             val a = prev(b)
-            if (onEdge(p, a, b)) return false
-            val side = (xs[b] - xs[a]) * (p.y - ys[a]) - (p.x - xs[a]) * (ys[b] - ys[a])
+            val side = (xs[b].toDouble() - xs[a]) * (p.y.toDouble() - ys[a]) -
+                (p.x.toDouble() - xs[a]) * (ys[b].toDouble() - ys[a])
+            if (side == 0.0 &&
+                p.x >= min(xs[a], xs[b]) && p.x <= max(xs[a], xs[b]) &&
+                p.y >= min(ys[a], ys[b]) && p.y <= max(ys[a], ys[b])
+            ) return false
             if (ys[a] <= p.y && ys[b] > p.y && side > 0) winding++
             else if (ys[a] > p.y && ys[b] <= p.y && side < 0) winding--
         }
         return winding != 0
-    }
-
-    /** Whether [p] is within [MIN_SPAN] of edge ab. */
-    private fun onEdge(p: StrokePoint, a: Int, b: Int): Boolean {
-        val dx = xs[b] - xs[a]
-        val dy = ys[b] - ys[a]
-        val lengthSq = dx * dx + dy * dy
-        val t = if (lengthSq == 0f) 0f
-        else (((p.x - xs[a]) * dx + (p.y - ys[a]) * dy) / lengthSq).coerceIn(0f, 1f)
-        return hypot(p.x - (xs[a] + t * dx), p.y - (ys[a] + t * dy)) <= MIN_SPAN
     }
 }

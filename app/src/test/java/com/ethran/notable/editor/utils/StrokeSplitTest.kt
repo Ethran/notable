@@ -140,14 +140,9 @@ class StrokeSplitTest {
     }
 
     @Test
-    fun `stroke thinner than the outline tolerance near an edge is split, not decided from its bounds`() {
-        val stroke = Stroke(
-            size = 0.01f, pen = Pen.BALLPEN, top = 0.04f, bottom = 10.01f, left = 9.99f, right = 10.01f,
-            points = listOf(StrokePoint(10f, 0.05f), StrokePoint(10f, 10f)), pageId = "page",
-        )
-        val lasso = Lasso(rect(0f, 100f, top = 0f, bottom = 100f))
-        assertNull(lasso.sideOf(stroke))
-        assertEquals(1f, insideFraction(stroke, lasso), 0f)
+    fun `a midpoint just inside the outline keeps the whole stroke inside`() {
+        val points = listOf(StrokePoint(10f, 10f), StrokePoint(50f, 0.05f), StrokePoint(90f, 10f))
+        assertEquals(1f, insideFraction(splitByLasso(points, rect(0f, 100f, 0f, 100f))), 0f)
     }
 
     @Test
