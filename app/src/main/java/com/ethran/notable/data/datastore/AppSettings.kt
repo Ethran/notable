@@ -84,7 +84,7 @@ data class AppSettings(
     val quickNavPages: List<String> = listOf(),
     val scribbleToEraseEnabled: Boolean = false,
     val toolbarPosition: Position = Position.Top,
-    val scrollIndicatorStyle: ScrollIndicatorStyle = ScrollIndicatorStyle.Strip,
+    val scrollIndicatorStyle: ScrollIndicatorStyle = ScrollIndicatorStyle.Handle,
     val smoothScroll: Boolean = true,
     /** Whether a pinch zooms (live). Off, two fingers only pan. Named for its earlier meaning. */
     val continuousZoom: Boolean = false,
