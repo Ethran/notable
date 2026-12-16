@@ -51,6 +51,11 @@ extends `penOffUntil` when needed. The timer calls `applyState` again, so the
 open menu still blocks drawing. Keep deadlines, retries and pen transitions
 in that controller. Cancel screen-specific observers when their owner goes away.
 
+## Main-thread functions
+
+Mark main-thread-only functions with `@MainThread` and call `checkMainThread`
+at each entry point.
+
 ## Regression checks
 
 - Use `OpenPageTest` for late page reads and `ToolbarUiStateDrawingTest` for

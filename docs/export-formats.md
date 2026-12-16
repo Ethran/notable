@@ -22,6 +22,8 @@ Overview
     - fileName: base name override (extension added automatically)
 
 Page size, for every format (`exportSize`)
+- Output must not depend on screen size or orientation, and must omit editor-only
+  guides such as margins and pagination lines.
 - A page with a sheet exports as exactly its sheet. In PDF and images, what lies beside it (ink
   in the margins) is left out. A .xopp keeps everything, since its strokes stay editable: ink
   beside the sheet stays, off the page. A linked notebook's .xopp is written this way on close.

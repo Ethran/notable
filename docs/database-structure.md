@@ -153,6 +153,12 @@ CREATE INDEX index_page_sync_state_notebookId ON page_sync_state(notebookId);
 
 ### 2.0 Version and migrations
 
+To change the schema: bump the version in `data/db/Db.kt`, add an `AutoMigration`
+there or a migration in `data/db/Migrations.kt`, commit the generated
+`app/schemas/` snapshot and add a `MigrationTest` case. Check `sync/serializers/`
+for new fields. Coordinate version numbers with other open PRs. Store file paths
+relative to the Notable folder (`dbDirPath()`).
+
 The current database version is **38**. `AppDatabase` declares:
 - Manual migrations (`Migrations.kt`): `16→17` (timestamps), `17→18` (`Page.nativeTemplate`),
   `22→23` (delete pages whose notebook no longer exists), `32→33` (stroke table rebuilt with `points`

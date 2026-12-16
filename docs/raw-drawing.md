@@ -24,6 +24,13 @@ also leave strokes without live ink.
 - Nothing else posts the surface or calls the raw-drawing SDK;
   `RawDrawingOwnershipTest` fails if something does.
 
+## Stroke points
+
+- Convert touch points with `toStrokePoint`. Store pressure in [0, 1] with
+  `maxPressure = 1`, and pass `stroke.maxPressure` to the pen wrappers.
+- Hit-test line segments, not points: a stroke may hold two distant points.
+- Use `EpdRefreshArbiter` handles for animation mode.
+
 ## What gets shown
 
 - **Page redraw.** If the pen is active, the controller freezes firmware rendering,
