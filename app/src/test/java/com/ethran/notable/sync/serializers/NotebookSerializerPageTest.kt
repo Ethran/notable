@@ -335,7 +335,7 @@ class NotebookSerializerPageTest {
         // Replace the "pen" value for the "bad" stroke with something Pen.valueOf can't resolve.
         // The "bad" stroke is whichever appears after the id "bad" in the JSON.
         val corruptedJson = json.replace(
-            Regex("(\"id\"\\s*:\\s*\"bad\"[^}]*\"pen\"\\s*:\\s*\")[^\"]+(\")"),
+            Regex("""("id"\s*:\s*"bad"[^}]*"pen"\s*:\s*")[^"]+(")"""),
             "$1NOT_A_REAL_PEN$2"
         )
         assertTrue("regex must have rewritten the bad pen field", corruptedJson != json)
@@ -358,7 +358,7 @@ class NotebookSerializerPageTest {
         // don't form a valid SB blob — decodeStrokePoints will throw, the
         // serializer should swallow that and drop only this stroke.
         val corruptedJson = json.replace(
-            Regex("(\"id\"\\s*:\\s*\"bad\"[^}]*\"pointsData\"\\s*:\\s*\")[^\"]+(\")"),
+            Regex("""("id"\s*:\s*"bad"[^}]*"pointsData"\s*:\s*")[^"]+(")"""),
             "$1AAAAAAAA$2"
         )
         assertTrue("regex must have rewritten the bad pointsData", corruptedJson != json)
@@ -377,8 +377,8 @@ class NotebookSerializerPageTest {
         // Corrupt the top-level (page-level) createdAt only. There are nested
         // createdAt fields inside strokes/images, but with empty lists none exist.
         val corrupted = json.replace(
-            Regex("\"createdAt\"\\s*:\\s*\"[^\"]+\""),
-            "\"createdAt\":\"not-a-date\""
+            Regex(""""createdAt"\s*:\s*"[^"]+""""),
+            """"createdAt":"not-a-date""""
         )
         val result = NotebookSerializer.deserializePage(corrupted)
         assertTrue("expected Error, got $result", result is AppResult.Error)
@@ -424,8 +424,8 @@ class NotebookSerializerPageTest {
 
         assertTrue(
             "expected relative uri in JSON, got: $json",
-            json.contains("\"uri\": \"images/abc.jpg\"")
-                || json.contains("\"uri\":\"images/abc.jpg\"")
+            json.contains(""""uri": "images/abc.jpg"""")
+                || json.contains(""""uri":"images/abc.jpg"""")
         )
     }
 

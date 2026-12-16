@@ -198,8 +198,8 @@ class XoppFile @Inject constructor(
                         Charsets.UTF_8
                     )
                 ).use { writer ->
-                    writer.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n")
-                    writer.write("<xournal creator=\"Notable ${BuildConfig.VERSION_NAME}\" version=\"0.4\">\n")
+                    writer.write("""<?xml version="1.0" encoding="UTF-8"?>""" + "\n")
+                    writer.write("""<xournal creator="Notable ${BuildConfig.VERSION_NAME}" version="0.4">""" + "\n")
                     when (target) {
                         is ExportTarget.Book -> {
                             val book = bookRepo.getById(target.bookId)
@@ -243,7 +243,7 @@ class XoppFile @Inject constructor(
             writer.write("\" height=\"")
             writer.write(heightPt.toString())
             writer.write("\">\n")
-            writer.write("<background type=\"solid\" color=\"#ffffffff\" style=\"plain\"/>\n")
+            writer.write("""<background type="solid" color="#ffffffff" style="plain"/>""" + "\n")
             writer.write("<layer>\n")
 
             for (stroke in strokes) {

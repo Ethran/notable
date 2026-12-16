@@ -67,7 +67,7 @@ class XoppPageSizeTest {
 
         val xml = export(page.id)
 
-        val (width, height) = Regex("<page width=\"([\\d.]+)\" height=\"([\\d.]+)\"").find(xml)!!.destructured
+        val (width, height) = Regex("""<page width="([\d.]+)" height="([\d.]+)"""").find(xml)!!.destructured
         assertEquals(595f, width.toFloat(), 0.01f)
         assertEquals(842f, height.toFloat(), 0.5f)
         assertEquals(4, Regex("<stroke ").findAll(xml).count())

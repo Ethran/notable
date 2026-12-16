@@ -49,7 +49,7 @@ class BugReportGenerator(
 
         if (!includeLogs) return baseReport
 
-        val logHeader = "\n### Diagnostic Logs\n```\n"
+        val logHeader = listOf("", "### Diagnostic Logs", "```", "").joinToString("\n")
         val logFooter = "\n```"
         val logBoxLength = URLEncoder.encode(logFooter + logHeader, "UTF-8").length
         // Calculate space available for logs
