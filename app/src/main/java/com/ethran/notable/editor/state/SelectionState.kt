@@ -149,6 +149,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         return selectedImages?.count() == 1 && selectedStrokes.isNullOrEmpty()
     }
 
+    /** Only strokes, so the box's handles can scale them. */
     fun isScalable(): Boolean {
         return !selectedStrokes.isNullOrEmpty() && selectedImages.isNullOrEmpty()
     }

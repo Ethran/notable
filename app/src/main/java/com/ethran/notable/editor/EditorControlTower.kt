@@ -401,6 +401,7 @@ class EditorControlTower(
         }
     }
 
+    /** A handle of the selection box was dragged: scale the strokes around the box's centre. */
     fun scaleSelection(factor: Float) {
         viewModel.selectionState.scaleStrokes(factor, page)
         scope.launch {
