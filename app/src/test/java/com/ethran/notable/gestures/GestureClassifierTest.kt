@@ -3,6 +3,7 @@ package com.ethran.notable.gestures
 import androidx.compose.ui.unit.Density
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -14,15 +15,11 @@ class GestureClassifierTest {
     private val tracker = PointerTracker(now = { clockTime })
 
     // Density 1 ⇒ dp values equal px values: tap tolerance 15, two-finger
-    // tap tolerance 20, swipe 160, multi-finger swipe 100, smooth-scroll
-    // entry 100, swipe noise floor 10.
+    // tap tolerance 20, swipe 160, multi-finger swipe 100, scroll entry 100,
+    // swipe noise floor 10.
     private val thresholds = GestureThresholds(Density(1f))
-    private val noFlags = GestureFlags(smoothScroll = false)
 
-    private fun classify(
-        mode: GestureMode = GestureMode.Normal,
-        flags: GestureFlags = noFlags,
-    ) = classifyGesture(tracker, mode, flags, thresholds)
+    private fun classify() = classifyGesture(tracker, thresholds)
 
     // --- Taps ---------------------------------------------------------------
 
@@ -30,14 +27,14 @@ class GestureClassifierTest {
     fun `quick stationary one-finger touch is a tap`() {
         tracker.down(1, 50f, 50f, T0)
         tracker.up(1, 53f, 53f, T0 + 50)
-        assertEquals(listOf(GestureEvent.Tap(fingers = 1)), classify())
+        assertEquals(GestureEvent.Tap(fingers = 1), classify())
     }
 
     @Test
     fun `slow one-finger touch is not a tap`() {
         tracker.down(1, 50f, 50f, T0)
         tracker.up(1, 50f, 50f, T0 + 150)
-        assertTrue(classify().isEmpty())
+        assertNull(classify())
     }
 
     @Test
@@ -46,7 +43,7 @@ class GestureClassifierTest {
         tracker.down(2, 200f, 100f, T0 + 10)
         tracker.up(1, 100f, 100f, T0 + 75)
         tracker.up(2, 200f, 100f, T0 + 80)
-        assertEquals(listOf(GestureEvent.Tap(fingers = 2)), classify())
+        assertEquals(GestureEvent.Tap(fingers = 2), classify())
     }
 
     @Test
@@ -55,7 +52,7 @@ class GestureClassifierTest {
         tracker.down(2, 200f, 100f, T0 + 5)
         tracker.up(1, 100f, 100f, T0 + 12)
         tracker.up(2, 200f, 100f, T0 + 15)
-        assertTrue(classify().isEmpty())
+        assertNull(classify())
     }
 
     @Test
@@ -66,7 +63,7 @@ class GestureClassifierTest {
         tracker.up(1, 100f, 100f, T0 + 70)
         tracker.up(2, 200f, 100f, T0 + 72)
         tracker.up(3, 300f, 100f, T0 + 75)
-        assertTrue(classify().isEmpty())
+        assertNull(classify())
     }
 
     // --- Hold (tap-vs-hold timing edges) --------------------------------------
@@ -162,7 +159,7 @@ class GestureClassifierTest {
         tracker.moveTo(1, 350f, 110f, T0 + 150)
         tracker.up(1, 350f, 110f, T0 + 180)
         assertEquals(
-            listOf(GestureEvent.Swipe(fingers = 1, direction = GestureEvent.Direction.Right)),
+            GestureEvent.Swipe(fingers = 1, direction = GestureEvent.Direction.Right),
             classify()
         )
     }
@@ -172,7 +169,7 @@ class GestureClassifierTest {
         tracker.down(1, 400f, 100f, T0)
         tracker.up(1, 150f, 100f, T0 + 180)
         assertEquals(
-            listOf(GestureEvent.Swipe(fingers = 1, direction = GestureEvent.Direction.Left)),
+            GestureEvent.Swipe(fingers = 1, direction = GestureEvent.Direction.Left),
             classify()
         )
     }
@@ -189,34 +186,20 @@ class GestureClassifierTest {
         tracker.up(2, 330f, 200f, T0 + 182)
         tracker.up(3, 340f, 300f, T0 + 185)
         assertEquals(
-            listOf(GestureEvent.Swipe(fingers = 3, direction = GestureEvent.Direction.Right)),
+            GestureEvent.Swipe(fingers = 3, direction = GestureEvent.Direction.Right),
             classify()
         )
     }
 
-    @Test
-    fun `no swipe outside Normal mode`() {
-        tracker.down(1, 100f, 100f, T0)
-        tracker.moveTo(1, 400f, 100f, T0 + 150)
-        assertTrue(classify(mode = GestureMode.Transform).isEmpty())
-    }
+    // --- Vertical drag --------------------------------------------------------
 
-    // --- Discrete scroll --------------------------------------------------------
-
+    /** A one-finger scroll is streamed while it moves; at its end it is no event. */
     @Test
-    fun `vertical movement past the threshold is a discrete scroll`() {
+    fun `a one-finger vertical drag past the swipe distance is no event`() {
         tracker.down(1, 100f, 100f, T0)
         tracker.moveTo(1, 105f, 350f, T0 + 150)
         tracker.up(1, 105f, 350f, T0 + 180)
-        assertEquals(listOf(GestureEvent.VerticalScroll(250f)), classify())
-    }
-
-    @Test
-    fun `smooth scroll setting suppresses the discrete scroll event`() {
-        tracker.down(1, 100f, 100f, T0)
-        tracker.up(1, 105f, 350f, T0 + 180)
-        val flags = GestureFlags(smoothScroll = true)
-        assertTrue(classify(flags = flags).isEmpty())
+        assertNull(classify())
     }
 
     // --- Pinch is not a tap ---------------------------------------------------------
@@ -229,7 +212,7 @@ class GestureClassifierTest {
         tracker.moveTo(2, 70f, 0f, T0 + 80)
         tracker.up(2, 70f, 0f, T0 + 100)
         tracker.up(1, 0f, 0f, T0 + 102)
-        assertTrue(classify().isEmpty())
+        assertNull(classify())
     }
 
     // --- Drag or pinch ------------------------------------------------------------

@@ -49,8 +49,8 @@ private val PINCH_SLOP = 40.dp
 // re-landed fingers): they neither veto nor contribute to a swipe direction.
 private val SWIPE_NOISE_FLOOR = 10.dp
 
-// One-finger swipe distance (the default page-turn) and the shorter travel
-// that engages smooth scrolling.
+// One-finger swipe distance (the default page-turn) and the shorter vertical
+// travel that starts a scroll.
 private val SWIPE_THRESHOLD = 160.dp
 private val SWIPE_THRESHOLD_SMOOTH = 100.dp
 
@@ -89,9 +89,9 @@ class GestureThresholds(density: Density) {
     /** Net two-finger translation before a pan engages. */
     val panEnterPx: Float = with(density) { PAN_ENTER_THRESHOLD.toPx() }
 
-    /** Min directional travel for a swipe (and for discrete scroll). */
+    /** Min directional travel for a swipe. */
     val swipePx: Float = with(density) { SWIPE_THRESHOLD.toPx() }
 
-    /** Min vertical travel before smooth scrolling engages. */
+    /** Min vertical travel before a one-finger scroll starts. */
     val smoothScrollEnterPx: Float = with(density) { SWIPE_THRESHOLD_SMOOTH.toPx() }
 }

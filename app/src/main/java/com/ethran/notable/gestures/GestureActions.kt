@@ -14,8 +14,8 @@ interface GestureActions {
     val isPageReady: Boolean
 
     /**
-     * Moves the content by [delta] screen pixels at once, as a finger dragging it (a swipe with
-     * smooth scrolling off): a transform of one step.
+     * Moves the content by [delta] screen pixels at once, as a finger dragging it (a tap on a
+     * scroll strip): a transform of one step.
      */
     fun requestScroll(delta: Offset)
 

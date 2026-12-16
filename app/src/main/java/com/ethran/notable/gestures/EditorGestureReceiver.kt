@@ -236,7 +236,7 @@ private fun applyModeTransitions(recognizer: Recognizer, ctx: GestureContext) {
         )
         ctx.actions.showHint("Selection mode!")
     }
-    if (ctx.appSettings.smoothScroll && shouldEnterScroll(tracker, recognizer.mode, ctx.thresholds))
+    if (shouldEnterScroll(tracker, recognizer.mode, ctx.thresholds))
         applyGestureMode(recognizer, GestureMode.Scroll, ctx)
     if (shouldEnterTransform(
             tracker,
@@ -297,16 +297,9 @@ private fun finishModalGesture(recognizer: Recognizer, ctx: GestureContext): Boo
             applyGestureMode(recognizer, GestureMode.Normal, ctx)
         }
 
-        GestureMode.Scroll -> {
-            // return screen updates to normal.
+        // Settles the page: a zoom's preview is a rescaled screen, the page is drawn afresh.
+        GestureMode.Scroll, GestureMode.Transform ->
             applyGestureMode(recognizer, GestureMode.Normal, ctx)
-        }
-
-        GestureMode.Transform -> {
-            log.d("Transform (pan/zoom) ended -- settling")
-            // Settles it: the preview is a rescaled screen, the page is drawn afresh.
-            applyGestureMode(recognizer, GestureMode.Normal, ctx)
-        }
 
         GestureMode.Normal -> return false
     }
@@ -314,41 +307,27 @@ private fun finishModalGesture(recognizer: Recognizer, ctx: GestureContext): Boo
 }
 
 /**
- * End-of-gesture handling: classify what the fingers did into
- * [GestureEvent]s, then act on each. The one-finger tap is special-cased
- * because double-tap recognition needs to await a second down — pump
+ * End-of-gesture handling: classify what the fingers did into a
+ * [GestureEvent], then act on it. The one-finger tap is special-cased
+ * because double-tap recognition needs to await a second down: pump
  * territory, not classification.
  */
 private suspend fun AwaitPointerEventScope.handleGestureEnd(
     recognizer: Recognizer,
     ctx: GestureContext,
 ) {
-    val events = classifyGesture(
-        tracker = recognizer.tracker,
-        mode = recognizer.mode,
-        flags = GestureFlags(
-            smoothScroll = ctx.appSettings.smoothScroll,
-        ),
-        thresholds = ctx.thresholds,
-    )
-    if (events.isNotEmpty()) log.v("Gesture events: $events")
-
-    for (event in events) {
-        if (event is GestureEvent.Tap && event.fingers == 1) {
-            if (awaitDoubleTap(recognizer.tracker, ctx)) {
-                dispatchEvent(GestureEvent.DoubleTap, ctx)
-                return
-            }
-        } else {
-            dispatchEvent(event, ctx)
-        }
+    val event = classifyGesture(recognizer.tracker, ctx.thresholds) ?: return
+    log.v("Gesture event: $event")
+    if (event is GestureEvent.Tap && event.fingers == 1) {
+        if (awaitDoubleTap(recognizer.tracker, ctx)) dispatchEvent(GestureEvent.DoubleTap, ctx)
+    } else {
+        dispatchEvent(event, ctx)
     }
 }
 
 /**
  * Acts on one recognized gesture: maps it to the configured
- * [AppSettings.GestureAction] (via [resolveGesture]) or to the direct
- * [GestureActions] call for the non-remappable ones.
+ * [AppSettings.GestureAction] (via [resolveGesture]).
  */
 private fun dispatchEvent(event: GestureEvent, ctx: GestureContext) {
     when (event) {
@@ -382,11 +361,6 @@ private fun dispatchEvent(event: GestureEvent, ctx: GestureContext) {
 
         is GestureEvent.HoldSelect ->
             resolveGesture(ctx.appSettings.holdAction, ctx, event.rect.toAndroidRect())
-
-        is GestureEvent.VerticalScroll -> {
-            log.d("Discrete scrolling, verticalDrag: ${event.delta}")
-            ctx.actions.requestScroll(Offset(0f, event.delta))
-        }
     }
 
 }

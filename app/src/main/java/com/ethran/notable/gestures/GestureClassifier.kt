@@ -20,77 +20,53 @@ enum class GestureMode(
     Normal,
 }
 
-/** The settings that affect *recognition* (not which action a gesture maps to). */
-data class GestureFlags(
-    val smoothScroll: Boolean,
-)
+/**
+ * End-of-gesture classification of a gesture that ended in Normal mode: pure
+ * function from what the fingers did to the [GestureEvent] it means, a tap or
+ * a swipe, or null. Reads no settings and calls only pure [PointerTracker]
+ * members, so it can be exercised in JVM tests with synthetic input sequences.
+ */
+fun classifyGesture(tracker: PointerTracker, thresholds: GestureThresholds): GestureEvent? {
+    val fingers = tracker.maxConcurrentPressed
+    val tapped = when (fingers) {
+        1 -> isOneFingerTap(tracker, thresholds)
+        2 -> isTwoFingerTap(tracker, thresholds)
+        else -> false
+    }
+    return if (tapped) GestureEvent.Tap(fingers) else swipeOf(tracker, fingers, thresholds)
+}
 
 /**
- * End-of-gesture classification: pure function from what the fingers did to
- * the [GestureEvent]s it means. Reads no settings besides [flags] and calls
- * only pure [PointerTracker] members, so it can be exercised in JVM tests
- * with synthetic input sequences.
+ * A horizontal swipe of [fingers]. Multi-finger swipes use the accumulated
+ * centroid travel (survives fingers re-landing mid-swipe) and a shorter
+ * distance threshold; one-finger swipes keep the per-track measure.
  */
-fun classifyGesture(
-    tracker: PointerTracker,
-    mode: GestureMode,
-    flags: GestureFlags,
-    thresholds: GestureThresholds,
-): List<GestureEvent> {
-    val events = mutableListOf<GestureEvent>()
-    val fingers = tracker.maxConcurrentPressed
-
+private fun swipeOf(tracker: PointerTracker, fingers: Int, thresholds: GestureThresholds): GestureEvent.Swipe? {
+    val horizontalDrag: Float
+    val swipeThresholdPx: Float
     if (fingers == 1) {
-        if (isOneFingerTap(tracker, thresholds)) events += GestureEvent.Tap(fingers = 1)
-    } else if (fingers == 2) {
-        if (isTwoFingerTap(tracker, mode, thresholds)) events += GestureEvent.Tap(fingers = 2)
+        horizontalDrag = tracker.horizontalDrag(thresholds.swipeNoiseFloorPx)
+        swipeThresholdPx = thresholds.swipePx
+    } else {
+        val net = tracker.netCentroidTravel()
+        horizontalDrag = if (abs(net.x) > abs(net.y)) net.x else 0f
+        swipeThresholdPx = thresholds.multiFingerSwipePx
     }
-
-    if (mode == GestureMode.Normal) {
-        // Multi-finger swipes use the accumulated centroid travel (survives
-        // fingers re-landing mid-swipe) and a shorter distance threshold;
-        // one-finger swipes keep the per-track measure.
-        val horizontalDrag: Float
-        val swipeThresholdPx: Float
-        if (fingers == 1) {
-            horizontalDrag = tracker.horizontalDrag(thresholds.swipeNoiseFloorPx)
-            swipeThresholdPx = thresholds.swipePx
-        } else {
-            val net = tracker.netCentroidTravel()
-            horizontalDrag = if (abs(net.x) > abs(net.y)) net.x else 0f
-            swipeThresholdPx = thresholds.multiFingerSwipePx
-        }
-        if (horizontalDrag < -swipeThresholdPx) {
-            events += GestureEvent.Swipe(fingers, GestureEvent.Direction.Left)
-        } else if (horizontalDrag > swipeThresholdPx) {
-            events += GestureEvent.Swipe(fingers, GestureEvent.Direction.Right)
-        }
+    return when {
+        horizontalDrag < -swipeThresholdPx -> GestureEvent.Swipe(fingers, GestureEvent.Direction.Left)
+        horizontalDrag > swipeThresholdPx -> GestureEvent.Swipe(fingers, GestureEvent.Direction.Right)
+        else -> null
     }
-
-    if (!flags.smoothScroll && fingers == 1) {
-        val verticalDrag = tracker.verticalDrag(thresholds.swipeNoiseFloorPx)
-        if (abs(verticalDrag) > thresholds.swipePx) {
-            events += GestureEvent.VerticalScroll(verticalDrag)
-        }
-    }
-
-    return events
 }
 
 // --- Classification predicates: thresholds applied to tracker geometry. ---
 
-fun isOneFingerTap(tracker: PointerTracker, thresholds: GestureThresholds): Boolean {
+private fun isOneFingerTap(tracker: PointerTracker, thresholds: GestureThresholds): Boolean {
     return tracker.totalTravel() < thresholds.tapMovementTolerancePx &&
             tracker.inputDuration() < ONE_FINGER_TOUCH_TAP_TIME
 }
 
-fun isTwoFingerTap(
-    tracker: PointerTracker,
-    mode: GestureMode,
-    thresholds: GestureThresholds,
-): Boolean {
-    if (tracker.maxConcurrentPressed == 1) return false
-    if (mode != GestureMode.Normal) return false
+private fun isTwoFingerTap(tracker: PointerTracker, thresholds: GestureThresholds): Boolean {
     // A short, quick pinch can be within the tap's travel and time; it is not a tap.
     if (abs(tracker.pinchRatio()) > PINCH_ZOOM_THRESHOLD) return false
     val duration = tracker.inputDuration()
