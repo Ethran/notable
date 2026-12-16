@@ -1,9 +1,8 @@
 # Export formats
 
-Short reference for contributors working with ExportEngine.
-
-Maintainers
-- Every new export format must live in its own helper file. Add your name and contact at the top of that file as a comment. You are responsible for maintaining that format going forward.
+Entry point: [ExportEngine](../app/src/main/java/com/ethran/notable/io/ExportEngine.kt).
+Put each new format in its own helper file. Include your name and contact details in a comment
+at the top. You're responsible for maintaining the format.
 
 Overview
 - Entrypoint: ExportEngine.export(target, format, options) — returns a message for the snackbar.
@@ -54,8 +53,7 @@ Core (Maintainer: @Ethran)
       least two points are kept, even beside the sheet. Single-point dots are skipped.
 
 ### Minimal interface for new exporters
-- Keep in mind that the export logic should evolve so ExportEngine provides the data and the format handler does the rest (similar to imports). See TODO in ExportEngine.
-- Put your exporter logic in a separate helper file (e.g., MyFormatExport.kt).
+- Direction: ExportEngine provides the data and the format handler does the rest, as imports do (see the TODO in ExportEngine).
 - Implement a stream writer similar to XoppFile:
 
 ```kotlin
@@ -79,7 +77,6 @@ saveStream(
 ```
 
 - For per-page image-like formats, mirror exportAsImages behavior (file naming: <base>-pN.<ext>)
-- The codebase is not perfect; if you know how to improve how exports are handled, feel free to open a PR
 
 ### Default file naming and folders
 - Default location: Documents/notable/<subfolder>
@@ -93,11 +90,4 @@ saveStream(
     - Page in a book: BookTitle-p<PageNumber> (or “p_” if unknown)
     - Quick page: quickpage-<timestamp>
 
-### Caveats
-- Rendering and pagination depend on GlobalAppSettings
-- Avoid main-thread work
-- Not all URIs are tested; there might be errors
-
-Related files
-- app/src/main/java/com/ethran/notable/io/ExportEngine.kt
-- app/src/main/java/com/ethran/notable/io/XoppFile.kt
+Rendering and pagination depend on `GlobalAppSettings`.

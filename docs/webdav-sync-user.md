@@ -248,10 +248,6 @@ later.
 The first sync transfers every page and media file. Later runs transfer only changed pages, although
 large images and pages still take time.
 
-1. Wait for the first sync to finish; later runs should be faster
-2. Check your internet connection speed
-3. Consider reducing auto-sync frequency
-
 ### A Deletion Reappears
 
 Run a normal full sync on the device that deleted the notebook, before its deletion tombstone ages
@@ -275,21 +271,9 @@ When something looks wrong and you're not sure which side to trust:
   provider.
 - Data goes only to the WebDAV server you configure.
 
-## Best Practices
-
-1. Use HTTPS unless you fully trust the network.
-2. Sync before switching devices.
-3. Keep a separate backup, especially before replacement operations.
-4. Check and copy the Activity Log promptly after a failure.
-
 ## Getting Help
 
-1. Check the Activity Log for error details
-2. Verify your WebDAV server is accessible and writable outside of Notable
-3. Try the troubleshooting steps above
-4. [Report an issue](https://github.com/Ethran/notable/issues)
+Before you [report an issue](https://github.com/Ethran/notable/issues), remove notebook titles,
+filenames and other private details from the Activity Log entries you share.
 
-## Technical Details
-
-See [WebDAV Sync — Technical Documentation](webdav-sync-technical.md) for the architecture, protocol,
-data formats, and conflict-resolution design.
+The [technical documentation](webdav-sync-technical.md) covers the protocol and data formats.
