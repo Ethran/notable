@@ -22,13 +22,13 @@ Overview
     - fileName: base name override (extension added automatically)
 
 Page size, for every format (`exportSize`)
-- Output must not depend on screen size or orientation, and must omit editor-only
-  guides such as margins and pagination lines.
+- Rotating the device must leave the export unchanged. Omit editor-only guides
+  such as margin and pagination lines.
 - A page with a sheet exports as exactly its sheet. In PDF and images, what lies beside it (ink
   in the margins) is left out. A .xopp keeps everything, since its strokes stay editable: ink
   beside the sheet stays, off the page. A linked notebook's .xopp is written this way on close.
-- An infinite page exports its content, at least the screen held upright. It does not change as
-  the device turns, and its ink is never cut off: wide content makes a wider, smaller-scaled page.
+- An infinite page expands to fit its content. Its minimum width is the screen's short side
+  and its minimum height is the long side. Wide content makes a wider page without clipping ink.
 - PDF and .xopp scale that width to A4's (`exportScale`).
 - .xopp import makes infinite pages, scaling A4's width to this screen's short side. A page that
   was wider than that when exported (a sheet held sideways, wide ink, another device's page) comes

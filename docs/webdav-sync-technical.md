@@ -429,14 +429,15 @@ write a deletion without racing over a shared file the way a single `deletions.j
 
 ### 4.6 JSON configuration
 
-Keep settings and sync data readable across app versions:
+Keep settings and sync data readable across app versions.
+
 - Give new fields defaults, and keep the local value when an incoming field is missing.
 - Fall back to a default for unknown types and enum values instead of throwing.
 - On a rename, keep the old key with `@SerialName`.
-- Scroll, zoom and fit mode stay local and are never synced.
-- `Page.updatedAt` tracks edits with `MAX(now, updatedAt + 1)`; `Notebook.updatedAt`
-  tracks saves. Sync depends on both advancing.
-
+- Keep scroll, zoom and fit mode local. Upload the vertical position as
+  [`scroll` for older clients](#43-page-json-pagesuuidjson), but ignore it on download.
+- `PageSaver` records the last edit in `Page.updatedAt` with `MAX(editedAtMs, updatedAt + 1)`
+  and the save time in `Notebook.updatedAt`. Sync depends on both advancing.
 
 All serializers use `kotlinx.serialization` with `ignoreUnknownKeys = true` for forward compatibility.
 Manifest and folder JSON are pretty-printed; streamed page JSON is compact to keep upload memory

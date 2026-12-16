@@ -11,13 +11,14 @@ Use JDK 21 as in CI. Check `JAVA_HOME` if Gradle cannot find the JDK.
 
 ```bash
 ./gradlew assembleDebug
-./gradlew testDebugUnitTest --tests '*PageSaver*'
+./gradlew testDebugUnitTest
+./gradlew testDebugUnitTest --tests '*OpenPageTest'  # focused example
 ./gradlew :app:detekt
 ./gradlew connectedDebugAndroidTest  # requires a device or emulator
 ```
 
-- CI runs unit tests and detekt on PRs. Editing a baselined line can expose an
-  existing finding: fix it rather than growing `config/detekt/baseline.xml`.
+- CI runs unit tests and detekt on PRs to `main` or `dev`. If an edit exposes an
+  existing finding, fix it without expanding `config/detekt/baseline.xml`.
 - Instrumented tests run in CI only with the `run-android-tests` label. Prefer
   JVM tests for gesture and geometry logic. Compose test rules have stalled the
   suite on some devices; drive ViewModels via `Instrumentation.runOnMainSync`.
@@ -39,9 +40,11 @@ Use JDK 21 as in CI. Check `JAVA_HOME` if Gradle cannot find the JDK.
 - Keep data work out of composables; use Hilt ViewModels. Gesture thresholds
   are in dp in `GestureThresholds.kt`.
 - UI strings go in `res/values/strings.xml`, with Polish in `values-pl/`.
-- Keep comments short and about current behaviour. Update docs you make stale.
+- Update docs affected by your change.
 
-## Read before working on
+## Relevant documentation
+
+Read only the sections that apply to your task.
 
 | Area | Read |
 | --- | --- |
@@ -49,7 +52,7 @@ Use JDK 21 as in CI. Check `JAVA_HOME` if Gradle cannot find the JDK.
 | Editor, page loading, saving | [editor-data-flow.md](docs/editor-data-flow.md), [editor-state-and-view.md](docs/editor-state-and-view.md) |
 | Async work, timers, page switches | [editor-concurrency.md](docs/editor-concurrency.md) |
 | Pen input, drawing surface, refresh | [raw-drawing.md](docs/raw-drawing.md) |
-| Room entities, migrations | [database-structure.md](docs/database-structure.md) section 2.0 |
-| Sync, settings, timestamps | [webdav-sync-technical.md](docs/webdav-sync-technical.md) |
+| Room entities, migrations | [Version and migrations](docs/database-structure.md#20-version-and-migrations) |
+| Sync, settings, timestamps | [WebDAV sync](docs/webdav-sync-technical.md), [JSON compatibility](docs/webdav-sync-technical.md#46-json-configuration) |
 | Export, import | [export-formats.md](docs/export-formats.md), [import-formats.md](docs/import-formats.md) |
 | Toolbar | [toolbar-architecture.md](docs/toolbar-architecture.md) |
