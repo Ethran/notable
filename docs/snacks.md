@@ -13,6 +13,8 @@ For completed WorkManager sync runs, `SyncWorkUiBridge` emits a `SnackEvent`.
 `MainActivity` resolves the message, builds a `SnackConf` and calls `SnackDispatcher`.
 
 - Events say what happened, not how to show it.
-- Showing a snack with an existing `id` updates it in place. Use one `id` for progress
-  (`progress` 0..1) of a long operation.
+- Show progress in `text` (e.g. `3/10`) or use custom `content` with `text = null`.
+  `SnackItem` ignores `SnackConf.progress`.
+- For long operations, reuse one `id` and set `duration = null`. Updating the text alone
+  leaves the 60-second default timer running. Remove or replace the snack when the operation ends.
 - In loops, emit compact events, not one per item.

@@ -53,13 +53,15 @@ Core (Maintainer: @Ethran)
       least two points are kept, even beside the sheet. Single-point dots are skipped.
 
 ### Minimal interface for new exporters
-- Direction: ExportEngine provides the data and the format handler does the rest, as imports do (see the TODO in ExportEngine).
-- Implement a stream writer similar to XoppFile:
+- For XOPP, `ExportEngine` passes an `ExportTarget` and an output stream to
+  [XoppFile](../app/src/main/java/com/ethran/notable/io/XoppFile.kt). The writer loads the
+  book and page data from repositories. Moving those reads into `ExportEngine` is a future change.
+- Follow the current writer signature:
 
 ```kotlin
 // Write the entire file into the provided OutputStream.
 // Do not close 'output'; the caller manages it.
-fun writeToMyFormatStream(target: ExportTarget, output: OutputStream)
+suspend fun writeToMyFormatStream(target: ExportTarget, output: OutputStream)
 ```
 
 - Wire it in ExportEngine.export:
