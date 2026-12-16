@@ -247,7 +247,8 @@ class XoppFile @Inject constructor(
             writer.write("<layer>\n")
 
             for (stroke in strokes) {
-                if (stroke.points.size < 3) continue
+                // A line needs two points; a single-point dot is not written.
+                if (stroke.points.size < 2) continue
 
                 writer.write("<stroke tool=\"")
                 writer.write(escapeXml(stroke.pen.toString()))
