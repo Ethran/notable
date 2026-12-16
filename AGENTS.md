@@ -19,14 +19,10 @@ Use JDK 21 as in CI. Check `JAVA_HOME` if Gradle cannot find the JDK.
 
 - Prefer focused tests during development. Run the full suite when changes
   affect multiple components or when preparing a PR.
-- CI runs unit tests and detekt on PRs to `main` or `dev`. If an edit exposes an
-  existing finding, fix it without expanding `config/detekt/baseline.xml`.
+- Fix newly reported detekt findings without expanding `config/detekt/baseline.xml`.
 - Instrumented tests run in CI only with the `run-android-tests` label. Prefer
   JVM tests for gesture and geometry logic. Compose test rules have stalled the
   suite on some devices; drive ViewModels via `Instrumentation.runOnMainSync`.
-- For a regression, check that the test fails before the fix.
-- Add dependencies through `gradle/libs.versions.toml` (stable versions) and check
-  R8 keep rules in `app/proguard-rules.pro` for JNI and reflection.
 
 ## Rules for every change
 
