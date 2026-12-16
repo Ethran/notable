@@ -302,8 +302,8 @@ fun getStrokeMask(bytes: ByteArray): Int {
 /* ------------------ Decoding ------------------ */
 
 /**
- * SB decoding assumes uniform presence per mask. It still tolerates a future dt null sentinel:
- * if a decoded dt equals 0xFFFF, it returns null for that field.
+ * The mask applies to every point. When the dt channel is present, 0xFFFF decodes
+ * as 65535. Only an absent channel yields null.
  */
 fun decodeStrokePoints(bytes: ByteArray): List<StrokePoint> {
     if (bytes.size < HEADER_SIZE + 8) {

@@ -1,7 +1,5 @@
 # Raw drawing and the canvas surface
 
-**It was created by AI, and corrected by @Ethran.**
-
 On Onyx, the app posts the editor's page bitmap to a `SurfaceView` and the
 firmware draws live pen ink on a separate layer. The order matters. On a BOOX
 Note Air 4C, restarting firmware rendering immediately after a plain post could
@@ -13,16 +11,27 @@ also leave strokes without live ink.
 - [`RawDrawingController`](../app/src/main/java/com/ethran/notable/editor/canvas/RawDrawingController.kt)
   decides what to show and when to enable pen input and rendering. Its events and
   timer run on the main thread. Start at `applyState()` for the write and pen order.
-- `SurfaceWriter` locks, draws and posts the editor surface. `PenDevice` wraps
-  the Onyx SDK. Without an Onyx pen, the controller uses `NoPenDevice` and OpenGL
-  provides live ink (to be change later probably).
+- Only `SurfaceWriter` may lock and post the editor surface. Only `PenDevice.kt`
+  may switch raw drawing on or off or set the firmware's live pen style.
+  `RawDrawingOwnershipTest` enforces these boundaries.
+- **Live ink.** `DeviceCompat.isOnyxDevice` gates `TouchHelper` creation.
+  Creation can fail even on BOOX. When `inputHandler.pen` is null, the controller
+  uses `NoPenDevice` and OpenGL provides live ink.
+- **Saved strokes.** [`StrokeRenderers.current`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRenderer.kt)
+  uses `OnyxStrokeRenderer` on every device. Its Canvas drawing works without a live pen.
 - Call `DrawCanvas.refreshUi(dirtyRect)` to show a changed area of the page
-  bitmap. The rect is
-  in screen coordinates (pixels of the view, after scroll and zoom; see
-  [Coordinates](editor-state-and-view.md#pageview)). Pass `null` for the whole page. `OnyxInputHandler` reports strokes
-  and commits erases after updating the page bitmap.
-- Nothing else posts the surface or calls the raw-drawing SDK;
-  `RawDrawingOwnershipTest` fails if something does.
+  bitmap. Pass the rectangle in [screen coordinates](editor-state-and-view.md#pageview)
+  after scroll and zoom, or `null` for the whole page. `OnyxInputHandler` reports
+  strokes and commits erases after updating the page bitmap.
+- For an explicit regional e-ink refresh in `ANIMATION_MONO` mode, pass a
+  screen-space rectangle to [`refreshScreenRegion`](../app/src/main/java/com/ethran/notable/editor/utils/einkHelper.kt).
+- Use `EpdRefreshArbiter` handles for animation mode.
+
+## Stroke points
+
+- Convert touch points with `toStrokePoint`. Store pressure in [0, 1] with
+  `maxPressure = 1`, and pass `stroke.maxPressure` to the pen wrappers.
+- Hit-test line segments. A stroke can consist of just two distant points.
 
 ## What gets shown
 
@@ -52,9 +61,13 @@ also leave strokes without live ink.
   write, drawing can resume when otherwise allowed. A surface rebuild requests
   a fresh post of the page or active preview.
 
-For diagnosis, filter for `RawDrawing` (controller decisions and SDK calls) and
-`DrawCanvas` (surface submission, including `submitted`). A successful
-submission means the canvas was drawn and posted. The controller's settles
-account for the panel update that follows. See `RawDrawingControllerTest` for
-timing and event sequences, `QuickNavScrubTest` for scrub IDs, and
-`RawDrawingOwnershipTest` for the source scan of SDK calls and surface posts.
+## Checking changes
+
+Use `RawDrawingControllerTest` to check call order and timing with a fake pen
+and clock. `QuickNavScrubTest` checks preview ownership. These JVM tests run
+without a BOOX.
+
+For diagnosis, filter Notable's logs for `RawDrawing` (controller decisions)
+and `DrawCanvas` (surface posts). A `submitted=true` entry confirms that the app
+posted the bitmap. Only a device check can confirm the panel showed the
+update and live ink resumed without flicker or missing strokes.

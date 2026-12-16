@@ -724,12 +724,8 @@ class WebDAVClient(
     /**
      * Apply the `If-Match` precondition for a write, or none at all.
      *
-     * The decision — and the reason when there is no guard — belongs to [writeGuard] rather than to
-     * each call site. Nothing is logged here; one line per request would be noise. Reporting is the
-     * caller's job, and only the manifest commit does it (once per notebook, in
-     * [NotebookReconciliationService]), because that is the write where losing the guard costs
-     * something. `folders.json` stays quiet: its merge is a union, so an unguarded PUT can only
-     * miss a folder created between our GET and our PUT, never destroy one.
+     * [writeGuard] decides whether the ETag is usable. [NotebookReconciliationService]
+     * reports an unguarded manifest write once per notebook to avoid logging every request.
      */
     private fun Request.Builder.applyWriteGuard(ifMatch: ETag?): Request.Builder = apply {
         val guard = ifMatch.writeGuard()

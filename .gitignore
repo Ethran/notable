@@ -11,8 +11,8 @@ local.properties
 comments.md
 .claude
 CLAUDE.md
+!/CLAUDE.md
 CLAUDE.local.md
-/AGENTS.md
 .artifacts
 
 

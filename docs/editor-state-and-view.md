@@ -1,107 +1,77 @@
-# Editor State and View Management
+# Editor state and coordinates
 
-This document explains how the editor identifies which page to display and how the view components are managed.
+The editor keeps three decisions separate. `EditorViewModel` owns the user's
+tool and menu choices. `PageView` owns what is visible. `RawDrawingController`
+decides when the surface and pen can safely reflect those choices.
 
-**It was created by AI, and should be checked for correctness. Refer to code for actual implementation.**
+## Tools and gestures
 
-Contents:
-- `EditorViewModel`
-- `EditorControlTower`
-- `PageView`
-- `DrawCanvas`
+[Toolbar actions](toolbar-architecture.md) update `ToolbarUiState` through
+`EditorViewModel.onToolbarAction`. `CanvasCommand` carries drawing commands
+and `EditorUiEvent` carries navigation. `SelectionState` owns selection activity.
+Derive `isDrawing` from the current snapshot so a menu or selection blocks
+drawing immediately. See [editor concurrency](editor-concurrency.md) for timer
+and page-switch rules.
 
----
+`EditorControlTower` handles finger gestures and coordinates selection,
+clipboard operations and undo. Record each operation in the history of the
+page it changed. [History](../app/src/main/java/com/ethran/notable/editor/state/History.kt)
+groups strokes drawn less than 150 ms apart and retains the three most recently
+edited or undone pages. Preserve the order of undo commands.
 
-## `EditorViewModel`
+## PageView
 
-The `EditorViewModel` is an Android `ViewModel` that holds the editor UI state.
+Read `openPage` once when using several fields together. The visible page ID,
+Room record and notebook position must come from the same snapshot. See
+[showing a page](editor-data-flow.md#showing-a-page) for viewport restoration,
+leases and the difference between displaying a page and accepting input.
 
-- **Role**:
-    - Holds the editor UI state in one flat `StateFlow<ToolbarUiState>` (`toolbarState`): selected pen preset and its settings, eraser, editor mode, open menus, the current `pageId` and `notebookId`, and more.
-    - Takes user actions as `ToolbarAction`s (`onToolbarAction`), sends imperative drawing work to the canvas as `CanvasCommand`s (`canvasCommands`) and navigation as `EditorUiEvent`s.
-    - `ToolbarUiState.isDrawing` (whether the UI wants the pen to draw; `RawDrawingController` may still keep it off, e.g. while a post settles) is derived, never stored: it is true while the activity is resumed and focused, no menu (main, eraser or fit), stroke menu, background selector or QuickNav is open, and nothing is selected or being selected. To change it, change one of its inputs.
-    - Owns the `SelectionState` (`selectionState`), which is the only writer of `ToolbarUiState.isSelectionActive`.
-    - Injects required global state components and caches user preferences.
-    - Once the `PageView` shows a page (`onPageShown`), clears the selection, cancels loads of pages left behind and,
-      once the shown page has loaded, prefetches the neighbouring pages through `PageDataManager`. When the view leaves a page (`onPageLeft`), asks `ThumbnailQueue` for its thumbnail.
-    - When the editor closes (`onDispose`), releases the selection, exports a linked file, disposes the `PageView`, asks `PageSaver` to write the remaining edits right away and starts the sync-on-close.
+**Page coordinates** are pixels at zoom 1, measured from the page origin.
+Strokes, images, sheet dimensions and the saved scroll use these units.
+**Screen coordinates** start at the drawing surface's top left. They describe
+touch input, the screen bitmap, the raw pen area and surface refresh rectangles.
 
-See [editor-data-flow.md](editor-data-flow.md) for how page content is loaded, cached and saved.
+[PageViewport](../app/src/main/java/com/ethran/notable/editor/PageViewport.kt)
+stores `scroll` as the page point at the top left of the view.
 
----
-
-## `EditorControlTower`
-
-The `EditorControlTower` is the central coordinator for the editor logic, bridging UI interactions, gestures, and canvas drawing.
-
-```kotlin
-class EditorControlTower(
-    private val scope: CoroutineScope,
-    val page: PageView,
-    private var history: History,
-    private val viewModel: EditorViewModel,
-    private val clipboardStore: ClipboardStore,
-) : GestureActions
+```text
+screen = (page - scroll) × zoom
+page   = screen / zoom + scroll
 ```
 
-- **Role**:
-    - Coordinates between `PageView`, `EditorViewModel`, and the undo/redo `History`. Each page has its own history: every step is recorded, when it is made, in the history of the page it was made on. Strokes drawn less than 150 ms apart share a step. Only the three pages most recently edited or undone on keep theirs.
-    - Implements `GestureActions`, the actions the gesture code (`EditorGestureReceiver`) triggers: scroll, pinch zoom, page turns, undo/redo, rectangle selection, settling a pan or zoom.
-    - Handles selection operations (move, resize, delete, duplicate, cut/copy/paste through `ClipboardStore`).
-    - Orchestrates scrolling and zooming; each scroll or zoom step is for the page its gesture was made on. Also resets the view and changes the fit (`resetZoomAndScroll`, `setFit`).
+For example, with scroll (100, 50) and zoom 2, a stroke at page point
+(120, 80) appears at screen point (40, 60). Use the same viewport for both
+ends of a conversion. [SheetLayout](../app/src/main/java/com/ethran/notable/editor/SheetLayout.kt)
+defines the fit and bounds. An infinite page has no sheet. The scroll indicator
+uses the bottom of the strokes and images as the content height.
 
----
+## Panning and zooming
 
-## `PageView`
+Queue each `ScreenTransform` for the page where the gesture began. After
+waiting for drawing, check that page again and commit the viewport on the main
+thread without suspending. Pan before scaling around the fingers' center so
+the same page point stays between them. With a page cut open, pans move the cut.
 
-`PageView` is the editor's view of one page at a time: which page is shown, how it is scrolled and zoomed, and the screen bitmap it is drawn into.
+During a pan, shift the bitmap and draw only exposed strips. Once a pinch
+starts, scale a preview of the original screen. A pause allows a sharper render
+to replace that preview. On release, snap near the fit or 100% and render the
+final viewport. See [ScreenTransformTest](../app/src/test/java/com/ethran/notable/editor/ScreenTransformTest.kt)
+for bounds and snapping.
 
-```kotlin
-class PageView(
-    val context: Context,
-    val coroutineScope: CoroutineScope,
-    val pageDataManager: PageDataManager,
-    private val pageLeases: PageLeases,
-    private val appRepository: AppRepository,
-    val initialPageId: String,
-    var viewWidth: Int,
-    var viewHeight: Int,
-    val snackManager: SnackState,
-    private val onPageShown: (pageId: String) -> Unit = {},
-    private val onPageLeft: (pageId: String) -> Unit = {},
-)
-```
+One-finger scrolling and two-finger gestures hold the pen off through the
+final post. Each gesture has a token so settling one cannot re-enable ink
+during another. Tapping a scroll strip moves the page in one step
+(`requestScroll`) without holding the pen off.
 
-- **Responsibilities**:
-    - **The shown page.** `openPage` is an immutable `OpenPage` snapshot (page id, `Page` record, position in the notebook), replaced whole on a page change. Read it once into a local to use several fields together. `changePage(request)` requests a page (a numbered `PageRequest`); changes run one at a time, and only the last of several requests is shown. `shownRequests` tells which request is shown.
-    - **Input once loaded.** Until the shown page's load ends (or fails), `pageReady` is false and the page takes no pen, scroll or zoom input.
-    - **Holding the page.** While a page is shown, `PageView` holds its `PageLease` from `PageLeases`, so `PageDataManager` holds the page and never evicts it. `disposeOldPage()` releases it; a disposed view shows, draws and loads nothing more.
-    - **Callbacks.** `onPageShown` runs once a page holds its lease; `onPageLeft` runs for every page left (and for the page shown at disposal), after `PageDataManager.onExit`, which puts the page's screen bitmap on the shelf only if the page's data is loaded. Both run on the main thread under the view's page lock, so they only hand the id on.
-    - **Scroll and zoom.** `viewport` exposes the visible page's scroll and zoom as a `StateFlow<PageViewport>`. Page swaps and viewport updates run on the main thread. Scroll and zoom steps for a page the user has left are dropped. See [how the viewport is restored](editor-data-flow.md#showing-a-page).
-    - **Sheet and fit.** `sheet` (null for an infinite canvas), `sheetArea`, `penArea`, and the fit in force for the view's orientation (`viewFit`, `resetView`, `refit`). The geometry is in `SheetLayout.kt`.
-    - **Content height.** `contentHeight` is a `StateFlow<Int>` with the bottom of the page's strokes and images, for the scroll indicator.
-    - **Editing.** Adds, updates and removes strokes and images of the shown page through `PageDataManager`, always naming the page id.
-    - **Coordinates.** There are two systems. *Page coordinates* are pixels of the page at zoom 1, from its top left corner; everything stored (strokes, images, the saved scroll) uses them. *Screen coordinates* are pixels of the drawing surface (`DrawCanvas`), from the view's top left corner; touch and pen input, the screen bitmap, surface posts and the raw-drawing area use them. `PageViewport` converts: screen = (page - `scroll`) * `zoom`, where `scroll` is the page point shown at the view's top left. `toScreenCoordinates` and `toPageCoordinates` apply the current viewport.
-    - Provides the screen bitmap (`windowedBitmap`) that the drawing surface (`DrawCanvas`) shows.
+## Drawing and closing the editor
 
----
+`DrawCanvas` consumes stylus and eraser events before they reach Compose.
+`OnyxInputHandler` handles raw input. Front-buffered OpenGL provides live ink
+on other devices or if `TouchHelper` fails to start. For surface writes,
+pen timing and refreshes, see [raw drawing](raw-drawing.md).
 
-## `DrawCanvas`
-
-The `DrawCanvas` (`editor/canvas/DrawCanvas.kt`) is the drawing surface, created by the `EditorSurface` composable.
-
-```kotlin
-class DrawCanvas(
-    context: Context,
-    val coroutineScope: CoroutineScope,
-    val viewModel: EditorViewModel,
-    val page: PageView,
-    val history: History
-) : SurfaceView(context)
-```
-
-- **Responsibilities**:
-    - Implements a `SurfaceView` that shows the `PageView`'s screen bitmap. The page content is drawn into that bitmap (`editor/drawing/pageDrawing.kt`); `RawDrawingController` decides when it is copied to the surface (`SurfaceWriter`) and drives the raw-drawing pen; `refreshUi(rect)` asks, from any thread, for an area of that bitmap to be shown on the surface.
-    - `OnyxInputHandler` creates the Onyx `TouchHelper` (wrapped in `TouchHelperPenDevice`) and turns pen input into strokes, erasing and lasso selection. `ToolbarUiState.isDrawing` requests raw drawing, and `RawDrawingController` turns it on when that request is up, the shown page is loaded and has been posted whole, and nothing holds the pen off (a settling post or erase, a moving page, a QuickNav preview, a failed write); `CanvasObserverRegistry` collects that and the other `EditorViewModel` / `CanvasEventBus` flows the canvas reacts to.
-    - Consumes stylus and eraser touch events (`MotionEvent.TOOL_TYPE_STYLUS` / `TOOL_TYPE_ERASER`) so Compose underneath never sees them. Without an Onyx pen (another device, or `TouchHelper` failed to start) they go to `OpenGLRenderer`, a front-buffered OpenGL renderer.
-    - Keeps pen input with the page it was made on: the page is recorded when the pen goes down, and a stroke or erase whose page is no longer shown, or not loaded yet, when its points arrive is dropped. Pen callbacks and page swaps both run on the main thread.
+On close, finish any selection move and release its refresh handle so the next
+screen does not inherit fast refresh. `EditorViewModel.onDispose` also requests
+linked export, disposes the view and requests a save. Sync on close runs in
+application scope so it survives editor teardown. Both export and sync must
+[wait for pending edits](editor-data-flow.md#editing-and-saving).

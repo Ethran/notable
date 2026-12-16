@@ -30,10 +30,8 @@ class FolderSyncService @Inject constructor(
         val remoteExists = client.exists(remotePath).onFailure { return AppResult.Error(it) }
         if (remoteExists) {
             return client.getFileWithMetadata(remotePath).flatMap { remoteFile ->
-                // Null when the server issues no ETag: the PUT below then goes out unguarded rather
-                // than failing. Failing would abort the whole run (SyncOrchestrator treats folder
-                // sync as fatal) over the one write that can least afford to be guarded — the merge
-                // below is a union, so an unguarded write can never drop a remote folder.
+                // Requiring a strong ETag would abort the whole sync on some servers. The union
+                // keeps every folder we read, but an unguarded PUT can overwrite later changes.
                 val remoteEtag = remoteFile.etag
 
                 val remoteFoldersJson = remoteFile.content.decodeToString()

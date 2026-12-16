@@ -505,30 +505,19 @@ class NotebookSyncService @Inject constructor(
         }.flatMap {
             client.createCollection(SyncPaths.backgroundsDir(notebookId))
         }.flatMap {
-            // 1. Upload only the DIRTY pages FIRST. Pages unchanged since their last
-            //    committed sync are skipped -- editing one page of an 800-page notebook now PUTs one
-            //    page, not 800. Skipped pages keep their existing page_sync_state row.
+            // Skipped pages keep their committed sync rows.
             val pages = appRepository.pageRepository.getByIds(notebook.pageIds)
             val rowsByPageId =
                 appRepository.pageSyncStateRepository.getByNotebook(notebookId).associateBy { it.pageId }
-            // A page unchanged locally can still be MISSING on the server: another device deleted its
-            // file (or the whole remote directory), yet its stale sync row would skip it and we'd
-            // republish a manifest pointing at a file that no longer exists -- and the remote would
-            // never self-heal. List the remote pages once (names AND ETags: the ETags also guard the
-            // rowless-but-present case below) and force-upload any manifest page absent from that
-            // listing. If the listing can't be read we can't prove presence, so re-upload every page
-            // (safe and self-healing; also covers a wholly vanished remote directory).
+            // A successful listing lets us repair missing files even for unchanged pages.
+            // Without it, missing files can go undetected and only locally dirty pages upload.
             val remotePageEtags = client.listEtags(SyncPaths.pagesDir(notebookId))
                 .getOrElse { error ->
-                    log.w(TAG, "Remote page listing failed for ${notebook.title}; uploading all pages: ${error.userMessage}")
+                    log.w(TAG, "Remote page listing failed. Uploading only locally changed pages. ${error.userMessage}")
                     null
                 }
             val locallyDirtyIds = selectDirtyPages(pages, rowsByPageId).map { it.id }.toSet()
-            // Pages the listing proved absent (only when the listing succeeded -- a failed listing
-            // proves nothing, so guard those normally). Their stored ETag is stale, so they are
-            // recreated with an `If-None-Match: *` create guard below rather than the stale If-Match:
-            // the write lands only if the page is still absent, and a page another device recreated
-            // first 412s and aborts this sync to re-plan instead of being overwritten.
+            // Only confirmed absences get a create guard, so a concurrent recreation fails with 412.
             val knownAbsentPageIds = if (remotePageEtags == null) emptySet()
             else notebook.pageIds.filter { "$it.json" !in remotePageEtags }.toSet()
             val dirtyPages = pages.filter { page ->
@@ -539,16 +528,8 @@ class NotebookSyncService @Inject constructor(
             val errors = ErrorAccumulator()
             val committedPageRows = mutableListOf<PageSyncState>()
             for (page in dirtyPages) {
-                // Guard the dirty-page PUT with the stored ETag. A concurrent remote
-                // change to this page 412s, aborting before manifest publish (nothing committed).
-                // A page proven absent is recreated with an `If-None-Match: *` create guard instead,
-                // which 412s (and likewise aborts) if another device recreated it first.
-                // A page with no committed row but present on the server (e.g. the first edit after the
-                // 35->36 migration created an empty sync table) is guarded with the ETag from the
-                // listing, so a concurrent update 412s instead of being silently overwritten. Only a
-                // genuinely new page -- no row and absent from the listing -- uploads unguarded, and a
-                // server that omits the ETag leaves the present-but-rowless case unguarded too, the
-                // same last-writer-wins policy already in force where no validator exists.
+                // Use the listed ETag only when there is no committed row (e.g. after migration
+                // 35 -> 36). Replacing a stored ETag could hide a concurrent remote edit.
                 val createOnly = page.id in knownAbsentPageIds
                 val storedRow = rowsByPageId[page.id]
                 val ifMatch = when {
