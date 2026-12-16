@@ -23,7 +23,7 @@ class ToolbarLayoutFileTest {
     @Test
     fun `envelope self-identifies`() {
         val text = ToolbarLayoutFile.encode(ToolbarLayout.DEFAULT, pens)
-        assertTrue(text.contains("\"type\": \"${ToolbarLayoutFile.TYPE}\""))
+        assertTrue(text.contains(""""type": "${ToolbarLayoutFile.TYPE}""""))
         assertTrue(text.contains("\"version\": ${ToolbarLayoutFile.VERSION}"))
     }
 

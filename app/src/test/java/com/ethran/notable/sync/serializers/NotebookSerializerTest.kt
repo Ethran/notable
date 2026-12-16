@@ -146,8 +146,8 @@ class NotebookSerializerTest {
         val json = NotebookSerializer.serializeManifest(original)
         // Replace the valid ISO timestamp with garbage.
         val corrupted = json.replace(
-            Regex("\"createdAt\"\\s*:\\s*\"[^\"]+\""),
-            "\"createdAt\":\"not-a-date\""
+            Regex(""""createdAt"\s*:\s*"[^"]+""""),
+            """"createdAt":"not-a-date""""
         )
         val result = NotebookSerializer.deserializeManifest(corrupted)
         assertTrue("expected Error, got $result", result is AppResult.Error)
@@ -191,8 +191,8 @@ class NotebookSerializerTest {
         val original = sampleNotebook()
         val json = NotebookSerializer.serializeManifest(original)
         val corrupted = json.replace(
-            Regex("\"updatedAt\"\\s*:\\s*\"[^\"]+\""),
-            "\"updatedAt\":\"garbage\""
+            Regex(""""updatedAt"\s*:\s*"[^"]+""""),
+            """"updatedAt":"garbage""""
         )
 
         assertNull(NotebookSerializer.getManifestUpdatedAt(corrupted))
@@ -218,7 +218,7 @@ class NotebookSerializerTest {
             "null",
             "[]",
             "{}",
-            "{\"version\":\"not-an-int\"}",
+            """{"version":"not-an-int"}""",
         ).forEach { input ->
             try {
                 val result = NotebookSerializer.deserializeManifest(input)
