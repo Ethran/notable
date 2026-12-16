@@ -413,6 +413,11 @@ class EditorControlTower(
 
     fun copySelectionToClipboard(context: Context) {
         clipboardStore.set(viewModel.selectionState.selectionToClipboard(page.scroll, context))
+        closeSelection()
+        scope.launch {
+            CanvasEventBus.refreshUi.emit(Unit)
+        }
+        showHint("Content copied to clipboard")
     }
 
 
