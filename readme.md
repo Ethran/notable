@@ -347,8 +347,6 @@ Contributions are welcome. **Read [CONTRIBUTING.md](./CONTRIBUTING.md) before op
 - Project file layout: see [docs/file-structure.md](./docs/file-structure.md)
 - Data model and stroke encoding: see [docs/database-structure.md](./docs/database-structure.md)
 
-> These documents were AI-generated and lightly verified; the code is the source of truth.
-
 ### Development Notes
 
 - Debug builds need no signing setup. Release builds are signed in CI.

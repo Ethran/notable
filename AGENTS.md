@@ -17,6 +17,8 @@ Use JDK 21 as in CI. Check `JAVA_HOME` if Gradle cannot find the JDK.
 ./gradlew connectedDebugAndroidTest  # requires a device or emulator
 ```
 
+- Prefer focused tests during development. Run the full suite when changes
+  affect multiple components or when preparing a PR.
 - CI runs unit tests and detekt on PRs to `main` or `dev`. If an edit exposes an
   existing finding, fix it without expanding `config/detekt/baseline.xml`.
 - Instrumented tests run in CI only with the `run-android-tests` label. Prefer
@@ -30,21 +32,23 @@ Use JDK 21 as in CI. Check `JAVA_HOME` if Gradle cannot find the JDK.
 
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md): small, focused PRs. Leave the PR
   description to a human; put any generated summary in the template's AI section.
+- Verify review findings against the code before applying them. Check that the
+  reported scenario is reachable.
 - Keep I/O, database work and large decodes off the main and canvas threads.
   Avoid allocations in per-point and per-frame loops.
-- Guard Onyx-specific code with `DeviceCompat.isOnyxDevice`. Changes to hardware
-  call order or timing need a BOOX check; report what you could verify.
+- Use `DeviceCompat.isOnyxDevice` when initializing BOOX-only hardware features.
+  Keep shared rendering available on all devices. For pen or refresh changes,
+  report what you tested and what still needs a BOOX check.
 - Return `AppResult` or `DomainError` across layers and report errors through
   `AppEventBus` ([snacks](docs/snacks.md)). Never log passwords, tokens or
   settings values.
 - Keep data work out of composables; use Hilt ViewModels. Gesture thresholds
   are in dp in `GestureThresholds.kt`.
-- UI strings go in `res/values/strings.xml`, with Polish in `values-pl/`.
 - Update docs affected by your change.
 
 ## Relevant documentation
 
-Read only the sections that apply to your task.
+Read only the sections that apply to your task. For small changes, skim the relevant files.
 
 | Area | Read |
 | --- | --- |

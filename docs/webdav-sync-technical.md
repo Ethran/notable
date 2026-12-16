@@ -1,323 +1,162 @@
-# WebDAV Sync — Technical Documentation
+# WebDAV sync protocol
 
-This document describes Notable's WebDAV architecture, protocol, data formats, and design tradeoffs.
-For setup and usage, see the [user guide](webdav-sync-user.md).
+For setup and everyday use, see the [user guide](webdav-sync-user.md).
+For a compatibility change, start with the [wire format](#4-data-format).
+For missing or conflicting edits, check the [sync decision](#5-conflict-resolution)
+and the [last committed state](#510-per-notebook-and-per-page-sync-state).
 
-## 1. Architecture overview
+## 1. What a successful sync means
 
-`SyncOrchestrator` owns the process-wide mutex and normal-flow sequencing. Focused services handle
-preflight checks, folder sync, notebook reconciliation, transfers, and replacement operations.
-`WebDavClientFactoryPort` abstracts client construction, but transfer services still depend on the
-concrete `WebDAVClient` and broad `AppRepository`. This coupling limits executor-level testing.
+A **page** is the smallest transfer unit. A **notebook** is the unit of commit.
+A full run can commit some notebooks and fail on others. Only a successful full
+run advances `SyncSettings.lastSyncTime`.
 
-Transfer is page-based. The `page_sync_state` table identifies pages changed since the last committed
-sync; a page is the smallest transferable unit. On servers where it was measured to be safe, *bulk
-change detection* skips the per-notebook manifest request for notebooks whose remote directory ETag
-has not moved since the last converged sync (section 3.6).
+Before transferring notebooks, flush pending edits with `PageSaver.saveAll()` and
+stop on failure. Sync reads both content and timestamps from Room. A delayed
+save could otherwise overwrite a page just downloaded.
 
-Every sync entry point first flushes the editor's pending edits to the database
-(`PageSaver.saveAll()`); if that fails the sync stops, because sync reads pages and their edit
-timestamps from Room.
+The manifest lists the notebook's pages in order and marks a completed upload.
+Publish it **after** the pages. On download, commit the notebook row and
+sync state **after** replacing the pages.
+Neither side has an atomic snapshot of the whole notebook.
 
-Reconciliation has two regimes:
+For example, if page A uploads and page B fails, the old manifest still points
+to A by ID. Another device can already see the new A. On retry the original
+writer may get HTTP 412 because its stored ETag (the server's file version tag)
+predates the successful write to A. This is why [page updates compare bytes](#32-upload).
 
-- **Clear winner.** When one `Notebook.updatedAt` is more than one second later, that side wins.
-- **Concurrent edits.** When the timestamps tie within tolerance but the manifest ETag differs, the
-  engine distinguishes independent page edits from same-page or structural conflicts. Independent
-  edits merge; conflicts receive a `CONFLICT` badge and require user resolution. `ASK` is the only
-  implemented conflict strategy.
+## 2. Which operations can overlap
 
-The protocol has commit points but no atomic notebook snapshot. Pages precede the manifest on upload;
-page replacements precede the notebook-row commit on download. This leaves several gaps:
+[SyncOrchestrator](../app/src/main/java/com/ethran/notable/sync/SyncOrchestrator.kt)
+shares one mutex across the process. Other devices can still write at any time.
 
-- upload publishes page files (each one atomically via a staging file and `MOVE`, or, when `MOVE`
-  is unsupported or fails transiently, by a direct `PUT` that is not atomic) before publishing
-  `manifest.json`; if a page id is unchanged, an interrupted update can expose new page content
-  through an *old* manifest;
-- download replaces pages one at a time before committing the notebook row; a failed download is
-  retried on the next sync because the timestamp stays stale, but partially replaced pages can
-  already be visible locally in the meantime;
-- media 404s and missing local media are deliberately treated as non-fatal, so a notebook can commit
-  while still referring to a missing image or background.
-## 2. Components
+| Operation | Execution and contention |
+| --- | --- |
+| Manual, app-start or periodic full sync | WorkManager. A busy mutex returns `SyncInProgress`. |
+| Force upload or download | WorkManager. Uses the same mutex as full sync. |
+| Sync on editor close | Application scope. Skips quietly if busy or the network constraint is unmet. No worker retry. |
+| Check on open | Read-only conditional manifest GET outside the mutex. Uncertain results show no hint. **Sync now** closes the editor before syncing that notebook. |
+| Targeted deletion | WorkManager, outside the mutex. |
+| Resolve a conflict | Waits for the mutex and holds it through the follow-up transfer. |
 
-All sync code lives in `com.ethran.notable.sync`.
-
-```
-UI / lifecycle triggers
-├── WorkManager path
-│   ├── manual sync, app-start sync, periodic sync
-│   ├── force upload/download
-│   └── targeted notebook deletion
-│       SyncScheduler → SyncWorker → SyncOrchestrator
-└── in-process path
-    ├── sync on editor close
-    └── check on notebook open
-        EditorViewModel → SyncOrchestrator
-
-SyncOrchestrator
-├── SyncPreflightService
-├── FolderSyncService
-├── NotebookReconciliationService → NotebookSyncPlanner
-├── NotebookSyncService → PageSyncSelector
-└── SyncForceService
-
-conflict resolution (user-driven, holds the sync mutex)
-SyncOrchestrator.resolvePageConflict / resolveNotebookConflict
-    → NotebookSyncService (rebaseline sync rows)
-    → NotebookReconciliationService (the follow-up transfer)
-
-Test Connection (settings, in-process)
-    SettingsViewModel → WebDAVClient.testConnection → CapabilityProbeService
-        → ServerCapabilities stored in Kv (SYNC_SERVER_CAPABILITIES)
-
-WebDavClientFactoryPort → WebDAVClient → shared OkHttpClient
-AppRepository → Room repositories, notebook_sync_state and page_sync_state
-SyncProgressReporter → settings progress UI and notebook badges
-```
-
-| File | Role |
-|---|---|
-| [`SyncScheduler.kt`](../app/src/main/java/com/ethran/notable/sync/SyncScheduler.kt) | Creates unique one-time work and one unique periodic job. Periodic work uses a minimum 15-minute interval and a `CONNECTED` or `UNMETERED` constraint. |
-| [`SyncWorker.kt`](../app/src/main/java/com/ethran/notable/sync/SyncWorker.kt) | `CoroutineWorker` for WorkManager integration. Performs connectivity/settings checks, decodes `SyncRequest`, invokes the orchestrator, and maps `DomainError` to WorkManager success/failure/retry. |
-| [`SyncOrchestrator.kt`](../app/src/main/java/com/ethran/notable/sync/SyncOrchestrator.kt) | Owns normal-flow sequencing, the process-wide sync mutex (companion-object `Mutex`), settings reads, progress transitions, and the successful full-sync timestamp. |
-| [`SyncPreflightService.kt`](../app/src/main/java/com/ethran/notable/sync/SyncPreflightService.kt) | Enforces the unmetered constraint, checks server clock skew, and ensures the root collections exist. A full sync uses `ensureServerReady`: one root `PROPFIND` answers both (its `Date` header gives the skew; a `HEAD` is the fallback when that header is missing). |
-| [`CapabilityProbeService.kt`](../app/src/main/java/com/ethran/notable/sync/CapabilityProbeService.kt) / [`ServerCapabilities.kt`](../app/src/main/java/com/ethran/notable/sync/ServerCapabilities.kt) | Measures, from Test Connection only, the server's non-standard ETag behaviour that the fast paths rely on, and the record it stores (section 3.6). |
-| [`SyncSettings.kt`](../app/src/main/java/com/ethran/notable/sync/SyncSettings.kt) / [`SyncRequest.kt`](../app/src/main/java/com/ethran/notable/sync/SyncRequest.kt) | The persisted settings record (Kv key `SYNC_SETTINGS`) and the WorkManager request types (`SyncAll`, `ForceUpload`, `ForceDownload`, `UploadDeletion`, `SyncNotebook`, `SyncFromPageId`). |
-| [`FolderSyncService.kt`](../app/src/main/java/com/ethran/notable/sync/FolderSyncService.kt) | Reads, merges, applies, and conditionally writes `folders.json`. |
-| [`NotebookReconciliationService.kt`](../app/src/main/java/com/ethran/notable/sync/NotebookReconciliationService.kt) | Fetches remote manifest metadata and executes the planner's decision for local notebooks. |
-| [`NotebookSyncPlanner.kt`](../app/src/main/java/com/ethran/notable/sync/NotebookSyncPlanner.kt) | Pure per-notebook decision — `Upload` / `Download` / `Skip` / `Reconcile` / `SkipUploadOnly` / `SkipDownloadOnly` (unit-tested). |
-| [`PageSyncSelector.kt`](../app/src/main/java/com/ethran/notable/sync/PageSyncSelector.kt) | Pure per-page dirty-selection: which pages changed since their last committed sync (unit-tested). |
-| [`NotebookSyncService.kt`](../app/src/main/java/com/ethran/notable/sync/NotebookSyncService.kt) | Notebook/page/media transfer, per-page conflict detection and resolution rebaselining, notebook tombstones, new-notebook discovery, and local/remote garbage collection. |
-| [`SyncConflictStrategy.kt`](../app/src/main/java/com/ethran/notable/sync/SyncConflictStrategy.kt) | The `ASK` / `SERVER_WINS` / `LOCAL_WINS` strategy enum (only `ASK` implemented) plus the resolution value types (`PageConflictResolution`, `NotebookConflictResolution`, `NotebookConflict`). |
-| [`ETag.kt`](../app/src/main/java/com/ethran/notable/sync/ETag.kt) | Value type for a WebDAV ETag: parses the server's spelling (weak `W/` prefix, quotes), compares by validator rather than raw string, and derives the `If-Match` write guard. |
-| [`SyncForceService.kt`](../app/src/main/java/com/ethran/notable/sync/SyncForceService.kt) | "Replace server with local" and "replace local with server" flows. |
-| [`WebDAVClient.kt`](../app/src/main/java/com/ethran/notable/sync/WebDAVClient.kt) | Synchronous OkHttp WebDAV operations: `HEAD`, `GET`, conditional `GET`, `PUT` (optionally `If-Match` or `If-None-Match: *`), `MKCOL`, `DELETE`, `MOVE` (destination `If` guard, `Overwrite: T/F`), depth-1 `PROPFIND` listings and depth-0 `PROPFIND` for one resource's ETag, funneled through one private `execute()` helper. PROPFIND names `getetag`/`getlastmodified`/`resourcetype` explicitly (Nextcloud omits `getetag` for `allprop`); response ETags fall back to `OC-ETag`. |
-| [`WebDavXml.kt`](../app/src/main/java/com/ethran/notable/sync/WebDavXml.kt) | PROPFIND XML parsing (hrefs, entries) and UUID validation. |
-| [`SyncPorts.kt`](../app/src/main/java/com/ethran/notable/sync/SyncPorts.kt) | DI port/adapter for WebDAV client creation, plus the shared singleton `OkHttpClient` — one connection pool for all sync operations. |
-| [`SyncPaths.kt`](../app/src/main/java/com/ethran/notable/sync/SyncPaths.kt) | Centralized server path construction (root, notebooks, deletions, per-notebook manifest/pages/images/backgrounds, tombstones). |
-| [`NotebookSyncStatusStore.kt`](../app/src/main/java/com/ethran/notable/sync/NotebookSyncStatusStore.kt) | Derives per-notebook badges from Room state, notebook timestamps, and live progress. Nothing extra is stored — the badge is a pure function of those three sources. |
-| [`ui/SyncWorkUiBridge.kt`](../app/src/main/java/com/ethran/notable/ui/SyncWorkUiBridge.kt) | Converts completed WorkManager jobs into terminal snack messages. |
-| [`SyncProgressReporter.kt`](../app/src/main/java/com/ethran/notable/sync/SyncProgressReporter.kt) / [`SyncState.kt`](../app/src/main/java/com/ethran/notable/sync/SyncState.kt) | Owns the `SyncState` `StateFlow` consumed by the settings UI and the badge store. |
-| [`serializers/NotebookSerializer.kt`](../app/src/main/java/com/ethran/notable/sync/serializers/NotebookSerializer.kt) | Serializes/deserializes notebooks, pages, strokes, and images to/from JSON. |
-| [`serializers/FolderSerializer.kt`](../app/src/main/java/com/ethran/notable/sync/serializers/FolderSerializer.kt) | Serializes/deserializes the folder hierarchy to/from `folders.json`. |
-| `notebook_sync_state` (Room, `data/db`) | Per-notebook commit bookkeeping table — see [section 5.10](#510-per-notebook-and-per-page-sync-state). |
-| `page_sync_state` (Room, `data/db`) | Per-page commit bookkeeping (ETag + change anchor) that drives dirty-page selection and per-page conflict detection — see [section 5.10](#510-per-notebook-and-per-page-sync-state). |
-| [`KvProxy`](../app/src/main/java/com/ethran/notable/data/db/Kv.kt) + [`CryptoHelper`](../app/src/main/java/com/ethran/notable/data/db/CryptoHelper.kt) | Sync settings and measured server capabilities are persisted to the app key-value Room table; the password is encrypted with an AndroidKeyStore-backed AES-GCM key. |
-| [`ConnectivityChecker.kt`](../app/src/main/java/com/ethran/notable/sync/ConnectivityChecker.kt) | Queries Android `ConnectivityManager` for network/Wi-Fi availability. |
-| [`SyncLogger.kt`](../app/src/main/java/com/ethran/notable/sync/SyncLogger.kt) | Maintains a ring buffer of the last 50 log entries, exposed as a `StateFlow`, for the sync UI. |
+**Cancel** covers all WorkManager jobs tagged `sync-work`, including the periodic
+schedule. App startup restores the schedule. An in-flight synchronous HTTP call
+can finish after cancellation.
 
 ## 3. Sync protocol
 
-### 3.1 Full sync flow (`syncAllNotebooks`)
+### 3.1 Discovery and ordering
 
-`SyncOrchestrator.syncAllNotebooks()` uses `tryLock()` on the companion-object `Mutex`. If it cannot
-acquire the lock, it returns `SyncInProgress` rather than queueing behind the running sync.
+Normal sync requires credentials and an enabled configuration. Wi-Fi-only means
+an unmetered network. Reject clock skew greater than 30 seconds. Full sync uses
+the root `PROPFIND` response's `Date` header, falling back to `HEAD`. A single
+notebook check on close uses `HEAD` for clock skew and manifest existence.
 
-```
-1. INITIALIZE
-   ├── Flush pending editor edits to Room (PageSaver.saveAll); stop on failure
-   ├── Read persisted settings; require sync enabled and username/password non-blank
-   ├── If Wi-Fi-only is enabled, require an unmetered active network
-   ├── Build a client from the configured base URL and credentials
-   ├── One depth-1 PROPFIND of /notable: its Date header gives the clock skew (rejected over
-   │   30s; HEAD of the base URL as fallback when Date is missing), its listing tells which of
-   │   /notable, /notable/notebooks and /notable/deletions must be created (MKCOL)
-   ├── One depth-1 PROPFIND of /notable/notebooks; the id set is shared by steps 4 and 5, and
-   │   each directory's ETag feeds bulk change detection
-   └── Bulk change detection is on when the "Fast change detection" setting is on AND the stored
-       ServerCapabilities belong to this server (URL + username) with collectionEtagPropagates
+Full sync creates missing root collections and lists `notebooks/` once for IDs
+and directory ETags. The order of operations protects local changes.
 
-2. SYNC FOLDERS
-   ├── If folders.json exists, fetch it with its ETag
-   ├── Merge: a local folder replaces its remote counterpart only when its updatedAt is later
-   ├── Apply the merged set locally, unless upload-only is enabled
-   └── Write it back with If-Match, unless download-only is enabled
-       (a weak or absent server ETag drops the precondition rather than failing; the merge is a
-        union, so an unguarded write cannot drop a remote folder)
-       (if the file is absent, non-empty local folders are uploaded unless download-only)
+1. Merge folders before notebooks so parent foreign keys resolve.
+2. Apply remote [tombstones](#57-deletions-and-resurrection) unless upload-only.
+3. Reconcile local notebooks. A failed transfer leaves other notebooks eligible.
+4. Discover remote-only notebooks unless upload-only. Exclude tombstoned IDs.
+   In two-way mode also exclude IDs with surviving sync rows, or a local deletion
+   would be undone before it reached the server.
+5. Detect local deletions using the local IDs captured **before** downloads.
+   Download-only devices restore missing local notebooks and skip this step.
 
-3. APPLY REMOTE NOTEBOOK TOMBSTONES  (skipped in upload-only mode)
-   ├── List /notable/deletions with getlastmodified
-   ├── For each UUID tombstone: delete the local notebook, UNLESS its updatedAt is after the
-   │   tombstone time (resurrection — see section 5.7). A tombstone without a lastModified
-   │   deletes only a notebook with no unsynced local edits
-   ├── Remove the notebook's notebook_sync_state and page_sync_state rows after local deletion
-   ├── Best-effort delete tombstones older than 90 days — this still runs in download-only mode,
-   │   so that mode is not strictly read-only on the server
-   └── Return the tombstoned-id set, used to suppress re-downloading those ids in step 5
+### 3.2 Upload
 
-4. SYNC EXISTING LOCAL NOTEBOOKS
-   └── For each local notebook (per-item progress carries the notebook id):
-       ├── Existence = "id in the shared PROPFIND set?" (no per-notebook HEAD)
-       ├── If remote absent → upload, unless download-only is enabled
-       └── If remote present:
-           ├── Bulk detection on and the directory ETag matches the stored baseline → the
-           │   remote is known unchanged; no manifest request (section 3.6)
-           ├── Else with a stored ETag, GET manifest.json with If-None-Match; a 304 means
-           │   "unchanged"
-           ├── Otherwise GET the manifest and its ETag
-           └── NotebookSyncPlanner.decide(...) returns Upload / Download / Skip / Reconcile /
-               SkipUploadOnly / SkipDownloadOnly (see section 5.9 for the exact rule)
-   A missing manifest inside an existing remote directory is treated as an interrupted remote
-   upload: normal/upload-only mode re-uploads the local notebook; download-only mode skips it.
-   A failed notebook is marked ERROR and the others still continue; the run then finishes
-   (deletions, new notebooks, finalize) but is reported as failed.
+[NotebookSyncService](../app/src/main/java/com/ethran/notable/sync/NotebookSyncService.kt)
+streams compact page JSON to disk so a large page need not fit in a second
+in-memory buffer. The upload set combines two independent checks.
 
-5. DOWNLOAD NEW REMOTE NOTEBOOKS  (skipped in upload-only mode)
-   Candidate ids = remote ids − ids present before download − tombstoned ids
-                   − all ids still present in notebook_sync_state (not in download-only mode)
-   (the last subtraction stops a locally-deleted, previously-synced notebook from being
-   re-downloaded before its tombstone uploads; a download-only device is a mirror, so there a
-   missing local notebook is restored instead)
+- **Local edits.** A page is dirty when it has no committed sync row or its
+  `updatedAt` exceeds `syncedLocalUpdatedAt`. Use strict `>` here. Both values
+  come from the same clock, so the notebook's one-second tolerance would lose edits.
+- **Missing files.** Also upload pages absent from a successful `pages/` listing.
 
-6. UPLOAD LOCAL NOTEBOOK DELETIONS  (skipped in download-only mode)
-   deletedLocally = notebook_sync_state ids − local ids captured before downloads
-   If that looks like lost local state rather than deletions (at least 10 notebooks AND more
-   than half of all synced ones), refuse with a non-recoverable error instead of deleting.
-   For each id: delete the remote notebook directory, PUT a zero-byte tombstone, then drop the
-   notebook and page sync-state rows once the tombstone PUT succeeds
+**Known gap.** If the listing fails, only locally dirty pages upload. The
+manifest can still refer to a missing file for an unchanged page. Repair
+requires a later upload that detects the missing file. A missing Room row
+can also leave a manifest reference without a page.
 
-7. FINALIZE
-   ├── Bidirectional mode only: best-effort delete orphan remote notebook directories that have
-   │   no manifest, aren't local, and whose directory lastModified is older than seven days
-   └── On full success, persist SyncSettings.lastSyncTime = now (not updated by single-notebook
-       sync, deletion work, or force operations)
-```
+Stage each file with `PUT` to its [temporary path](#41-server-directory-structure),
+then `MOVE` it into place. When `MOVE` is unavailable or fails transiently, a
+direct `PUT` retains the precondition but loses atomic replacement.
 
-### 3.2 Per-notebook upload
+| Write | Precondition | Response to HTTP 412 |
+| --- | --- | --- |
+| Recreate a page known to be absent | `Overwrite: F` on MOVE or `If-None-Match: *` on PUT | Another writer created it. Stop and re-plan. |
+| Update a page | Stored strong ETag, or the listed tag when no sync row exists | Fetch the remote bytes. Adopt the remote ETag only for identical content. Different or unreadable content means conflict. |
+| Replace the manifest | Strong destination ETag when available | Propagate a guarded conflict. An unguarded MOVE can fall back to PUT. |
 
-1. Ensure the `pages`, `images`, and `backgrounds` collections exist.
-2. Upload only the **dirty** pages — the ones `PageSyncSelector` reports changed since their
-   `page_sync_state` anchor. Editing one page of an 800-page notebook PUTs one page, not 800; skipped
-   pages keep their existing row. For each dirty page: load its strokes and image rows, stream compact
-   page JSON to a cache file one element at a time (bounding upload memory), and publish it:
-   PUT the file to a unique staging name `pages/{pageId}.json.{random-uuid}.tmp`, then `MOVE` it
-   over `pages/{pageId}.json` with the page's stored ETag as the destination `If` guard. Each managed
-   image/background is uploaded only when a preceding `HEAD` says it is absent.
-   A page unchanged *locally* can still be **missing on the server** (another device deleted its file
-   or the whole remote directory). One depth-1 `PROPFIND` of `pages/` — read once for names and ETags —
-   force-uploads any manifest page absent from that listing, published non-overwriting
-   (`Overwrite: F` on the MOVE, `If-None-Match: *` on the PUT fallback) so a page another device
-   recreated first is rejected instead of overwritten. A page with no sync row that *is* listed is
-   guarded with the listed ETag. If the listing can't be read, every page is re-uploaded (safe and
-   self-healing).
-   A guarded page 412 is settled on content: the remote page is fetched and byte-compared with ours.
-   Identical bytes (our own earlier uncommitted upload, or a re-spelled ETag) adopt the remote ETag;
-   different bytes are a real concurrent edit → `SyncConflict`, and the remaining pages are not
-   uploaded. If `MOVE` is unsupported or fails transiently, the page falls back to a direct PUT with
-   the same precondition.
-3. If any page transfer failed, do **not** publish the manifest — the old commit marker stays in
-   place and the notebook is retried on the next sync.
-4. Otherwise publish the manifest last: PUT `manifest.json.tmp`, then `MOVE` it over `manifest.json`,
-   using the destination `If` header when a usable (strong) ETag is held. A 412 is a real concurrency
-   conflict and is propagated — but only if a precondition was actually sent; any other MOVE failure
-   falls back to a direct guarded PUT. The new manifest ETag is the tmp PUT's ETag when the server was
-   measured to preserve ETags across `MOVE` (`movePreservesEtag`), otherwise it is read back with a
-   depth-0 `PROPFIND`. Page rows whose PUT/MOVE reported no ETag are backfilled from one `PROPFIND`
-   of `pages/`.
-5. On manifest success, in one Room transaction (`commitNotebookSync`): mark the notebook `SYNCED`,
-   write the uploaded pages' rows, and drop rows of pages that left the notebook. Then best-effort
-   remove a resurrection tombstone, and — only when the manifest write was guarded — list and prune
-   unreferenced remote page/media files (an unguarded, last-writer-wins commit could otherwise delete a
-   page a concurrent device just uploaded).
+A failed page transfer prevents manifest publication. After a successful manifest
+write, recover missing page ETags with one listing and [commit the sync rows](#510-per-notebook-and-per-page-sync-state).
+Prune unreferenced remote pages, staging files and media only after a **guarded**
+manifest commit. Otherwise cleanup could delete files a concurrent writer needs.
 
-The code does not verify that every id in `Notebook.pageIds` was actually returned from Room, so a
-missing local page can leave a manifest reference with no uploaded page file.
+### 3.3 Download
 
-### 3.3 Per-notebook download
+A new local notebook starts at `updatedAt = 0` so an interrupted download still
+looks stale. Skip a page only if it exists locally, has a committed row, and its
+listed ETag matches the stored one. Missing validators or a failed listing cause
+a fetch. A failed listing therefore downloads every page.
 
-1. GET and deserialize `manifest.json`, retaining its ETag.
-2. If the notebook is new locally, insert it with `updatedAt = Date(0)` — a sentinel that guarantees
-   a partial download still reads as "remote newer" and gets retried.
-3. List `pages/` once for its ETags and fetch **only the pages whose ETag differs** from our stored
-   `page_sync_state` row (a page unchanged on the server is skipped and keeps its local content).
-   A page is also fetched when it has no row, is not present locally, or has no ETag in the listing
-   (a failed/empty listing therefore fetches everything). For each fetched page: GET and fully
-   deserialize the page JSON, download absent images and managed backgrounds (each background once per
-   notebook), then replace that page, its strokes, and its image rows in one Room transaction. The
-   page row keeps this device's view position and, if the file has no valid sheet, its local sheet
-   (`downloadedPageRow`, `sync/DownloadedRows.kt`).
-4. If every fetched page completed without a transient/DB error, write the notebook row from the
-   manifest (keeping this device's `openPageId`, and its `defaultSheet` when the manifest has no valid
-   one: `downloadedNotebookRow`) and commit in one transaction: mark the notebook
-   `SYNCED` at the remote timestamp, upsert the fetched pages' `page_sync_state` rows, and drop rows
-   for departed pages. Then best-effort prune local pages no longer in the manifest. A download killed
-   before this commit writes no sync-state rows, so the next sync re-fetches the same pages. What it
-   did write stays: pages already replaced and, for a notebook new to this device, the placeholder
-   notebook row created with `updatedAt` 0, which keeps the notebook looking stale until a commit.
+Replace each page, its strokes and image rows in one Room transaction. Already
+replaced pages can be visible after a later failure. Leave the notebook timestamp
+and committed page anchors unchanged until all required transfers succeed.
+Commit the manifest fields and sync state together, then prune local pages
+that left the manifest. Preserve [device-local fields](#43-page-json-pagesuuidjson).
 
-A media 404 is logged and dropped — it does not block the notebook commit. Other media failures do.
-Corrupt individual stroke/image DTOs are skipped by the serializer rather than failing the whole
-page.
+### 3.4 Replacement operations
 
-### 3.4 Single-notebook sync and targeted deletion
+Force upload writes local notebooks before deleting server-only notebooks.
+Those deletions also need tombstones for other devices. Force download refuses
+to wipe local data from an absent or empty server listing. It skips confirmed
+mirrors and clears page anchors for locally edited notebooks to force replacement.
 
-Sync-on-close and check-on-open run in-process (application `CoroutineScope`), not through
-WorkManager. Sync-on-close reuses the same per-notebook reconciliation as step 4 above on a single
-notebook, with its own clock-skew `HEAD` and a `HEAD` of the manifest for existence (no bulk
-detection); if the orchestrator's mutex is already held by a full/periodic sync, it quietly returns
-success rather than racing it, and an unmet Wi-Fi constraint is likewise a silent no-op.
-Check-on-open is a read-only conditional manifest `GET` that never takes the mutex and treats every
-error/ambiguity as "not newer"; when the server is newer it shows a snackbar whose **Sync now** closes
-the editor and then runs the single-notebook sync. Targeted notebook deletion routes through
-WorkManager but does not take the orchestrator's mutex either.
+Reconcile folders in place. Deleting folders first would cascade to notebooks.
+Prune extra local notebooks before extra folders, and keep the folder tree if
+the server supplied no usable `folders.json`.
 
-### 3.5 Triggers, cancellation, and UI notifications
+### 3.5 WebDAV validators
 
-| Trigger | Execution path | Scope | Notes |
-|---|---|---|---|
-| Sync Now | WorkManager | Full | One-time unique work, `ExistingWorkPolicy.KEEP`. |
-| App start | WorkManager | Full | Runs only when `syncEnabled && syncOnAppStart`. |
-| Periodic | WorkManager | Full | Approximate WorkManager schedule, 15–240 minutes in the UI, `ExistingPeriodicWorkPolicy.UPDATE`. |
-| Note close | In-process, application scope | One notebook | Skips successfully if the sync mutex is busy; no WorkManager retry/output handling. |
-| Check on open | In-process, application scope | Read-only manifest check | Does not take the sync mutex. |
-| Notebook deletion | WorkManager | One tombstone/delete | Does not take the orchestrator's mutex. |
-| Force upload/download | WorkManager | All data on one side | Uses the mutex; shows one "Syncing notebooks" step with per-notebook progress. |
-| Conflict resolution | In-process | One notebook | Waits for the mutex instead of skipping (5.5). |
+Store ETags in the server's spelling. Compare with
+[`ETag.matches`](../app/src/main/java/com/ethran/notable/sync/ETag.kt).
+`W/"abc"` and `"abc"` match for reads. A missing tag never matches, even
+another missing tag. Conditional reads use `If-None-Match`.
 
-All work currently carries the same `sync-work` tag. The settings **Cancel** button calls
-`cancelAllWorkByTag`, which therefore also cancels the periodic schedule for the rest of the current
-app session; `MainActivity` recreates it on a later app start, but it is not immediately restored by
-Cancel itself. Blocking OkHttp calls may not stop the instant Cancel is pressed, since coroutine
-cancellation is not guaranteed to interrupt an in-flight synchronous request.
+Only strong tags can guard an update with `If-Match` on PUT or a destination
+`If` header on MOVE. With weak or missing tags, the last writer can overwrite
+a concurrent update. Request `getetag`, `getlastmodified` and `resourcetype`
+explicitly in PROPFIND because Nextcloud can omit ETags from `allprop`.
+The client also accepts `OC-ETag` on responses.
 
 ### 3.6 Capability probe and bulk change detection
 
-Two fast paths depend on ETag behaviour that WebDAV does not guarantee, so they are enabled only
-after being **measured** on the configured server:
+Only **Test Connection** probes ETag behavior. After checking credentials and
+clock skew, it creates a temporary tree under `.capability-probe/` at the same
+depth as real notebooks. Probe failure disables the optimizations. Use the
+stored `SYNC_SERVER_CAPABILITIES` only for the matching `serverKey`, a SHA-256
+digest derived from the server URL and username.
 
-- **Probe.** *Test Connection* first does a `HEAD` of the base URL (auth + clock skew); if that
-  succeeds, `CapabilityProbeService.probe` builds a scratch tree `/notable/.capability-probe/notebooks/
-  probe/{manifest.json, pages/page.json}` (the same depth as real notebooks), performs an overwrite,
-  a tmp-PUT + `MOVE` publish, a deep create and a deep overwrite, reading the `notebooks/` collection
-  ETag after each, then deletes the tree. The result is stored as `ServerCapabilities` (Kv key
-  `SYNC_SERVER_CAPABILITIES`) with `serverKey` = SHA-256 of server URL + username, and shown in the
-  settings as a "Server capabilities" breakdown. Any failure stores all flags `false`. Ordinary syncs
-  never probe.
-- **`collectionEtagPropagates`** — the collection ETag moved on **all four** mutations. This gates bulk
-  change detection.
-- **`movePreservesEtag`** — the `MOVE` succeeded and the destination kept the tmp file's exact ETag.
-  This lets manifest publish skip the depth-0 `PROPFIND` readback.
-- `issuesEtagOnPut` / `issuesStrongEtags` — diagnostics only.
+- `collectionEtagPropagates` requires the collection ETag to change on each
+  manifest overwrite, publication via MOVE, nested page creation and nested
+  page overwrite tested by the probe.
+- `movePreservesEtag` permits reuse of the staging file's ETag for a moved
+  manifest. Otherwise read the destination with a depth-zero PROPFIND.
+  `issuesEtagOnPut` and `issuesStrongEtags` are diagnostic only.
 
-A capability record is used only when its `serverKey` matches the current client's; one from another
-server or account is ignored.
+With **Fast change detection** enabled and propagation verified, full sync can
+skip a manifest request for a `SYNCED` row if the notebook directory ETag matches
+its baseline on this server. Local edits still count.
 
-**Bulk change detection** (full sync only, when enabled per step 1 of 3.1): the `PROPFIND` of
-`/notable/notebooks` already returns every notebook directory's ETag. `notebook_sync_state` keeps a
-baseline (`remoteDirEtag`, `remoteDirServerKey`). A notebook whose row is `SYNCED`, whose baseline
-was recorded for the current server, and whose baseline weakly matches the listed directory ETag is
-treated as "remote unchanged" without fetching its manifest; the planner then decides on local
-changes alone.
-
-The baseline is stored only where the listing is known to show the converged state: after a `Skip`, a
-download, a download-only merge, and a newly downloaded notebook. It is **not** stored after an upload
-(our own write moved the directory ETag, and re-reading it could capture a concurrent writer's), so the
-sync after an upload does one ordinary conditional manifest `GET`, whose `304` then re-establishes the
-baseline. The ordinary sync-state writes (`markSynced`, `markError`, `markConflict`,
-`markRemoteAhead`) build a fresh row and so clear the baseline, and `updateRemoteDirBaseline` only
-writes it onto a `SYNCED` row. Storing a baseline never fails a sync. The **Fast change detection** setting turns the fast path off.
+Save the listed directory ETag only after convergence without a remote write,
+such as a skip, download or merge that only pulled changes. An upload makes
+the listing stale. Reading it back immediately could capture a concurrent edit
+and hide it on the next sync. A later conditional GET returning 304 can safely
+restore the baseline. State rewrites clear it. Failure to save it only costs
+another manifest request.
 
 ## 4. Data format
 
@@ -329,15 +168,15 @@ trailing slash and appends the path, percent-encoding each path segment.
 ```
 /notable/
 ├── folders.json
-├── .capability-probe/           # scratch tree of Test Connection; deleted after the probe
+├── .capability-probe/           # temporary Test Connection files
 ├── deletions/
-│   └── {notebook-uuid}          # zero bytes; server lastModified is the deletion time
+│   └── {notebook-uuid}          # empty tombstone
 └── notebooks/
     └── {notebook-uuid}/
         ├── manifest.json
-        ├── manifest.json.tmp    # transient publish path; may remain after an interruption
+        ├── manifest.json.tmp    # staged manifest
         ├── pages/{page-uuid}.json
-        ├── pages/{page-uuid}.json.{uuid}.tmp   # transient page staging; swept by remote GC
+        ├── pages/{page-uuid}.json.{uuid}.tmp   # staged page
         ├── images/{basename}
         └── backgrounds/{basename}
 ```
@@ -361,43 +200,34 @@ trailing slash and appends the path, percent-encoding each path segment.
 }
 ```
 
-- `pageIds` is an ordered list, defining page order within the notebook.
-- `serverTimestamp` is actually the uploading device's `Instant.now()` at serialization time. The
-  sync decision does **not** use it — comparisons are always against `updatedAt`.
-- `openPageId` (which page the notebook last had open) is **device-local navigation state and is not
-  serialized** — it never travels between devices, and a download preserves the local value rather
-  than overwriting it. Older manifests that still carry the key are tolerated and ignored
-  (`ignoreUnknownKeys = true`).
-- `defaultSheet` is the sheet new pages get, in page pixels (see 4.3). It is left out when new pages
-  are infinite.
+- `pageIds` defines page order. Compare `updatedAt` for changes. Despite its name,
+  `serverTimestamp` comes from the uploading device at serialization time.
+- `openPageId` stays local. Ignore it in older manifests. `defaultSheet` is the
+  size for new pages and follows the sheet compatibility rules below.
 
 ### 4.3 Page JSON (`pages/{uuid}.json`)
 
-Page JSON schema version is `1`. It contains `id`, a nullable `notebookId` (`null` for standalone
-Quick Pages, which are never synced), background fields, nullable `parentFolderId`, `scroll`, an
-optional `sheet`, timestamps, and arrays of strokes and images.
+Version 1 includes `id`, nullable `notebookId` and `parentFolderId`, `background`,
+`backgroundType`, `scroll`, optional `sheet`, `createdAt`, `updatedAt`, `strokes`
+and `images`. Standalone quick pages have no notebook and do not sync.
 
-**Sheets.** `sheet` is `{ "width": …, "height": … }` in page pixels, the units strokes and images
-use; it is left out for an infinite page. A sheet is fixed when the page is created, so a download
-never clears one: a missing sheet, or one with a side ≤ 0 or above 20 000 px, keeps the local value
-(`downloadedSheet`). That protects sheets from app versions before sheets, which upload pages and
-manifests without the key. `defaultSheet` is not compared for structural conflicts (5.3) for the same
-reason.
+**Sheets.** Omit `sheet` for an infinite page. Otherwise send `width` and `height`
+in page pixels, each from 1 to 20,000. A missing or invalid `sheet` or
+`defaultSheet` preserves the local value. Older clients can drop these fields
+on upload. An existing device keeps its sheet, but a fresh download gets an
+infinite page until a newer client edits and uploads the page again.
 
-**View position.** The view position is device-local, like `openPageId`, and is never read from the
-file: a download keeps the local position, and a page new to the device opens at the top. The vertical
-position is still written as `"scroll"` (`legacyScroll` in the DTO), because app versions before
-sheets require the key and fail to parse a page without it. Reading treats it as optional, so a later
-version can stop writing it once those versions are no longer supported.
+**View position.** Always write the vertical position under `scroll`, even at
+zero. Older clients require the key. Treat it as optional on read and ignore
+its value. Keep both local coordinates, defaulting to zero on a new device.
 
-Each stroke carries geometry/style metadata (`id`, `size`, `pen`, `color`, `maxPressure`, bounding
-box, timestamps) plus `pointsData` — the stroke binary encoding returned by `encodeStrokePoints`,
-Base64-wrapped for JSON transport. The encoder writes SB version **2** (normalized pressure, LZ4 above
-a size/ratio threshold); the decoder also reads version 1, and imported strokes are normalized with
-`withNormalizedPressure()`. The format is specified in [database-structure.md](database-structure.md).
-
-Image URIs are serialized as a relative `parentDirectory/basename` string. Transfer uses the basename
-for the remote image path and rewrites downloaded image records to local absolute paths.
+**Ink and images.** A stroke carries `id`, `size`, `pen`, `color`, `maxPressure`,
+bounds, timestamps and Base64 `pointsData` in the [stroke binary format](database-structure.md#3-stroke-binary-format).
+Write SB2 and normalize SB1 pressure on import. An image carries its ID, bounds,
+timestamps and nullable `uri` (`parentDirectory/basename`).
+[NotebookSerializer](../app/src/main/java/com/ethran/notable/sync/serializers/NotebookSerializer.kt)
+skips individual records that fail conversion after JSON parsing. A malformed
+page can still fail as a whole.
 
 ### 4.4 folders.json
 
@@ -406,7 +236,7 @@ for the remote image path and rewrites downloaded image records to local absolut
   "version": 1,
   "folders": [
     {
-      "id": "folder-uuid",
+      "id": "b27341a8-07ac-41fb-b334-87bd41780d6d",
       "title": "My Folder",
       "parentFolderId": null,
       "createdAt": "2026-06-15T10:30:00Z",
@@ -417,327 +247,192 @@ for the remote image path and rewrites downloaded image records to local absolut
 }
 ```
 
-`parentFolderId` references another folder's `id` for nesting, or `null` for root-level folders. The
-merge does not use `serverTimestamp` — only each folder's own `updatedAt`.
+`parentFolderId` is null at the root. Compare each folder's `updatedAt`,
+ignoring `serverTimestamp`.
 
 ### 4.5 Tombstone files (`deletions/{uuid}`)
 
-Each deleted notebook has a zero-byte file at `/notable/deletions/{notebook-uuid}`. It has no
-content; the server's own `lastModified` timestamp on the file provides the deletion time used for
-conflict resolution (section 5.7). Independent per-notebook tombstone files mean two devices can each
-write a deletion without racing over a shared file the way a single `deletions.json` would.
+A deletion writes one empty file per notebook. This lets two devices publish
+different deletions independently. The server's `lastModified` supplies the
+[deletion time](#57-deletions-and-resurrection).
 
 ### 4.6 JSON configuration
 
-Keep settings and sync data readable across app versions.
+Readers ignore unknown keys. When extending sync or persisted settings, give
+new fields defaults, preserve local values for missing fields and provide a
+fallback for unknown enum or type values. Keep old names with `@SerialName`.
+Keep zoom and fit local. Preserve the [legacy scroll key](#43-page-json-pagesuuidjson).
 
-- Give new fields defaults, and keep the local value when an incoming field is missing.
-- Fall back to a default for unknown types and enum values instead of throwing.
-- On a rename, keep the old key with `@SerialName`.
-- Keep scroll, zoom and fit mode local. Upload the vertical position as
-  [`scroll` for older clients](#43-page-json-pagesuuidjson), but ignore it on download.
-- `PageSaver` records the last edit in `Page.updatedAt` with `MAX(editedAtMs, updatedAt + 1)`
-  and the save time in `Notebook.updatedAt`. Sync depends on both advancing.
-
-All serializers use `kotlinx.serialization` with `ignoreUnknownKeys = true` for forward compatibility.
-Manifest and folder JSON are pretty-printed; streamed page JSON is compact to keep upload memory
-bounded.
+Keep the streamed page header compatible with the fields the reader expects.
+Page JSON is compact, while manifests and folder files are pretty-printed. The
+[serializer tests](../app/src/test/java/com/ethran/notable/sync/serializers/)
+check old readers as well as old files.
 
 ## 5. Conflict resolution
 
-### 5.1 Last-writer-wins and concurrent reconciliation
+### 5.1 What counts as a change
 
-There is no CRDT or operational transform. The system handles divergence in two ways:
-
-- **Clear timestamp winner:** upload or download the newer notebook (5.2).
-- **Tied timestamps with a changed ETag:** reconcile pages, merging independent edits and flagging
-  same-page or structural conflicts (5.3). `ASK` is implemented; `SERVER_WINS` and `LOCAL_WINS`
-  remain placeholders for future automatic resolution.
-
-The unit that flags, badges, and resolves is the notebook; the unit that actually transfers is the
-page.
+[NotebookSyncPlanner](../app/src/main/java/com/ethran/notable/sync/NotebookSyncPlanner.kt)
+compares notebook timestamps. [PageSyncSelector](../app/src/main/java/com/ethran/notable/sync/PageSyncSelector.kt)
+compares local page revisions. Both rely on the [edit and save timestamps](database-structure.md#1-what-the-rows-mean).
+The local anchor is the value of `updatedAt` recorded when that item last synced.
 
 ### 5.2 Timestamp comparison
 
-When both local and remote versions of a notebook exist:
+| Remote observation | Two-way decision |
+| --- | --- |
+| Missing notebook or interrupted upload with no manifest | Upload the local notebook. |
+| Manifest unchanged (304 or matching directory baseline) | Upload if there is no local anchor or the notebook is more than 1,000 ms past it. Otherwise skip. |
+| Changed manifest, local timestamp more than 1,000 ms later | Upload. |
+| Changed manifest, remote timestamp more than 1,000 ms later | Download. |
+| Changed manifest, timestamps within 1,000 ms inclusive | Reconcile. |
 
-```
-diffMs = local.updatedAt - remote.updatedAt
+A tie cannot establish equality. Recording a new ETag without checking pages
+could leave a stale copy receiving 304 forever.
 
-if diffMs > +1000ms  → local is newer  → upload
-if diffMs < -1000ms  → remote is newer → download
-if |diffMs| <= 1000ms → within tolerance → the ETag decides (see 5.3)
-```
+### 5.3 Concurrent edits
 
-Within tolerance, an unchanged manifest ETag means the sides already agree (skip); a *changed* ETag
-means concurrent edits that the tie cannot prove equal, so the planner returns `Reconcile`.
+Before merging, test for both kinds of conflict.
 
-### 5.3 Concurrent edits: independent merge vs. genuine conflict
+- **Structure.** Compare page membership and order, title, parent, default
+  background and type, linked URI and creation time. An unreadable structure
+  during reconciliation counts as a conflict. Exclude `openPageId` and
+  `defaultSheet` for [compatibility](#43-page-json-pagesuuidjson).
+- **Page.** A local page with a sync row was edited past its anchor and its
+  listed remote ETag differs from the stored tag. Absence of a remote tag
+  alone cannot prove a concurrent edit.
 
-`NotebookReconciliationService.reconcileConcurrentEdits` classifies the divergence:
+Either conflict marks the notebook `CONFLICT` and leaves both copies untouched.
+Otherwise pull remote page changes, then upload any remaining local edits.
+Avoid republishing an unchanged manifest because that changes its ETag and can
+keep two devices triggering reconciliation.
 
-- **Independent edits** — the manifests match structurally and no single page was touched on both
-  sides. Pull remote changes, then push local-only changes. Skip publication when nothing remains
-  locally dirty, preventing manifest ETag ping-pong.
-- **Genuine conflict** — either a *page conflict* (the same page edited locally **and** remotely since
-  the last common sync) or a *structural conflict* (the manifests disagree on page set, order, title,
-  parent folder, default background, linked file, or `createdAt`; an unreadable remote manifest counts
-  as structural). `defaultSheet` is not compared: a download never clears it (4.3), so a difference
-  only means one side came from an app version without sheets. Mark the notebook `CONFLICT` and leave both copies unchanged.
+### 5.4 Choosing a copy
 
-Conflicts are only *detected* in two-way sync, because that's the only mode that produces a
-`Reconcile` (see 5.9).
+`ASK` is the only implemented strategy. `SERVER_WINS` and `LOCAL_WINS` are
+placeholders. For conflicting ink, choose one copy of the page. A conflict
+in page order or other notebook metadata requires choosing a whole notebook.
 
-### 5.4 The `ASK` conflict model
-
-Under `ASK`, the resolution UI reads conflict details through the read-only
-`SyncOrchestrator.notebookConflict` call:
-
-- **Page conflicts** are resolved one page at a time via `PageConflictResolution`:
-  - `REPLACE_WITH_SERVER` — take the server's copy of that page;
-  - `UPLOAD_DB` — keep the local copy and overwrite the server's;
-  - `SKIP` — leave the page diverged; it stays flagged and is asked again next sync.
-- **Structural conflicts** are resolved whole-notebook via `NotebookConflictResolution`:
-  - `TAKE_SERVER` — download the server notebook over the local one;
-  - `KEEP_LOCAL` — keep the local structure and overwrite the server's.
-
-The `CONFLICT` badge clears once the last conflict is resolved and its transfer commits.
+| Choice | Effect |
+| --- | --- |
+| `REPLACE_WITH_SERVER` | Clear the page ETag and advance its anchor to the local edit so the remote page downloads. |
+| `UPLOAD_DB` | Adopt the current server page ETag while keeping local edits dirty for a guarded upload. |
+| `SKIP` | Leave the page flagged for the next sync. |
+| `KEEP_LOCAL` | Adopt current manifest and page ETags without advancing edit anchors. |
+| `TAKE_SERVER` | Download the notebook immediately. |
 
 ### 5.5 Applying a resolution
 
-A resolution reuses the normal transfer path in two phases:
+After changing the stored ETags or anchors, reconcile the whole notebook
+under the same lock. If the transfer fails, the new anchors remain pending.
+The badge clears once the last conflict is resolved and the transfer commits.
 
-1. **Rebaseline.** Rewrite the page or notebook sync-state row so reconciliation sees a normal change:
-   - `REPLACE_WITH_SERVER` drops the stored page ETag and lifts the change anchor to the local page's
-     own timestamp, causing a download.
-   - `UPLOAD_DB` adopts the server's *current* page ETag as the base while leaving local content dirty
-     so the locally dirty page uploads against the latest server version.
-   - `KEEP_LOCAL` re-anchors the manifest and every page row to the server's current ETags **without**
-     advancing the change anchor → the still-newer local copy uploads next, guarded by up-to-date
-     ETags. The newer local notebook then uploads instead of receiving a 412. `TAKE_SERVER` downloads
-     immediately and needs no second phase.
-2. **Transfer.** `SyncOrchestrator.runResolutionTransfer` runs normal whole-notebook reconciliation.
+### 5.6 One-way sync
 
-Both phases hold the sync mutex. If transfer fails, the rebaselined state remains pending for the
-next sync. Resolving one page therefore re-plans the whole notebook without duplicating transfer and
-commit logic.
+- **Upload-only** skips incoming changes and ties, recording `REMOTE_AHEAD`.
+  It skips remote tombstones and discovery of new remote notebooks.
+- **Download-only** skips outgoing changes, leaving local edits `NOT_SYNCED`.
+  It downloads on a tie. Tombstone cleanup can still write to the server.
 
-### 5.6 Conflicts and one-directional sync
+Only two-way sync runs concurrent reconciliation. Resolving a conflict in
+either one-way mode returns `SyncDirectionalConflict` and leaves the badge.
 
-Resolution may need either upload or download, so `SyncOrchestrator.resolutionPreflight` rejects it in
-a one-directional mode with `SyncDirectionalConflict`. The `CONFLICT` badge remains until the user
-returns to two-way sync. Directional sync does not create new conflicts because it never executes a
-live `Reconcile` action.
+### 5.7 Deletions and resurrection
 
-### 5.7 Deletion vs. edit conflicts (resurrection)
+A local edit strictly **after** a remote tombstone wins. Keep the notebook
+and remove the tombstone after a successful upload. Otherwise delete the
+local notebook and its sync rows. For an undated tombstone, preserve a
+notebook with no anchor or unsynced local edits. Suppress rediscovery of
+tombstoned IDs for the rest of the run.
 
-Notebook deletions use zero-byte tombstone files rather than a shared deletions list. When applying a
-remote tombstone: if the local notebook's `updatedAt` is **after** the tombstone's `lastModified`,
-the notebook is kept and re-uploaded ("resurrected") instead of deleted, and the tombstone is removed
-from the server on that notebook's next successful upload. Otherwise the local notebook is deleted
-and its `notebook_sync_state` row is dropped. This favors not losing a post-deletion edit over a
-deletion always sticking.
+For a local deletion, compare tracked IDs with the pre-download local set.
+Delete the remote directory if present. Publish a tombstone even if the
+existence check failed. In normal sync, drop sync rows only after the
+tombstone PUT succeeds.
+
+**Mass deletion guard.** Stop if the proposed deletions include at least
+10 notebooks **and** more than half the reference set. Normal sync counts
+tracked notebooks. Force upload counts listed server notebooks. Missing local
+data could otherwise erase an entire server.
+
+Prune dated tombstones older than 90 days on a best-effort basis. Only
+two-way sync prunes remote notebook directories with no local copy, no
+manifest and a modification time older than seven days.
 
 ### 5.8 Folder merge
 
-Folders use a simpler per-folder last-writer-wins merge: all remote folders load into a map, and a
-local folder replaces its remote counterpart only when its `updatedAt` is later. There is no folder
-tombstone, so an absent folder is indistinguishable from a new remote folder and can reappear after
-being deleted on one device and synced from another — notebooks inside it are not deleted merely
-because the folder reappears.
+Merge by ID, keeping all folders read from the server. Local wins only when
+its timestamp is later. Apply locally unless upload-only and write back
+unless download-only. Without folder tombstones, deleted folders can reappear.
 
-### 5.9 Reconciliation decision (`NotebookSyncPlanner`)
+Use a strong ETag to guard the `folders.json` write when available. A weak or
+missing tag drops the precondition so folder sync can proceed. The union
+preserves the folders in the GET response, but an unguarded PUT can overwrite
+changes another device made after that GET.
 
-`NotebookSyncPlanner.decide(...)` is a pure, unit-tested function that takes the local `updatedAt`,
-the stored sync-state anchor, and the remote manifest facts, and returns one of `Upload`, `Download`,
-`Skip`, `Reconcile`, `SkipUploadOnly`, or `SkipDownloadOnly`:
+### 5.9 Reading a sync badge
 
-- unchanged remote (a `304`, or a bulk-detection match) + local timestamp more than 1 second past
-  the stored anchor, or no anchor → `Upload`; otherwise `Skip`;
-- changed remote, one side clearly newer → `Upload` / `Download` per the 1-second rule in section 5.2;
-- changed remote, timestamps tied within tolerance → `Reconcile` (a tie is not proof of page equality,
-  so the executor merges per page rather than mark it synced over possibly-stale pages — see 5.3);
-- upload-only suppresses downloads and records `REMOTE_AHEAD` instead of a misleading `SYNCED`, and
-  degrades a `Reconcile` to that same skip (it can't pull the remote half);
-- download-only suppresses uploads (keeps the `NOT_SYNCED` badge, since local changes genuinely aren't
-  on the server) and degrades a `Reconcile` to its download half.
-
-Because a one-directional mode never yields a live `Reconcile`, conflicts are only flagged in two-way
-sync. `NotebookReconciliationService` does the I/O and executes the decision. Upload-only and
-download-only are mutually exclusive in the settings UI.
+Badges describe the last known state. They do not query the server.
+`ERROR` and `CONFLICT` take precedence. A missing row or a notebook more
+than one second past its anchor shows `NOT_SYNCED`. Otherwise an upload-only
+skip can show `REMOTE_AHEAD`. During full sync the current item shows
+`SYNCING` and pending items can show `SCHEDULED`.
 
 ### 5.10 Per-notebook and per-page sync state
 
-Two Room tables (keyed by id, **no** foreign key to `Notebook`/`Page` — the rows must outlive local
-deletion) are the source of truth for sync bookkeeping.
+Both [Room tables](database-structure.md) survive local deletion. At commit,
+mark the notebook `SYNCED`, update transferred page rows, retain skipped
+ones and remove departed ones in a single transaction. Earlier notebook
+commits survive a later failure.
 
-`notebook_sync_state` — per-notebook commit marker and badge state:
+| Field | `notebook_sync_state` | `page_sync_state` |
+| --- | --- | --- |
+| `syncedLocalUpdatedAt` | Notebook timestamp at commit | Page revision at commit |
+| `remoteEtag` | Manifest validator | Page file validator |
+| `lastSyncedAt` | Last state write, including errors and conflicts | Time of the page commit, for information only |
 
-| Column | Meaning |
-|---|---|
-| `notebookId` | Primary key. |
-| `state` | `SYNCED`, `ERROR`, `REMOTE_AHEAD`, or `CONFLICT`. |
-| `lastSyncedAt` | Device time at the latest state write, including errors/remote-ahead/conflict. |
-| `syncedLocalUpdatedAt` | Local notebook timestamp captured at the last committed sync — the dirty anchor. |
-| `remoteEtag` | Last known manifest ETag, sent as `If-None-Match` on the next reconcile. |
-| `remoteUpdatedAt` | Last known remote manifest timestamp. |
-| `lastError` | Last transfer error message, if any. |
-| `remoteDirEtag` | Notebook directory ETag at the last converged sync — the bulk-detection baseline (3.6). |
-| `remoteDirServerKey` | `serverKey` of the server that baseline was observed on; a baseline from another server is never used. |
-
-`page_sync_state` — per-page commit marker driving dirty-page selection (3.2) and page-conflict
-detection (5.3):
-
-| Column | Meaning |
-|---|---|
-| `pageId` | Primary key. |
-| `notebookId` | Indexed; groups a notebook's page rows. |
-| `remoteEtag` | The page file's server ETag at the last committed sync, in the server's own spelling — parsed and compared through `ETag`, never `==`. |
-| `syncedLocalUpdatedAt` | The change anchor: `Page.updatedAt` at that commit. A strict `>` against the current value answers "edited since?" (same clock on both sides, so no tolerance needed). |
-| `lastSyncedAt` | Wall-clock of the last committed sync; informational, never compared. |
-
-Committed state is written **only inside** the notebook's commit transaction (after the manifest is
-published on upload / the atomic page swap on download); the notebook row additionally records
-`ERROR`, `REMOTE_AHEAD`, and `CONFLICT` outcomes, and conflict resolution rebaselines rows (5.5). A sync killed before a notebook's commit writes no sync-state rows for that
-notebook (notebooks committed earlier in the same run keep theirs), so the next sync re-transfers the
-same pages — "skip" is exactly as trustworthy as the notebook badge.
-
-`NotebookSyncStatusStore` derives a badge for every notebook: `ERROR` if the row is in error;
-`CONFLICT` if it's flagged; `NOT_SYNCED` if there is no row or local time is more than one second past
-the anchor; `REMOTE_AHEAD` for a still-unedited upload-only skip; otherwise `SYNCED`; during a full
-sync, the current item becomes `SYNCING` and other non-synced items become `SCHEDULED`. The store
-never checks remote state itself — outside an active sync, badges describe local state relative to the
-last recorded commit, not guaranteed present-day server equality. The first sync after an upgrade that
-introduced these tables simply repopulates them; there is no migration path from a predecessor.
+The notebook row also records the manifest's `remoteUpdatedAt` and the optional
+[directory baseline](#36-capability-probe-and-bulk-change-detection) in
+`remoteDirEtag` and `remoteDirServerKey`.
 
 ### 5.11 Media handling
 
-Media (images and page backgrounds) is transferred alongside pages, but with rules that keep one
-missing or unsyncable file from wedging a whole notebook:
+Transfer missing files by basename. Downloaded images get local absolute
+paths. Only relative backgrounds under `notabledb/backgrounds` transfer.
+Absolute paths from the background picker or PDF import can still appear in
+page JSON but their files stay on the original device. Native templates
+require no file.
 
-- a media 404 is non-fatal: it's logged and dropped rather than accumulated, so the notebook still
-  commits and stops being retried for that file; other media failures still block the commit;
-- a locally referenced media file that can't be found is logged but does not stop the upload of the
-  rest of the notebook;
-- backgrounds stored as an absolute path are skipped on upload and download. Only a background path
-  relative to `notabledb/backgrounds` is transferred, but the background picker and PDF import both
-  store absolute paths (`notabledb/backgrounds/<type>/…` or the linked file), so in practice image and
-  PDF backgrounds are not synced; the page keeps the path, which resolves only where that file exists.
-  Native templates are a name, not a file, and need no transfer.
-
-A notebook that committed with a media 404 is **not** automatically re-fetched if that media later
-appears on the server; a force download or a local edit that re-triggers an upload/download is the
-current recovery path.
+A missing local file or a media GET returning 404 is logged without blocking
+the notebook commit. Other media transfer errors block it. A committed page
+can therefore refer to missing media. If the file appears later, restoring
+it requires a fresh transfer of that page. An unchanged page can be skipped.
 
 ## 6. Security
 
-### 6.1 Credential storage
+`KvProxy` stores the sync password encrypted with an AndroidKeyStore-backed
+AES-GCM key. A failed decrypt returns a blank password. The settings UI passes
+`null` to `updateSyncSettings` for a blank field to preserve the stored value.
+Passing an empty string explicitly clears it.
 
-Credentials are persisted via the app's key-value Room table (`kv`, through `KvProxy`). The password
-is encrypted using an AES-GCM key stored in AndroidKeyStore; on read, a decryption failure returns
-settings with a blank password rather than throwing (sync then treats it as missing credentials). Writes go
-through `KvProxy.updateSyncSettings`, which never sees the plaintext password and keeps the stored
-encrypted value unless a new password is given, so a failed decrypt never erases the saved password.
-In the settings UI a blank password field means "unchanged".
-
-### 6.2 Transport security
-
-HTTPS is recommended but not enforced — HTTP base URLs are accepted, since some users run WebDAV on a
-trusted local network. TLS uses OkHttp/system certificate validation; there is no custom CA or
-certificate-pinning UI.
-
-### 6.3 Logging
-
-`SyncLogger` keeps a memory-only ring buffer of the last 50 entries, exposed as a `StateFlow` for the
-UI. It omits credentials and is not a durable audit log.
-
-### 6.4 Server-side data
-
-Notebook data on the WebDAV server is **not** end-to-end encrypted by Notable. Server-side encryption,
-retention, backups, and account security depend entirely on the provider.
+Use HTTPS. The client accepts HTTP and uses system certificate validation
+for TLS. Notable provides no end-to-end encryption of remote notebook data.
+Keep credentials out of `SyncLogger`, a memory-only buffer of 50 entries.
 
 ## 7. Error handling and recovery
 
-### 7.1 Error types
+- [SyncWorker](../app/src/main/java/com/ethran/notable/sync/SyncWorker.kt)
+  requests a retry when offline. Disabled sync, missing credentials or an
+  unmet unmetered constraint at the initial check count as skips.
+- A manual sync can overlap a periodic run. For `SyncInProgress`, WorkManager
+  marks the job complete and the output reports that this run did not sync.
+- A direct authentication, configuration, clock skew, Wi-Fi or write conflict
+  error ends the run without retry. Network failures, recoverable errors and
+  unexpected exceptions retry while `runAttemptCount < 3`. A group of errors
+  qualifies only if every member is marked recoverable.
 
-HTTP calls return `AppResult<…, DomainError>`. The variants relevant to sync:
-
-```kotlin
-DomainError.NetworkError(message)           // thrown request/URL exception
-DomainError.SyncAuthError                    // credentials missing or rejected
-DomainError.SyncConfigError                  // sync disabled / not configured
-DomainError.SyncClockSkew(seconds)           // device clock differs from server by >30s
-DomainError.SyncWifiRequired                 // wifiOnly set but not on an unmetered network
-DomainError.SyncInProgress                   // another sync already holds the mutex
-DomainError.SyncConflict                     // PUT/MOVE precondition failure (HTTP 412)
-DomainError.SyncDirectionalConflict          // conflict resolution attempted in upload/download-only
-DomainError.SyncError(message, recoverable)  // generic non-success HTTP status
-DomainError.RemoteMissing(path)              // GET 404; non-recoverable, non-fatal for media
-```
-
-Multiple per-notebook errors are aggregated into `MultipleErrors`, which is `recoverable` only when
-every child is, so an aggregate containing a permanent error is not retried by the worker.
-
-### 7.2 Concurrency control
-
-The orchestrator's mutex covers full sync, single-notebook sync, force operations, and conflict
-resolution. It does not
-cover check-on-open or targeted notebook deletion (section 3.4). There is no cross-device locking —
-WebDAV provides no atomic multi-file transaction, which is why the ordering guarantees in
-[section 1](#1-architecture-overview) matter.
-
-### 7.3 Retry strategy (`SyncWorker`)
-
-- Network unavailable (pre-check): retried immediately through WorkManager.
-- `NetworkError` during sync: retried up to 3 worker attempts, then failed.
-- Auth/config/clock/Wi-Fi/conflict errors: never retried, fail immediately.
-- Other errors: retried only when `recoverable`, else failed immediately.
-- Disabled sync, missing credentials, or an unmet unmetered constraint: treated as a successful skip.
-- `SyncInProgress`: treated as completed work with a non-success informational payload, not a hard
-  failure — a manual Sync Now can legitimately collide with a running periodic sync.
-- The worker also has a broad `catch (Exception)`, which includes cancellation exceptions; an
-  unexpected exception is retried up to 3 attempts.
-
-### 7.4 WebDAV idempotency
-
-`MKCOL` returning 405 is treated as success — per RFC 4918 that means the collection already exists
-(only accepted on `MKCOL`; a 405 on any other operation is an error). `DELETE` returning 404 is
-treated as success — the resource is already gone. Both are therefore safe to retry.
-
-## 8. Integrations
-
-| Dependency | Purpose |
-|---|---|
-| `com.squareup.okhttp3:okhttp` | HTTP client for all WebDAV operations (shared `OkHttpClient` instance). |
-| AndroidKeyStore (via `CryptoHelper`) | AES-GCM keys for encrypting sync passwords at rest. |
-| `org.jetbrains.kotlinx:kotlinx-serialization-json` | JSON serialization/deserialization for manifests, folders, and pages. |
-| `androidx.work:work-runtime-ktx` | Background sync scheduling (one-time and periodic). |
-
-## 9. Limitations and test coverage
-
-- Same-page conflicts require choosing one whole page; there is no stroke-level merge.
-- `SERVER_WINS` and `LOCAL_WINS` remain persisted placeholders. The engine always uses `ASK`.
-- Conflict resolution requires two-way sync, and folder deletions do not propagate.
-- Weak or missing ETags cannot guard writes. When a server supplies only those, `ETag.writeGuard`
-  drops the precondition and conflict handling degrades to last-writer-wins (logged once per notebook
-  upload in the sync log), and remote GC after upload is skipped.
-- Custom image and PDF backgrounds are stored as absolute paths and so are not synced (5.11).
-- When an app version without sheets edits a sheet page and uploads it, the server copy loses the
-  sheet. Devices that already have the page keep theirs (4.3), but a device that downloads the page
-  for the first time gets an infinite page. The server copy gets its sheet back when a newer device
-  uploads that page again, which happens only after an edit to it.
-- Conflict resolution relies on synchronized device clocks; normal preflight rejects skew over 30
-  seconds.
-- `WebDavClientFactoryPort` abstracts client construction only. Transfer services still accept the
-  concrete `WebDAVClient`, and all of them reach through the broad `AppRepository` — the main
-  obstacle to executor-level tests today.
-- Unit tests cover serializers (including page and manifest files in the format before sheets, and
-  parsing by the page DTO of those versions), the download row rules (`DownloadedRowsTest`), the
-  pure planner and page selector, `ETag` parsing/comparison, the
-  capability-probe verdict, the bulk fast-path gate, the mass-deletion guard, new-notebook selection,
-  `WebDAVClient` requests, path encoding, progress reporting, logger behavior, factory construction,
-  HTTP-date parsing, and `finalizeSyncResult`.
-- There are no executor-level tests for `NotebookSyncService`, `NotebookReconciliationService`,
-  `FolderSyncService`, `SyncForceService`, scheduler cancellation, trigger integration, or remote JSON
-  identity/path validation. The seam these need is a narrow transfer port in place of the concrete
-  `WebDAVClient` and the broad `AppRepository`.
+The [JVM tests](../app/src/test/java/com/ethran/notable/sync/) cover decisions,
+formats, request handling and deletion guards. They do not exercise the
+services that transfer notebooks, reconcile edits, merge folders or replace
+data. To check recovery, interrupt a transfer between the page write and
+manifest publication on a test server.
