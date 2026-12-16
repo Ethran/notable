@@ -81,6 +81,11 @@ class EditorControlTower(
     private val transforms = mutableMapOf<Int, PendingTransform>()
     private var lastTransformToken = 0
 
+    private class SelectionToRestore(val pageId: String, val strokeIds: Set<String>, val imageIds: Set<String>)
+
+    // Put down for a scroll, taken up again once the page has settled. Main thread only.
+    private var selectionToRestore: SelectionToRestore? = null
+
     fun registerObservers() {
         startViewportWork()
         if (changePageObserverJob?.isActive == true) return
@@ -116,6 +121,7 @@ class EditorControlTower(
 
     override fun requestScroll(delta: Offset) {
         if (delta == Offset.Zero || !page.isTransformationAllowed) return
+        dropSelectionForScroll()
         viewModel.onViewportMoved()
         // A transform of one step, drawn on the same path, but posted as one edit: the pen is not
         // held off for it (a moving page's start and settle would post the page twice).
@@ -143,6 +149,7 @@ class EditorControlTower(
         val transform = transforms[token] ?: return
         // A transform moves only the page it began on: left meanwhile, the rest of it is dropped.
         if (transform.pageId != page.currentPageId || !page.isTransformationAllowed) return
+        if (pan != Offset.Zero || scaleFactor != 1f) dropSelectionForScroll()
         val factor = if (isZoomAllowed()) scaleFactor else 1f
         if (pan == Offset.Zero && factor == 1f) return
         viewModel.onViewportMoved()
@@ -182,6 +189,7 @@ class EditorControlTower(
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
                 (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
+                if (transforms.isEmpty() && pendingWork.isEmpty()) restoreSelection()
             }
         }
     }
@@ -484,6 +492,36 @@ class EditorControlTower(
      * and the pen never turns on in between. The selection takes its own EPD refresh handle
      * before the gesture receiver releases the gesture's.
      */
-    override fun selectRectangle(rect: Rect) = selectContentInRectangle(page, scope, viewModel, rect)
+    override fun selectRectangle(rect: Rect) {
+        dropSelection()
+        selectContentInRectangle(page, scope, viewModel, rect)
+    }
+
+    override fun dropSelection(): Boolean {
+        if (viewModel.selectionState.selectedBitmap == null) return false
+        applySelectionDisplace()
+        viewModel.selectionState.reset()
+        return true
+    }
+
+    /** The page under a selection is drawn only once: it is put down for the scroll, then taken up again. */
+    private fun dropSelectionForScroll() {
+        val selection = viewModel.selectionState
+        if (selection.firstPageCut != null) return
+        val strokeIds = selection.selectedStrokes.orEmpty().map { it.id }.toSet()
+        val imageIds = selection.selectedImages.orEmpty().map { it.id }.toSet()
+        if (!dropSelection()) return
+        selectionToRestore = SelectionToRestore(page.currentPageId, strokeIds, imageIds)
+    }
+
+    private fun restoreSelection() {
+        val restore = selectionToRestore ?: return
+        selectionToRestore = null
+        if (restore.pageId != page.currentPageId) return
+        val strokes = page.strokes.filter { it.id in restore.strokeIds }
+        val images = page.images.filter { it.id in restore.imageIds }
+        if (strokes.isEmpty() && images.isEmpty()) return
+        selectImagesAndStrokes(scope, page, viewModel, images, strokes)
+    }
 
 }
