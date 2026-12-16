@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.round
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
@@ -81,10 +83,11 @@ class EditorControlTower(
     private val transforms = mutableMapOf<Int, PendingTransform>()
     private var lastTransformToken = 0
 
-    private class SelectionToRestore(val pageId: String, val strokeIds: Set<String>, val imageIds: Set<String>)
+    /** Where the page was scrolled, and the selection shown, when a scroll under it began. */
+    private class ScrollUnderSelection(val pageId: String, val scroll: Offset, val startOffset: IntOffset)
 
-    // Put down for a scroll, taken up again once the page has settled. Main thread only.
-    private var selectionToRestore: SelectionToRestore? = null
+    // Held until the page has settled. Main thread only.
+    private var scrollUnderSelection: ScrollUnderSelection? = null
 
     fun registerObservers() {
         startViewportWork()
@@ -121,7 +124,7 @@ class EditorControlTower(
 
     override fun requestScroll(delta: Offset) {
         if (delta == Offset.Zero || !page.isTransformationAllowed) return
-        dropSelectionForScroll()
+        holdSelectionForScroll()
         viewModel.onViewportMoved()
         // A transform of one step, drawn on the same path, but posted as one edit: the pen is not
         // held off for it (a moving page's start and settle would post the page twice).
@@ -149,7 +152,7 @@ class EditorControlTower(
         val transform = transforms[token] ?: return
         // A transform moves only the page it began on: left meanwhile, the rest of it is dropped.
         if (transform.pageId != page.currentPageId || !page.isTransformationAllowed) return
-        if (pan != Offset.Zero || scaleFactor != 1f) dropSelectionForScroll()
+        if (pan != Offset.Zero) holdSelectionForScroll()
         val factor = if (isZoomAllowed()) scaleFactor else 1f
         if (pan == Offset.Zero && factor == 1f) return
         viewModel.onViewportMoved()
@@ -189,7 +192,8 @@ class EditorControlTower(
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
                 (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
-                if (transforms.isEmpty() && pendingWork.isEmpty()) restoreSelection()
+                moveSelectionWithScroll()
+                if (transforms.isEmpty() && pendingWork.isEmpty()) releaseSelectionAfterScroll()
             }
         }
     }
@@ -504,24 +508,27 @@ class EditorControlTower(
         return true
     }
 
-    /** The page under a selection is drawn only once: it is put down for the scroll, then taken up again. */
-    private fun dropSelectionForScroll() {
+    /** A scroll under an open selection: its ink stays off the page as it is drawn, and the selection moves with it. */
+    private fun holdSelectionForScroll() {
+        if (scrollUnderSelection != null) return
         val selection = viewModel.selectionState
-        if (selection.firstPageCut != null) return
-        val strokeIds = selection.selectedStrokes.orEmpty().map { it.id }.toSet()
-        val imageIds = selection.selectedImages.orEmpty().map { it.id }.toSet()
-        if (!dropSelection()) return
-        selectionToRestore = SelectionToRestore(page.currentPageId, strokeIds, imageIds)
+        if (selection.selectedBitmap == null) return
+        val startOffset = selection.selectionStartOffset ?: return
+        page.floatingStrokeIds = selection.selectedStrokes.orEmpty().map { it.id }
+        page.floatingImageIds = selection.selectedImages.orEmpty().map { it.id }
+        scrollUnderSelection = ScrollUnderSelection(page.currentPageId, page.scroll, startOffset)
     }
 
-    private fun restoreSelection() {
-        val restore = selectionToRestore ?: return
-        selectionToRestore = null
-        if (restore.pageId != page.currentPageId) return
-        val strokes = page.strokes.filter { it.id in restore.strokeIds }
-        val images = page.images.filter { it.id in restore.imageIds }
-        if (strokes.isEmpty() && images.isEmpty()) return
-        selectImagesAndStrokes(scope, page, viewModel, images, strokes)
+    private fun moveSelectionWithScroll() {
+        val held = scrollUnderSelection ?: return
+        if (held.pageId != page.currentPageId) return
+        viewModel.selectionState.selectionStartOffset = held.startOffset - (page.scroll - held.scroll).round()
+    }
+
+    private fun releaseSelectionAfterScroll() {
+        scrollUnderSelection = null
+        page.floatingStrokeIds = emptyList()
+        page.floatingImageIds = emptyList()
     }
 
 }
