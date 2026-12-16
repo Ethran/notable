@@ -4,11 +4,8 @@ import android.content.Context
 import android.net.Uri
 import android.os.Environment
 import com.ethran.notable.io.createFileFromContentUri
-import com.ethran.notable.io.deleteThumbnails
 import com.ethran.notable.io.isImageUri
 import com.ethran.notable.io.saveImageFromContentUri
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import java.io.File
 
 fun getDbDir(): File {
@@ -80,23 +77,4 @@ fun copyImageToDatabase(context: Context, fileUri: Uri, subfolder: String? = nul
             outputDir.mkdirs()
     }
     return saveImageFromContentUri(context, fileUri, outputDir)
-}
-
-
-// TODO move this to repository
-suspend fun deletePage(appRepository: AppRepository, pageId: String, cacheDir: File) = withContext(Dispatchers.IO) {
-    val page = appRepository.pageRepository.getById(pageId) ?: return@withContext
-    val proxy = appRepository.kvProxy
-
-    // remove from book
-    if (page.notebookId != null) {
-        appRepository.bookRepository.removePage(page.notebookId, pageId)
-    }
-
-    // remove from quick nav
-    proxy.updateAppSettings { s ->
-        s.copy(quickNavPages = s.quickNavPages.filterNot { it == pageId })
-    }
-    appRepository.pageRepository.delete(pageId)
-    deleteThumbnails(cacheDir, pageId)
 }

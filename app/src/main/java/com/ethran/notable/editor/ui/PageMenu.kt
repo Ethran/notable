@@ -22,8 +22,8 @@ import androidx.compose.ui.res.stringResource
 import com.ethran.notable.R
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageSaver
-import com.ethran.notable.data.deletePage
 import com.ethran.notable.io.copyLink
+import com.ethran.notable.io.deleteThumbnails
 import com.ethran.notable.io.pageLinkTitle
 import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.ui.LocalSnackContext
@@ -34,6 +34,7 @@ import dagger.hilt.EntryPoint
 import dagger.hilt.EntryPoints
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 @EntryPoint
@@ -138,8 +139,9 @@ fun PageMenu(
                     Modifier
                         .padding(10.dp)
                         .noRippleClickable {
-                            scope.launch {
-                                deletePage(appRepository, pageId, context.cacheDir)
+                            scope.launch(Dispatchers.IO) {
+                                appRepository.deletePage(pageId)
+                                deleteThumbnails(context.cacheDir, pageId)
                             }
                         }) {
                     Text("Delete")

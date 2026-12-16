@@ -12,7 +12,6 @@ import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
-import com.ethran.notable.ui.components.getFolderList
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -90,7 +89,7 @@ class QuickNavViewModel(
         return QuickNavUiState(
             pageId = page?.id,
             folderId = page?.parentFolderId,
-            breadcrumbFolders = getFolderList(appRepository, page),
+            breadcrumbFolders = appRepository.folderRepository.getFolderPath(page?.parentFolderId),
             bookId = page?.notebookId,
             isCurrentPageFavorite = page?.id in favorites,
             favoritePages = pageRepository.getByIds(favorites),

@@ -19,7 +19,6 @@ import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.di.IoDispatcher
-import com.ethran.notable.ui.components.getFolderList
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.ensureNotMainThread
@@ -303,14 +302,9 @@ class ExportEngine @Inject constructor(
      * @return A path without leading/trailing slashes, or an empty string.
      */
     suspend fun createSubfolderName(target: ExportTarget, format: ExportFormat): String {
-        // Helper to build a full folder hierarchy path from a parent folder ID.
-        suspend fun buildFolderPath(parentFolderId: String?): String {
-            return parentFolderId?.let {
-                // Fetches folder hierarchy and joins their sanitized titles with "/".
-                getFolderList(appRepository, it)
-                    .joinToString("/") { folder -> sanitizeFileName(folder.title) }
-            }.orEmpty()
-        }
+        suspend fun buildFolderPath(parentFolderId: String?): String =
+            appRepository.folderRepository.getFolderPath(parentFolderId)
+                .joinToString("/") { folder -> sanitizeFileName(folder.title) }
 
         return when (target) {
             is ExportTarget.Book -> {
@@ -386,7 +380,7 @@ class ExportEngine @Inject constructor(
                 if (book != null) {
                     // Page inside a book
                     val bookTitle = sanitizeFileName(book.title)
-                    val pageNumber = getPageNumber(book.id, page.id).plus(1)
+                    val pageNumber = appRepository.getPageNumber(book.id, page.id) + 1
                     val pageToken = if (pageNumber >= 1) "p$pageNumber" else "p_"
                     "$bookTitle-$pageToken"
                 } else {
@@ -737,11 +731,5 @@ class ExportEngine @Inject constructor(
 
     private fun listOfNotBlank(vararg parts: String): List<String> =
         parts.filter { it.isNotBlank() }
-
-    // Retrieves the 0-based page number of a specific page within a book.
-    suspend fun getPageNumber(bookId: String, id: String): Int {
-        return appRepository.getPageNumber(bookId, id)
-
-    }
 
 }

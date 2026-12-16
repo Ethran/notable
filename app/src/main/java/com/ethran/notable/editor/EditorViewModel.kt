@@ -14,7 +14,6 @@ import com.ethran.notable.data.copyImageToDatabase
 import com.ethran.notable.data.datastore.EditorSettingCacheManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.getPageIndex
-import com.ethran.notable.data.db.getParentFolder
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
@@ -592,8 +591,7 @@ class EditorViewModel @Inject constructor(
 
     private fun handleNavigateToLibrary() {
         viewModelScope.launch(Dispatchers.IO) {
-            val page = appRepository.pageRepository.getById(currentPageId)
-            val parentFolder = page?.getParentFolder(appRepository.bookRepository)
+            val parentFolder = appRepository.getPageFolderId(currentPageId)
             sendUiEvent(EditorUiEvent.NavigateToLibrary(parentFolder))
         }
     }
