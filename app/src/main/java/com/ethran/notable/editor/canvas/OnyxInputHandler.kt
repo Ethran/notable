@@ -2,11 +2,11 @@ package com.ethran.notable.editor.canvas
 
 import android.graphics.Color
 import android.graphics.Rect
-import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toRect
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.Eraser
@@ -110,7 +110,7 @@ class OnyxInputHandler(
     val pen: TouchHelperPenDevice? = createTouchHelper()?.let { helper ->
         TouchHelperPenDevice(helper, drawCanvas, inputCallback) {
             val toolbarHeight = if (toolbarState.isToolbarOpen)
-                convertDpToPixel(40.dp, drawCanvas.context).toInt() else 0
+                convertDpToPixel(TOOLBAR_HEIGHT, drawCanvas.context).toInt() else 0
             rawDrawingArea(drawCanvas, toolbarHeight, page.penArea)
         }
     }

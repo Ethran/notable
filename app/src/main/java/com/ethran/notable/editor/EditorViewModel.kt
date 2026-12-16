@@ -2,6 +2,7 @@ package com.ethran.notable.editor
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.net.toUri
@@ -47,6 +48,8 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -60,6 +63,7 @@ import java.util.Date
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.milliseconds
 
 private val log = ShipBook.getLogger("EditorViewModel")
 
@@ -237,6 +241,13 @@ class EditorViewModel @Inject constructor(
     // ---- Toolbar / UI State (single flat flow) ----
     private val _toolbarState = MutableStateFlow(ToolbarUiState())
     val toolbarState: StateFlow<ToolbarUiState> = _toolbarState.asStateFlow()
+
+    // True while the view moves or a scroll indicator is held, and SCROLL_INDICATORS_TIMEOUT_MS after.
+    private val _scrollIndicatorsActive = MutableStateFlow(false)
+    val scrollIndicatorsActive: StateFlow<Boolean> = _scrollIndicatorsActive.asStateFlow()
+    private var scrollIndicatorHeld = false
+    private var lastViewportMoveMs = 0L
+    private var scrollIndicatorsTimeout: Job? = null
 
     // The page to prefetch around, or null while no view is open.
     private val shownPageId = MutableStateFlow<String?>(null)
@@ -610,6 +621,37 @@ class EditorViewModel @Inject constructor(
         _toolbarState.update { it.copy(isSelectionGestureActive = active) }
     }
 
+    /**
+     * Shows the scroll indicators until [SCROLL_INDICATORS_TIMEOUT_MS] after the last move with none
+     * held. Called for every input sample, so it only moves a running timer's deadline.
+     */
+    @MainThread
+    fun onViewportMoved() {
+        checkMainThread("onViewportMoved")
+        lastViewportMoveMs = SystemClock.uptimeMillis()
+        _scrollIndicatorsActive.value = true
+        val running = scrollIndicatorsTimeout?.isActive == true
+        if (scrollIndicatorHeld) {
+            if (running) scrollIndicatorsTimeout?.cancel()
+        } else if (!running) {
+            scrollIndicatorsTimeout = viewModelScope.launch {
+                var left = SCROLL_INDICATORS_TIMEOUT_MS
+                while (left > 0) {
+                    delay(left.milliseconds)
+                    left = lastViewportMoveMs + SCROLL_INDICATORS_TIMEOUT_MS - SystemClock.uptimeMillis()
+                }
+                _scrollIndicatorsActive.value = false
+            }
+        }
+    }
+
+    @MainThread
+    fun setScrollIndicatorHeld(held: Boolean) {
+        checkMainThread("setScrollIndicatorHeld")
+        scrollIndicatorHeld = held
+        onViewportMoved()
+    }
+
     // --------------------------------------------------------
     // Book / Page Data
     // --------------------------------------------------------
@@ -906,6 +948,7 @@ class EditorViewModel @Inject constructor(
         // Canonical values live in the default pen presets (ToolbarPen.DEFAULT_PENS) —
         // one source of truth. These are fallbacks only; persisted user presets win.
         val DEFAULT_PEN_SETTINGS = ToolbarPen.defaultPenSettings
+        private const val SCROLL_INDICATORS_TIMEOUT_MS = 800L
     }
 
 
