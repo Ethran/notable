@@ -3,10 +3,8 @@ package com.ethran.notable.editor.ui.toolbar
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -296,23 +294,13 @@ private fun ShapeSubmenu(
         title = stringResource(R.string.toolbar_shape),
         onDismiss = { onAction(ToolbarAction.ToggleShapeMenu(false)) },
     ) {
-        // TODO: use SubmenuIconRow (toolbar/ToolbarSubmenu.kt) once PR #421 lands in main
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Max)
-                .border(1.dp, Color.Black),
-            horizontalArrangement = Arrangement.SpaceEvenly
+        SubmenuIconRow(
+            spec.shapes,
+            uiState.shape.takeIf { uiState.mode == Mode.Shape },
+            { ToolbarElements.shapeIcon(it).resId },
+            ::shapeLabel,
         ) {
-            spec.shapes.forEach { shape ->
-                ToolbarButton(
-                    iconId = ToolbarElements.shapeIcon(shape).resId,
-                    isSelected = uiState.mode == Mode.Shape && uiState.shape == shape,
-                    onSelect = { onAction(ToolbarAction.ChooseShape(shape)) },
-                    contentDescription = stringResource(shapeLabel(shape)),
-                    modifier = Modifier.height(BUTTON_SIZE.dp)
-                )
-            }
+            onAction(ToolbarAction.ChooseShape(it))
         }
     }
 }
