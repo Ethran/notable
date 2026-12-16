@@ -28,6 +28,8 @@ Use JDK 21 as in CI. Check `JAVA_HOME` if Gradle cannot find the JDK.
 - Follow [CONTRIBUTING.md](CONTRIBUTING.md): small, focused PRs.
 - Verify review findings against the code before applying them. Check that the
   reported scenario is reachable.
+- Avoid new uses of deprecated APIs. Check `./gradlew :app:compileDebugKotlin`
+  for deprecation warnings.
 - Keep I/O, database work and large decodes off the main and canvas threads.
   Avoid allocations in per-point and per-frame loops. Avoid introducing heavy calculations.
 - Use `DeviceCompat.isOnyxDevice` when initializing BOOX-only hardware features.
