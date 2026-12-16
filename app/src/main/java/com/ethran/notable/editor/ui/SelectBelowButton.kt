@@ -12,7 +12,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Constraints
@@ -26,8 +25,8 @@ import com.ethran.notable.ui.noRippleClickable
 import kotlin.math.max
 
 // As the firmware draws the lasso.
-private val lassoStroke = Stroke(width = 3f)
-private val lassoColor = Color.Gray
+private val lassoStroke = strokeStyle
+private val lassoColor = Color.Black
 
 /**
  * The lasso [stroke] (screen pixels) and the "Select below" button under its end. Tapping the
