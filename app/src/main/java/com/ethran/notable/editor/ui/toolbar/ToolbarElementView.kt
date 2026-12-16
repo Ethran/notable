@@ -36,6 +36,7 @@ import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.ToolbarAction
 import com.ethran.notable.editor.ToolbarUiState
 import com.ethran.notable.editor.state.Mode
+import com.ethran.notable.editor.state.Shape
 import com.ethran.notable.editor.ui.toolbar.model.ActionElement
 import com.ethran.notable.editor.ui.toolbar.model.CustomElement
 import com.ethran.notable.editor.ui.toolbar.model.CustomKind
@@ -48,7 +49,9 @@ import com.ethran.notable.editor.ui.toolbar.model.LassoSubmenuSpec
 import com.ethran.notable.editor.ui.toolbar.model.ModeElement
 import com.ethran.notable.editor.ui.toolbar.model.PenElement
 import com.ethran.notable.editor.ui.toolbar.model.ShapeElement
+import com.ethran.notable.editor.ui.toolbar.model.ShapePickerSpec
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarElement
+import com.ethran.notable.editor.ui.toolbar.model.ToolbarElements
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.LassoMode
 import com.ethran.notable.ui.components.OnOffSwitch
@@ -77,23 +80,7 @@ fun ToolbarElementView(
 
         is PenElement -> PenElementView(element, uiState, onAction)
 
-        is ShapeElement ->
-            // One shape (LINE) for now: the picker submenu is stubbed to a plain toggle,
-            // matching the old LineToolbarButton (click again deselects back to Draw).
-            ToolbarButton(
-                isSelected = element.isSelected(uiState),
-                onSelect = {
-                    onAction(
-                        ToolbarAction.ChangeMode(
-                            if (element.isSelected(uiState)) Mode.Draw else Mode.Line
-                        )
-                    )
-                },
-                penColor = Color.LightGray,
-                iconId = (element.icon as? IconRef.Drawable)?.resId,
-                vectorIcon = (element.icon as? IconRef.Vector)?.imageVector,
-                contentDescription = element.contentDescription,
-            )
+        is ShapeElement -> ShapeElementView(element, uiState, onAction)
 
         is ModeElement -> ModeElementView(element, uiState, onAction)
 
@@ -258,6 +245,65 @@ private fun eraserLabel(eraser: Eraser): Int =
         Eraser.SELECT -> R.string.toolbar_eraser_select
         Eraser.TRIM -> R.string.toolbar_eraser_trim
     }
+
+/**
+ * The shape button: a popup listing the shapes; picking one draws it. It shows the shape in use,
+ * or the general shapes icon while another tool is.
+ */
+@Composable
+private fun ShapeElementView(
+    element: ShapeElement,
+    uiState: ToolbarUiState,
+    onAction: (ToolbarAction) -> Unit,
+) {
+    val isSelected = element.isSelected(uiState)
+    Box {
+        ToolbarButton(
+            isSelected = isSelected,
+            onSelect = { onAction(ToolbarAction.ToggleShapeMenu(!uiState.isShapeMenuOpen)) },
+            iconId = if (isSelected) ToolbarElements.shapeIcon(uiState.shape).resId
+            else (element.icon as? IconRef.Drawable)?.resId,
+            vectorIcon = (element.icon as? IconRef.Vector)?.imageVector,
+            contentDescription = element.contentDescription,
+        )
+
+        if (uiState.isShapeMenuOpen) {
+            ShapeSubmenu(
+                spec = element.submenu,
+                uiState = uiState,
+                onAction = onAction,
+            )
+        }
+    }
+}
+
+private fun shapeLabel(shape: Shape): Int =
+    when (shape) {
+        Shape.CIRCLE -> R.string.toolbar_shape_circle
+        Shape.RECTANGLE -> R.string.toolbar_shape_rectangle
+    }
+
+/** The shape popup: one button per shape, the one being drawn highlighted. */
+@Composable
+private fun ShapeSubmenu(
+    spec: ShapePickerSpec,
+    uiState: ToolbarUiState,
+    onAction: (ToolbarAction) -> Unit,
+) {
+    ToolbarSubmenuPopup(
+        title = stringResource(R.string.toolbar_shape),
+        onDismiss = { onAction(ToolbarAction.ToggleShapeMenu(false)) },
+    ) {
+        SubmenuIconRow(
+            spec.shapes,
+            uiState.shape.takeIf { uiState.mode == Mode.Shape },
+            { ToolbarElements.shapeIcon(it).resId },
+            ::shapeLabel,
+        ) {
+            onAction(ToolbarAction.ChooseShape(it))
+        }
+    }
+}
 
 /** The sheet-fit button: back to the fit, or, once there, a popup listing every [FitMode]. */
 @Composable

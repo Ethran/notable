@@ -6,7 +6,6 @@ import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.editor.ToolbarAction
 import com.ethran.notable.editor.ToolbarUiState
 import com.ethran.notable.editor.state.Mode
-import com.ethran.notable.editor.state.Shape
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.PenSetting
 
@@ -73,15 +72,17 @@ data class PenElement(
     override fun isSelected(state: ToolbarUiState): Boolean = state.isPenSelected(presetId)
 }
 
-/** The single SHAPE button; its picker submenu selects among [shapes]. */
+/**
+ * The SHAPE button: every tap toggles its [submenu], and picking a shape there enters [Mode.Shape].
+ */
 data class ShapeElement(
     override val id: ToolbarElementId,
     override val icon: IconRef,
     override val contentDescription: String,
     override val visibleWhen: VisibleWhen = ALWAYS,
-    val shapes: List<Shape>,
+    val submenu: ShapePickerSpec,
 ) : ToolbarElement {
-    override fun isSelected(state: ToolbarUiState): Boolean = state.mode == Mode.Line
+    override fun isSelected(state: ToolbarUiState): Boolean = state.mode == Mode.Shape
 }
 
 /** Mode tools without stroke styles: eraser (with its submenu), select. */

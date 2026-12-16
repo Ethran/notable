@@ -311,6 +311,9 @@
     <string name="toolbar_eraser_trim">Erase only the ink inside the lasso</string>
     <string name="toolbar_lasso_touch">Select the strokes the lasso touches</string>
     <string name="toolbar_lasso_inside">Select the strokes mostly inside the lasso</string>
+    <string name="toolbar_shape">Shapes</string>
+    <string name="toolbar_shape_circle">Circle</string>
+    <string name="toolbar_shape_rectangle">Rectangle</string>
     <string name="toolbar_fit_mode">Fit mode</string>
     <string name="toolbar_fit_mode_fit_to_width">Fit to width</string>
     <string name="toolbar_fit_mode_real">Original size</string>

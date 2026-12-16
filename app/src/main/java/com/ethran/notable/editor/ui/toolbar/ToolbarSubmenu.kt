@@ -28,13 +28,14 @@ import com.ethran.notable.ui.components.ScaledPopup
 /**
  * A toolbar submenu's row of icon buttons, one per option, with [selected] highlighted.
  *
+ * @param selected the option to highlight, or null to highlight none.
  * @param icon drawable resource for each option.
  * @param label string resource naming each option, read out by accessibility services.
  */
 @Composable
-internal fun <T> SubmenuIconRow(
+internal fun <T : Any> SubmenuIconRow(
     options: List<T>,
-    selected: T,
+    selected: T?,
     icon: (T) -> Int,
     label: (T) -> Int,
     onSelect: (T) -> Unit,

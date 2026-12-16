@@ -40,9 +40,9 @@ sealed interface ToolbarElement {
 }
 
 // PenElement   — a pen preset: pen type + setting + StrokeSubmenuSpec;
-//                isSelected: its presetId is active and mode is Draw or Line
-// ShapeElement — one SHAPE button; LINE is the only shape, so it toggles Draw/Line
-//                instead of opening a picker; isSelected: mode == Line
+//                isSelected: its presetId is active and mode is Draw
+// ShapeElement — one SHAPE button; every tap toggles its ShapePickerSpec, picking a
+//                shape enters Mode.Shape; isSelected: mode == Shape
 // ModeElement  — eraser / select; isSelected: mode == this.mode
 // FitModeElement - the sheet-fit button; never selected, highlighted while at the fit
 // ActionElement— undo, redo, paste, reset-view, home, toggle; stateless
@@ -219,7 +219,7 @@ Import replaces `toolbarLayout` **and** `toolbarPens` wholesale, behind a confir
 | :-- | :-- | :-- |
 | A static tool (button/action) | one `ToolbarElements.all` entry + a `ToolbarElementId` + `elementNameRes` (ToolbarSettings) | `ToolbarContent`, `ToolbarElementView` |
 | A new pen type | a `Pen` value + a `StrokeStyleRegistry` entry + its `penToStroke`, `ToolbarElements.penIcon`, `ToolbarPen.BASE_TYPES` and `penNameRes` entries | `ToolbarContent`, `ToolbarElementView` |
-| A new shape | extend the `Shape` enum + `ShapeElement.shapes`; the SHAPE button is a plain Draw/Line toggle while `LINE` is the only shape, so a picker is still to be built | |
+| A new shape | a `Shape` value + its icon (`ToolbarElements.shapeIcon`) and label (`ToolbarElementView`) + its geometry in `canvas/shape` and its preview in `OnyxInputHandler`; the picker lists it by itself | `ToolbarContent` |
 | A text tool (future) | `Mode.Text` + a `TextElement` spec + its submenu | the render loop |
 
 A unit test asserts **every `ToolbarElementId` resolves** and **every stroke-producing `Pen`

@@ -40,10 +40,15 @@ class SurfaceWriter(
      * (null: the page, with the page-cut line in Select mode) there, and posts it. With [force],
      * the post is forced through to the panel while raw drawing still owns the screen. Returns
      * whether the requested content was drawn and posted (false when the lock, the draw or the
-     * post failed).
+     * post failed). [overlay] is drawn on top, on the surface only.
      */
     @MainThread
-    fun write(dirtyRect: Rect?, bitmap: Bitmap?, force: Boolean): Boolean {
+    fun write(
+        dirtyRect: Rect?,
+        bitmap: Bitmap?,
+        force: Boolean,
+        overlay: ((Canvas) -> Unit)? = null,
+    ): Boolean {
         checkMainThread("SurfaceWriter.write")
         val zone = dirtyRect ?: Rect(0, 0, page.viewWidth, page.viewHeight)
         val source = bitmap ?: page.windowedBitmap
@@ -55,7 +60,7 @@ class SurfaceWriter(
             EpdController.enablePost(0)
             EpdController.enablePost(1)
         }
-        val drawn = draw(canvas, zone, source, pageCut = bitmap == null)
+        val drawn = draw(canvas, zone, source, pageCut = bitmap == null, overlay)
         val posted = post(canvas) // a locked canvas is always released, drawn or not
         // Let the EPD apply the pushed region.
         if (force) EpdController.resetViewUpdateMode(drawCanvas)
@@ -83,11 +88,21 @@ class SurfaceWriter(
         return canvas
     }
 
-    /** Draws [source] over [zone], plus the page-cut line if [pageCut]; false if it threw. */
-    private fun draw(canvas: Canvas, zone: Rect, source: Bitmap, pageCut: Boolean): Boolean =
+    /**
+     * Draws [source] over [zone], plus the page-cut line if [pageCut] and the [overlay]; false if it
+     * threw.
+     */
+    private fun draw(
+        canvas: Canvas,
+        zone: Rect,
+        source: Bitmap,
+        pageCut: Boolean,
+        overlay: ((Canvas) -> Unit)?,
+    ): Boolean =
         try {
             canvas.drawBitmap(source, zone, zone, bitmapPaint)
             if (pageCut) drawPageCut(canvas)
+            overlay?.invoke(canvas)
             // Debug mode: outline what this post covers, on the surface only (the page bitmap
             // stays clean), so the outline lasts until that area is posted again.
             if (GlobalAppSettings.current.debugMode) canvas.drawRect(zone, debugPostPaint)

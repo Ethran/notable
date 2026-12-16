@@ -300,6 +300,9 @@
     <string name="toolbar_eraser_trim">Wymaż tylko fragmenty kresek wewnątrz lassa</string>
     <string name="toolbar_lasso_touch">Zaznacz kreski dotknięte lassem</string>
     <string name="toolbar_lasso_inside">Zaznacz kreski objęte lassem w co najmniej 50%</string>
+    <string name="toolbar_shape">Kształty</string>
+    <string name="toolbar_shape_circle">Okrąg</string>
+    <string name="toolbar_shape_rectangle">Prostokąt</string>
     <string name="toolbar_fit_mode">Dopasowanie</string>
     <string name="toolbar_fit_mode_fit_to_width">Dopasuj do szerokości</string>
     <string name="toolbar_fit_mode_real">Rozmiar oryginalny</string>

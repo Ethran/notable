@@ -5,6 +5,7 @@ import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.ToolbarUiState
 import com.ethran.notable.editor.state.Mode
+import com.ethran.notable.editor.state.Shape
 import com.ethran.notable.editor.utils.Pen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -100,13 +101,26 @@ class ToolbarElementsTest {
     }
 
     @Test
-    fun `pen element selected in draw and line mode with matching preset only`() {
+    fun `pen element selected in draw mode with matching preset only`() {
         val ball = ToolbarElements.penElement(pens.first { it.id == "ball" })
         assertTrue(ball.isSelected(ToolbarUiState(mode = Mode.Draw, penPresetId = "ball")))
-        assertTrue(ball.isSelected(ToolbarUiState(mode = Mode.Line, penPresetId = "ball")))
         // Same base pen type, different preset: not selected.
         assertFalse(ball.isSelected(ToolbarUiState(mode = Mode.Draw, penPresetId = "red")))
         assertFalse(ball.isSelected(ToolbarUiState(mode = Mode.Erase, penPresetId = "ball")))
+    }
+
+    @Test
+    fun `shape button is selected in shape mode only, and the shape in use is shown there`() {
+        val shape = ToolbarElements.of(ToolbarElementId.SHAPE)
+        Mode.entries.forEach { mode ->
+            assertEquals("$mode", mode == Mode.Shape, shape.isSelected(ToolbarUiState(mode = mode)))
+        }
+        val icons = Shape.entries.map {
+            ToolbarElements.presentlyUsedToolIcon(ToolbarUiState(mode = Mode.Shape, shape = it), pens)
+        }
+        assertEquals(Shape.entries.map(ToolbarElements::shapeIcon), icons)
+        assertEquals("one icon per shape, and one for the idle button", icons.size + 1, (icons + shape.icon).distinct().size)
+        assertFalse(ToolbarUiState(mode = Mode.Shape, penPresetId = "ball").isPenSelected("ball"))
     }
 
     @Test
@@ -168,11 +182,11 @@ class ToolbarElementsTest {
     }
 
     @Test
-    fun `presently used tool icon prefers the mode tool over the pen in line mode`() {
-        val lineState = ToolbarUiState(mode = Mode.Line, penPresetId = "ball")
+    fun `presently used tool icon prefers the mode tool over the pen`() {
+        val eraseState = ToolbarUiState(mode = Mode.Erase, penPresetId = "marker")
         assertEquals(
-            ToolbarElements.of(ToolbarElementId.SHAPE).icon,
-            ToolbarElements.presentlyUsedToolIcon(lineState, pens),
+            ToolbarElements.of(ToolbarElementId.ERASER).icon,
+            ToolbarElements.presentlyUsedToolIcon(eraseState, pens),
         )
         val drawState = ToolbarUiState(mode = Mode.Draw, penPresetId = "marker")
         assertEquals(

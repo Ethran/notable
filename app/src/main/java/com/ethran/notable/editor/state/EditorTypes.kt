@@ -4,15 +4,19 @@ package com.ethran.notable.editor.state
  * Drawing mode for the editor.
  */
 enum class Mode {
-    Draw, Erase, Select, Line
+    Draw, Erase, Select, Shape
 }
 
 /**
- * Shapes the SHAPE tool can draw. Only LINE exists today (backed by [Mode.Line]);
- * RECT/ELLIPSE/ARROW are future entries — the shape-picker submenu grows automatically.
+ * Shapes the Shape tool ([Mode.Shape]) draws. Straight lines come from the pen-dwell rectify
+ * gesture in Draw mode, so LINE is not listed here.
  */
 enum class Shape {
-    LINE
+    /** Pen down is the centre, the distance to the pen the radius. */
+    CIRCLE,
+
+    /** Pen down is one corner, the pen the opposite one. */
+    RECTANGLE
 }
 
 /**
