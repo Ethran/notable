@@ -2,6 +2,7 @@ package com.ethran.notable.editor
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.net.toUri
@@ -63,6 +64,7 @@ import java.util.Date
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.milliseconds
 
 private val log = ShipBook.getLogger("EditorViewModel")
 
@@ -245,6 +247,7 @@ class EditorViewModel @Inject constructor(
     private val _scrollIndicatorsActive = MutableStateFlow(false)
     val scrollIndicatorsActive: StateFlow<Boolean> = _scrollIndicatorsActive.asStateFlow()
     private var scrollIndicatorHeld = false
+    private var lastViewportMoveMs = 0L
     private var scrollIndicatorsTimeout: Job? = null
 
     // The page to prefetch around, or null while no view is open.
@@ -620,15 +623,27 @@ class EditorViewModel @Inject constructor(
         _toolbarState.update { it.copy(isSelectionGestureActive = active) }
     }
 
+    /**
+     * Shows the scroll indicators until [SCROLL_INDICATORS_TIMEOUT_MS] after the last move with none
+     * held. Called for every input sample, so it only moves a running timer's deadline.
+     */
     @MainThread
     fun onViewportMoved() {
         checkMainThread("onViewportMoved")
+        lastViewportMoveMs = SystemClock.uptimeMillis()
         _scrollIndicatorsActive.value = true
-        scrollIndicatorsTimeout?.cancel()
-        if (scrollIndicatorHeld) return
-        scrollIndicatorsTimeout = viewModelScope.launch {
-            delay(SCROLL_INDICATORS_TIMEOUT_MS)
-            _scrollIndicatorsActive.value = false
+        val running = scrollIndicatorsTimeout?.isActive == true
+        if (scrollIndicatorHeld) {
+            if (running) scrollIndicatorsTimeout?.cancel()
+        } else if (!running) {
+            scrollIndicatorsTimeout = viewModelScope.launch {
+                var left = SCROLL_INDICATORS_TIMEOUT_MS
+                while (left > 0) {
+                    delay(left.milliseconds)
+                    left = lastViewportMoveMs + SCROLL_INDICATORS_TIMEOUT_MS - SystemClock.uptimeMillis()
+                }
+                _scrollIndicatorsActive.value = false
+            }
         }
     }
 
