@@ -1,7 +1,7 @@
 # Notable contributor guide for coding agents
 
 Notable is a Kotlin and Jetpack Compose note-taking app for Android 10 and up
-(Hilt, Room, Onyx SDK raw drawing, MuPDF). BOOX e-ink tablets are the primary
+(Hilt, Room, Onyx SDK raw drawing). BOOX e-ink tablets are the primary
 target: preserve low pen latency and avoid unnecessary screen refreshes. Keep
 other Android devices working.
 
@@ -17,29 +17,25 @@ Use JDK 21 as in CI. Check `JAVA_HOME` if Gradle cannot find the JDK.
 ./gradlew connectedDebugAndroidTest  # requires a device or emulator
 ```
 
-- Prefer focused tests during development. Run the full suite when changes
-  affect multiple components or when preparing a PR.
-- Fix newly reported detekt findings without expanding `config/detekt/baseline.xml`.
-- Instrumented tests run in CI only with the `run-android-tests` label. Prefer
-  JVM tests for gesture and geometry logic. Compose test rules have stalled the
-  suite on some devices; drive ViewModels via `Instrumentation.runOnMainSync`.
+- Keep tests concise. Each new test should catch a plausible regression
+  that existing tests would miss.
+- Don't expand the detekt baseline to silence findings.
+- Compose test rules have stalled instrumented tests on some devices.
+  Prefer driving ViewModels via `Instrumentation.runOnMainSync`.
 
 ## Rules for every change
 
-- Follow [CONTRIBUTING.md](CONTRIBUTING.md): small, focused PRs. Leave the PR
-  description to a human; put any generated summary in the template's AI section.
+- Follow [CONTRIBUTING.md](CONTRIBUTING.md): small, focused PRs.
 - Verify review findings against the code before applying them. Check that the
   reported scenario is reachable.
 - Keep I/O, database work and large decodes off the main and canvas threads.
-  Avoid allocations in per-point and per-frame loops.
+  Avoid allocations in per-point and per-frame loops. Avoid introducing heavy calculations.
 - Use `DeviceCompat.isOnyxDevice` when initializing BOOX-only hardware features.
   Keep shared rendering available on all devices. For pen or refresh changes,
   report what you tested and what still needs a BOOX check.
 - Return `AppResult` or `DomainError` across layers and report errors through
-  `AppEventBus` ([snacks](docs/snacks.md)). Never log passwords, tokens or
-  settings values.
-- Keep data work out of composables; use Hilt ViewModels. Gesture thresholds
-  are in dp in `GestureThresholds.kt`.
+  `AppEventBus` ([snacks](docs/snacks.md)). Never log passwords, tokens and secrets.
+- Keep data work out of composables; use Hilt ViewModels.
 - Update docs affected by your change.
 
 ## Relevant documentation
