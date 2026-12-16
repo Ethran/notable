@@ -37,24 +37,17 @@ fun classifyGesture(tracker: PointerTracker, thresholds: GestureThresholds): Ges
 }
 
 /**
- * A horizontal swipe of [fingers]. Multi-finger swipes use the accumulated
- * centroid travel (survives fingers re-landing mid-swipe) and a shorter
- * distance threshold; one-finger swipes keep the per-track measure.
+ * A horizontal swipe of [fingers]: a travel more horizontal than vertical, past the threshold.
+ * Multi-finger swipes use the accumulated centroid travel (survives fingers re-landing mid-swipe)
+ * and a shorter distance threshold.
  */
 private fun swipeOf(tracker: PointerTracker, fingers: Int, thresholds: GestureThresholds): GestureEvent.Swipe? {
-    val horizontalDrag: Float
-    val swipeThresholdPx: Float
-    if (fingers == 1) {
-        horizontalDrag = tracker.horizontalDrag(thresholds.swipeNoiseFloorPx)
-        swipeThresholdPx = thresholds.swipePx
-    } else {
-        val net = tracker.netCentroidTravel()
-        horizontalDrag = if (abs(net.x) > abs(net.y)) net.x else 0f
-        swipeThresholdPx = thresholds.multiFingerSwipePx
-    }
+    val travel = if (fingers == 1) tracker.singleFingerDrag() else tracker.netCentroidTravel()
+    val thresholdPx = if (fingers == 1) thresholds.swipePx else thresholds.multiFingerSwipePx
+    val horizontal = if (abs(travel.x) > abs(travel.y)) travel.x else 0f
     return when {
-        horizontalDrag < -swipeThresholdPx -> GestureEvent.Swipe(fingers, GestureEvent.Direction.Left)
-        horizontalDrag > swipeThresholdPx -> GestureEvent.Swipe(fingers, GestureEvent.Direction.Right)
+        horizontal < -thresholdPx -> GestureEvent.Swipe(fingers, GestureEvent.Direction.Left)
+        horizontal > thresholdPx -> GestureEvent.Swipe(fingers, GestureEvent.Direction.Right)
         else -> null
     }
 }
@@ -136,7 +129,7 @@ fun shouldEnterScroll(
     mode: GestureMode,
     thresholds: GestureThresholds,
 ): Boolean {
-    return mode == GestureMode.Normal &&
-            tracker.maxConcurrentPressed == 1 &&
-            abs(tracker.verticalDrag(thresholds.swipeNoiseFloorPx)) > thresholds.smoothScrollEnterPx
+    if (mode != GestureMode.Normal || tracker.maxConcurrentPressed != 1) return false
+    val drag = tracker.singleFingerDrag()
+    return abs(drag.y) > abs(drag.x) && abs(drag.y) > thresholds.smoothScrollEnterPx
 }

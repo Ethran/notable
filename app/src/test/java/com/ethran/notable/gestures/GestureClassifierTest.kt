@@ -15,8 +15,7 @@ class GestureClassifierTest {
     private val tracker = PointerTracker(now = { clockTime })
 
     // Density 1 ⇒ dp values equal px values: tap tolerance 15, two-finger
-    // tap tolerance 20, swipe 160, multi-finger swipe 100, scroll entry 100,
-    // swipe noise floor 10.
+    // tap tolerance 20, swipe 160, multi-finger swipe 100, scroll entry 100.
     private val thresholds = GestureThresholds(Density(1f))
 
     private fun classify() = classifyGesture(tracker, thresholds)
@@ -193,12 +192,15 @@ class GestureClassifierTest {
 
     // --- Vertical drag --------------------------------------------------------
 
-    /** A one-finger scroll is streamed while it moves; at its end it is no event. */
+    /**
+     * A one-finger scroll is streamed while it moves; at its end it is no event, not a swipe even
+     * when it also went past the swipe distance sideways.
+     */
     @Test
-    fun `a one-finger vertical drag past the swipe distance is no event`() {
+    fun `a mostly vertical one-finger drag is no event`() {
         tracker.down(1, 100f, 100f, T0)
-        tracker.moveTo(1, 105f, 350f, T0 + 150)
-        tracker.up(1, 105f, 350f, T0 + 180)
+        tracker.moveTo(1, 300f, 350f, T0 + 150) // 200 sideways, 250 down
+        tracker.up(1, 300f, 350f, T0 + 180)
         assertNull(classify())
     }
 
@@ -271,6 +273,13 @@ class GestureClassifierTest {
         tracker.moveTo(1, 102f, 250f, T0 + 80)
         assertTrue(shouldEnterScroll(tracker, GestureMode.Normal, thresholds))
         assertFalse(shouldEnterScroll(tracker, GestureMode.Scroll, thresholds))
+    }
+
+    @Test
+    fun `a mostly horizontal drag does not enter scroll, past the threshold vertically too`() {
+        tracker.down(1, 100f, 100f, T0)
+        tracker.moveTo(1, 400f, 250f, T0 + 80) // 300 sideways, 150 down
+        assertFalse(shouldEnterScroll(tracker, GestureMode.Normal, thresholds))
     }
 
     @Test

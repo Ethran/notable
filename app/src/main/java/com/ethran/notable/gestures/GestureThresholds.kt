@@ -45,10 +45,6 @@ private val TWO_FINGER_TAP_MOVEMENT_TOLERANCE = 20.dp
 // zooms; it has to change more than the fingers moved together, too.
 private val PINCH_SLOP = 40.dp
 
-// Pointer deltas below this are contact noise (phantom palm touches,
-// re-landed fingers): they neither veto nor contribute to a swipe direction.
-private val SWIPE_NOISE_FLOOR = 10.dp
-
 // One-finger swipe distance (the default page-turn) and the shorter vertical
 // travel that starts a scroll.
 private val SWIPE_THRESHOLD = 160.dp
@@ -76,9 +72,6 @@ class GestureThresholds(density: Density) {
     /** Max total travel (both fingers combined) for a two-finger tap. */
     val twoFingerTapMovementTolerancePx: Float =
         with(density) { TWO_FINGER_TAP_MOVEMENT_TOLERANCE.toPx() }
-
-    /** Per-pointer delta below which a contact is noise for swipe direction. */
-    val swipeNoiseFloorPx: Float = with(density) { SWIPE_NOISE_FLOOR.toPx() }
 
     /** Min directional travel for a multi-finger (3+) swipe, QuickNav included. */
     val multiFingerSwipePx: Float = with(density) { MULTI_FINGER_SWIPE_THRESHOLD.toPx() }
