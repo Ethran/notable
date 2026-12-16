@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.editor.PageLeases
+import com.ethran.notable.editor.PageRequest
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.canvas.rectify.Point2D
@@ -83,7 +84,7 @@ class PenUpRefreshContractTest {
     )
 
     private suspend fun PageView.show(pageId: String) {
-        withContext(Dispatchers.Main) { changePage(pageId) }
+        withContext(Dispatchers.Main) { changePage(PageRequest.to(pageId)) }
         val shown = waitForCondition(5000) {
             (currentPageId == pageId && isTransformationAllowed) &&
                 data.pageDataManager.validatePageDataLoaded(pageId)
