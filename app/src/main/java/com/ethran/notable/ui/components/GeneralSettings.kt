@@ -78,13 +78,6 @@ fun GeneralSettings(
             })
 
         SettingToggleRow(
-            label = stringResource(R.string.enable_smooth_scrolling),
-            value = settings.smoothScroll,
-            onToggle = { isChecked ->
-                onSettingsChange { s -> s.copy(smoothScroll = isChecked) }
-            })
-
-        SettingToggleRow(
             label = stringResource(R.string.pinch_to_zoom),
             value = settings.continuousZoom,
             onToggle = { isChecked ->

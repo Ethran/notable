@@ -15,7 +15,6 @@
     <string name="hexagon_grid">W sześciokąty</string>
 
     <string name="enable_scribble_to_erase">Zamaż aby usunąć</string>
-    <string name="enable_smooth_scrolling">Włącz płynne przewijanie</string>
     <string name="pinch_to_zoom">Ściśnij, aby powiększyć</string>
     <string name="continuous_stroke_slider">Płynny regulator grubości kreski</string>
     <string name="reopen_last_note_on_launch">Otwórz ostatnią notatkę po uruchomieniu</string>

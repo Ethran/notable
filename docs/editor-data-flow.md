@@ -122,8 +122,8 @@ editor and the code around it.
   until the shown page has loaded (`PageView.isTransformationAllowed`).
 - A two-finger gesture pans and zooms together, the page point between the fingers staying between
   them. Each input sample is one `ScreenTransform` (pan, then zoom about the fingers' center).
-  A one-finger scroll is a transform too, of vertical pans, and a swipe scroll (smooth scrolling
-  off) a transform of one step. `EditorControlTower` queues the samples, in order, for the page the
+  A one-finger scroll is a transform too, of vertical pans, and a tap on a scroll strip a
+  transform of one step. `EditorControlTower` queues the samples, in order, for the page the
   gesture began on; a single consumer applies them, each kept within the zoom bounds and the
   sheet's (`fittedToSheet`). Over an open page cut the pans move the cut instead. Until the
   fingers pinch (`isPinching`: their distance changed past the pinch slop and by more than they
@@ -136,7 +136,7 @@ editor and the code around it.
   the first gesture's start until the last one has settled (each two-finger gesture or one-finger
   scroll has its own token, `beginTransform`): the tower sends `CanvasEventBus.pageMoving`, in order, to
   `RawDrawingController.pageMoving`, which posts the settled page once and brings the pen back
-  `postSettleMillis` after that post. A swipe scroll (`requestScroll`) does not hold the pen off.
+  `postSettleMillis` after that post. A one-step scroll (`requestScroll`) does not hold the pen off.
 - Each committed step records the scroll, both axes, with `PageDataManager.recordPosition`;
   `PageSaver` writes it to `Page.positionX` and `Page.positionY` with the other edits, without
   bumping `updatedAt`. A page shown for the first time in an editor opens at that saved position,

@@ -212,36 +212,6 @@ class PointerTrackerTest {
         assertEquals(0f, tracker.centroidTravel(), 1e-4f)
     }
 
-    // --- Directional drags ------------------------------------------------
-
-    @Test
-    fun `horizontal drag is the smallest horizontal movement across fingers`() {
-        tracker.down(1, 0f, 0f, T0)
-        tracker.down(2, 0f, 100f, T0 + 10)
-        tracker.moveTo(1, 300f, 10f, T0 + 40)
-        tracker.moveTo(2, 250f, 90f, T0 + 40)
-        assertEquals(250f, tracker.horizontalDrag(), 1e-6f)
-    }
-
-    @Test
-    fun `mostly-vertical movement yields no horizontal drag`() {
-        tracker.down(1, 0f, 0f, T0)
-        tracker.moveTo(1, 50f, 300f, T0 + 40)
-        assertEquals(0f, tracker.horizontalDrag(), 1e-6f)
-        assertEquals(300f, tracker.verticalDrag(), 1e-6f)
-    }
-
-    @Test
-    fun `a phantom low-delta contact does not veto a swipe`() {
-        tracker.down(1, 0f, 0f, T0)
-        tracker.moveTo(1, 300f, 5f, T0 + 100)
-        // Stray palm contact with a tiny, slightly-vertical delta.
-        tracker.down(9, 500f, 500f, T0 + 40)
-        tracker.moveTo(9, 501f, 503f, T0 + 60)
-        tracker.up(9, 501f, 503f, T0 + 70)
-        assertEquals(300f, tracker.horizontalDrag(noiseFloorPx = 10f), 1e-6f)
-    }
-
     // --- Net centroid travel (multi-finger swipe distance) -----------------
 
     @Test

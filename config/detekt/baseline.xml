@@ -24,7 +24,6 @@
     <ID>CyclomaticComplexMethod:EditorGestureReceiver.kt:private suspend fun AwaitPointerEventScope.trackGesture: TrackResult</ID>
     <ID>CyclomaticComplexMethod:FileUtils.kt:@Deprecated(OBSERVING_FILES_DEPRECATED) fun fileObserverEventNames: String</ID>
     <ID>CyclomaticComplexMethod:FileUtils.kt:fun getFilePathFromUri: String?</ID>
-    <ID>CyclomaticComplexMethod:GestureClassifier.kt:fun classifyGesture: List&lt;GestureEvent&gt;</ID>
     <ID>CyclomaticComplexMethod:MemorySettings.kt:private fun breakdownText: String</ID>
     <ID>CyclomaticComplexMethod:NotebookReconciliationService.kt:NotebookReconciliationService$private suspend fun reconcileNotebook: AppResult&lt;Unit, DomainError&gt;</ID>
     <ID>CyclomaticComplexMethod:NotebookSyncService.kt:NotebookSyncService$suspend fun applyRemoteDeletions: AppResult&lt;Set&lt;String&gt;, DomainError&gt;</ID>

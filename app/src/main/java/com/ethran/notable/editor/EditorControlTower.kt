@@ -261,8 +261,8 @@ class EditorControlTower(
 
     /**
      * The transforms [tokens] have settled. Once none is left the page has settled: the controller
-     * posts it and brings the pen back. Returns whether that was the last. A swipe's token
-     * ([requestScroll]) never held the pen, so it is not counted.
+     * posts it and brings the pen back. Returns whether that was the last. A one-step scroll's
+     * token ([requestScroll]) never held the pen, so it is not counted.
      */
     private fun releaseTransforms(tokens: List<Int>): Boolean {
         val released = tokens.count { transforms.remove(it) != null }
