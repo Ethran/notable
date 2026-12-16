@@ -48,7 +48,7 @@ private val PINCH_SLOP = 40.dp
 // One-finger swipe distance (the default page-turn) and the shorter vertical
 // travel that starts a scroll.
 private val SWIPE_THRESHOLD = 160.dp
-private val SWIPE_THRESHOLD_SMOOTH = 100.dp
+private val SCROLL_ENTER_THRESHOLD = 100.dp
 
 // Multi-finger swipes are physically shorter than one-finger ones, so they
 // get a lower distance threshold. Also gates the QuickNav swipe-up.
@@ -86,5 +86,5 @@ class GestureThresholds(density: Density) {
     val swipePx: Float = with(density) { SWIPE_THRESHOLD.toPx() }
 
     /** Min vertical travel before a one-finger scroll starts. */
-    val smoothScrollEnterPx: Float = with(density) { SWIPE_THRESHOLD_SMOOTH.toPx() }
+    val scrollEnterPx: Float = with(density) { SCROLL_ENTER_THRESHOLD.toPx() }
 }

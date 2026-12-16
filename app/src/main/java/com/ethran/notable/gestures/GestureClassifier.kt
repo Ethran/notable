@@ -131,5 +131,5 @@ fun shouldEnterScroll(
 ): Boolean {
     if (mode != GestureMode.Normal || tracker.maxConcurrentPressed != 1) return false
     val drag = tracker.singleFingerDrag()
-    return abs(drag.y) > abs(drag.x) && abs(drag.y) > thresholds.smoothScrollEnterPx
+    return abs(drag.y) > abs(drag.x) && abs(drag.y) > thresholds.scrollEnterPx
 }

@@ -268,7 +268,7 @@ class GestureClassifierTest {
     // --- Mode-entry predicates ------------------------------------------------------
 
     @Test
-    fun `scroll entry needs one finger past the smooth threshold in Normal mode`() {
+    fun `scroll entry needs one finger past the scroll threshold in Normal mode`() {
         tracker.down(1, 100f, 100f, T0)
         tracker.moveTo(1, 102f, 250f, T0 + 80)
         assertTrue(shouldEnterScroll(tracker, GestureMode.Normal, thresholds))
