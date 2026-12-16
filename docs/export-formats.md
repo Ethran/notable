@@ -25,8 +25,8 @@ Page size, for every format (`exportSize`)
 - Rotating the device must leave the export unchanged. Omit editor-only guides
   such as margin and pagination lines.
 - A page with a sheet exports as exactly its sheet. In PDF and images, what lies beside it (ink
-  in the margins) is left out. A .xopp keeps everything, since its strokes stay editable: ink
-  beside the sheet stays, off the page. A linked notebook's .xopp is written this way on close.
+  in the margins) is left out. A .xopp keeps editable ink beside the sheet, off the page.
+  A linked notebook's .xopp is written this way on close.
 - An infinite page expands to fit its content. Its minimum width is the screen's short side
   and its minimum height is the long side. Wide content makes a wider page without clipping ink.
 - PDF and .xopp scale that width to A4's (`exportScale`).
@@ -50,8 +50,8 @@ Core (Maintainer: @Ethran)
 - XOPP (Xournal++)
     - Book/Page: gzipped XML via XoppFile.writeToXoppStream
     - Includes tools, colors, pressure-derived widths; images embedded as base64
-    - Each page is A4 wide, as tall as its sheet (or content); every stroke and image is kept,
-      also beside the sheet, except strokes with fewer than three points, which are skipped
+    - Each page is A4 wide and as tall as its sheet or content. Images and strokes with at
+      least two points are kept, even beside the sheet. Single-point dots are skipped.
 
 ### Minimal interface for new exporters
 - Keep in mind that the export logic should evolve so ExportEngine provides the data and the format handler does the rest (similar to imports). See TODO in ExportEngine.

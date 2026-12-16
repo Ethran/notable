@@ -8,6 +8,7 @@ import com.ethran.notable.editor.ToolbarUiState
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.state.Shape
 import com.ethran.notable.editor.utils.Eraser
+import com.ethran.notable.editor.utils.LassoMode
 import com.ethran.notable.editor.utils.Pen
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.Clipboard
@@ -43,13 +44,14 @@ object ToolbarElements {
             icon = IconRef.Drawable(R.drawable.eraser),
             contentDescription = "eraser",
             mode = Mode.Erase,
-            submenu = EraserSubmenuSpec(erasers = listOf(Eraser.PEN, Eraser.SELECT)),
+            submenu = EraserSubmenuSpec(erasers = listOf(Eraser.PEN, Eraser.SELECT, Eraser.TRIM)),
         ),
         ModeElement(
             id = ToolbarElementId.SELECT,
             icon = IconRef.Drawable(R.drawable.lasso),
             contentDescription = "lasso",
             mode = Mode.Select,
+            submenu = LassoSubmenuSpec(modes = LassoMode.entries),
         ),
         CustomElement(
             id = ToolbarElementId.IMAGE,

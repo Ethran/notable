@@ -14,7 +14,6 @@ import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
-import com.ethran.notable.ui.components.getFolderList
 import com.ethran.notable.ui.dialogs.FolderContents
 import com.ethran.notable.ui.dialogs.folderContents
 import com.ethran.notable.ui.views.NewNotebookDestination
@@ -74,7 +73,7 @@ class NewNotebookViewModel @Inject constructor(
     /** The folders the notebook will be in, outermost first. */
     val breadcrumbFolders: StateFlow<List<Folder>> = _state.map { it.folderId }
         .distinctUntilChanged()
-        .map { getFolderList(appRepository, it) }
+        .map { appRepository.folderRepository.getFolderPath(it) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val createdChannel = Channel<CreatedNotebook>(Channel.BUFFERED)

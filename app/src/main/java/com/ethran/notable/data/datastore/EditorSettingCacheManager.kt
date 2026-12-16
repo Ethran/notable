@@ -4,6 +4,7 @@ import com.ethran.notable.data.db.Kv
 import com.ethran.notable.data.db.KvRepository
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.utils.Eraser
+import com.ethran.notable.editor.utils.LassoMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -33,6 +34,7 @@ class EditorSettingCacheManager
         val isToolbarOpen: Boolean,
         val penPresetId: String,
         val eraser: Eraser? = Eraser.PEN,
+        val lassoMode: LassoMode? = LassoMode.TOUCH,
         val mode: Mode
     )
 

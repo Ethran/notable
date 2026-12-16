@@ -27,7 +27,6 @@ import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.ui.components.BreadCrumb
 import com.ethran.notable.ui.components.ScaledDialog
-import com.ethran.notable.ui.components.getFolderList
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
@@ -47,7 +46,7 @@ fun folderContents(appRepository: AppRepository, folderId: String?): Flow<Folder
         folderRepository.getAllInFolder(folderId).asFlow(),
         if (folderId == null) flowOf(null) else folderRepository.getParentLive(folderId).asFlow(),
     ) { children, parentId ->
-        FolderContents(getFolderList(appRepository, folderId), parentId, children)
+        FolderContents(folderRepository.getFolderPath(folderId), parentId, children)
     }
 }
 

@@ -32,6 +32,9 @@ import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.ui.dialogs.BackgroundSelector
 
+/** The open toolbar's height: raw drawing is kept out of it, and the scroll handles clear it. */
+val TOOLBAR_HEIGHT = 40.dp
+
 /**
  * Spec-driven toolbar: iterates a [ToolbarLayout] and renders each element through
  * [ToolbarElementView]. The layout is data; adding a tool means adding a registry

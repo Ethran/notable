@@ -2,11 +2,11 @@ package com.ethran.notable.editor.canvas
 
 import android.graphics.Color
 import android.graphics.Rect
-import androidx.compose.ui.unit.dp
 import androidx.core.graphics.toRect
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.Eraser
@@ -110,7 +110,7 @@ class OnyxInputHandler(
     val pen: TouchHelperPenDevice? = createTouchHelper()?.let { helper ->
         TouchHelperPenDevice(helper, drawCanvas, inputCallback) {
             val toolbarHeight = if (toolbarState.isToolbarOpen)
-                convertDpToPixel(40.dp, drawCanvas.context).toInt() else 0
+                convertDpToPixel(TOOLBAR_HEIGHT, drawCanvas.context).toInt() else 0
             rawDrawingArea(drawCanvas, toolbarHeight, page.penArea)
         }
     }
@@ -150,7 +150,7 @@ class OnyxInputHandler(
             // lasso. (The side-button eraser draws the firmware's own track, see configurePen.)
             Mode.Erase -> when (toolbarState.eraser) {
                 Eraser.PEN -> pen.setStroke(penToStroke(Pen.MARKER), 30f, Color.GRAY)
-                Eraser.SELECT -> pen.setDashedStroke(width = 3f, color = Color.BLACK)
+                Eraser.SELECT, Eraser.TRIM -> pen.setDashedStroke(width = 3f, color = Color.BLACK)
             }
 
             Mode.Select -> pen.setStroke(penToStroke(Pen.BALLPEN), 3f, Color.GRAY)
@@ -331,7 +331,7 @@ class OnyxInputHandler(
             // Made on a page no longer shown, or not loaded yet: only the eraser track is cleared.
             log.i("Erasing made on page $pageId dropped, it is not shown or not loaded")
             rawDrawing.commitErase(
-                strokeArea.toScreenArea(), areaErase = toolbarState.eraser == Eraser.SELECT
+                strokeArea.toScreenArea(), areaErase = toolbarState.eraser.isLasso
             )
             return
         }
@@ -355,7 +355,7 @@ class OnyxInputHandler(
         // Area (lasso/select) erase needs the longer 500ms settle; the
         // pen/marker erase uses the 150ms stroke settle.
         rawDrawing.commitErase(
-            dirty.toScreenArea(), areaErase = toolbarState.eraser == Eraser.SELECT
+            dirty.toScreenArea(), areaErase = toolbarState.eraser.isLasso
         )
     }
 

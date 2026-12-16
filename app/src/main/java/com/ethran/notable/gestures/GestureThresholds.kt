@@ -45,14 +45,10 @@ private val TWO_FINGER_TAP_MOVEMENT_TOLERANCE = 20.dp
 // zooms; it has to change more than the fingers moved together, too.
 private val PINCH_SLOP = 40.dp
 
-// Pointer deltas below this are contact noise (phantom palm touches,
-// re-landed fingers): they neither veto nor contribute to a swipe direction.
-private val SWIPE_NOISE_FLOOR = 10.dp
-
-// One-finger swipe distance (the default page-turn) and the shorter travel
-// that engages smooth scrolling.
+// One-finger swipe distance (the default page-turn) and the shorter vertical
+// travel that starts a scroll.
 private val SWIPE_THRESHOLD = 160.dp
-private val SWIPE_THRESHOLD_SMOOTH = 100.dp
+private val SCROLL_ENTER_THRESHOLD = 100.dp
 
 // Multi-finger swipes are physically shorter than one-finger ones, so they
 // get a lower distance threshold. Also gates the QuickNav swipe-up.
@@ -77,9 +73,6 @@ class GestureThresholds(density: Density) {
     val twoFingerTapMovementTolerancePx: Float =
         with(density) { TWO_FINGER_TAP_MOVEMENT_TOLERANCE.toPx() }
 
-    /** Per-pointer delta below which a contact is noise for swipe direction. */
-    val swipeNoiseFloorPx: Float = with(density) { SWIPE_NOISE_FLOOR.toPx() }
-
     /** Min directional travel for a multi-finger (3+) swipe, QuickNav included. */
     val multiFingerSwipePx: Float = with(density) { MULTI_FINGER_SWIPE_THRESHOLD.toPx() }
 
@@ -89,9 +82,9 @@ class GestureThresholds(density: Density) {
     /** Net two-finger translation before a pan engages. */
     val panEnterPx: Float = with(density) { PAN_ENTER_THRESHOLD.toPx() }
 
-    /** Min directional travel for a swipe (and for discrete scroll). */
+    /** Min directional travel for a swipe. */
     val swipePx: Float = with(density) { SWIPE_THRESHOLD.toPx() }
 
-    /** Min vertical travel before smooth scrolling engages. */
-    val smoothScrollEnterPx: Float = with(density) { SWIPE_THRESHOLD_SMOOTH.toPx() }
+    /** Min vertical travel before a one-finger scroll starts. */
+    val scrollEnterPx: Float = with(density) { SCROLL_ENTER_THRESHOLD.toPx() }
 }

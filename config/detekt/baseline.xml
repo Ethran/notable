@@ -24,7 +24,6 @@
     <ID>CyclomaticComplexMethod:EditorGestureReceiver.kt:private suspend fun AwaitPointerEventScope.trackGesture: TrackResult</ID>
     <ID>CyclomaticComplexMethod:FileUtils.kt:@Deprecated(OBSERVING_FILES_DEPRECATED) fun fileObserverEventNames: String</ID>
     <ID>CyclomaticComplexMethod:FileUtils.kt:fun getFilePathFromUri: String?</ID>
-    <ID>CyclomaticComplexMethod:GestureClassifier.kt:fun classifyGesture: List&lt;GestureEvent&gt;</ID>
     <ID>CyclomaticComplexMethod:MemorySettings.kt:private fun breakdownText: String</ID>
     <ID>CyclomaticComplexMethod:NotebookReconciliationService.kt:NotebookReconciliationService$private suspend fun reconcileNotebook: AppResult&lt;Unit, DomainError&gt;</ID>
     <ID>CyclomaticComplexMethod:NotebookSyncService.kt:NotebookSyncService$suspend fun applyRemoteDeletions: AppResult&lt;Set&lt;String&gt;, DomainError&gt;</ID>
@@ -148,9 +147,7 @@
     <ID>ViewModelForwarding:EditorSurface.kt:DrawCanvas( context = ctx, coroutineScope = coroutineScope, viewModel = viewModel, page = page, history = history )</ID>
     <ID>ViewModelForwarding:EditorView.kt:EditorControlTower( scope = scope, page = page, history = history, viewModel = viewModel, clipboardStore = ClipboardStore, )</ID>
     <ID>ViewModelForwarding:EditorView.kt:EditorSurface( viewModel = viewModel, page = page, history = history )</ID>
-    <ID>ViewModelForwarding:EditorView.kt:HorizontalScrollIndicator(viewModel = viewModel, page = page)</ID>
     <ID>ViewModelForwarding:EditorView.kt:PositionedToolbar(viewModel = viewModel)</ID>
-    <ID>ViewModelForwarding:EditorView.kt:ScrollIndicator(viewModel = viewModel, page = page)</ID>
     <ID>ViewModelInjection:QuickNav.kt:val viewModel: QuickNavViewModel = viewModel(factory = object : ViewModelProvider.Factory { @Suppress("UNCHECKED_CAST") override fun &lt;T : ViewModel&gt; create(modelClass: Class&lt;T&gt;): T { return QuickNavViewModel( appRepository = appRepository, thumbnailQueue = thumbnailQueue, snackDispatcher = entryPoint.snackDispatcher() ) as T } })</ID>
   </CurrentIssues>
 </SmellBaseline>

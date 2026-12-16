@@ -17,9 +17,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ethran.notable.R
-import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.db.Folder
-import com.ethran.notable.data.db.Page
 import com.ethran.notable.ui.noRippleClickable
 import com.ethran.notable.ui.theme.InkaTheme
 
@@ -59,39 +57,6 @@ fun BreadCrumb(
                 modifier = Modifier.noRippleClickable { onSelectFolderId(f.id) })
         }
     }
-}
-
-// TODO: Move it!!! And check the usage of it!!
-suspend fun getFolderList(appRepository: AppRepository, folderId: String?): List<Folder> {
-    val folderList = mutableListOf<Folder>()
-    var currentId = folderId
-    while (currentId != null) {
-        val folder = appRepository.folderRepository.get(currentId)
-        if (folder != null) {
-            folderList.add(folder)
-            currentId = folder.parentFolderId
-        } else {
-            currentId = null
-        }
-    }
-    folderList.reverse()
-    return folderList
-}
-
-suspend fun getFolderList(appRepository: AppRepository, page: Page?): List<Folder> {
-    val folderList = mutableListOf<Folder>()
-    var currentFolderId = page?.parentFolderId
-    while (currentFolderId != null) {
-        val folder = appRepository.folderRepository.get(currentFolderId)
-        if (folder != null) {
-            folderList.add(folder)
-            currentFolderId = folder.parentFolderId
-        } else {
-            currentFolderId = null
-        }
-    }
-    folderList.reverse() // Parents first
-    return folderList
 }
 
 @Preview(showBackground = true)

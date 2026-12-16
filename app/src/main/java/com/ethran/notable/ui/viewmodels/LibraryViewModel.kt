@@ -137,26 +137,8 @@ class LibraryViewModel @Inject constructor(
 
         // Resolve breadcrumbs in background thread
         viewModelScope.launch(Dispatchers.IO) {
-            _breadcrumbFolders.value = resolveBreadcrumbs(folderId)
+            _breadcrumbFolders.value = folderRepository.getFolderPath(folderId)
         }
-    }
-
-    private suspend fun resolveBreadcrumbs(folderId: String?): List<Folder> {
-        if (folderId == null) return emptyList()
-
-        val list = mutableListOf<Folder>()
-        var currentId: String? = folderId
-
-        while (currentId != null) {
-            val folder = folderRepository.get(currentId)
-            if (folder != null) {
-                list.add(folder)
-                currentId = folder.parentFolderId
-            } else {
-                currentId = null
-            }
-        }
-        return list.reversed()
     }
 
     fun updateSettings(transform: (AppSettings) -> AppSettings) =

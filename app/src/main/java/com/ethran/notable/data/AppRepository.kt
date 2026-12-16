@@ -45,6 +45,25 @@ class AppRepository @Inject constructor(
         kvProxy.updateAppSettings { it.withLastOpenedPage(pageId) }
     }
 
+    /** Deletes the page and its notebook entry together, then cleans up Quick Nav. */
+    suspend fun deletePage(pageId: String) {
+        db.withTransaction {
+            val page = pageRepository.getById(pageId) ?: return@withTransaction
+            page.notebookId?.let { bookRepository.removePage(it, pageId) }
+            pageRepository.delete(pageId)
+        }
+        kvProxy.updateAppSettings { settings ->
+            settings.copy(quickNavPages = settings.quickNavPages.filterNot { it == pageId })
+        }
+    }
+
+    /** A notebook page belongs to its notebook's folder. */
+    suspend fun getPageFolderId(pageId: String): String? {
+        val page = pageRepository.getById(pageId) ?: return null
+        val notebookId = page.notebookId ?: return page.parentFolderId
+        return bookRepository.getById(notebookId)?.parentFolderId
+    }
+
     /**
      * The atomic sync commit point, at page granularity. In one Room
      * transaction: mark the notebook synced, upsert the freshly transferred pages' [PageSyncState]

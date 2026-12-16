@@ -15,7 +15,6 @@
     <string name="small_squares_grid">Small squares grid</string>
     <string name="hexagon_grid">Hexagon grid</string>
     <string name="enable_scribble_to_erase">Enable scribble-to-erase (scribble out your mistakes to erase them)</string>
-    <string name="enable_smooth_scrolling">Enable smooth scrolling</string>
     <string name="pinch_to_zoom">Pinch to zoom</string>
     <string name="continuous_stroke_slider">Continuous Stroke Slider</string>
     <string name="reopen_last_note_on_launch">Reopen last note on launch</string>
@@ -136,6 +135,10 @@
     <string name="current_page">Current Page</string>
     <string name="toolbar_scribble_to_erase_two_lined_short">Scribble\nto Erase</string>
     <string name="toolbar_position">Toolbar Position</string>
+    <string name="scroll_indicator_style">Scroll indicators</string>
+    <string name="scroll_indicator_style_strip">Strip</string>
+    <string name="scroll_indicator_style_handle">Handle</string>
+    <string name="scroll_indicator_style_passive">Passive</string>
 
     <!-- Sync Settings Tab -->
     <string name="settings_tab_sync_name">Sync</string>
@@ -303,6 +306,11 @@
     <string name="no_undo_to_perform">Nothing to undo</string>
     <string name="no_redo_to_perform">Nothing to redo</string>
     <string name="toolbar_eraser">Eraser</string>
+    <string name="toolbar_eraser_pen">Erase the strokes it touches</string>
+    <string name="toolbar_eraser_select">Erase the strokes in the lasso</string>
+    <string name="toolbar_eraser_trim">Erase only the ink inside the lasso</string>
+    <string name="toolbar_lasso_touch">Select the strokes the lasso touches</string>
+    <string name="toolbar_lasso_inside">Select the strokes mostly inside the lasso</string>
     <string name="toolbar_fit_mode">Fit mode</string>
     <string name="toolbar_fit_mode_fit_to_width">Fit to width</string>
     <string name="toolbar_fit_mode_real">Original size</string>

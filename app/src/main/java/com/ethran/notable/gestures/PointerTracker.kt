@@ -4,7 +4,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.unit.IntRect
-import kotlin.math.abs
 
 /**
  * Life of a single pointer within a gesture. Entries are kept after the
@@ -219,52 +218,9 @@ class PointerTracker(
         )
     }
 
-    /**
-     * Smallest horizontal movement across the fingers, or 0 if any finger
-     * moved more vertically than horizontally. Pointers whose total delta is
-     * under [noiseFloorPx] (phantom palm contacts, re-landed fingers that
-     * barely moved) neither veto nor contribute.
-     */
-    fun horizontalDrag(noiseFloorPx: Float = 0f): Float {
-        var minHorizontalMovement: Float? = null
-
-        for (track in pointers.values) {
-            val delta = track.currentPosition - track.downPosition
-            if (delta.getDistance() < noiseFloorPx) continue
-
-            // Check if the movement is more horizontal than vertical
-            if (abs(delta.x) <= abs(delta.y)) return 0f
-
-            // Track the smallest horizontal movement
-            if (minHorizontalMovement == null || abs(delta.x) < abs(minHorizontalMovement)) {
-                minHorizontalMovement = delta.x
-            }
-        }
-        return minHorizontalMovement ?: 0f
-    }
-
-    /**
-     * Smallest vertical movement across the fingers, or 0 if any finger moved
-     * more horizontally than vertically. Same [noiseFloorPx] rule as
-     * [horizontalDrag].
-     */
-    fun verticalDrag(noiseFloorPx: Float = 0f): Float {
-        var minVerticalMovement: Float? = null
-
-        for (track in pointers.values) {
-            val delta = track.currentPosition - track.downPosition
-            if (delta.getDistance() < noiseFloorPx) continue
-
-            // Check if the movement is more vertical than horizontal
-            if (abs(delta.y) <= abs(delta.x)) return 0f
-
-            // Track the smallest vertical movement
-            if (minVerticalMovement == null || abs(delta.y) < abs(minVerticalMovement)) {
-                minVerticalMovement = delta.y
-            }
-        }
-        return minVerticalMovement ?: 0f
-    }
+    /** The first finger's travel from where it landed: the drag of a one-finger gesture. */
+    fun singleFingerDrag(): Offset =
+        pointers.values.firstOrNull()?.let { it.currentPosition - it.downPosition } ?: Offset.Zero
 
     /**
      * Consumes and returns the drag delta since the previous call: the

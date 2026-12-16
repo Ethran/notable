@@ -32,6 +32,9 @@ enum class SelectPointPosition {
     CENTER
 }
 
+/** Which strokes the lasso selects: any it touches, or only those mostly inside it. */
+enum class LassoMode { TOUCH, INSIDE }
+
 private val log = ShipBook.getLogger("Select")
 
 // A selection smaller than this on both sides (a hold without a real drag) picks strokes by their
@@ -251,7 +254,7 @@ fun handleSelect(
         selectionPath.close()
 
         // get the selected strokes and images
-        val selectedStrokes = selectStrokesFromPath(page.strokes, selectionPath)
+        val selectedStrokes = selectStrokesInLasso(page.strokes, points, viewModel.toolbarState.value.lassoMode)
         val selectedImages = selectImagesFromPath(page.images, selectionPath)
 
         if (selectedStrokes.isEmpty() && selectedImages.isEmpty()) return

@@ -107,6 +107,19 @@ class FolderRepository @Inject constructor(
         return folder
     }
 
+    /** Folders from the root to [folderId], including the folder itself. */
+    suspend fun getFolderPath(folderId: String?): List<Folder> {
+        val path = mutableListOf<Folder>()
+        var currentId = folderId
+        while (currentId != null) {
+            val folder = get(currentId) ?: break
+            path.add(folder)
+            currentId = folder.parentFolderId
+        }
+        path.reverse()
+        return path
+    }
+
     suspend fun getWithChildren(folderId: String): Folder? {
         return db.get(folderId)
     }

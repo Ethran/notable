@@ -2,6 +2,7 @@ package com.ethran.notable.editor
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.compose.runtime.snapshotFlow
 import androidx.core.net.toUri
@@ -14,7 +15,6 @@ import com.ethran.notable.data.copyImageToDatabase
 import com.ethran.notable.data.datastore.EditorSettingCacheManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.getPageIndex
-import com.ethran.notable.data.db.getParentFolder
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
@@ -27,6 +27,7 @@ import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.state.SelectionState
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
 import com.ethran.notable.editor.utils.Eraser
+import com.ethran.notable.editor.utils.LassoMode
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.PenSetting
 import com.ethran.notable.io.ExportEngine
@@ -48,6 +49,8 @@ import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,6 +64,7 @@ import java.util.Date
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.milliseconds
 
 private val log = ShipBook.getLogger("EditorViewModel")
 
@@ -89,6 +93,7 @@ data class ToolbarUiState(
     val isToolbarOpen: Boolean = false,
     val isMenuOpen: Boolean = false,
     val isEraserMenuOpen: Boolean = false,
+    val isLassoMenuOpen: Boolean = false,
     /** The pen preset whose stroke menu (size and colour popup) is open, or null. */
     val penMenuPresetId: String? = null,
     val isBackgroundSelectorModalOpen: Boolean = false,
@@ -110,6 +115,7 @@ data class ToolbarUiState(
      * differ only here). */
     val penPresetId: String = ToolbarPen.DEFAULT_PENS.first().id,
     val eraser: Eraser = Eraser.PEN,
+    val lassoMode: LassoMode = LassoMode.TOUCH,
     /** Color/size per pen preset, keyed by preset id — a projection of
      * AppSettings.toolbarPens kept in sync by the ViewModel (the preset is the source
      * of truth). */
@@ -142,7 +148,8 @@ data class ToolbarUiState(
     val isDrawing: Boolean
         get() = isResumed && hasWindowFocus &&
                 !isSelectionGestureActive && !isSelectionActive &&
-                !(isMenuOpen || isEraserMenuOpen || isFitModeMenuOpen || isBackgroundSelectorModalOpen) &&
+                !(isMenuOpen || isEraserMenuOpen || isLassoMenuOpen || isFitModeMenuOpen ||
+                        isBackgroundSelectorModalOpen) &&
                 penMenuPresetId == null &&
                 !isQuickNavOpen
 }
@@ -160,8 +167,10 @@ sealed class ToolbarAction {
     object ClosePenMenu : ToolbarAction()
     data class ChangePenSetting(val presetId: String, val setting: PenSetting) : ToolbarAction()
     data class ChangeEraser(val eraser: Eraser) : ToolbarAction()
+    data class ChangeLassoMode(val lassoMode: LassoMode) : ToolbarAction()
     object ToggleMenu : ToolbarAction()
     data class ToggleEraserMenu(val isOpen: Boolean) : ToolbarAction()
+    data class ToggleLassoMenu(val isOpen: Boolean) : ToolbarAction()
     data class ToggleFitModeMenu(val isOpen: Boolean) : ToolbarAction()
     data class ToggleBackgroundSelector(val isOpen: Boolean) : ToolbarAction()
     data class ToggleScribbleToErase(val enabled: Boolean) : ToolbarAction()
@@ -238,6 +247,13 @@ class EditorViewModel @Inject constructor(
     // ---- Toolbar / UI State (single flat flow) ----
     private val _toolbarState = MutableStateFlow(ToolbarUiState())
     val toolbarState: StateFlow<ToolbarUiState> = _toolbarState.asStateFlow()
+
+    // True while the view moves or a scroll indicator is held, and SCROLL_INDICATORS_TIMEOUT_MS after.
+    private val _scrollIndicatorsActive = MutableStateFlow(false)
+    val scrollIndicatorsActive: StateFlow<Boolean> = _scrollIndicatorsActive.asStateFlow()
+    private var scrollIndicatorHeld = false
+    private var lastViewportMoveMs = 0L
+    private var scrollIndicatorsTimeout: Job? = null
 
     // The page to prefetch around, or null while no view is open.
     private val shownPageId = MutableStateFlow<String?>(null)
@@ -324,6 +340,7 @@ class EditorViewModel @Inject constructor(
                 pen = preset?.pen ?: Pen.BALLPEN,
                 penPresetId = preset?.id ?: it.penPresetId,
                 eraser = settings?.eraser ?: Eraser.PEN,
+                lassoMode = settings?.lassoMode ?: LassoMode.TOUCH,
                 isToolbarOpen = settings?.isToolbarOpen ?: false,
                 penSettings = pens.associate { p -> p.id to p.setting() }
                     .ifEmpty { DEFAULT_PEN_SETTINGS }
@@ -377,6 +394,7 @@ class EditorViewModel @Inject constructor(
                         isToolbarOpen = !it.isToolbarOpen,
                         isMenuOpen = false,
                         isEraserMenuOpen = false,
+                        isLassoMenuOpen = false,
                         isFitModeMenuOpen = false,
                         penMenuPresetId = null,
                     )
@@ -394,12 +412,21 @@ class EditorViewModel @Inject constructor(
             is ToolbarAction.ChangePenSetting ->
                 handlePenSettingChange(action.presetId, action.setting)
             is ToolbarAction.ChangeEraser -> handleEraserChange(action.eraser)
+            is ToolbarAction.ChangeLassoMode -> {
+                _toolbarState.update { it.copy(lassoMode = action.lassoMode) }
+                saveToolbarState()
+            }
+
             is ToolbarAction.ToggleMenu -> {
                 _toolbarState.update { it.copy(isMenuOpen = !it.isMenuOpen) }
             }
 
             is ToolbarAction.ToggleEraserMenu -> {
                 _toolbarState.update { it.copy(isEraserMenuOpen = action.isOpen) }
+            }
+
+            is ToolbarAction.ToggleLassoMenu -> {
+                _toolbarState.update { it.copy(isLassoMenuOpen = action.isOpen) }
             }
 
             is ToolbarAction.ToggleFitModeMenu -> {
@@ -592,8 +619,7 @@ class EditorViewModel @Inject constructor(
 
     private fun handleNavigateToLibrary() {
         viewModelScope.launch(Dispatchers.IO) {
-            val page = appRepository.pageRepository.getById(currentPageId)
-            val parentFolder = page?.getParentFolder(appRepository.bookRepository)
+            val parentFolder = appRepository.getPageFolderId(currentPageId)
             sendUiEvent(EditorUiEvent.NavigateToLibrary(parentFolder))
         }
     }
@@ -610,6 +636,37 @@ class EditorViewModel @Inject constructor(
 
     fun setSelectionGestureActive(active: Boolean) {
         _toolbarState.update { it.copy(isSelectionGestureActive = active) }
+    }
+
+    /**
+     * Shows the scroll indicators until [SCROLL_INDICATORS_TIMEOUT_MS] after the last move with none
+     * held. Called for every input sample, so it only moves a running timer's deadline.
+     */
+    @MainThread
+    fun onViewportMoved() {
+        checkMainThread("onViewportMoved")
+        lastViewportMoveMs = SystemClock.uptimeMillis()
+        _scrollIndicatorsActive.value = true
+        val running = scrollIndicatorsTimeout?.isActive == true
+        if (scrollIndicatorHeld) {
+            if (running) scrollIndicatorsTimeout?.cancel()
+        } else if (!running) {
+            scrollIndicatorsTimeout = viewModelScope.launch {
+                var left = SCROLL_INDICATORS_TIMEOUT_MS
+                while (left > 0) {
+                    delay(left.milliseconds)
+                    left = lastViewportMoveMs + SCROLL_INDICATORS_TIMEOUT_MS - SystemClock.uptimeMillis()
+                }
+                _scrollIndicatorsActive.value = false
+            }
+        }
+    }
+
+    @MainThread
+    fun setScrollIndicatorHeld(held: Boolean) {
+        checkMainThread("setScrollIndicatorHeld")
+        scrollIndicatorHeld = held
+        onViewportMoved()
     }
 
     // --------------------------------------------------------
@@ -716,6 +773,7 @@ class EditorViewModel @Inject constructor(
                 mode = currentState.mode,
                 penPresetId = currentState.penPresetId,
                 eraser = currentState.eraser,
+                lassoMode = currentState.lassoMode,
             )
         )
     }
@@ -908,6 +966,7 @@ class EditorViewModel @Inject constructor(
         // Canonical values live in the default pen presets (ToolbarPen.DEFAULT_PENS) —
         // one source of truth. These are fallbacks only; persisted user presets win.
         val DEFAULT_PEN_SETTINGS = ToolbarPen.defaultPenSettings
+        private const val SCROLL_INDICATORS_TIMEOUT_MS = 800L
     }
 
 

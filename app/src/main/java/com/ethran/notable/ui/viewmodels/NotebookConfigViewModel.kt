@@ -15,7 +15,6 @@ import com.ethran.notable.sync.SyncRequest
 import com.ethran.notable.sync.SyncScheduler
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
-import com.ethran.notable.ui.components.getFolderList
 import com.ethran.notable.ui.dialogs.FolderContents
 import com.ethran.notable.ui.dialogs.folderContents
 import dagger.assisted.Assisted
@@ -59,7 +58,7 @@ class NotebookConfigViewModel @AssistedInject constructor(
     /** The folders the notebook is in, outermost first. */
     val breadcrumbFolders: StateFlow<List<Folder>> = book.map { it?.parentFolderId }
         .distinctUntilChanged()
-        .map { getFolderList(appRepository, it) }
+        .map { appRepository.folderRepository.getFolderPath(it) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** What the folder picker shows of [folderId]; null is the library's top level. */

@@ -115,6 +115,7 @@ class EditorControlTower(
 
     override fun requestScroll(delta: Offset) {
         if (delta == Offset.Zero || !page.isTransformationAllowed) return
+        viewModel.onViewportMoved()
         // A transform of one step, drawn on the same path, but posted as one edit: the pen is not
         // held off for it (a moving page's start and settle would post the page twice).
         val token = ++lastTransformToken
@@ -143,6 +144,7 @@ class EditorControlTower(
         if (transform.pageId != page.currentPageId || !page.isTransformationAllowed) return
         val factor = if (isZoomAllowed()) scaleFactor else 1f
         if (pan == Offset.Zero && factor == 1f) return
+        viewModel.onViewportMoved()
         if (factor != 1f) transform.lastZoomPivotPx = zoomPivotPx
         val sample = ViewportCommand.Sample(transform.pageId, token, ScreenTransform(pan, factor, zoomPivotPx))
         addWork(sample)
@@ -259,8 +261,8 @@ class EditorControlTower(
 
     /**
      * The transforms [tokens] have settled. Once none is left the page has settled: the controller
-     * posts it and brings the pen back. Returns whether that was the last. A swipe's token
-     * ([requestScroll]) never held the pen, so it is not counted.
+     * posts it and brings the pen back. Returns whether that was the last. A one-step scroll's
+     * token ([requestScroll]) never held the pen, so it is not counted.
      */
     private fun releaseTransforms(tokens: List<Int>): Boolean {
         val released = tokens.count { transforms.remove(it) != null }

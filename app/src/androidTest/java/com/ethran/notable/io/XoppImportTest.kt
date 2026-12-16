@@ -11,11 +11,14 @@ import com.ethran.notable.data.datastore.A4_WIDTH
 import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.ImageRepository
+import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokeDao
+import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.db.StrokeRepository
 import com.ethran.notable.data.events.DefaultAppEventBus
+import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.TestDatabaseFactory
 import com.ethran.notable.utils.AppResult
@@ -111,9 +114,7 @@ class XoppImportTest {
             assertSameStrokes(
                 // The importer skips a stroke without points.
                 expected = expected.strokes.filter { it.isNotEmpty() },
-                imported = page.strokes.map { s ->
-                    FloatArray(s.points.size * 2) { i -> s.points[i / 2].let { if (i % 2 == 0) it.x else it.y } }
-                },
+                imported = page.strokes.map { it.coordinates() },
             )
         }
         assertTrue("The fixture should have strokes", pages.any { it.strokes.isNotEmpty() })
@@ -144,6 +145,35 @@ class XoppImportTest {
 
         assertEquals(listOf("Lecture 2", long), db.notebookDao().getAll().map { it.title }.sorted())
     }
+
+    /** Two-point lines, as a trim leaves beside a cut, survive an export with the gap between them. */
+    @Test(timeout = 60_000)
+    fun twoPointLines_surviveExportAndImport() = runBlocking {
+        val page = Page()
+        db.pageDao().create(page)
+        db.strokeDao().create(listOf(line(page.id, 0f, 39f, y = 10f), line(page.id, 61f, 100f, y = 10f)))
+
+        val file = File(context.cacheDir, "TwoPointLines.xopp")
+        file.outputStream().use { importEngine.xoppFile.writeToXoppStream(ExportTarget.Page(page.id), it) }
+        val pageId = import(file).successData().single()
+
+        assertSameStrokes(
+            expected = listOf(floatArrayOf(0f, 10f, 39f, 10f), floatArrayOf(61f, 10f, 100f, 10f)),
+            imported = db.pageDao().getPageWithDataById(pageId)!!.strokes.map { it.coordinates() },
+        )
+    }
+
+    /** A ballpoint line from ([fromX], [y]) to ([toX], [y]), with only its two ends. */
+    private fun line(pageId: String, fromX: Float, toX: Float, y: Float) = Stroke(
+        size = 2f, pen = Pen.BALLPEN, maxPressure = 1,
+        top = y - 2f, bottom = y + 2f, left = fromX - 2f, right = toX + 2f,
+        points = listOf(StrokePoint(fromX, y, pressure = 0.5f), StrokePoint(toX, y, pressure = 0.5f)),
+        pageId = pageId,
+    )
+
+    /** The stroke's points as x, y pairs. */
+    private fun Stroke.coordinates() =
+        FloatArray(points.size * 2) { i -> points[i / 2].let { if (i % 2 == 0) it.x else it.y } }
 
     /** The same strokes, in any order, every point within the 0.01 px the database keeps. */
     private fun assertSameStrokes(expected: List<FloatArray>, imported: List<FloatArray>) {
