@@ -1,9 +1,8 @@
 # Import formats
 
-Short reference for contributors working with ImportEngine.
-
-Maintainers
-- Every new import format must live in its own file. Add your name and contact at the top of that file as a comment. You are responsible for maintaining that format going forward.
+Entry point: [ImportEngine](../app/src/main/java/com/ethran/notable/io/ImportEngine.kt).
+Put each new format in its own file. Include your name and contact details in a comment at
+the top. You're responsible for maintaining the format.
 
 Overview
 - Entrypoint: `ImportEngine.import(uri, options)` — a suspend `@WorkerThread` function returning
@@ -58,7 +57,6 @@ Currently supported formats
       read, and a PDF notebook imported before sheets, stays an infinite canvas.
 
 ### Minimal interface for new importers
-- Put your parser in a separate file (e.g., PdfImporter.kt, MyFormatImporter.kt)
 - Detect the format in ImportEngine.import and add a `handleImport…` function that creates the
   notebook and persists what the parser produces through the repositories.
 - Prefer a streaming contract like XoppFile's, so a large file is never held in memory at once:
@@ -74,15 +72,3 @@ suspend fun importBook(
 
 - For simple formats a whole page at a time is fine, as `importPdf` does with
   `savePageToDatabase: suspend (PageWithData) -> Unit` (`PageWithData` = page + strokes + images).
-
-- The codebase is not perfect; if you know how to improve how imports are handled, feel free to open a PR
-
-### Caveats
-- saveToBookId and all conflict strategies are TODO
-- Keep heavy I/O off the main thread (parsers should not block the UI)
-- Be careful with large files and memory usage
-
-Related files
-- app/src/main/java/com/ethran/notable/io/ImportEngine.kt
-- app/src/main/java/com/ethran/notable/io/XoppFile.kt
-- app/src/main/java/com/ethran/notable/io/importPdf.kt
