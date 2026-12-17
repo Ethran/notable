@@ -19,6 +19,20 @@ recoverable only if every error in it is.
 | Unwrap | `getOrNull`, `getOrElse` | Access the data. |
 | Early exit | `onFailure` | Returns the data, or runs a block that must leave (`return`/`throw`) on error. |
 
+## Unused results
+
+The compiler warns when a result of the app's own functions is dropped
+(`-Xreturn-value-checker=full` in `app/build.gradle`), so an `AppResult` can't be lost by
+accident. Handle the error, or discard the result on purpose:
+
+- `val _ = call()` at a call site whose result really doesn't matter; say why when it isn't plain.
+- `@IgnorableReturnValue` on a function whose result is optional for every caller, such as
+  `onError` (it returns the result for chaining) or a function that reports its own failures.
+  `onSuccess` is not ignorable: a chain that ends in it would drop the error, so end it with
+  `onError`.
+
+A dropped result fails the build, also as the last expression of a lambda. Tests are not checked.
+
 ## Batches
 
 When one failed item must not stop the rest, collect errors with

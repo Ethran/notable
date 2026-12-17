@@ -291,7 +291,7 @@ class NotebookSyncService @Inject constructor(
             val total = newNotebookIds.size
             newNotebookIds.forEachIndexed { i, notebookId ->
                 reporter.beginItem(index = i + 1, total = total, name = notebookId, id = notebookId)
-                downloadNotebook(notebookId, client).onError { errors.add(it) }.onSuccess {
+                downloadNotebook(notebookId, client).onSuccess {
                     // Establish the directory baseline for a freshly downloaded notebook so the next
                     // sync's fast path can skip its manifest GET. The listing ETag is the converged
                     // directory here; a null one just means no baseline yet.
@@ -301,7 +301,7 @@ class NotebookSyncService @Inject constructor(
                             notebookId, listingEtag, currentServerKey
                         )
                     }
-                }
+                }.onError { errors.add(it) }
             }
             reporter.endItem()
         } else {
@@ -709,7 +709,7 @@ class NotebookSyncService @Inject constructor(
                 AppResult.Success(destEtag)
             }
             is AppResult.Error -> {
-                client.delete(tmpPath) // best-effort cleanup either way
+                val _ = client.delete(tmpPath) // best-effort cleanup either way
                 if (moved.error is DomainError.SyncConflict && guard is WriteGuard.Guarded) {
                     // Destination changed under us -- a real conflict, do not fall back.
                     moved
@@ -886,7 +886,7 @@ class NotebookSyncService @Inject constructor(
         return when (moved) {
             is AppResult.Success -> AppResult.Success(null)
             is AppResult.Error -> {
-                client.delete(tmpPath) // best-effort cleanup either way
+                val _ = client.delete(tmpPath) // best-effort cleanup either way
                 when {
                     // Guarded update whose destination changed under us: settle it on content.
                     moved.error is DomainError.SyncConflict && guard is WriteGuard.Guarded ->

@@ -161,7 +161,7 @@ class ThumbnailGenerator @Inject constructor(
         try {
             synchronized(publishing) {
                 // Establish the previous card state before the disk path starts pointing at the replacement.
-                stateOf(pageId)
+                val _ = stateOf(pageId)
                 check(publish(file)) { "Publishing the thumbnail of page $pageId failed" }
                 // Keep showing the previous thumbnail while blocking repairs for the replaced file.
                 replacing = file

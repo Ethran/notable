@@ -15,8 +15,9 @@ private val log = ShipBook.getLogger("draw")
  * Adds a stroke through [touchPoints] to [pageId], the page the pen went down on, draws it and
  * records it in [history].
  * [touchPoints] are in page coordinates. Returns false if another page is shown by now, which
- * adds nothing, or if drawing failed.
+ * adds nothing, or if drawing failed. Both cases are logged here.
  */
+@IgnorableReturnValue
 fun handleDraw(
     page: PageView,
     pageId: String,

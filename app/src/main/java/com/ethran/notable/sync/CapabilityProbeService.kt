@@ -48,7 +48,7 @@ class CapabilityProbeService @Inject constructor() {
         )
 
         // Clear any tree a previous run left behind before it could clean up.
-        client.delete(PROBE_ROOT)
+        val _ = client.delete(PROBE_ROOT)
 
         return try {
             runProbe(client, serverKey, nowMs) ?: failed
@@ -56,7 +56,7 @@ class CapabilityProbeService @Inject constructor() {
             log.w("Capability probe failed", e)
             failed
         } finally {
-            client.delete(PROBE_ROOT) // best-effort; a leftover tree is harmless and self-heals next run
+            val _ = client.delete(PROBE_ROOT) // best-effort; a leftover tree is harmless and self-heals next run
         }
     }
 
@@ -81,7 +81,9 @@ class CapabilityProbeService @Inject constructor() {
         // Step 3 — publish via tmp PUT + MOVE, and check whether the ETag survived the MOVE.
         val tmpEtag = client.putFileReturningEtag(TMP, bytes(3), JSON).getOrElse { return null }
         val moveOk = client.move(TMP, MANIFEST) is AppResult.Success
-        if (!moveOk) client.delete(TMP)
+        if (!moveOk) {
+            val _ = client.delete(TMP) // best-effort, like the cleanup of the whole tree
+        }
         val afterMove = client.resourceEtag(OBSERVE_DIR).getOrElse { return null }
         val destEtagAfterMove = client.resourceEtag(MANIFEST).getOrNull()
 

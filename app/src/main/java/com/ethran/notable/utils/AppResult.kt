@@ -128,6 +128,10 @@ inline fun <D, E : DomainError, F : DomainError> AppResult<D, E>.mapError(
     is AppResult.Error -> AppResult.Error(transform(error))
 }
 
+/**
+ * Runs [action] on success. Returns this result, to chain more calls. Not ignorable, unlike
+ * [onError]: dropping it would drop the error.
+ */
 inline fun <D, E : DomainError> AppResult<D, E>.onSuccess(
     action: (D) -> Unit
 ): AppResult<D, E> {
@@ -135,6 +139,8 @@ inline fun <D, E : DomainError> AppResult<D, E>.onSuccess(
     return this
 }
 
+/** Runs [action] on error. Returns this result, to chain more calls; it may be ignored. */
+@IgnorableReturnValue
 inline fun <D, E : DomainError> AppResult<D, E>.onError(
     action: (E) -> Unit
 ): AppResult<D, E> {

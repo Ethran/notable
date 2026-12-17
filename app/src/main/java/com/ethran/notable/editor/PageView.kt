@@ -287,6 +287,7 @@ class PageView(
      * A disposed view shows and loads nothing more, even if a page change was running. A page
      * prepared for a request replaced meanwhile is not shown ([skipIfReplaced]): the next one is.
      */
+    @IgnorableReturnValue
     private suspend fun switchToPage(request: PageRequest, skipIfReplaced: Boolean = true): Boolean {
         val pageId = request.pageId
         log.d("changePage Entry: $currentPageId -> $pageId, request ${request.number}")
@@ -688,7 +689,7 @@ class PageView(
         canvas: Canvas? = null
     ) {
         if (canvas != null) {
-            drawPageArea(canvas, screenArea, ignoredStrokeIds, ignoredImageIds, backgroundArea = screenArea)
+            val _ = drawPageArea(canvas, screenArea, ignoredStrokeIds, ignoredImageIds, backgroundArea = screenArea)
             return
         }
         checkMainThread("PageView.drawAreaScreenCoordinates")
@@ -752,6 +753,7 @@ class PageView(
      * The screen around the sheet drawn again, after the screen bitmap was moved by a scroll or zoom
      * or when reopening a page from the shelf. Returns whether the view has margins.
      */
+    @IgnorableReturnValue
     @MainThread
     private fun redrawAroundSheet(): Boolean {
         checkMainThread("PageView.redrawAroundSheet")
@@ -1137,7 +1139,7 @@ class PageView(
         // with another fit. The shown page goes to the new fit here, the pages left before when they
         // come back ([openingViewport]).
         fitFlow.value = deviceFit()
-        commitViewport(openPage.pageId, framed(viewportFlow.value.copy(zoom = fitZoom)))
+        val _ = commitViewport(openPage.pageId, framed(viewportFlow.value.copy(zoom = fitZoom)))
         // Blank at the new size, rather than read from disk on the main thread; the redraw below
         // fills it.
         val zoom = viewportFlow.value.zoom
@@ -1208,7 +1210,7 @@ class PageView(
 
     suspend fun waitForDrawingWithSnack() {
         if (drawingInProgress.isLocked) {
-            snackManager.runWithSnack("Waiting for drawing to finish…", resultDurationMs = 0) {
+            val _ = snackManager.runWithSnack("Waiting for drawing to finish…", resultDurationMs = 0) {
                 waitForDrawing()
                 "Drawing finished"
             }
