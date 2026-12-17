@@ -115,16 +115,20 @@ class AppRepository @Inject constructor(
         }
     }
 
+    /**
+     * The page after [pageId] in the notebook, made at the end if [pageId] is the last one. Null if
+     * the notebook is gone, as when sync deleted it while it was open.
+     */
     suspend fun getNextPageIdFromBookAndPageOrCreate(
         notebookId: String,
         pageId: String
-    ): String {
+    ): String? {
         val index = getNextPageIdFromBookAndPage(notebookId, pageId)
         if (index != null)
             return index
-        val book = bookRepository.getById(notebookId = notebookId)
+        val book = bookRepository.getById(notebookId = notebookId) ?: return null
         // creating a new page
-        val page = book!!.newPage()
+        val page = book.newPage()
         pageRepository.create(page)
         bookRepository.addPage(notebookId, page.id)
         return page.id

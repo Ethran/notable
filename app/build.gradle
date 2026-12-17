@@ -21,7 +21,8 @@ android {
         versionCode 43
         versionName '0.2.9'
         if (project.hasProperty('IS_NEXT') && project.property('IS_NEXT').toBoolean()) {
-            def timestamp = new Date().format('dd.MM.YYYY-HH:mm')
+            // yyyy, not YYYY: the week-year puts the last days of December in the next year.
+            def timestamp = new Date().format('dd.MM.yyyy-HH:mm')
             versionName = "${versionName}-next-${timestamp}"
         }
         buildConfigField("boolean", "IS_NEXT", IS_NEXT)
