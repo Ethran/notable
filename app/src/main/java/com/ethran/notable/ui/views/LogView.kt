@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Button
@@ -44,6 +43,7 @@ import androidx.core.net.toUri
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ethran.notable.navigation.NavigationDestination
+import com.ethran.notable.ui.components.rememberSyncedTextFieldState
 import com.ethran.notable.ui.viewmodels.BugReportUiState
 import com.ethran.notable.ui.viewmodels.BugReportViewModel
 import com.onyx.android.sdk.utils.ClipboardUtils.copyToClipboard
@@ -125,11 +125,11 @@ fun BugReportScreenContent(
 
         // Description field
         OutlinedTextField(
-            value = uiState.description, onValueChange = onDescriptionChange,
+            state = rememberSyncedTextFieldState(uiState.description, onDescriptionChange),
             label = { Text("Issue description") },
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
+            onKeyboardAction = { focusManager.clearFocus() }
         )
 
         Spacer(Modifier.height(8.dp))
