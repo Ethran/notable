@@ -135,15 +135,21 @@ class XoppImportTest {
         assertEquals("ManualTitle", db.notebookDao().getAll().single().title)
     }
 
-    /** The title is the file name without its extension, then cleaned of what a title can't hold. */
+    /**
+     * The title is the file name without its extension, before the length cap could cut into it.
+     * Its letters stay, in any script, and so does its punctuation.
+     */
     @Test(timeout = 60_000)
-    fun titleFromTheFileName_losesItsExtensionBeforeBeingCleaned() = runBlocking {
+    fun titleFromTheFileName_losesOnlyItsExtension() = runBlocking {
         val long = "a".repeat(98)
-        for (name in listOf("Lecture (2).XOPP", "$long.xopp")) {
+        for (name in listOf("Lecture (2).XOPP", "Zażółć gęślą jaźń.xopp", "$long.xopp")) {
             assertEquals(1, import(firstPageOfFixture(name)).successData().size)
         }
 
-        assertEquals(listOf("Lecture 2", long), db.notebookDao().getAll().map { it.title }.sorted())
+        assertEquals(
+            listOf("Lecture (2)", "Zażółć gęślą jaźń", long),
+            db.notebookDao().getAll().map { it.title }.sorted(),
+        )
     }
 
     /** Two-point lines, as a trim leaves beside a cut, survive an export with the gap between them. */

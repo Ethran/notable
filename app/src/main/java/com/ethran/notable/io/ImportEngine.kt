@@ -20,6 +20,9 @@ import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 
+/** The title of an imported notebook whose file has no usable name. */
+private const val DEFAULT_TITLE = "Imported Book"
+
 
 /**
  * Defines the strategy to resolve conflicts when importing a book that already exists in the database.
@@ -244,10 +247,11 @@ class ImportEngine @Inject constructor(
 
     /**
      * The file name of a URI, with its extension, which tells the file type when the URI has
-     * no MIME type, as a `file:` URI doesn't.
+     * no MIME type, as a `file:` URI doesn't. The provider's display name when there is one: a
+     * document's URI often ends in an id instead (`msf:1000001234` in Downloads).
      */
     private fun getFileName(uri: Uri): String =
-        uri.lastPathSegment?.substringAfterLast("/") ?: "Imported Book"
+        getDisplayName(context, uri) ?: uri.lastPathSegment?.substringAfterLast("/") ?: DEFAULT_TITLE
 
     /** [name] without a `.xopp` or `.pdf` extension, in any case. */
     private fun withoutExtension(name: String): String =
@@ -255,32 +259,18 @@ class ImportEngine @Inject constructor(
             ?.let { name.dropLast(it.length) } ?: name
 
 
+    /**
+     * [raw] as a notebook title: letters of any script and punctuation stay, as in a title typed in
+     * the app; control characters and runs of whitespace become one space. At most [maxLen]
+     * characters, never cutting a character in two. Exports make their own file names from it.
+     */
     private fun sanitizeNotebookName(raw: String, maxLen: Int = 100): String {
-        var name = raw
-
-        // Allow only letters, numbers, spaces, and dots
-        name = name.replace(Regex("[^A-Za-z0-9. ]"), " ")
-
-        // Collapse multiple spaces
-        name = name.replace(Regex("\\s+"), " ")
-
-        // Reduce multiple consecutive dots to a single dot
-        name = name.replace(Regex("\\.+"), ".")
-
-        // Trim whitespace from start and end
-        name = name.trim()
-
-        // Remove leading dot if present
-        if (name.startsWith(".")) {
-            name = name.removePrefix(".")
-        }
-
-        // Cut if too long
+        var name = raw.replace(Regex("""[\p{Cc}\p{Cf}\s]+"""), " ").trim()
         if (name.length > maxLen) {
-            name = name.take(maxLen).trimEnd()
+            val end = if (name[maxLen - 1].isHighSurrogate()) maxLen - 1 else maxLen
+            name = name.take(end).trimEnd()
         }
-
-        return name
+        return name.ifEmpty { DEFAULT_TITLE }
     }
 
 }

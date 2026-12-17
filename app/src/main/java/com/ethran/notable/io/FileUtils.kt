@@ -154,24 +154,30 @@ fun createFileFromContentUri(context: Context, fileUri: Uri, outputDir: File): F
     return outputFile
 }
 
-fun getFileNameFromUri(
-    context: Context,
-    fileUri: Uri
-): String {
+/**
+ * The name the user sees for [fileUri], as its provider gives it, or null if there is none. A
+ * document's URI often ends in an id instead (`msf:1000001234` in Downloads).
+ */
+fun getDisplayName(context: Context, fileUri: Uri): String? {
     var fileName: String? = null
-
-    // Try to get display name from content resolver
     context.contentResolver.query(fileUri, null, null, null, null)?.use { cursor ->
         val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
         if (nameIndex >= 0 && cursor.moveToFirst()) {
             fileName = cursor.getString(nameIndex)
         }
     }
-
     // A file: Uri has no provider; its last segment is the name.
     if (fileName.isNullOrBlank() && fileUri.scheme == ContentResolver.SCHEME_FILE) {
         fileName = fileUri.lastPathSegment
     }
+    return fileName?.takeIf { it.isNotBlank() }
+}
+
+fun getFileNameFromUri(
+    context: Context,
+    fileUri: Uri
+): String {
+    var fileName: String? = getDisplayName(context, fileUri)
 
     // Fallback if provider did not supply a name
     if (fileName.isNullOrBlank()) {
