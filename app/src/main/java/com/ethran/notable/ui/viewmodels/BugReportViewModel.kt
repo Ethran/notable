@@ -1,6 +1,8 @@
 package com.ethran.notable.ui.viewmodels
 
 import android.app.Application
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ethran.notable.data.PageDataManager
@@ -12,10 +14,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 data class BugReportUiState(
-    val description: String = "",
+    val description: TextFieldState = TextFieldState(),
     val includeLogs: Boolean = true,
     val includeLibrariesLogs: Boolean = false,
     val availableTags: List<String> = listOf("PageDataManager", "PageViewCache", "GestureReceiver"),
@@ -25,8 +28,12 @@ data class BugReportUiState(
     val isGenerating: Boolean = true,
     val deviceInfo: String = "Loading device info...",
     val formattedLogs: String = "Loading logs...",
-    val finalMarkdown: String = ""
-)
+    val finalMarkdown: String = "",
+    val generatedDescription: String = ""
+) {
+    val reportReady: Boolean
+        get() = !isGenerating && description.text.toString() == generatedDescription
+}
 
 // Using HiltViewModel to inject PageDataManager
 @HiltViewModel
@@ -45,12 +52,9 @@ class BugReportViewModel @Inject constructor(
     private var generationJob: Job? = null
 
     init {
-        regenerateReport()
-    }
-
-    fun onDescriptionChange(newDesc: String) {
-        _uiState.update { it.copy(description = newDesc) }
-        regenerateReport()
+        viewModelScope.launch {
+            snapshotFlow { _uiState.value.description.text.toString() }.collect { regenerateReport() }
+        }
     }
 
     fun onIncludeLogsToggle(include: Boolean) {
@@ -76,8 +80,9 @@ class BugReportViewModel @Inject constructor(
 
         _uiState.update { it.copy(isGenerating = true) }
 
+        val state = _uiState.value
+        val description = state.description.text.toString()
         generationJob = viewModelScope.launch(Dispatchers.IO) {
-            val state = _uiState.value
             val context = getApplication<Application>()
 
             // Generate the raw data (Logs, Device Info)
@@ -86,23 +91,28 @@ class BugReportViewModel @Inject constructor(
             // Format the final markdown string needed for Clipboard/GitHub
             val markdown = generator.rapportMarkdown(
                 includeLogs = state.includeLogs,
-                description = state.description.ifBlank { "_No description provided_" }
+                description = description.ifBlank { "_No description provided_" }
             )
 
-            _uiState.update {
-                it.copy(
-                    isGenerating = false,
-                    deviceInfo = generator.deviceInfo,
-                    formattedLogs = generator.formatLogsForDisplay(),
-                    finalMarkdown = markdown
-                )
+            val formattedLogs = generator.formatLogsForDisplay()
+            // A cancelled generation must never publish an older report over a newer one.
+            withContext(Dispatchers.Main) {
+                _uiState.update {
+                    it.copy(
+                        isGenerating = false,
+                        deviceInfo = generator.deviceInfo,
+                        formattedLogs = formattedLogs,
+                        finalMarkdown = markdown,
+                        generatedDescription = description
+                    )
+                }
             }
         }
     }
 
     // Helper for generating the GitHub issue title
     fun getIssueTitle(): String {
-        val desc = _uiState.value.description
+        val desc = _uiState.value.description.text.toString()
         return "Bug: " + (if (desc.length > 40) desc.take(40) + "..." else desc.ifBlank { "Unknown issue" })
     }
 }

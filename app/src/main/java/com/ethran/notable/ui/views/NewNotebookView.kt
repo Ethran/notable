@@ -49,7 +49,6 @@ import com.ethran.notable.navigation.NavigationDestination
 import com.ethran.notable.ui.components.BreadCrumb
 import com.ethran.notable.ui.components.EInkButton
 import com.ethran.notable.ui.components.SelectorRow
-import com.ethran.notable.ui.components.rememberSyncedTextFieldState
 import com.ethran.notable.ui.dialogs.BackgroundSelectorContent
 import com.ethran.notable.ui.dialogs.ShowFolderSelectionDialog
 import com.ethran.notable.ui.theme.InkaTheme
@@ -98,7 +97,6 @@ fun NewNotebookView(
             breadcrumbFolders = breadcrumbFolders,
             onBack = onBack,
             onCreate = viewModel::create,
-            onTitleChange = viewModel::setTitle,
             onChangeFolder = { showFolderPicker = true },
             onPageFormatChange = viewModel::setPageFormat,
             onOrientationChange = viewModel::setOrientation,
@@ -121,7 +119,6 @@ private fun NewNotebookContent(
     breadcrumbFolders: List<Folder>,
     onBack: () -> Unit,
     onCreate: () -> Unit,
-    onTitleChange: (String) -> Unit,
     onChangeFolder: () -> Unit,
     onPageFormatChange: (PageFormat) -> Unit,
     onOrientationChange: (SheetOrientation) -> Unit,
@@ -162,7 +159,7 @@ private fun NewNotebookContent(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 OutlinedTextField(
-                    state = rememberSyncedTextFieldState(state.title, onTitleChange),
+                    state = state.title,
                     label = { Text(stringResource(R.string.details_notebook_title)) },
                     lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -216,7 +213,6 @@ private fun NewNotebookContent(
 private fun NewNotebookPreview() {
     NewNotebookContent(
         state = NewNotebookState(
-            title = "New notebook",
             folderId = "f1",
             backgroundType = BackgroundType.Native.key,
             background = "lined",
@@ -226,7 +222,6 @@ private fun NewNotebookPreview() {
         breadcrumbFolders = listOf(Folder(title = "Studies")),
         onBack = {},
         onCreate = {},
-        onTitleChange = {},
         onChangeFolder = {},
         onPageFormatChange = {},
         onOrientationChange = {},

@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Button
@@ -77,7 +78,6 @@ import com.ethran.notable.ui.components.ScaledAlertDialog
 import com.ethran.notable.ui.components.ScaledDialog
 import com.ethran.notable.ui.components.SettingToggleRow
 import com.ethran.notable.ui.components.SettingsDivider
-import com.ethran.notable.ui.components.rememberSyncedTextFieldState
 import com.ethran.notable.ui.theme.InkaTheme
 import com.ethran.notable.ui.viewmodels.SyncSettingsUiState
 import com.ethran.notable.utils.AppResult
@@ -219,6 +219,7 @@ private fun ConnectionSection(
     ) {
         SyncCredentialFields(
             settings = state.syncSettings,
+            passwordDraft = state.passwordDraft,
             isPasswordSaved = state.isPasswordSaved,
             passwordVisible = state.passwordVisible,
             onUpdate = callbacks.onUpdateSyncSettings,
@@ -625,6 +626,7 @@ fun ConnectionStatusText(result: AppResult<ConnectionTestResult, DomainError>) {
 @Composable
 fun SyncCredentialFields(
     settings: SyncSettings,
+    passwordDraft: TextFieldState,
     isPasswordSaved: Boolean,
     passwordVisible: Boolean,
     onUpdate: (SyncSettings, Boolean) -> Unit,
@@ -671,7 +673,7 @@ fun SyncCredentialFields(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.weight(1f)) {
-                if (settings.password.isEmpty() && isPasswordSaved) {
+                if (passwordDraft.text.isEmpty() && isPasswordSaved) {
                     Text(
                         text = stringResource(R.string.sync_password_unchanged),
                         color = MaterialTheme.colors.onSurface.copy(alpha = 0.4f),
@@ -679,9 +681,7 @@ fun SyncCredentialFields(
                     )
                 }
                 BasicSecureTextField(
-                    state = rememberSyncedTextFieldState(settings.password) {
-                        onUpdate(settings.copy(password = it), false)
-                    },
+                    state = passwordDraft,
                     textObfuscationMode = if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                     textStyle = TextStyle(
                         fontFamily = FontFamily.Monospace,
@@ -1175,8 +1175,7 @@ fun SyncSettingsContentPreview() {
                         syncSettings = SyncSettings(
                             syncEnabled = true,
                             serverUrl = "https://webdav.example.com",
-                            username = "demo",
-                            password = "secret"
+                            username = "demo"
                         ),
                         connectionStatus = AppResult.Success(ConnectionTestResult(clockSkewMs = 2000L)),
                         capabilities = ServerCapabilities(

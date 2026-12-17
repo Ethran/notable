@@ -701,10 +701,12 @@ fun PageNumberSelector(
             val currentBackgroundNow by rememberUpdatedState(currentBackground)
             val lastPage by rememberUpdatedState(maxPages ?: 1)
             LaunchedEffect(pageState) {
-                snapshotFlow { pageState.text.toString().toIntOrNull() }
+                // A text edit can leave Auto PDF even when the number stays the same (2 → 02).
+                snapshotFlow { pageState.text.toString() }
                     .drop(1)
-                    .collect { page ->
-                        if (page != null && page in 1..lastPage) {
+                    .collect { text ->
+                        val page = text.toIntOrNull() ?: return@collect
+                        if (page in 1..lastPage) {
                             currentOnBackgroundChange(BackgroundType.Pdf(page - 1), currentBackgroundNow)
                         }
                     }
