@@ -11,7 +11,6 @@ import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.LassoMode
 import com.ethran.notable.editor.utils.Pen
 import compose.icons.FeatherIcons
-import compose.icons.feathericons.Clipboard
 import compose.icons.feathericons.EyeOff
 import compose.icons.feathericons.Maximize
 import compose.icons.feathericons.RefreshCcw
@@ -60,11 +59,12 @@ object ToolbarElements {
             kind = CustomKind.IMAGE_PICKER,
         ),
         ActionElement(
-            id = ToolbarElementId.PASTE,
-            icon = IconRef.Vector(FeatherIcons.Clipboard),
-            contentDescription = "paste",
-            visibleWhen = { state, _ -> state.hasClipboard },
-            action = ToolbarAction.Paste,
+            id = ToolbarElementId.CLEAR_CLIPBOARD,
+            icon = IconRef.Drawable(R.drawable.clipboard_clear),
+            contentDescription = "clear clipboard",
+            // Lasso only: there the pen tip pastes and this button empties the clipboard.
+            visibleWhen = { state, _ -> state.hasClipboard && state.mode == Mode.Select },
+            action = ToolbarAction.ClearClipboard,
         ),
         ActionElement(
             id = ToolbarElementId.RESET_VIEW,

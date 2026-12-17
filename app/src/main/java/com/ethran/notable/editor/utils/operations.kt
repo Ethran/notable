@@ -178,6 +178,20 @@ fun offsetStroke(stroke: Stroke, offset: Offset): Stroke {
     )
 }
 
+/** [stroke] scaled by [factor] about [anchor] (page coordinates): its points, its bounds and its width. */
+fun scaleStroke(stroke: Stroke, factor: Float, anchor: Offset): Stroke {
+    fun x(v: Float) = anchor.x + (v - anchor.x) * factor
+    fun y(v: Float) = anchor.y + (v - anchor.y) * factor
+    return stroke.copy(
+        points = stroke.points.map { p -> p.copy(x = x(p.x), y = y(p.y)) },
+        size = stroke.size * factor,
+        top = y(stroke.top),
+        bottom = y(stroke.bottom),
+        left = x(stroke.left),
+        right = x(stroke.right),
+    )
+}
+
 fun offsetImage(image: Image, offset: Offset): Image {
     return image.copy(
         x = image.x + offset.x.toInt(),

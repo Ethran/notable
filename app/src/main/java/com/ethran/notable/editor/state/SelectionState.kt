@@ -20,13 +20,16 @@ import com.ethran.notable.editor.utils.imageBoundsInt
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.offsetImage
 import com.ethran.notable.editor.utils.offsetStroke
+import com.ethran.notable.editor.utils.scaleStroke
+import com.ethran.notable.editor.utils.toIntOffset
+import com.ethran.notable.editor.utils.selectionBitmap
+import com.ethran.notable.editor.utils.selectionBounds
 import com.ethran.notable.io.copyBitmapToClipboard
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.onError
 import com.ethran.notable.utils.plus
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.CoroutineScope
 import java.util.Date
 import java.util.UUID
 
@@ -85,13 +88,21 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
 
     // Where the selected ink was lifted from, in page coordinates; null for a paste.
     var liftedZone: Rect? = null
+    // The selected strokes' colour changed: committing records it even without a move.
+    private var recoloured = false
 
-    // TODO: Bitmap should be change, if scale changes.
+    // The selected strokes were scaled: committing records it even without a move.
+    private var scaled = false
+
     var selectedBitmap by mutableStateOf<Bitmap?>(null)
 
     var selectionStartOffset by mutableStateOf<IntOffset?>(null)
     var selectionDisplaceOffset by mutableStateOf<IntOffset?>(null)
     var selectionRect by mutableStateOf<Rect?>(null)
+
+    // The part of selectionRect (page coordinates) that selectedBitmap shows, when it is only a
+    // crop of it; null while the bitmap holds the whole selection.
+    var selectionPreview by mutableStateOf<Rect?>(null)
     var placementMode by mutableStateOf<PlacementMode?>(null)
 
     // Keeps EPD animation mode on for the lifetime of the selection, so
@@ -117,10 +128,13 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         initialSelectedStrokes = null
         initialSelectedImages = null
         liftedZone = null
+        recoloured = false
+        scaled = false
         secondPageCut = null
         firstPageCut = null
         selectedBitmap = null
         selectionRect = null
+        selectionPreview = null
         selectionStartOffset = null
         selectionDisplaceOffset = null
         placementMode = null
@@ -133,6 +147,11 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
 
     fun isResizable(): Boolean {
         return selectedImages?.count() == 1 && selectedStrokes.isNullOrEmpty()
+    }
+
+    /** Only strokes, so the box's handles can scale them. */
+    fun isScalable(): Boolean {
+        return !selectedStrokes.isNullOrEmpty() && selectedImages.isNullOrEmpty()
     }
 
     fun resizeImages(scale: Int, page: PageView): AppResult<Unit, DomainError> {
@@ -200,10 +219,40 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         return accumulatedError?.let { AppResult.Error(it) } ?: AppResult.Success(Unit)
     }
 
-    @Suppress("UNUSED_PARAMETER")
-    fun resizeStrokes(scale: Int, scope: CoroutineScope, page: PageView) {
-        log.v("resizeStrokes: scale=$scale")
-        //TODO: implement this
+    fun recolourStrokes(color: Int, page: PageView) {
+        val strokes = selectedStrokes?.takeIf { it.isNotEmpty() } ?: return
+        if (strokes.all { it.color == color }) return
+        val now = Date()
+        val recolouredStrokes = strokes.map { it.copy(color = color, updatedAt = now) }
+        val images = selectedImages.orEmpty()
+        selectedStrokes = recolouredStrokes
+        selectedBitmap = selectionBitmap(page, selectionBounds(images, recolouredStrokes), images, recolouredStrokes)
+        recoloured = true
+    }
+
+    /**
+     * Scales the selected strokes by [factor] around the centre of their bounds, which is also
+     * the selection box's centre (the box is the bounds plus the same margin on every side), and
+     * redraws the preview around them. The selection grows or shrinks without moving.
+     */
+    fun scaleStrokes(factor: Float, page: PageView) {
+        log.v("scaleStrokes: factor=$factor")
+        val strokes = selectedStrokes?.takeIf { it.isNotEmpty() } ?: return
+        if (factor <= 0f || factor == 1f) return
+        val anchor = Offset(
+            (strokes.minOf { it.left } + strokes.maxOf { it.right }) / 2,
+            (strokes.minOf { it.top } + strokes.maxOf { it.bottom }) / 2,
+        )
+        val now = Date()
+        val scaledStrokes = strokes.map { scaleStroke(it, factor, anchor).copy(updatedAt = now) }
+        val images = selectedImages.orEmpty()
+        val bounds = selectionBounds(images, scaledStrokes)
+        selectedStrokes = scaledStrokes
+        selectedBitmap = selectionBitmap(page, bounds, images, scaledStrokes)
+        selectionRect = bounds
+        selectionStartOffset =
+            IntOffset(bounds.left, bounds.top) - page.viewport.value.scroll.toIntOffset()
+        scaled = true
     }
 
     /**
@@ -287,7 +336,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
                 page.addStrokes(displacedStrokes)
             }
 
-            if (offset.x != 0 || offset.y != 0 || placementMode == PlacementMode.Paste) {
+            if (offset.x != 0 || offset.y != 0 || placementMode == PlacementMode.Paste || recoloured || scaled) {
                 // History (inverse of this change): undo a Move by restoring the pre-edit originals
                 // in place (Update, not delete+add) — using the snapshot, since a resize already
                 // mutated selectedStrokesCopy; undo a Paste by deleting the pasted strokes.
