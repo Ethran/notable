@@ -160,7 +160,7 @@ fun BackgroundSelectorContent(
                 is BackgroundType.CoverImage -> "Cover"
                 is BackgroundType.Image, is BackgroundType.ImageRepeating -> "Image"
                 is BackgroundType.Pdf, is BackgroundType.AutoPdf -> "PDF"
-                else -> "Native"
+                is BackgroundType.Native -> "Native"
             }
         )
     }
@@ -501,7 +501,7 @@ fun ShowImageOption(
     val imageType = when (currentBackgroundType) {
         BackgroundType.CoverImage -> "Cover "
         BackgroundType.ImageRepeating -> "Repeating "
-        else -> ""
+        BackgroundType.Image, BackgroundType.Native, BackgroundType.AutoPdf, is BackgroundType.Pdf -> ""
     }
     Text("Choose ${imageType}Image", fontWeight = FontWeight.Bold)
 
