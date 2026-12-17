@@ -17,7 +17,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
-import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
@@ -111,7 +110,6 @@ fun EditorGestureReceiver(
 
                         // We should not get any stylus events
                         if (down.type == PointerType.Stylus || down.type == PointerType.Eraser) {
-                            if (isPenTap(down)) ctx.actions.dropSelection()
                             return@awaitEachGesture // Escapes the current gesture loop, waits for the next one
                         }
                         if (ctx.shouldAbort()) return@awaitEachGesture
@@ -366,16 +364,6 @@ private fun dispatchEvent(event: GestureEvent, ctx: GestureContext) {
             resolveGesture(ctx.appSettings.holdAction, ctx, event.rect.toAndroidRect())
     }
 
-}
-
-/** Follows the pen from [down] until it lifts; true if it stayed within the touch slop. */
-private suspend fun AwaitPointerEventScope.isPenTap(down: PointerInputChange): Boolean {
-    val slop = viewConfiguration.touchSlop
-    while (true) {
-        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: return false
-        if ((change.position - down.position).getDistance() > slop) return false
-        if (!change.pressed) return true
-    }
 }
 
 /**
