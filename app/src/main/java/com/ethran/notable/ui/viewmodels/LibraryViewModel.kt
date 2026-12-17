@@ -128,7 +128,7 @@ class LibraryViewModel @Inject constructor(
             _isLatestVersion.value = isLatestVersion(context, appEventBus, true)
         }
         // Only read: they are made when Wi-Fi Direct is first turned on.
-        viewModelScope.launch { receiverSecrets.loadDirectCredentials(create = false) }
+        viewModelScope.launch { val _ = receiverSecrets.loadDirectCredentials(create = false) }
     }
 
     fun loadFolder(folderId: String?) {

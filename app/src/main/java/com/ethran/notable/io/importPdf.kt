@@ -72,7 +72,7 @@ suspend fun importPdf(
     sheets: List<SheetSize?>,
     options: ImportOptions,
     savePageToDatabase: suspend (PageWithData) -> Unit
-): String {
+) {
     log.v("Importing PDF from")
 
     sheets.forEachIndexed { i, sheet ->
@@ -85,5 +85,4 @@ suspend fun importPdf(
         )
         savePageToDatabase(PageWithData(page, emptyList(), emptyList()))
     }
-    return "Imported ${fileToSave.name}"
 }

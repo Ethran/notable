@@ -13,6 +13,7 @@ import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.io.uriToBitmap
+import com.ethran.notable.utils.onError
 
 import io.shipbook.shipbooksdk.Log
 import io.shipbook.shipbooksdk.ShipBook
@@ -72,7 +73,7 @@ class ImageHandler(
             )
             drawImage(
                 context, page.windowedCanvas, imageToSave, -page.scroll
-            )
+            ).onError { logImageHandler.w("Drawing the inserted image failed: ${it.userMessage}") }
             selectImage(coroutineScope, page, viewModel,  imageToSave)
             // image will be added to database when released, the same as with paste element.
             viewModel.selectionState.placementMode = PlacementMode.Paste

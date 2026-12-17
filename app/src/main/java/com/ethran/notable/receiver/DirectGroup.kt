@@ -99,7 +99,7 @@ class DirectGroup @Inject constructor(
     }
 
     /** Reapplies a permission grant when the user's Wi-Fi Direct setting is already on. */
-    suspend fun recheckPermission() = withContext(Dispatchers.Main.immediate) {
+    suspend fun recheckPermission(): Unit = withContext(Dispatchers.Main.immediate) {
         inputs.value?.takeIf { it.wanted }?.let { apply(true, it.credentials) }
     }
 

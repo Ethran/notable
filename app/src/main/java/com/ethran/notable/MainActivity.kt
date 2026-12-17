@@ -205,11 +205,10 @@ class MainActivity : ComponentActivity() {
     /**
      * If startup detected a likely crash loop, show one dismissible snack with a "Copy logs" action
      * that copies the local crash files to the clipboard. Simplest possible surface — the full
-     * viewer lives in Settings → Debug. Returns whether a loop was detected (so a test
-     * harness can crash only on the non-recovery launch).
+     * viewer lives in Settings → Debug.
      */
-    private fun maybeShowCrashLoopHint(): Boolean {
-        if ((application as? NotableApp)?.consumeCrashLoopDetected() != true) return false
+    private fun maybeShowCrashLoopHint() {
+        if ((application as? NotableApp)?.consumeCrashLoopDetected() != true) return
         snackDispatcher.showOrUpdateSnack(
             SnackConf(
                 text = "Notable restarted after repeated crashes.",
@@ -224,7 +223,6 @@ class MainActivity : ComponentActivity() {
                 )
             )
         )
-        return true
     }
 
     override fun onNewIntent(intent: Intent) {

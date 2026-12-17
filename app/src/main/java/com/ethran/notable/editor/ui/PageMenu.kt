@@ -117,7 +117,8 @@ fun PageMenu(
                     .padding(10.dp)
                     .noRippleClickable {
                         scope.launch {
-                            pageSaver.saveAll().onSuccess { appRepository.duplicatePage(pageId) }
+                            // saveAll reports its own failure; the page is not copied without its edits.
+                            val _ = pageSaver.saveAll().onSuccess { appRepository.duplicatePage(pageId) }
                         }
                     }) {
                 Text("Duplicate")

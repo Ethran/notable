@@ -82,6 +82,36 @@ android {
     }
 }
 
+kotlin {
+    compilerOptions {
+        // Kotlin's extra checks: unused variables, values assigned but never read, `==` on arrays,
+        // unreachable code and more. These two fire only on Room's generated code.
+        extraWarnings = true
+        freeCompilerArgs.addAll(
+            '-Xwarning-level=REDUNDANT_VISIBILITY_MODIFIER:disabled',
+            '-Xwarning-level=CAN_BE_VAL:disabled',
+        )
+    }
+}
+
+// The result of every function in the app's own code must be used: a dropped AppResult is a lost
+// error. Discard one on purpose with `val _ = call()`, or mark a function @IgnorableReturnValue when
+// its result is optional for every caller. A dropped result fails the build. Tests are not checked:
+// they call functions to see them throw or for their side effects. Set per task:
+// `kotlin { returnValueCheckerMode }` does not reach AGP's built-in Kotlin tasks.
+tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
+    if (name.contains('Test')) {
+        compilerOptions.freeCompilerArgs.add('-Xreturn-value-checker=disable')
+    } else {
+        compilerOptions.freeCompilerArgs.addAll(
+            '-Xreturn-value-checker=full',
+            '-Xwarning-level=RETURN_VALUE_NOT_USED:error',
+            // The same, for a result dropped as the last expression of a lambda that returns Unit.
+            '-Xwarning-level=RETURN_VALUE_NOT_USED_COERCION:error',
+        )
+    }
+}
+
 dependencies {
     implementation libs.androidx.core.ktx
     implementation libs.androidx.ui
