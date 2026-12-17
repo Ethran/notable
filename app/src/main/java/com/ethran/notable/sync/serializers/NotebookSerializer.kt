@@ -231,7 +231,9 @@ object NotebookSerializer {
 
                     val binaryData = Base64.getDecoder().decode(strokeDto.pointsData)
                     val points = decodeStrokePoints(binaryData)
-                    val penEnum = Pen.valueOf(strokeDto.pen)
+                    // A pen this version doesn't know (added later) becomes a ballpoint: skipping
+                    // the stroke would delete it for every device at this device's next upload.
+                    val penEnum = Pen.fromString(strokeDto.pen)
 
                     Stroke(
                         id = strokeDto.id,

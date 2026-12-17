@@ -227,7 +227,8 @@ Write SB2 and normalize SB1 pressure on import. An image carries its ID, bounds,
 timestamps and nullable `uri` (`parentDirectory/basename`).
 [NotebookSerializer](../app/src/main/java/com/ethran/notable/sync/serializers/NotebookSerializer.kt)
 skips individual records that fail conversion after JSON parsing. A malformed
-page can still fail as a whole.
+page can still fail as a whole. A stroke of a pen this version doesn't know is
+kept as a ballpoint, not skipped: skipping it would delete it at the next upload.
 
 ### 4.4 folders.json
 
