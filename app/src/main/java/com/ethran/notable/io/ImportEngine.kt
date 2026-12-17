@@ -18,6 +18,7 @@ import com.ethran.notable.utils.plus
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CancellationException
+import java.text.Normalizer
 import javax.inject.Inject
 
 /** The title of an imported notebook whose file has no usable name. */
@@ -261,11 +262,13 @@ class ImportEngine @Inject constructor(
 
     /**
      * [raw] as a notebook title: letters of any script and punctuation stay, as in a title typed in
-     * the app; control characters and runs of whitespace become one space. At most [maxLen]
-     * characters, never cutting a character in two. Exports make their own file names from it.
+     * the app; control characters and runs of whitespace become one space. Composed (NFC), as a name
+     * from macOS may come decomposed. At most [maxLen] characters, never cutting a character in two.
+     * Exports make their own file names from it.
      */
     private fun sanitizeNotebookName(raw: String, maxLen: Int = 100): String {
-        var name = raw.replace(Regex("""[\p{Cc}\p{Cf}\s]+"""), " ").trim()
+        var name = Normalizer.normalize(raw, Normalizer.Form.NFC)
+            .replace(Regex("""[\p{Cc}\s]+"""), " ").trim()
         if (name.length > maxLen) {
             val end = if (name[maxLen - 1].isHighSurrogate()) maxLen - 1 else maxLen
             name = name.take(end).trimEnd()
