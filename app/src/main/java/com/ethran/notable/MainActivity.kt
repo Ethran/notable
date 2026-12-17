@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.Configuration
+import android.content.res.Resources
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -79,6 +80,13 @@ var SCREEN_HEIGHT = EpdController.getEpdWidth().toInt()
 /** The screen's short and long sides: its size held upright, whichever way the device is held. */
 val screenShortSide: Int get() = min(SCREEN_WIDTH, SCREEN_HEIGHT)
 val screenLongSide: Int get() = max(SCREEN_WIDTH, SCREEN_HEIGHT)
+
+/** The screen's pixels per inch across; densityDpi when the reported xdpi is implausible. */
+val screenXdpi: Float
+    get() {
+        val metrics = Resources.getSystem().displayMetrics
+        return metrics.xdpi.takeIf { it in 72f..1200f } ?: metrics.densityDpi.toFloat()
+    }
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {

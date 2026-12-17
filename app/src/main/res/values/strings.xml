@@ -19,7 +19,6 @@
     <string name="continuous_stroke_slider">Continuous Stroke Slider</string>
     <string name="reopen_last_note_on_launch">Reopen last note on launch</string>
     <string name="paginate_pdf">Paginate PDF</string>
-    <string name="preview_pdf_pagination">Preview PDF Pagination</string>
     <string name="write_beside_sheet">Write beside the page</string>
     <string name="uiScale">UI Scale</string>
     <string name="app_new_version">It seems a new version of Notable is available on GitHub!</string>
@@ -315,16 +314,16 @@
     <string name="toolbar_fit_mode_fit_to_width">Fit to width</string>
     <string name="toolbar_fit_mode_real">Original size</string>
     <string name="details_notebook_page_format">Page format</string>
-    <string name="details_notebook_sheet">Page: %1$s (%2$d × %3$d px)</string>
+    <string name="details_notebook_sheet">Page: %1$s</string>
     <string name="page_format_infinite">Infinite canvas</string>
+    <string name="page_format_a3">A3</string>
     <string name="page_format_a4">A4</string>
+    <string name="page_format_a5">A5</string>
+    <string name="page_format_a6">A6</string>
     <string name="page_format_letter">Letter</string>
     <string name="page_format_legal">Legal</string>
     <string name="default_page_format">Default page format</string>
     <string name="page_format_tabloid">Tabloid</string>
-    <string name="page_orientation">Orientation</string>
-    <string name="page_orientation_portrait">Portrait</string>
-    <string name="page_orientation_landscape">Landscape</string>
     <string name="observing_deprecated">File watching is deprecated. To send PDF updates, go to %1$s → %2$s → %3$s. Existing notebooks that watch a file still update.</string>
     <string name="observing_deprecated_feedback">If you rely on file watching, please open an issue and tell us how you use it.</string>
     <string name="pdf_import_title">Import PDF Background</string>
@@ -343,5 +342,8 @@
     <string name="notebook_type_pdf" translatable="false">PDF</string>
     <string name="notebook_type_observed_pdf">Observed PDF (deprecated)</string>
     <string name="notebook_type_received_pdf">Received PDF</string>
+    <string name="sheet_layout">Pages</string>
+    <string name="sheet_layout_endless">Continuous page</string>
+    <string name="sheet_layout_paged">Single page</string>
 
 </resources>
