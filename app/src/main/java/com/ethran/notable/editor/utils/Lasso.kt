@@ -117,22 +117,24 @@ class Lasso(points: List<SimplePointF>) {
         return t.takeIf { t in 0f..1f && u in 0f..1f }
     }
 
+    fun encloses(p: StrokePoint) = encloses(p.x, p.y)
+
     /** Non-zero winding test; a point on the outline is outside. */
-    fun encloses(p: StrokePoint): Boolean {
+    fun encloses(x: Float, y: Float): Boolean {
         if (n == 0) return false
         var winding = 0
-        val band = band(p.y)
+        val band = band(y)
         for (i in bandStart[band] until bandStart[band + 1]) {
             val b = bandEdges[i]
             val a = prev(b)
-            val side = (xs[b].toDouble() - xs[a]) * (p.y.toDouble() - ys[a]) -
-                (p.x.toDouble() - xs[a]) * (ys[b].toDouble() - ys[a])
+            val side = (xs[b].toDouble() - xs[a]) * (y.toDouble() - ys[a]) -
+                (x.toDouble() - xs[a]) * (ys[b].toDouble() - ys[a])
             if (side == 0.0 &&
-                p.x >= min(xs[a], xs[b]) && p.x <= max(xs[a], xs[b]) &&
-                p.y >= min(ys[a], ys[b]) && p.y <= max(ys[a], ys[b])
+                x >= min(xs[a], xs[b]) && x <= max(xs[a], xs[b]) &&
+                y >= min(ys[a], ys[b]) && y <= max(ys[a], ys[b])
             ) return false
-            if (ys[a] <= p.y && ys[b] > p.y && side > 0) winding++
-            else if (ys[a] > p.y && ys[b] <= p.y && side < 0) winding--
+            if (ys[a] <= y && ys[b] > y && side > 0) winding++
+            else if (ys[a] > y && ys[b] <= y && side < 0) winding--
         }
         return winding != 0
     }
