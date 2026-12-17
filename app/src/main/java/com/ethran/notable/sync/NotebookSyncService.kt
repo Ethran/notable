@@ -1232,7 +1232,7 @@ class NotebookSyncService @Inject constructor(
             // re-triggered the OOM.
             val page = appRepository.pageRepository.getById(pageId) ?: continue
             appRepository.imageRepository.getUrisForPage(pageId).forEach { uri ->
-                if (!uri.isNullOrEmpty()) referencedImages.add(File(uri).name)
+                if (uri.isNotEmpty()) referencedImages.add(File(uri).name)
             }
             if (page.backgroundType != "native" && page.background != "blank") {
                 referencedBackgrounds.add(File(page.background).name)
