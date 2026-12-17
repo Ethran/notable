@@ -14,6 +14,7 @@ import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
+import com.ethran.notable.utils.onError
 import com.ethran.notable.utils.plus
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
@@ -171,7 +172,12 @@ class ImportEngine @Inject constructor(
                 // A thumbnail rendered while the page was half imported becomes stale.
                 attempt("Failed to finish importing page $pageId") { pageRepo.touchUpdatedAt(pageId) }
             }
-        )
+        ).onError { error ->
+            // A file that can't be read to its end, or isn't a xopp file at all: a notebook with
+            // part of it, or none, would only look imported. Its pages go with it.
+            bookRepo.delete(book.id)
+            return AppResult.Error(persistentError?.let { it + error } ?: error)
+        }
 
         return persistentError?.let { AppResult.Error(it) } ?: AppResult.Success(importedPageIds)
     }

@@ -23,10 +23,13 @@ import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.screenShortSide
+import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.ensureNotMainThread
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.Log
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
@@ -182,7 +185,7 @@ class XoppFile @Inject constructor(
     // Export
     // -----------------------------------------------------------------------------------------
 
-    suspend fun writeToXoppStream(target: ExportTarget, output: OutputStream) =
+    suspend fun writeToXoppStream(target: ExportTarget, output: OutputStream): Unit =
         withContext(Dispatchers.IO) {
             val tmp = File(
                 context.cacheDir, when (target) {
@@ -410,42 +413,32 @@ class XoppFile @Inject constructor(
      * 3. [onPageFinalized] — called once when all strokes and images for the page have been
      *    delivered. The [images] list is complete at this point.
      *
-     * Example migration in ImportEngine (or wherever importBook is called):
-     * ```
-     * // OLD:
-     * xoppFile.importBook(uri) { pageWithData ->
-     *     pageRepo.insertPageWithData(pageWithData)
-     * }
-     *
-     * // NEW:
-     * xoppFile.importBook(
-     *     uri,
-     *     onPageCreated   = { page   -> pageRepo.insertPage(page) },
-     *     onStrokeBatch   = { batch  -> strokeRepo.insertAll(batch) },
-     *     onPageFinalized = { pageId, images -> imageRepo.insertAll(images) },
-     * )
-     * ```
+     * Returns the number of pages read, or the error that stopped the import: a file that can't
+     * be opened or read to the end. Pages handed to the callbacks before the error are the caller's
+     * to keep or remove.
      */
     suspend fun importBook(
         uri: Uri,
         onPageCreated: suspend (Page) -> Unit,
         onStrokeBatch: suspend (List<Stroke>) -> Unit,
         onPageFinalized: suspend (pageId: String, images: List<Image>) -> Unit,
-    ) = withContext(Dispatchers.IO) {
+    ): AppResult<Int, DomainError> = withContext(Dispatchers.IO) {
         log.v("Importing book from $uri")
         ensureNotMainThread("xoppImportBook")
 
         val parseState = ParseState()
+        var pageCount = 0
 
         try {
-            context.contentResolver.openInputStream(uri)?.use { inputStream ->
+            val input = context.contentResolver.openInputStream(uri)
+                ?: return@withContext AppResult.Error(DomainError.FileError("Could not open $uri"))
+            input.use { inputStream ->
                 GzipCompressorInputStream(BufferedInputStream(inputStream)).use { gzipIn ->
                     val parser = Xml.newPullParser()
                     parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
                     parser.setInput(gzipIn, null)
 
                     var eventType = parser.eventType
-                    var pageCount = 0
                     while (eventType != XmlPullParser.END_DOCUMENT) {
                         if (eventType == XmlPullParser.START_TAG && parser.name == "page") {
                             val page = Page()
@@ -461,8 +454,14 @@ class XoppFile @Inject constructor(
                     log.i("Successfully imported book with $pageCount pages.")
                 }
             }
+            AppResult.Success(pageCount)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             log.e("Error importing book from $uri: ${e.message}")
+            AppResult.Error(
+                DomainError.FileError("Could not read the Xournal++ file after $pageCount pages: ${e.message}")
+            )
         }
     }
 
