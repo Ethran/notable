@@ -157,6 +157,11 @@ dependencies {
     // Hilt
     implementation libs.hilt.android
     ksp libs.hilt.compiler
+    constraints {
+        // Hilt bundles a kotlin-metadata-jvm that can lag behind Kotlin and then fails to read
+        // our classes. Keep it at our Kotlin version: https://github.com/google/dagger/issues/5415
+        ksp libs.kotlin.metadata.jvm
+    }
     implementation libs.androidx.hilt.navigation.compose
 
     // WebDAV sync: background work and the HTTP client
