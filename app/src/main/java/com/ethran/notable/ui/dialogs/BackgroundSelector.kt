@@ -86,6 +86,7 @@ import com.ethran.notable.editor.drawing.drawLinedBg
 import com.ethran.notable.editor.drawing.drawSquaredBg
 import com.ethran.notable.editor.utils.autoEInkAnimationOnScroll
 import com.ethran.notable.io.getPdfPageCount
+import com.ethran.notable.io.withoutContentHash
 import com.ethran.notable.ui.components.EInkButton
 import com.ethran.notable.ui.components.OnOffSwitch
 import com.ethran.notable.ui.components.ScaledDialog
@@ -513,7 +514,7 @@ fun ShowImageOption(
     val folder = File(ensureBackgroundsFolder(), folderName)
 
     val uriOptions = folder.listFiles()?.filter { it.isFile }?.map { file ->
-        Triple(file.absolutePath, file.nameWithoutExtension, null as Painter?)
+        Triple(file.absolutePath, withoutContentHash(file.nameWithoutExtension), null as Painter?)
     } ?: emptyList()
 
     val chooseFileOption = listOf(Triple("file", "Choose From File...", null))
@@ -612,7 +613,7 @@ fun ShowPdfOption(
     val folder = File(ensureBackgroundsFolder(), folderName)
 
     val uriOptions = folder.listFiles()?.filter { it.isFile }?.map { file ->
-        Pair(file.absolutePath, file.nameWithoutExtension)
+        Pair(file.absolutePath, withoutContentHash(file.nameWithoutExtension))
     } ?: emptyList()
     val pdfOptions = listOf(
         "file" to "Import PDF"

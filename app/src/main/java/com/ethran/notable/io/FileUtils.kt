@@ -24,6 +24,7 @@ import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.delay
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.security.DigestOutputStream
@@ -32,6 +33,7 @@ import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 
 private val fileUtilsLog = ShipBook.getLogger("FileUtilsLogger")
@@ -67,28 +69,54 @@ fun isReceivedFile(path: String): Boolean {
 /** Bytes of the content hash in a saved file's name: 12 hex digits. */
 private const val NAME_HASH_BYTES = 6
 
+/** The hash [saveNamedByContent] puts at the end of a name, before the extension. */
+private val NAME_HASH = Regex("-[0-9a-f]{${NAME_HASH_BYTES * 2}}$")
+
+/** Folder of copies being written, inside the folder they go to: listing that folder skips it. */
+private const val PARTIAL_DIR = ".partial"
+
+/** A copy still in [PARTIAL_DIR] after this long was left by an import that never finished. */
+private val PARTIAL_MAX_AGE_MS = 1.hours.inWholeMilliseconds
+
 /**
  * Saves what [write] writes as a file in [outputDir], named after [fileName] and a hash of the
  * bytes (`scan-1a2b3c4d5e6f.pdf`). Files that share a name but not their bytes never replace each
  * other, here or on another device after sync, which finds images by name. The same bytes give the
  * same file, so a file imported again reuses its copy.
+ *
+ * The bytes go to a file in [PARTIAL_DIR] and are on disk before it moves into place, so an import
+ * cut short leaves no file under the final name.
  */
 internal fun saveNamedByContent(outputDir: File, fileName: String, write: (OutputStream) -> Unit): File {
-    val temp = File.createTempFile(".import", ".tmp", outputDir)
+    val partialDir = File(outputDir, PARTIAL_DIR).apply { mkdirs() }
+    val now = System.currentTimeMillis()
+    partialDir.listFiles()?.filter { now - it.lastModified() > PARTIAL_MAX_AGE_MS }?.forEach { it.delete() }
+    val temp = File.createTempFile("import", ".tmp", partialDir)
     try {
         val digest = MessageDigest.getInstance("SHA-256")
-        DigestOutputStream(temp.outputStream().buffered(), digest).use(write)
+        FileOutputStream(temp).use { file ->
+            val out = DigestOutputStream(file.buffered(), digest)
+            write(out)
+            out.flush()
+            file.fd.sync()
+        }
         val hash = digest.digest().copyOf(NAME_HASH_BYTES).toHexString()
         val dot = fileName.lastIndexOf('.')
         val name = if (dot > 0) "${fileName.substring(0, dot)}-$hash${fileName.substring(dot)}"
         else "$fileName-$hash"
         val target = File(outputDir, name)
-        if (!target.exists() && !temp.renameTo(target)) throw IOException("Could not save $target")
+        // A target of another length is not these bytes (a copy cut short before they were synced):
+        // replace it.
+        val reusable = target.exists() && target.length() == temp.length()
+        if (!reusable && !temp.renameTo(target)) throw IOException("Could not save $target")
         return target
     } finally {
         if (temp.exists()) temp.delete()
     }
 }
+
+/** [name] without the hash [saveNamedByContent] adds, for showing it: `scan-1a2b3c4d5e6f` → `scan`. */
+fun withoutContentHash(name: String): String = name.replace(NAME_HASH, "")
 
 fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): File {
     val fileName = getFileNameFromUri(context, fileUri)
