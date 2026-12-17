@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Button
 import androidx.compose.material.Card
@@ -84,7 +84,6 @@ fun BugReportScreen(
     BugReportScreenContent(
         uiState = uiState,
         onBack = goBack,
-        onDescriptionChange = viewModel::onDescriptionChange,
         onIncludeLogsChange = viewModel::onIncludeLogsToggle,
         onTagChange = viewModel::onTagToggle,
         onIncludeLibrariesChange = viewModel::onIncludeLibrariesToggle,
@@ -99,7 +98,6 @@ fun BugReportScreen(
 fun BugReportScreenContent(
     uiState: BugReportUiState,
     onBack: () -> Unit,
-    onDescriptionChange: (String) -> Unit,
     onIncludeLogsChange: (Boolean) -> Unit,
     onTagChange: (String, Boolean) -> Unit,
     onIncludeLibrariesChange: (Boolean) -> Unit,
@@ -125,11 +123,11 @@ fun BugReportScreenContent(
 
         // Description field
         OutlinedTextField(
-            value = uiState.description, onValueChange = onDescriptionChange,
+            state = uiState.description,
             label = { Text("Issue description") },
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
+            onKeyboardAction = { focusManager.clearFocus() }
         )
 
         Spacer(Modifier.height(8.dp))
@@ -184,7 +182,8 @@ fun BugReportScreenContent(
         // Action buttons
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             OutlinedButton(
-                onClick = onCopyClick,
+                onClick = { if (uiState.reportReady) onCopyClick() },
+                enabled = uiState.reportReady,
                 modifier = Modifier.weight(1f)
             ) {
                 Text("Copy Report")
@@ -193,9 +192,9 @@ fun BugReportScreenContent(
             Spacer(Modifier.width(16.dp))
 
             Button(
-                onClick = onSubmitClick,
+                onClick = { if (uiState.reportReady) onSubmitClick() },
                 modifier = Modifier.weight(1f),
-                enabled = uiState.description.isNotBlank() && !uiState.isGenerating
+                enabled = uiState.description.text.isNotBlank() && uiState.reportReady
             ) {
                 Text("Submit via GitHub")
             }
@@ -230,7 +229,7 @@ private fun ReportPreviewCard(
                 color = MaterialTheme.colors.primary
             )
             Text(
-                uiState.description.ifBlank { "_No description provided_" },
+                uiState.description.text.toString().ifBlank { "_No description provided_" },
                 modifier = Modifier.padding(vertical = 4.dp)
             )
 
@@ -267,16 +266,17 @@ private fun ReportPreviewCard(
 @Preview(showBackground = true, name = "Report Screen - Logs Enabled")
 @Composable
 fun BugReportScreenPreview() {
+    val description = "App crashes when I click the favorite button."
     BugReportScreenContent(
         uiState = BugReportUiState(
-            description = "App crashes when I click the favorite button.",
+            description = rememberTextFieldState(description),
+            generatedDescription = description,
             includeLogs = true,
             isGenerating = false,
             deviceInfo = "• Device: Google Pixel 7\n• Memory: 150MB used",
             formattedLogs = "🟢 12-01 10:15 PageDataManager: Saved successfully\n🔴 12-01 10:16 GestureReceiver: Crash on tap"
         ),
         onBack = {},
-        onDescriptionChange = {},
         onIncludeLogsChange = {},
         onTagChange = { _, _ -> },
         onIncludeLibrariesChange = {},

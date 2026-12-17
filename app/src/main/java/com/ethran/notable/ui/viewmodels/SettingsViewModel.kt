@@ -1,6 +1,7 @@
 package com.ethran.notable.ui.viewmodels
 
 import android.content.Context
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -52,6 +53,8 @@ data class GestureRowModel(
 data class SyncSettingsUiState(
     val syncSettings: SyncSettings = SyncSettings(),
     val lastSavedSettings: SyncSettings = SyncSettings(),
+    // Keep the draft in the ViewModel only. Compose saved state would include the raw text.
+    val passwordDraft: TextFieldState = TextFieldState(),
     val isPasswordSaved: Boolean = false,
     val passwordVisible: Boolean = false,
     val testingConnection: Boolean = false,
@@ -63,10 +66,14 @@ data class SyncSettingsUiState(
     val showForceUploadConfirm: Boolean = false,
     val showForceDownloadConfirm: Boolean = false
 ) {
+    // A blank draft keeps the stored credential for both Save and Test Connection.
+    val newPassword: String?
+        get() = passwordDraft.text.toString().ifBlank { null }
+
     val credentialsDirty: Boolean
         get() = syncSettings.serverUrl != lastSavedSettings.serverUrl ||
                 syncSettings.username != lastSavedSettings.username ||
-                syncSettings.password.isNotEmpty()
+                newPassword != null
 }
 
 
@@ -175,19 +182,20 @@ class SettingsViewModel @Inject constructor(
     /**
      * Universal update function for SyncSettings.
      * @param newSettings The updated settings object.
-     * @param saveToDb If true, persists to KvProxy immediately. Set to false for text fields
-     * (like username/password) if you want to wait for an explicit "Save" click.
+     * @param saveToDb If true, persists to KvProxy immediately. The server URL and username
+     * fields pass false while editing. The password draft lives separately in the ViewModel.
      */
     fun updateSyncSettings(newSettings: SyncSettings, saveToDb: Boolean = true) {
         val oldSettings = syncUiState.syncSettings
         syncUiState = syncUiState.copy(syncSettings = newSettings)
 
         if (saveToDb) {
+            val password = syncUiState.newPassword
             viewModelScope.launch(Dispatchers.IO) {
                 try {
                     // A blank password field means "(unchanged)". lastSyncTime belongs to the
                     // orchestrator; the copy held here dates from when the screen was opened.
-                    kvProxy.updateSyncSettings(newPassword = newSettings.password.ifBlank { null }) {
+                    kvProxy.updateSyncSettings(newPassword = password) {
                         newSettings.copy(lastSyncTime = it.lastSyncTime)
                     }
 
@@ -215,8 +223,8 @@ class SettingsViewModel @Inject constructor(
         updateSyncSettings(currentSettings, saveToDb = true)
 
         syncUiState = syncUiState.copy(
-            lastSavedSettings = currentSettings.copy(password = ""),
-            isPasswordSaved = currentSettings.password.isNotEmpty() || syncUiState.isPasswordSaved
+            lastSavedSettings = currentSettings,
+            isPasswordSaved = syncUiState.newPassword != null || syncUiState.isPasswordSaved
         )
 
         appScope.launch {
@@ -237,13 +245,11 @@ class SettingsViewModel @Inject constructor(
         val settings = syncUiState.syncSettings
         if (settings.serverUrl.isBlank() || settings.username.isBlank()) return
 
+        val draft = syncUiState.newPassword
         syncUiState =
             syncUiState.copy(testingConnection = true, connectionStatus = null, capabilities = null)
         viewModelScope.launch(Dispatchers.IO) {
-            val password =
-                settings.password.ifBlank {
-                    kvProxy.getSyncSettings().password
-                }
+            val password = draft ?: kvProxy.getSyncSettings().password
 
             val client = webDavClientFactory.create(settings.serverUrl, settings.username, password)
             val result = client.testConnection()

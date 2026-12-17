@@ -1,5 +1,6 @@
 package com.ethran.notable.ui.views
 
+import android.content.ClipData
 import android.content.res.Configuration
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -18,7 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicSecureTextField
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Button
 import androidx.compose.material.ButtonDefaults
@@ -40,27 +44,26 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -79,6 +82,7 @@ import com.ethran.notable.ui.theme.InkaTheme
 import com.ethran.notable.ui.viewmodels.SyncSettingsUiState
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
+import kotlinx.coroutines.launch
 
 data class SyncDangerCallbacks(
     val onForceUploadRequested: (Boolean) -> Unit = {},
@@ -215,6 +219,7 @@ private fun ConnectionSection(
     ) {
         SyncCredentialFields(
             settings = state.syncSettings,
+            passwordDraft = state.passwordDraft,
             isPasswordSaved = state.isPasswordSaved,
             passwordVisible = state.passwordVisible,
             onUpdate = callbacks.onUpdateSyncSettings,
@@ -621,6 +626,7 @@ fun ConnectionStatusText(result: AppResult<ConnectionTestResult, DomainError>) {
 @Composable
 fun SyncCredentialFields(
     settings: SyncSettings,
+    passwordDraft: TextFieldState,
     isPasswordSaved: Boolean,
     passwordVisible: Boolean,
     onUpdate: (SyncSettings, Boolean) -> Unit,
@@ -667,24 +673,22 @@ fun SyncCredentialFields(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(modifier = Modifier.weight(1f)) {
-                if (settings.password.isEmpty() && isPasswordSaved) {
+                if (passwordDraft.text.isEmpty() && isPasswordSaved) {
                     Text(
                         text = stringResource(R.string.sync_password_unchanged),
                         color = MaterialTheme.colors.onSurface.copy(alpha = 0.4f),
                         style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp)
                     )
                 }
-                BasicTextField(
-                    value = settings.password,
-                    onValueChange = { onUpdate(settings.copy(password = it), false) },
+                BasicSecureTextField(
+                    state = passwordDraft,
+                    textObfuscationMode = if (passwordVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
                     textStyle = TextStyle(
                         fontFamily = FontFamily.Monospace,
                         fontSize = 14.sp,
                         color = MaterialTheme.colors.onSurface
                     ),
                     cursorBrush = SolidColor(MaterialTheme.colors.onSurface),
-                    singleLine = true,
-                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = 12.dp)
@@ -1006,7 +1010,8 @@ fun ForceOperationsSection(
 @Composable
 fun SyncLogViewer(syncLogs: List<SyncLogger.LogEntry>, onClearLog: () -> Unit) {
     val recentLogs = remember(syncLogs) { syncLogs.takeLast(30) }
-    val clipboardManager = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val copiedMessage = stringResource(R.string.sync_log_copied)
 
@@ -1053,7 +1058,9 @@ fun SyncLogViewer(syncLogs: List<SyncLogger.LogEntry>, onClearLog: () -> Unit) {
                 text = stringResource(R.string.sync_copy_log),
                 onClick = {
                     val text = syncLogs.joinToString("\n") { "[${it.timestamp}] ${it.message}" }
-                    clipboardManager.setText(AnnotatedString(text))
+                    scope.launch {
+                        clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Sync log", text)))
+                    }
                     Toast.makeText(context, copiedMessage, Toast.LENGTH_SHORT).show()
                 },
                 enabled = syncLogs.isNotEmpty(),
@@ -1168,8 +1175,7 @@ fun SyncSettingsContentPreview() {
                         syncSettings = SyncSettings(
                             syncEnabled = true,
                             serverUrl = "https://webdav.example.com",
-                            username = "demo",
-                            password = "secret"
+                            username = "demo"
                         ),
                         connectionStatus = AppResult.Success(ConnectionTestResult(clockSkewMs = 2000L)),
                         capabilities = ServerCapabilities(
