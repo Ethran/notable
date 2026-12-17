@@ -53,7 +53,7 @@ class PageLeaseTest {
 
     @Test(timeout = 30000)
     fun memoryPressure_dropsAPageOnlyOnceNoViewShowsIt() = runBlocking {
-        val callbacks = pageDataManager.registerComponentCallbacks(app)
+        val callbacks = checkNotNull(pageDataManager.registerComponentCallbacks(app))
         try {
             val (shown, leftBehind) = seedPages(2)
             pageDataManager.requestPageLoadJoin(shown)

@@ -112,9 +112,12 @@ class PageSaver @Inject constructor(
         AppResult.Error(error)
     }
 
-    /** Starts [saveAll] without waiting for it, for when the app may be stopped soon. */
+    /**
+     * Starts [saveAll] without waiting for it, for when the app may be stopped soon. A page that
+     * fails to save is reported to the user by [save].
+     */
     fun saveSoon() {
-        scope.launch { saveAll() }
+        scope.launch { val _ = saveAll() }
     }
 
     private suspend fun saveAfterEdits() {

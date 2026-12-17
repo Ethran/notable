@@ -52,6 +52,7 @@ interface FolderDao {
     @Query("SELECT * FROM folder")
     fun getAll(): List<Folder>
 
+    @IgnorableReturnValue
     @Insert
     suspend fun create(folder: Folder): Long
 

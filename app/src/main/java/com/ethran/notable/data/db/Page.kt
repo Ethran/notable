@@ -100,6 +100,7 @@ interface PageDao {
     @Query("SELECT id FROM page")
     suspend fun getAllIds(): List<String>
 
+    @IgnorableReturnValue
     @Insert
     suspend fun create(page: Page): Long
 
@@ -113,6 +114,8 @@ interface PageDao {
 class PageRepository @Inject constructor(
     private val db: PageDao
 ) {
+    /** Inserts [page]; returns its SQLite row id, which callers rarely need (pages key on [Page.id]). */
+    @IgnorableReturnValue
     suspend fun create(page: Page): Long {
         return db.create(page)
     }
