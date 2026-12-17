@@ -62,7 +62,7 @@ fun <T> SelectMenu(options: List<Pair<T, String>>, value: T, onChange: (T) -> Un
                     .border(0.5.dp, Color.Black, RectangleShape)
                     .background(Color.White)
             ) {
-                options.map {
+                options.forEach {
                     Text(
                         text = it.second,
                         fontWeight = FontWeight.Light,

@@ -178,7 +178,7 @@ private fun ColorPicker(
     }
 
     Row(rowModifier) {
-        colorOptions.map { color ->
+        colorOptions.forEach { color ->
             Box(
                 modifier = Modifier
                     .size(40.dp)
