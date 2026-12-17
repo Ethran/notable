@@ -40,6 +40,8 @@ Currently supported formats
       short side; per-point pressure (from the `width` attribute) is stored normalized to [0, 1].
       Page backgrounds and page sizes from the file are not imported: every page is an infinite
       canvas.
+    - A file that can't be opened or read to its end fails the import, and the notebook is
+      deleted again with the pages read before the error.
 - PDF — Maintainer: @Ethran
     - Detection: isPdfFile(mimeType, fileName) — MIME `application/pdf` or a `.pdf` name
     - Handler: handleImportPDF

@@ -202,14 +202,17 @@ class ExportEngine @Inject constructor(
             is ExportTarget.Page -> {
                 val pageId = target.pageId
                 val bitmap = pageContentRenderer.renderPageBitmap(pageId, RenderTarget.Full)
-                bitmap.useAndRecycle { bmp ->
+                val saved = bitmap.useAndRecycle { bmp ->
                     val bytes = bmp.toBytes(compressFormat)
                     saveBytes(
                         folderUri, baseFileName,
                         ext, mime, options.overwrite, bytes
                     )
                 }
-                return "Page exported: $baseFileName.$ext"
+                return saved.fold(
+                    onSuccess = { "Page exported: $baseFileName.$ext" },
+                    onError = { it.userMessage },
+                )
             }
 
             is ExportTarget.Book -> {
@@ -218,10 +221,11 @@ class ExportEngine @Inject constructor(
                 book.pageIds.forEachIndexed { index, pageId ->
                     val fileName = "$baseFileName-p${index + 1}"
                     val bitmap = pageContentRenderer.renderPageBitmap(pageId, RenderTarget.Full)
-                    bitmap.useAndRecycle { bmp ->
+                    val saved = bitmap.useAndRecycle { bmp ->
                         val bytes = bmp.toBytes(compressFormat)
                         saveBytes(folderUri, fileName, ext, mime, options.overwrite, bytes)
                     }
+                    saved.onError { return "Book export stopped at page ${index + 1}: ${it.userMessage}" }
                 }
                 return "Book exported: ${book.title} (${book.pageIds.size} pages)"
             }
@@ -418,7 +422,7 @@ class ExportEngine @Inject constructor(
     /* -------------------- Saving Helpers -------------------- */
 
     /**
-     * A convenience wrapper around [saveInternal] to save a raw [ByteArray] to a file.
+     * Saves a raw [ByteArray] to a file.
      *
      * @param folderUri The URI of the directory where the file will be saved.
      *                  Can be a `file://` URI or a Storage Access Framework (SAF) tree/document URI.
@@ -427,7 +431,7 @@ class ExportEngine @Inject constructor(
      * @param mimeType The MIME type of the file (e.g., "image/png").
      * @param overwrite If `true`, any existing file with the same name will be replaced.
      * @param bytes The raw byte data to write to the file.
-     * @return A [String] indicating the result of the save operation, typically a success or error message.
+     * @return Success, or the error that stopped the write.
      */
     private suspend fun saveBytes(
         folderUri: Uri,
@@ -436,13 +440,8 @@ class ExportEngine @Inject constructor(
         mimeType: String,
         overwrite: Boolean,
         bytes: ByteArray
-    ): String = saveInternal(
-        folderUri = folderUri,
-        fileName = fileName,
-        extension = extension,
-        mimeType = mimeType,
-        overwrite = overwrite
-    ) { out -> out.write(bytes) }
+    ): AppResult<Unit, DomainError> =
+        writeFile(folderUri, "$fileName.$extension", mimeType, overwrite) { out -> out.write(bytes) }
 
     /**
      * A convenience wrapper around [saveInternal] that accepts a suspendable [writer] lambda
@@ -706,9 +705,9 @@ class ExportEngine @Inject constructor(
         return bos.toByteArray()
     }
 
-    private inline fun Bitmap.useAndRecycle(block: (Bitmap) -> Unit) {
+    private inline fun <T> Bitmap.useAndRecycle(block: (Bitmap) -> T): T {
         try {
-            block(this)
+            return block(this)
         } finally {
             try {
                 recycle()

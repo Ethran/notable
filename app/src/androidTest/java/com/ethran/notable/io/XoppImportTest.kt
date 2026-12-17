@@ -146,6 +146,17 @@ class XoppImportTest {
         assertEquals(listOf("Lecture 2", long), db.notebookDao().getAll().map { it.title }.sorted())
     }
 
+    /** A file cut off partway, as an interrupted download leaves it, fails the import and leaves no notebook. */
+    @Test(timeout = 60_000)
+    fun truncatedFile_failsTheImport() = runBlocking {
+        val bytes = firstPageOfFixture("Whole.xopp").readBytes()
+        val cut = File(context.cacheDir, "Cut.xopp").apply { writeBytes(bytes.copyOf(bytes.size / 2)) }
+
+        assertTrue(import(cut) is AppResult.Error)
+        assertTrue(db.notebookDao().getAll().isEmpty())
+        assertTrue(db.pageDao().getAllIds().isEmpty())
+    }
+
     /** Two-point lines, as a trim leaves beside a cut, survive an export with the gap between them. */
     @Test(timeout = 60_000)
     fun twoPointLines_surviveExportAndImport() = runBlocking {
