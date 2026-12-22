@@ -13,14 +13,19 @@ class SelectBelowGesture(
     private val minTravelPx: Float,
     val holdMs: Long = 600,
 ) {
+    private var xs = FloatArray(INITIAL_CAPACITY)
+    private var ys = FloatArray(INITIAL_CAPACITY)
+    private var size = 0
+
     /** The stroke so far. */
-    val path = mutableListOf<SimplePointF>()
+    fun path(): List<SimplePointF> = List(size) { SimplePointF(xs[it], ys[it]) }
 
     /** The hold was reached: the rest of this stroke is not a lasso. */
     var triggered = false
         private set
 
-    private var rest: SimplePointF? = null
+    private var restX = 0f
+    private var restY = 0f
     private var restSince = 0L
 
     fun onPenDown(x: Float, y: Float) {
@@ -28,31 +33,38 @@ class SelectBelowGesture(
         onMove(x, y)
     }
 
-    /** Returns true when the pen came to a new resting place: the hold is timed from now. */
-    fun onMove(x: Float, y: Float): Boolean {
-        if (triggered) return false
-        val point = SimplePointF(x, y)
-        path += point
-        val previous = rest
-        if (previous != null && hypot(x - previous.x, y - previous.y) <= restRadiusPx) return false
-        rest = point
+    fun onMove(x: Float, y: Float) {
+        if (triggered) return
+        if (size == xs.size) {
+            xs = xs.copyOf(size * 2)
+            ys = ys.copyOf(size * 2)
+        }
+        xs[size] = x
+        ys[size] = y
+        size++
+        if (size > 1 && hypot(x - restX, y - restY) <= restRadiusPx) return
+        restX = x
+        restY = y
         restSince = now()
-        return true
     }
+
+    /** Milliseconds until the pen has rested long enough where it is; zero or less once it has. */
+    fun untilHold(): Long = restSince + holdMs - now()
 
     /** Whether the pen has held long enough; if so, the gesture is triggered. */
     fun trigger(): Boolean {
-        val resting = rest ?: return false
-        if (triggered || now() - restSince < holdMs) return false
-        val start = path.first()
-        if (hypot(resting.x - start.x, resting.y - start.y) < minTravelPx) return false
+        if (size == 0 || triggered || untilHold() > 0) return false
+        if (hypot(restX - xs[0], restY - ys[0]) < minTravelPx) return false
         triggered = true
         return true
     }
 
     fun reset() {
-        path.clear()
+        size = 0
         triggered = false
-        rest = null
+    }
+
+    private companion object {
+        const val INITIAL_CAPACITY = 512
     }
 }
