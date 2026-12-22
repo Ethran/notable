@@ -18,7 +18,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.ethran.notable.io.ExportFormat
 import com.ethran.notable.ui.components.ScaledDialog
 
 @Composable
@@ -73,41 +72,6 @@ fun ShowConfirmationDialog(
             ) {
                 ActionButton(text = cancelButtonText, onClick = onCancel)
                 ActionButton(text = confirmButtonText, onClick = onConfirm)
-            }
-        }
-    }
-}
-
-/** Asks in which format to export a book; [onExport] gets the chosen one. */
-@Composable
-fun ShowExportDialog(
-    onExport: (ExportFormat) -> Unit,
-    onCancel: () -> Unit
-) {
-    ScaledDialog(onDismissRequest = { onCancel() }) {
-        Column(
-            modifier = Modifier
-                .background(Color.White)
-                .border(1.dp, Color.Black, RectangleShape)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(text = "Choose Export Format", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-            Text(
-                text = "Select the format in which you want to export the book:\n" + "- Xopp: Preserves all data and can be imported. " + "However, if opened and saved by Xournal++, tool-specific information will be lost, " + "and all strokes will be interpreted as ballpoint pen.\n" + "- PDF: A standard format for document sharing.",
-                fontSize = 16.sp
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 24.dp)
-            ) {
-                ActionButton(text = "Cancel", onClick = onCancel)
-                ActionButton(text = "Export as PDF", onClick = { onExport(ExportFormat.PDF) })
-                ActionButton(text = "Export as Xopp", onClick = { onExport(ExportFormat.XOPP) })
             }
         }
     }

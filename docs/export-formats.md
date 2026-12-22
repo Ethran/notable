@@ -8,8 +8,13 @@ Overview
 - Entrypoint: ExportEngine.export(target, format, options) — returns a message for the snackbar.
   It first flushes pending editor edits to the database (`PageSaver.saveAll()`), since exporters
   read pages from the DB; if that fails the export is cancelled.
-- Callers: the editor menu (page: PDF/PNG/JPEG/XOPP; book: PDF/PNG/XOPP) and the notebook dialog
-  (book: PDF/XOPP).
+- Callers: the export screen ([ExportView](../app/src/main/java/com/ethran/notable/ui/views/ExportView.kt),
+  [ExportViewModel](../app/src/main/java/com/ethran/notable/ui/viewmodels/ExportViewModel.kt)), opened by
+  "Export…" in the editor menu and by Export in the notebook dialog. It offers PDF, Xopp and images
+  (PNG or JPEG). In a notebook, pages are chosen by tapping their thumbnails, with Select all / Select
+  none, or by typing a range list ("1-3, 10"); the grid and the field show the same selection. The
+  editor starts from the current page, the notebook dialog from all pages. A quick page has no page
+  choice.
 - Linked export: a notebook with `linkedExternalUri` set (notebook dialog) is written as XOPP to that
   location every time the editor closes (`exportToLinkedFileAsync`, overwrite on).
 - Targets:
@@ -85,9 +90,8 @@ saveStream(
 ### Default file naming and folders
 - Default location: Documents/notable/<subfolder>
     - Subfolder (createSubfolderName):
-        - Book (PDF/XOPP): book hierarchy (no extra book folder)
-        - Book (PNG/JPEG): hierarchy + book title folder
-        - Page in a book: hierarchy + book title folder
+        - Book (any format) and page in a book: hierarchy + book title folder, so a page and its
+          notebook export side by side
         - Quick page: page’s hierarchy
 - File name (createFileName):
     - Book: BookTitle

@@ -29,7 +29,6 @@ import com.ethran.notable.editor.ToolbarUiState
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
 import com.ethran.notable.editor.utils.Pen
-import com.ethran.notable.io.ExportFormat
 import com.ethran.notable.ui.components.ScaledPopup
 import com.ethran.notable.ui.noRippleClickable
 
@@ -83,49 +82,21 @@ private fun ToolbarMenuContent(
         }
         DividerCentered()
 
-        // Page exports
-        MenuItem(stringResource(R.string.export_page_to, "PDF")) {
-            onAction(ToolbarAction.ExportPage(ExportFormat.PDF))
-            onAction(ToolbarAction.ToggleMenu)
-        }
-        MenuItem(stringResource(R.string.export_page_to, "PNG")) {
-            onAction(ToolbarAction.ExportPage(ExportFormat.PNG))
-            onAction(ToolbarAction.ToggleMenu)
-        }
-        MenuItem(stringResource(R.string.export_page_to, "JPEG")) {
-            onAction(ToolbarAction.ExportPage(ExportFormat.JPEG))
-            onAction(ToolbarAction.ToggleMenu)
-        }
-        MenuItem(stringResource(R.string.export_page_to, "xopp")) {
-            onAction(ToolbarAction.ExportPage(ExportFormat.XOPP))
+        MenuItem(stringResource(R.string.export_menu_item)) {
+            onAction(ToolbarAction.ToggleExport(true))
             onAction(ToolbarAction.ToggleMenu)
         }
         MenuItem(stringResource(R.string.copy_page_link)) {
             onAction(ToolbarAction.CopyPageLink)
             onAction(ToolbarAction.ToggleMenu)
         }
-        DividerCentered()
-
-        // Book exports
         if (uiState.notebookId != null) {
-            MenuItem(stringResource(R.string.export_book_to, "PDF")) {
-                onAction(ToolbarAction.ExportBook(ExportFormat.PDF))
-                onAction(ToolbarAction.ToggleMenu)
-            }
-            MenuItem(stringResource(R.string.export_book_to, "PNG")) {
-                onAction(ToolbarAction.ExportBook(ExportFormat.PNG))
-                onAction(ToolbarAction.ToggleMenu)
-            }
-            MenuItem(stringResource(R.string.export_book_to, "xopp")) {
-                onAction(ToolbarAction.ExportBook(ExportFormat.XOPP))
-                onAction(ToolbarAction.ToggleMenu)
-            }
             MenuItem(stringResource(R.string.copy_book_link)) {
                 onAction(ToolbarAction.CopyBookLink)
                 onAction(ToolbarAction.ToggleMenu)
             }
-            DividerCentered()
         }
+        DividerCentered()
 
         MenuItem(stringResource(R.string.clean_all_strokes)) {
             onAction(ToolbarAction.ClearAllStrokes)

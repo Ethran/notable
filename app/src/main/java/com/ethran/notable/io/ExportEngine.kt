@@ -91,7 +91,7 @@ class ExportEngine @Inject constructor(
         // Exporters read pages from the database, so it must have every edit made so far.
         pageSaver.saveAll().onError { return "Export cancelled: ${it.userMessage}" }
         // prepare file name and folder
-        val (folderUri, baseFileName) = createFileNameAndFolder(target, format, options)
+        val (folderUri, baseFileName) = createFileNameAndFolder(target, options)
         // TODO: Retrieve all necessary data from the target, so that specific format exporter does not need to handle reading from db.
         //       For book it should be done page by page.
         return when (format) {
@@ -128,7 +128,7 @@ class ExportEngine @Inject constructor(
                 pageSaver.saveAll()
                     .flatMap {
                         val (folderUri, fileName) = createFileNameAndFolder(
-                            target, ExportFormat.XOPP,
+                            target,
                             ExportOptions(targetFolderUri = uriStr.toUri()),
                         )
                         writeFile(folderUri, "$fileName.xopp", "application/x-xopp", overwrite = true) { out ->
@@ -280,7 +280,7 @@ class ExportEngine @Inject constructor(
      * - If options.saveToUri is provided, it must point to a directory (tree/document folder Uri or file:// directory).
      */
     suspend fun createFileNameAndFolder(
-        target: ExportTarget, format: ExportFormat, options: ExportOptions
+        target: ExportTarget, options: ExportOptions
     ): Pair<Uri, String> {
         val fileName =
             sanitizeFileName(options.fileName?.trim()?.takeIf { it.isNotBlank() } ?: createFileName(
@@ -298,7 +298,7 @@ class ExportEngine @Inject constructor(
         }
 
         // Default export directory under Documents/notable/<subfolder>
-        val subfolderPath = createSubfolderName(target, format)
+        val subfolderPath = createSubfolderName(target)
         val folderUri = getDefaultExportDirectoryUri(subfolderPath)
         return folderUri to fileName
     }
@@ -307,14 +307,12 @@ class ExportEngine @Inject constructor(
      * Builds a subfolder path relative to the "notable" export root.
      *
      * Rules:
-     * - Book (PDF/XOPP): folder hierarchy of the book.
-     * - Book (PNG/JPEG): folder hierarchy + a folder for the book itself.
-     * - Page (in a book): folder hierarchy + a folder for the book itself.
+     * - Book, and page in a book: folder hierarchy + a folder for the book itself.
      * - Page (Quick Page): folder hierarchy of the page.
      *
      * @return A path without leading/trailing slashes, or an empty string.
      */
-    suspend fun createSubfolderName(target: ExportTarget, format: ExportFormat): String {
+    suspend fun createSubfolderName(target: ExportTarget): String {
         suspend fun buildFolderPath(parentFolderId: String?): String =
             appRepository.folderRepository.getFolderPath(parentFolderId)
                 .joinToString("/") { folder -> sanitizeFileName(folder.title) }
@@ -325,15 +323,8 @@ class ExportEngine @Inject constructor(
                     ?: run { log.e("Book ID not found"); return "" }
 
                 val basePath = buildFolderPath(book.parentFolderId)
-                val bookTitleFolder = sanitizeFileName(book.title)
-
-                // For image formats, create an extra subfolder named after the book.
-                if (format == ExportFormat.PNG || format == ExportFormat.JPEG) {
-                    listOfNotNull(basePath.takeIf { it.isNotEmpty() }, bookTitleFolder)
-                        .joinToString("/")
-                } else {
-                    basePath
-                }
+                listOfNotNull(basePath.takeIf { it.isNotEmpty() }, sanitizeFileName(book.title))
+                    .joinToString("/")
             }
 
             is ExportTarget.Page -> {

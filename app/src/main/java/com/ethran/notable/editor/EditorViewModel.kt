@@ -32,8 +32,6 @@ import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.PenSetting
 import com.ethran.notable.io.ExportEngine
 import com.ethran.notable.navigation.DeepLink
-import com.ethran.notable.io.ExportFormat
-import com.ethran.notable.io.ExportTarget
 import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.io.copyLink
 import com.ethran.notable.io.pageLinkTitle
@@ -97,6 +95,7 @@ data class ToolbarUiState(
     /** The pen preset whose stroke menu (size and colour popup) is open, or null. */
     val penMenuPresetId: String? = null,
     val isBackgroundSelectorModalOpen: Boolean = false,
+    val isExportOpen: Boolean = false,
 
     // The view's fit ([ViewFit]), as the page view reports it.
     /** The shown page's sheet; null for an infinite canvas, which has nothing to fit. */
@@ -149,7 +148,7 @@ data class ToolbarUiState(
         get() = isResumed && hasWindowFocus &&
                 !isSelectionGestureActive && !isSelectionActive &&
                 !(isMenuOpen || isEraserMenuOpen || isLassoMenuOpen || isFitModeMenuOpen ||
-                        isBackgroundSelectorModalOpen) &&
+                        isBackgroundSelectorModalOpen || isExportOpen) &&
                 penMenuPresetId == null &&
                 !isQuickNavOpen
 }
@@ -183,8 +182,7 @@ sealed class ToolbarAction {
     object ClearAllStrokes : ToolbarAction()
 
     data class ImagePicked(val uri: Uri) : ToolbarAction()
-    data class ExportPage(val format: ExportFormat) : ToolbarAction()
-    data class ExportBook(val format: ExportFormat) : ToolbarAction()
+    data class ToggleExport(val isOpen: Boolean) : ToolbarAction()
     object CopyPageLink : ToolbarAction()
     object CopyBookLink : ToolbarAction()
     object AddPage : ToolbarAction()
@@ -439,13 +437,8 @@ class EditorViewModel @Inject constructor(
 
             is ToolbarAction.ToggleScribbleToErase -> updateScribbleToErase(action.enabled)
             is ToolbarAction.ImagePicked -> handleImagePicked(action.uri)
-            is ToolbarAction.ExportPage -> handleExport(
-                ExportTarget.Page(currentPageId),
-                action.format
-            )
-
-            is ToolbarAction.ExportBook -> {
-                bookId?.let { handleExport(ExportTarget.Book(it), action.format) }
+            is ToolbarAction.ToggleExport -> {
+                _toolbarState.update { it.copy(isExportOpen = action.isOpen) }
             }
 
             ToolbarAction.CopyPageLink -> {
@@ -556,22 +549,6 @@ class EditorViewModel @Inject constructor(
                 snackDispatcher.showOrUpdateSnack(
                     SnackConf(
                         text = "Image import failed: ${e.message}",
-                        duration = 3000
-                    )
-                )
-            }
-        }
-    }
-
-    private fun handleExport(target: ExportTarget, format: ExportFormat) {
-        viewModelScope.launch(Dispatchers.IO) {
-            try {
-                val result = exportEngine.export(target, format)
-                snackDispatcher.showOrUpdateSnack(SnackConf(text = result, duration = 4000))
-            } catch (e: Exception) {
-                snackDispatcher.showOrUpdateSnack(
-                    SnackConf(
-                        text = "Export failed: ${e.message}",
                         duration = 3000
                     )
                 )
