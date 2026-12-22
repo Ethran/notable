@@ -13,14 +13,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.Icon
-import androidx.compose.material.IconButton
-import androidx.compose.material.MaterialTheme
 import androidx.compose.material.OutlinedTextField
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +43,7 @@ import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.navigation.NavigationDestination
 import com.ethran.notable.ui.components.BreadCrumb
 import com.ethran.notable.ui.components.EInkButton
+import com.ethran.notable.ui.components.ScreenHeader
 import com.ethran.notable.ui.components.SelectorRow
 import com.ethran.notable.ui.dialogs.BackgroundSelectorContent
 import com.ethran.notable.ui.dialogs.ShowFolderSelectionDialog
@@ -133,28 +129,12 @@ private fun NewNotebookContent(
                 .fillMaxSize()
                 .padding(horizontal = 16.dp)
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = Color.Black
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.new_notebook_screen_title),
-                    style = MaterialTheme.typography.h5,
-                    modifier = Modifier.weight(1f)
-                )
-                EInkButton(onClick = onCreate, inverted = true) {
-                    Text(stringResource(R.string.new_notebook_create), fontWeight = FontWeight.Bold)
-                }
-            }
+            ScreenHeader(
+                title = stringResource(R.string.new_notebook_screen_title),
+                actionLabel = stringResource(R.string.new_notebook_create),
+                onBack = onBack,
+                onAction = onCreate,
+            )
 
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
