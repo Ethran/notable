@@ -1,6 +1,5 @@
 package com.ethran.notable.editor.state
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -22,7 +21,6 @@ import com.ethran.notable.editor.utils.offsetImage
 import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.editor.utils.selectionBitmap
 import com.ethran.notable.editor.utils.selectionBounds
-import com.ethran.notable.io.copyBitmapToClipboard
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.onError
@@ -373,7 +371,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         history.addOperationsToHistory(page.currentPageId, operationList, joining)
     }
 
-    fun selectionToClipboard(scrollPos: Offset, context: Context): ClipboardContent {
+    fun selectionToClipboard(scrollPos: Offset): ClipboardContent {
         log.v("selectionToClipboard: scrollPos=$scrollPos, images=${selectedImages?.size}, strokes=${selectedStrokes?.size}")
 
         val strokes = selectedStrokes?.map {
@@ -384,9 +382,6 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
             it.copy(x = it.x - scrollPos.x.toInt(), y = it.y - scrollPos.y.toInt())
         }
 
-        selectedBitmap?.let {
-            copyBitmapToClipboard(context, it)
-        }
         return ClipboardContent(
             strokes = strokes ?: emptyList(), images = images ?: emptyList()
         )

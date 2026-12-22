@@ -18,9 +18,11 @@ import com.ethran.notable.editor.state.SelectionState
 import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.editor.utils.refreshScreen
 import com.ethran.notable.editor.utils.selectImagesAndStrokes
+import com.ethran.notable.editor.utils.selectionBitmap
 import com.ethran.notable.editor.utils.selectContentInRectangle
 import com.ethran.notable.editor.utils.selectionBounds
 import com.ethran.notable.gestures.GestureActions
+import com.ethran.notable.io.copyBitmapToClipboard
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -314,8 +316,17 @@ class EditorControlTower(
         return viewModel.selectionState
     }
 
-    fun getSelectedBitmap(): Bitmap {
-        return requireNotNull(viewModel.selectionState.selectedBitmap)
+    /** The whole selection drawn as an image, or null if it does not fit in memory. */
+    fun selectionImage(): Bitmap? {
+        val selection = viewModel.selectionState
+        val bounds = selection.selectionRect ?: return null
+        return try {
+            selectionBitmap(page, bounds, selection.selectedImages.orEmpty(), selection.selectedStrokes.orEmpty())
+        } catch (e: OutOfMemoryError) {
+            logEditorControlTower.e("Selection too large for an image", e)
+            showHint("Selection too large to share as an image")
+            null
+        }
     }
 
     override fun goToNextPage() {
@@ -434,13 +445,15 @@ class EditorControlTower(
     }
 
     fun cutSelectionToClipboard(context: Context) {
-        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page.scroll, context))
+        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page.scroll))
+        selectionImage()?.let { copyBitmapToClipboard(context, it) }
         deleteSelection()
         showHint("Content cut to clipboard")
     }
 
     fun copySelectionToClipboard(context: Context) {
-        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page.scroll, context))
+        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page.scroll))
+        selectionImage()?.let { copyBitmapToClipboard(context, it) }
         closeSelection()
         scope.launch {
             CanvasEventBus.refreshUi.emit(Unit)

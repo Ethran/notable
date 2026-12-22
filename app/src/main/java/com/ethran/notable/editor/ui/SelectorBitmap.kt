@@ -170,7 +170,7 @@ fun SelectedBitmap(
                         vectorIcon = FeatherIcons.Share2,
                         isSelected = false,
                         onSelect = {
-                            shareBitmap(context, controlTower.getSelectedBitmap())
+                            controlTower.selectionImage()?.let { shareBitmap(context, it) }
                         },
                         modifier = Modifier.height(BUTTON_SIZE.dp)
                     )
