@@ -320,11 +320,13 @@ class EditorControlTower(
 
     override fun goToNextPage() {
         logEditorControlTower.i("Going to next page")
+        dropSelection()
         viewModel.goToNextPage()
     }
 
     override fun goToPreviousPage() {
         logEditorControlTower.i("Going to previous page")
+        dropSelection()
         viewModel.goToPreviousPage()
     }
 
