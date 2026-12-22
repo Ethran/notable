@@ -85,9 +85,10 @@ fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
 
 /**
  * The part of [bounds] to draw in the selection's preview: what can come into view by moving it a
- * screen or less from [visible], or else its first screens. A long page would not fit a bitmap.
+ * screen or less, or else its first screens. A long page would not fit a bitmap.
  */
-private fun previewBounds(bounds: Rect, visible: Rect): Rect {
+fun previewBounds(page: PageView, bounds: Rect): Rect {
+    val visible = page.viewport.value.toPage(Rect(0, 0, page.viewWidth, page.viewHeight))
     val near = Rect(
         max(bounds.left, visible.left - visible.width()),
         max(bounds.top, visible.top - visible.height()),
@@ -136,10 +137,9 @@ fun selectImagesAndStrokes(
 ) {
     log.v("selectImagesAndStrokes: images=${imagesToSelect.size}, strokes=${strokesToSelect.size}")
     val pageBounds = selectionBounds(imagesToSelect, strokesToSelect)
-    val viewport = page.viewport.value
-    val visible = viewport.toPage(Rect(0, 0, page.viewWidth, page.viewHeight))
-    val previewBounds = previewBounds(pageBounds, visible)
+    val previewBounds = previewBounds(page, pageBounds)
     val selectedBitmap = selectionBitmap(page, previewBounds, imagesToSelect, strokesToSelect)
+    val viewport = page.viewport.value
     val startOffset = IntOffset(previewBounds.left, previewBounds.top) - viewport.scroll.toIntOffset()
 
     viewModel.selectionState.selectedImages = imagesToSelect

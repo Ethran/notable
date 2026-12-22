@@ -19,6 +19,7 @@ import com.ethran.notable.editor.utils.imageBoundsInt
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.offsetImage
 import com.ethran.notable.editor.utils.offsetStroke
+import com.ethran.notable.editor.utils.previewBounds
 import com.ethran.notable.editor.utils.selectionBitmap
 import com.ethran.notable.editor.utils.selectionBounds
 import com.ethran.notable.editor.utils.toIntOffset
@@ -216,7 +217,9 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         val recolouredStrokes = strokes.map { it.copy(color = color, updatedAt = now) }
         val images = selectedImages.orEmpty()
         selectedStrokes = recolouredStrokes
-        selectedBitmap = selectionBitmap(page, selectionBounds(images, recolouredStrokes), images, recolouredStrokes)
+        val preview = previewBounds(page, selectionBounds(images, recolouredStrokes))
+        selectedBitmap = selectionBitmap(page, preview, images, recolouredStrokes)
+        selectionStartOffset = IntOffset(preview.left, preview.top) - page.viewport.value.scroll.toIntOffset()
         recoloured = true
     }
 
