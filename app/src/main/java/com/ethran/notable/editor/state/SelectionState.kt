@@ -243,14 +243,16 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
             val imageIds: List<String> = selectedImagesToRemove.map { it.id }
             log.i("removing images")
             page.removeImages(imageIds)
-            operationList += Operation.AddImage(selectedImagesToRemove)
+            val restored = if (placementMode == PlacementMode.Move) initialSelectedImages else null
+            operationList += Operation.AddImage(restored ?: selectedImagesToRemove)
         }
         val selectedStrokesToRemove = selectedStrokes
         if (!selectedStrokesToRemove.isNullOrEmpty()) {
             val strokeIds: List<String> = selectedStrokesToRemove.map { it.id }
             log.i("removing strokes")
             page.removeStrokes(strokeIds)
-            operationList += Operation.AddStroke(selectedStrokesToRemove)
+            val restored = if (placementMode == PlacementMode.Move) initialSelectedStrokes else null
+            operationList += Operation.AddStroke(restored ?: selectedStrokesToRemove)
         }
         reset()
         return operationList
