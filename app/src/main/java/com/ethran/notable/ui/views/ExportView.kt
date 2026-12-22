@@ -192,6 +192,12 @@ private fun ExportContent(
                             modifier = Modifier.padding(vertical = 8.dp),
                         )
                         SaveToRow(state, onFolderChosen, onDefaultFolder)
+                        if (state.waitingForSync) {
+                            Text(
+                                text = stringResource(R.string.export_waiting_for_sync),
+                                modifier = Modifier.padding(vertical = 8.dp),
+                            )
+                        }
                         if (inNotebook && state.pageIds.isNotEmpty()) {
                             PageSelectionRow(state, onSelectAll, onSelectNone, onRangeTextChange)
                         }

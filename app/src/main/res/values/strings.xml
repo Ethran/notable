@@ -100,6 +100,7 @@
     <string name="export_save_to_default">Documents/notable</string>
     <string name="export_choose_folder">Choose…</string>
     <string name="export_default_folder">Default</string>
+    <string name="export_waiting_for_sync">Waiting for sync to finish…</string>
     <string name="export_format_pdf">PDF</string>
     <string name="export_format_xopp">Xopp</string>
     <string name="export_format_images">Images</string>

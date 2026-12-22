@@ -23,6 +23,7 @@ import com.ethran.notable.sync.NotebookReconciliationService
 import com.ethran.notable.sync.NotebookSyncService
 import com.ethran.notable.sync.PageConflictResolution
 import com.ethran.notable.sync.SyncForceService
+import com.ethran.notable.sync.SyncGate
 import com.ethran.notable.sync.SyncOrchestrator
 import com.ethran.notable.sync.SyncPreflightService
 import com.ethran.notable.sync.SyncProgressReporterImpl
@@ -189,7 +190,7 @@ class UnsavedEditsStopReadersTest {
             val reporter = SyncProgressReporterImpl(scope)
             val orchestrator = SyncOrchestrator(
                 mockk(relaxed = true), pageSaver, kvProxy, preflight, folderSync, notebookSync,
-                forceSync, reconciliation, clientFactory, reporter, scope, Dispatchers.IO,
+                forceSync, reconciliation, clientFactory, reporter, SyncGate(), scope, Dispatchers.IO,
             )
 
             // Run one after another: each must let go of the sync lock, or the next one reports

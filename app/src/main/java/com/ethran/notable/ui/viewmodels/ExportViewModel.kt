@@ -16,6 +16,7 @@ import com.ethran.notable.io.ExportOptions
 import com.ethran.notable.io.ExportTarget
 import com.ethran.notable.io.formatPageRanges
 import com.ethran.notable.io.parsePageRanges
+import com.ethran.notable.sync.SyncGate
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -51,6 +52,8 @@ data class ExportState(
     /** The folder chosen with the system picker, or null for the default export folder. */
     val folderUri: String? = null,
     val folderName: String? = null,
+    /** A sync is running; the notebook's pages are read once it ends. */
+    val waitingForSync: Boolean = false,
 ) {
     val isRangeValid: Boolean
         get() = parsePageRanges(rangeText, pageIds.size) != null
@@ -93,6 +96,7 @@ class ExportViewModel @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val appRepository: AppRepository,
     private val exportEngine: ExportEngine,
+    private val syncGate: SyncGate,
     private val snackDispatcher: SnackDispatcher,
     @param:ApplicationScope private val applicationScope: CoroutineScope,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
@@ -106,6 +110,12 @@ class ExportViewModel @Inject constructor(
     private var loadJob: Job? = null
 
     /**
+     * Whether this screen holds sync back. Pages are chosen by number, so a sync must not add or
+     * reorder them between reading the notebook and exporting it.
+     */
+    private var holdsSync = false
+
+    /**
      * Shows the notebook [bookId] or the page [pageId]: reads the notebook's pages and starts from
      * the current page, or from all of them without one.
      */
@@ -114,6 +124,12 @@ class ExportViewModel @Inject constructor(
         _state.update { it.reopened(bookId, pageId) }
         if (bookId == null) return
         loadJob = viewModelScope.launch {
+            if (!holdsSync && !syncGate.tryHold()) {
+                _state.update { it.copy(waitingForSync = true) }
+                syncGate.hold()
+            }
+            holdsSync = true
+            _state.update { it.copy(waitingForSync = false) }
             val pageIds = appRepository.bookRepository.getById(bookId)?.pageIds ?: return@launch
             val current = pageIds.indexOf(pageId) + 1
             val initial = if (current >= 1) setOf(current) else (1..pageIds.size).toSet()
@@ -124,7 +140,15 @@ class ExportViewModel @Inject constructor(
     /** Forgets the notebook or page, so the next [open] doesn't show it for a moment. */
     fun close() {
         loadJob?.cancel()
+        releaseSync()
         _state.update { it.reopened(bookId = null, pageId = null) }
+    }
+
+    override fun onCleared() = releaseSync()
+
+    private fun releaseSync() {
+        if (holdsSync) syncGate.release()
+        holdsSync = false
     }
 
     fun togglePage(page: Int) = _state.update { it.toggled(page) }
@@ -155,6 +179,8 @@ class ExportViewModel @Inject constructor(
         val target = state.target ?: return
         val format = state.format
         val options = ExportOptions(targetFolderUri = state.folderUri?.toUri())
+        val heldSync = holdsSync
+        holdsSync = false
         applicationScope.launch(ioDispatcher) {
             val snackId = UUID.randomUUID().toString()
             snackDispatcher.showOrUpdateSnack(SnackConf(id = snackId, text = "Exporting to $format...", duration = null))
@@ -168,6 +194,6 @@ class ExportViewModel @Inject constructor(
                 "Export failed: ${e.message}"
             }
             snackDispatcher.showOrUpdateSnack(SnackConf(id = snackId, text = message, duration = 4000))
-        }
+        }.invokeOnCompletion { if (heldSync) syncGate.release() }
     }
 }

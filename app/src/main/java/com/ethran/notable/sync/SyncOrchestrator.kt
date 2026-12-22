@@ -37,6 +37,7 @@ class SyncOrchestrator @Inject constructor(
     private val notebookReconciliationService: NotebookReconciliationService,
     private val webDavClientFactory: WebDavClientFactoryPort,
     private val reporter: SyncProgressReporter,
+    private val syncGate: SyncGate,
     @param:ApplicationScope private val appScope: CoroutineScope,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher
 ) {
@@ -46,7 +47,7 @@ class SyncOrchestrator @Inject constructor(
      * Performs a full synchronization of all folders and notebooks.
      */
     suspend fun syncAllNotebooks(): AppResult<Unit, DomainError> = withContext(ioDispatcher) {
-        if (!syncMutex.tryLock()) {
+        if (!enterAndTryLock()) {
             log.w(TAG, "Sync already in progress, skipping")
             return@withContext AppResult.Error(DomainError.SyncInProgress)
         }
@@ -261,7 +262,7 @@ class SyncOrchestrator @Inject constructor(
             reporter.finishError(error, false)
             AppResult.Error(error)
         } finally {
-            syncMutex.unlock()
+            unlockAndLeave()
         }
     }.also { result ->
         // Auto-reset the transient Success state after a delay, but off the caller's path so
@@ -279,11 +280,11 @@ class SyncOrchestrator @Inject constructor(
             // Actually hold the mutex for the whole operation. A bare isLocked check is
             // check-then-act: it let a sync-on-close race a full/periodic sync. Skip-if-busy
             // is still the right behavior for a single-notebook sync, so a failed tryLock succeeds.
-            if (!syncMutex.tryLock()) return@withContext AppResult.Success(Unit)
+            if (!enterAndTryLock()) return@withContext AppResult.Success(Unit)
             try {
                 runSingleNotebookSync(notebookId)
             } finally {
-                syncMutex.unlock()
+                unlockAndLeave()
             }
         }
 
@@ -427,7 +428,7 @@ class SyncOrchestrator @Inject constructor(
         details: String,
         block: suspend () -> AppResult<Unit, DomainError>
     ): AppResult<Unit, DomainError> = withContext(ioDispatcher) {
-        if (!syncMutex.tryLock()) return@withContext AppResult.Error(DomainError.SyncInProgress)
+        if (!enterAndTryLock()) return@withContext AppResult.Error(DomainError.SyncInProgress)
         try {
             reporter.beginStep(SyncStep.SYNCING_NOTEBOOKS, PROGRESS_SYNCING_NOTEBOOKS, details)
             saveEdits().onFailure {
@@ -441,7 +442,7 @@ class SyncOrchestrator @Inject constructor(
                 }
             }
         } finally {
-            syncMutex.unlock()
+            unlockAndLeave()
         }
     }.also { result ->
         if (result is AppResult.Success) appScope.launch {
@@ -484,7 +485,7 @@ class SyncOrchestrator @Inject constructor(
     ): AppResult<Unit, DomainError> = withContext(ioDispatcher) {
         // SKIP mutates nothing and needs no transfer, so it need not wait for the mutex.
         if (resolution == PageConflictResolution.SKIP) return@withContext AppResult.Success(Unit)
-        syncMutex.lock()
+        enterAndLock()
         try {
             val settings = kvProxy.getSyncSettings()
             val client = resolutionPreflight(settings)
@@ -493,7 +494,7 @@ class SyncOrchestrator @Inject constructor(
                 .onFailure { return@withContext AppResult.Error(it) }
             runResolutionTransfer(notebookId, client)
         } finally {
-            syncMutex.unlock()
+            unlockAndLeave()
         }
     }
 
@@ -511,7 +512,7 @@ class SyncOrchestrator @Inject constructor(
         notebookId: String,
         resolution: NotebookConflictResolution
     ): AppResult<Unit, DomainError> = withContext(ioDispatcher) {
-        syncMutex.lock()
+        enterAndLock()
         try {
             val settings = kvProxy.getSyncSettings()
             val client = resolutionPreflight(settings)
@@ -523,7 +524,7 @@ class SyncOrchestrator @Inject constructor(
             if (resolution == NotebookConflictResolution.TAKE_SERVER) AppResult.Success(Unit)
             else runResolutionTransfer(notebookId, client)
         } finally {
-            syncMutex.unlock()
+            unlockAndLeave()
         }
     }
 
@@ -575,6 +576,28 @@ class SyncOrchestrator @Inject constructor(
         log.w(TAG, "Sync aborted during $step: ${error.userMessage}")
         reporter.finishError(error, false)
         return AppResult.Error(error)
+    }
+
+    /** Waits while an export holds sync ([SyncGate]), then takes [syncMutex] if it is free. */
+    private suspend fun enterAndTryLock(): Boolean {
+        syncGate.enter()
+        return syncMutex.tryLock().also { if (!it) syncGate.leave() }
+    }
+
+    /** Waits while an export holds sync ([SyncGate]), then waits for [syncMutex]. */
+    private suspend fun enterAndLock() {
+        syncGate.enter()
+        try {
+            syncMutex.lock()
+        } catch (e: CancellationException) {
+            syncGate.leave()
+            throw e
+        }
+    }
+
+    private fun unlockAndLeave() {
+        syncMutex.unlock()
+        syncGate.leave()
     }
 
     companion object {
