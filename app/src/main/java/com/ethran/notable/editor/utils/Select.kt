@@ -23,6 +23,8 @@ import com.ethran.notable.ui.convertDpToPixel
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlin.math.max
+import kotlin.math.min
 
 //TODO: clean up this code, there is a lot of duplication
 
@@ -81,6 +83,26 @@ fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
 }
 
 
+/**
+ * The part of [bounds] to draw in the selection's preview: what can come into view by moving it a
+ * screen or less from [visible], or else its first screens. A long page would not fit a bitmap.
+ */
+private fun previewBounds(bounds: Rect, visible: Rect): Rect {
+    val near = Rect(
+        max(bounds.left, visible.left - visible.width()),
+        max(bounds.top, visible.top - visible.height()),
+        min(bounds.right, visible.right + visible.width()),
+        min(bounds.bottom, visible.bottom + visible.height()),
+    )
+    if (near.width() > 0 && near.height() > 0) return near
+    return Rect(
+        bounds.left,
+        bounds.top,
+        min(bounds.right, bounds.left + 3 * visible.width()),
+        min(bounds.bottom, bounds.top + 3 * visible.height()),
+    )
+}
+
 // allows selection of all images and strokes in given rectangle
 /** Page bounds of a selection: tight around images, with room around strokes. */
 fun selectionBounds(images: List<Image>, strokes: List<Stroke>): Rect {
@@ -114,9 +136,11 @@ fun selectImagesAndStrokes(
 ) {
     log.v("selectImagesAndStrokes: images=${imagesToSelect.size}, strokes=${strokesToSelect.size}")
     val pageBounds = selectionBounds(imagesToSelect, strokesToSelect)
-    val selectedBitmap = selectionBitmap(page, pageBounds, imagesToSelect, strokesToSelect)
     val viewport = page.viewport.value
-    val startOffset = IntOffset(pageBounds.left, pageBounds.top) - viewport.scroll.toIntOffset()
+    val visible = viewport.toPage(Rect(0, 0, page.viewWidth, page.viewHeight))
+    val previewBounds = previewBounds(pageBounds, visible)
+    val selectedBitmap = selectionBitmap(page, previewBounds, imagesToSelect, strokesToSelect)
+    val startOffset = IntOffset(previewBounds.left, previewBounds.top) - viewport.scroll.toIntOffset()
 
     viewModel.selectionState.selectedImages = imagesToSelect
     viewModel.selectionState.selectedStrokes = strokesToSelect
