@@ -47,9 +47,20 @@ import kotlin.coroutines.cancellation.CancellationException
 enum class ExportFormat { PDF, PNG, JPEG, XOPP }
 
 sealed class ExportTarget {
-    data class Book(val bookId: String) : ExportTarget()
+    /** The pages of a notebook: all of them, or only the 1-based page numbers in [pages]. */
+    data class Book(val bookId: String, val pages: Set<Int>? = null) : ExportTarget()
     data class Page(val pageId: String) : ExportTarget()
 }
+
+/** The (1-based page number, page ID) of each page of [pageIds] that [pages] selects, or of every page if it's null. */
+internal fun selectPages(pageIds: List<String>, pages: Set<Int>?): List<Pair<Int, String>> =
+    pageIds.mapIndexed { index, id -> index + 1 to id }
+        .filter { (number, _) -> pages == null || number in pages }
+
+/** The file name of a book export of [pages]: [title], then the pages if not all of them ("Title-p1-3_10"). */
+internal fun bookFileName(title: String, pages: Set<Int>?): String =
+    if (pages.isNullOrEmpty()) title
+    else "$title-p" + pageRuns(pages).joinToString("_") { if (it.first == it.last) "${it.first}" else "${it.first}-${it.last}" }
 
 data class ExportOptions(
     val targetFolderUri: Uri? = null, // can be made to also get from it fileName.
@@ -155,7 +166,7 @@ class ExportEngine @Inject constructor(
                 val book = bookRepo.getById(target.bookId) ?: return "Book ID not found"
                 writeAction = { out ->
                     PdfDocument().use { doc ->
-                        book.pageIds.forEachIndexed { index, pageId ->
+                        selectPages(book.pageIds, target.pages).forEachIndexed { index, (_, pageId) ->
                             writePageToPdfDocument(doc, pageId, pageNumber = index + 1)
                         }
                         doc.writeTo(out)
@@ -215,15 +226,17 @@ class ExportEngine @Inject constructor(
             is ExportTarget.Book -> {
                 val book = bookRepo.getById(target.bookId) ?: return "Book ID not found"
                 // Export each page separately (same folder = book title)
-                book.pageIds.forEachIndexed { index, pageId ->
-                    val fileName = "$baseFileName-p${index + 1}"
+                val prefix = sanitizeFileName(options.fileName?.trim()?.takeIf { it.isNotBlank() } ?: book.title)
+                val selected = selectPages(book.pageIds, target.pages)
+                selected.forEach { (number, pageId) ->
+                    val fileName = "$prefix-p$number"
                     val bitmap = pageContentRenderer.renderPageBitmap(pageId, RenderTarget.Full)
                     bitmap.useAndRecycle { bmp ->
                         val bytes = bmp.toBytes(compressFormat)
                         saveBytes(folderUri, fileName, ext, mime, options.overwrite, bytes)
                     }
                 }
-                return "Book exported: ${book.title} (${book.pageIds.size} pages)"
+                return "Book exported: ${book.title} (${selected.size} pages)"
             }
         }
     }
@@ -368,7 +381,7 @@ class ExportEngine @Inject constructor(
             is ExportTarget.Book -> {
                 val book =
                     bookRepo.getById(target.bookId) ?: run { log.e("Book ID not found"); return "" }
-                sanitizeFileName(book.title)
+                bookFileName(sanitizeFileName(book.title), target.pages)
             }
 
             is ExportTarget.Page -> {

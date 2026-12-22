@@ -13,7 +13,9 @@ Overview
 - Linked export: a notebook with `linkedExternalUri` set (notebook dialog) is written as XOPP to that
   location every time the editor closes (`exportToLinkedFileAsync`, overwrite on).
 - Targets:
-    - Book(bookId): all pages of a notebook
+    - Book(bookId, pages): all pages of a notebook, or only the 1-based page numbers in `pages`, in
+      the notebook's order. Such an export is named after its pages (`Title-p1-3_10`); its images keep
+      the notebook's page numbers. `parsePageRanges`/`formatPageRanges` read and write "1-3, 10"
     - Page(pageId): a single page
 - Options (ExportOptions):
     - targetFolderUri: destination directory (SAF or file://)
