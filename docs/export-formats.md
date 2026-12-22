@@ -14,7 +14,8 @@ Overview
   (PNG or JPEG). In a notebook, pages are chosen by tapping their thumbnails, with Select all / Select
   none, or by typing a range list ("1-3, 10"); the grid and the field show the same selection. The
   editor starts from the current page, the notebook dialog from all pages. A quick page has no page
-  choice.
+  choice. "Save to" exports into Documents/notable, or into a folder chosen with the system folder
+  picker (`ExportOptions.targetFolderUri`, kept with a persistable permission).
 - Linked export: a notebook with `linkedExternalUri` set (notebook dialog) is written as XOPP to that
   location every time the editor closes (`exportToLinkedFileAsync`, overwrite on).
 - Targets:

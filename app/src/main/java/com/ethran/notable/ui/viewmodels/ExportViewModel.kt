@@ -1,5 +1,10 @@
 package com.ethran.notable.ui.viewmodels
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ethran.notable.data.AppRepository
@@ -7,12 +12,14 @@ import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.di.IoDispatcher
 import com.ethran.notable.io.ExportEngine
 import com.ethran.notable.io.ExportFormat
+import com.ethran.notable.io.ExportOptions
 import com.ethran.notable.io.ExportTarget
 import com.ethran.notable.io.formatPageRanges
 import com.ethran.notable.io.parsePageRanges
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -41,6 +48,9 @@ data class ExportState(
     val rangeText: String = "",
     val kind: ExportKind = ExportKind.PDF,
     val imageFormat: ExportFormat = ExportFormat.PNG,
+    /** The folder chosen with the system picker, or null for the default export folder. */
+    val folderUri: String? = null,
+    val folderName: String? = null,
 ) {
     val isRangeValid: Boolean
         get() = parsePageRanges(rangeText, pageIds.size) != null
@@ -68,14 +78,19 @@ data class ExportState(
         copy(rangeText = text, selected = parsePageRanges(text, pageIds.size) ?: selected)
 
     fun toggled(page: Int): ExportState = withSelection(if (page in selected) selected - page else selected + page)
+
+    /** A fresh state for [bookId] and [pageId] that keeps the format and folder chosen. */
+    fun reopened(bookId: String?, pageId: String?): ExportState =
+        ExportState(bookId, pageId, kind = kind, imageFormat = imageFormat, folderUri = folderUri, folderName = folderName)
 }
 
 /**
  * The export screen: holds the choices and runs the export. One per screen host; [open] points it
- * at a notebook or page, and the format chosen is kept for the next time.
+ * at a notebook or page, and the format and folder chosen are kept for the next time.
  */
 @HiltViewModel
 class ExportViewModel @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     private val appRepository: AppRepository,
     private val exportEngine: ExportEngine,
     private val snackDispatcher: SnackDispatcher,
@@ -96,7 +111,7 @@ class ExportViewModel @Inject constructor(
      */
     fun open(bookId: String?, pageId: String?) {
         loadJob?.cancel()
-        _state.update { ExportState(bookId, pageId, kind = it.kind, imageFormat = it.imageFormat) }
+        _state.update { it.reopened(bookId, pageId) }
         if (bookId == null) return
         loadJob = viewModelScope.launch {
             val pageIds = appRepository.bookRepository.getById(bookId)?.pageIds ?: return@launch
@@ -109,7 +124,7 @@ class ExportViewModel @Inject constructor(
     /** Forgets the notebook or page, so the next [open] doesn't show it for a moment. */
     fun close() {
         loadJob?.cancel()
-        _state.update { ExportState(bookId = null, pageId = null, kind = it.kind, imageFormat = it.imageFormat) }
+        _state.update { it.reopened(bookId = null, pageId = null) }
     }
 
     fun togglePage(page: Int) = _state.update { it.toggled(page) }
@@ -119,16 +134,32 @@ class ExportViewModel @Inject constructor(
     fun setKind(kind: ExportKind) = _state.update { it.copy(kind = kind) }
     fun setImageFormat(format: ExportFormat) = _state.update { it.copy(imageFormat = format) }
 
+    /** Exports into [uri], a folder from the system picker, keeping access to it for later exports. */
+    fun setFolder(uri: Uri) {
+        try {
+            context.contentResolver.takePersistableUriPermission(
+                uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+            )
+        } catch (e: SecurityException) {
+            log.w("No lasting access to $uri: ${e.message}")
+        }
+        val treeId = DocumentsContract.getTreeDocumentId(uri)
+        _state.update { it.copy(folderUri = uri.toString(), folderName = treeId.substringAfter(':').ifBlank { treeId }) }
+    }
+
+    fun useDefaultFolder() = _state.update { it.copy(folderUri = null, folderName = null) }
+
     /** Starts the export; it runs on after the screen closes, reporting through snacks. */
     fun export() {
         val state = _state.value
         val target = state.target ?: return
         val format = state.format
+        val options = ExportOptions(targetFolderUri = state.folderUri?.toUri())
         applicationScope.launch(ioDispatcher) {
             val snackId = UUID.randomUUID().toString()
             snackDispatcher.showOrUpdateSnack(SnackConf(id = snackId, text = "Exporting to $format...", duration = null))
             val message = try {
-                exportEngine.export(target, format)
+                exportEngine.export(target, format, options)
             } catch (e: CancellationException) {
                 snackDispatcher.removeSnack(snackId)
                 throw e

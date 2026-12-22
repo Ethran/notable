@@ -1,5 +1,8 @@
 package com.ethran.notable.ui.views
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +48,11 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.net.toUri
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ethran.notable.R
@@ -81,8 +90,9 @@ fun ExportView(
 
     ScaledDialog(
         onDismissRequest = onClose,
-        properties = DialogProperties(usePlatformDefaultWidth = false),
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
     ) {
+        HideSystemBars()
         InkaTheme(darkTheme = false) {
             if (state.bookId != bookId || state.pageId != pageId) {
                 Surface(modifier = Modifier.fillMaxSize(), color = Color.White) {}
@@ -101,7 +111,22 @@ fun ExportView(
                 onSelectAll = viewModel::selectAll,
                 onSelectNone = viewModel::selectNone,
                 onRangeTextChange = viewModel::setRangeText,
+                onFolderChosen = viewModel::setFolder,
+                onDefaultFolder = viewModel::useDefaultFolder,
             )
+        }
+    }
+}
+
+/** Hides the system bars over this dialog's window, as the activity does over its own. */
+@Composable
+private fun HideSystemBars() {
+    val view = LocalView.current
+    LaunchedEffect(view) {
+        val window = (view.parent as? DialogWindowProvider)?.window ?: return@LaunchedEffect
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            hide(WindowInsetsCompat.Type.systemBars())
         }
     }
 }
@@ -117,6 +142,8 @@ private fun ExportContent(
     onSelectAll: () -> Unit,
     onSelectNone: () -> Unit,
     onRangeTextChange: (String) -> Unit,
+    onFolderChosen: (Uri) -> Unit,
+    onDefaultFolder: () -> Unit,
 ) {
     val inNotebook = state.bookId != null
     Surface(modifier = Modifier.fillMaxSize(), color = Color.White) {
@@ -164,6 +191,7 @@ private fun ExportContent(
                             text = stringResource(state.kind.hintId),
                             modifier = Modifier.padding(vertical = 8.dp),
                         )
+                        SaveToRow(state, onFolderChosen, onDefaultFolder)
                         if (inNotebook && state.pageIds.isNotEmpty()) {
                             PageSelectionRow(state, onSelectAll, onSelectNone, onRangeTextChange)
                         }
@@ -207,6 +235,40 @@ private fun <T> ChoiceRow(
         options.forEach { (option, text) ->
             EInkButton(onClick = { onValueChange(option) }, inverted = option == value) {
                 Text(text)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SaveToRow(state: ExportState, onFolderChosen: (Uri) -> Unit, onDefaultFolder: () -> Unit) {
+    val pickFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        uri?.let(onFolderChosen)
+    }
+    FlowRow(
+        modifier = Modifier.padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.export_save_to),
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .width(110.dp)
+                .align(Alignment.CenterVertically),
+        )
+        Text(
+            text = state.folderName ?: stringResource(R.string.export_save_to_default),
+            modifier = Modifier
+                .padding(end = 8.dp)
+                .align(Alignment.CenterVertically),
+        )
+        EInkButton(onClick = { pickFolder.launch(state.folderUri?.toUri()) }) {
+            Text(stringResource(R.string.export_choose_folder))
+        }
+        if (state.folderUri != null) {
+            EInkButton(onClick = onDefaultFolder) {
+                Text(stringResource(R.string.export_default_folder))
             }
         }
     }
@@ -338,5 +400,7 @@ private fun ExportPreview() {
         onSelectAll = {},
         onSelectNone = {},
         onRangeTextChange = {},
+        onFolderChosen = {},
+        onDefaultFolder = {},
     )
 }
