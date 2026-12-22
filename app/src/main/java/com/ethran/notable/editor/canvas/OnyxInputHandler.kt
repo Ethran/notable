@@ -92,8 +92,10 @@ class OnyxInputHandler(
         override fun onBeginRawDrawing(p0: Boolean, p1: TouchPoint?) {
             penDownPageId = page.currentPageId
             selectBelowHold?.cancel()
-            if (toolbarState.mode == Mode.Select && p1 != null) belowGesture.onPenDown(p1.x, p1.y)
-            else belowGesture.reset()
+            if (toolbarState.mode == Mode.Select && p1 != null) {
+                belowGesture.onPenDown(p1.x, p1.y)
+                watchSelectBelowHold()
+            } else belowGesture.reset()
         }
 
         override fun onEndRawDrawing(p0: Boolean, p1: TouchPoint?) {
@@ -102,7 +104,7 @@ class OnyxInputHandler(
 
         override fun onRawDrawingTouchPointMoveReceived(p0: TouchPoint?) {
             if (p0 == null || toolbarState.mode != Mode.Select) return
-            if (belowGesture.onMove(p0.x, p0.y)) timeSelectBelowHold()
+            belowGesture.onMove(p0.x, p0.y)
         }
 
         override fun onRawDrawingTouchPointListReceived(plist: TouchPointList) =
@@ -350,11 +352,16 @@ class OnyxInputHandler(
         }
     }
 
-    private fun timeSelectBelowHold() {
-        selectBelowHold?.cancel()
+    private fun watchSelectBelowHold() {
         selectBelowHold = coroutineScope.launch(Dispatchers.Main.immediate) {
-            delay(belowGesture.holdMs.milliseconds)
-            if (toolbarState.mode == Mode.Select && belowGesture.trigger()) offerSelectBelow()
+            while (!belowGesture.triggered) {
+                val wait = belowGesture.untilHold()
+                when {
+                    wait > 0 -> delay(wait.milliseconds)
+                    toolbarState.mode == Mode.Select && belowGesture.trigger() -> offerSelectBelow()
+                    else -> delay(belowGesture.holdMs.milliseconds)
+                }
+            }
         }
     }
 
@@ -362,7 +369,7 @@ class OnyxInputHandler(
     private fun offerSelectBelow() {
         val pageId = penDownPageId ?: page.currentPageId
         if (!takesInput(pageId)) return
-        val line = belowGesture.path.toList()
+        val line = belowGesture.path()
         val viewport = page.viewport.value
         val points = line.map {
             SimplePointF(it.x / viewport.zoom + viewport.scroll.x, it.y / viewport.zoom + viewport.scroll.y)
