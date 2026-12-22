@@ -144,9 +144,9 @@
     <ID>UnusedParameter:ImportEngine.kt:ImportEngine$fileData: PageWithData</ID>
     <ID>UnusedParameter:NotableNavHost.kt:exportEngine: ExportEngine</ID>
     <ID>VariableNaming:SyncWorkUiBridge.kt:SyncWorkUiBridge$// SyncWorker writes the human-readable DomainError.userMessage into OUTPUT_KEY_ERROR for real // failures, and only the class simpleName for the informational SyncInProgress case matched here. private val SYNC_IN_PROGRESS_ERROR = DomainError.SyncInProgress::class.simpleName</ID>
-    <ID>ViewModelForwarding:EditorSurface.kt:DrawCanvas( context = ctx, coroutineScope = coroutineScope, viewModel = viewModel, page = page, history = history )</ID>
+    <ID>ViewModelForwarding:EditorSurface.kt:DrawCanvas( context = ctx, coroutineScope = coroutineScope, viewModel = viewModel, page = page, history = history, onPenTap = onPenTap, )</ID>
     <ID>ViewModelForwarding:EditorView.kt:EditorControlTower( scope = scope, page = page, history = history, viewModel = viewModel, clipboardStore = ClipboardStore, )</ID>
-    <ID>ViewModelForwarding:EditorView.kt:EditorSurface( viewModel = viewModel, page = page, history = history )</ID>
+    <ID>ViewModelForwarding:EditorView.kt:EditorSurface( viewModel = viewModel, page = page, history = history, onPenTap = { editorControlTower.dropSelection() }, )</ID>
     <ID>ViewModelForwarding:EditorView.kt:PositionedToolbar(viewModel = viewModel)</ID>
     <ID>ViewModelInjection:QuickNav.kt:val viewModel: QuickNavViewModel = viewModel(factory = object : ViewModelProvider.Factory { @Suppress("UNCHECKED_CAST") override fun &lt;T : ViewModel&gt; create(modelClass: Class&lt;T&gt;): T { return QuickNavViewModel( appRepository = appRepository, thumbnailQueue = thumbnailQueue, snackDispatcher = entryPoint.snackDispatcher() ) as T } })</ID>
   </CurrentIssues>
