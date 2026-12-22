@@ -89,6 +89,10 @@ class EditorControlTower(
     // Held until the page has settled. Main thread only.
     private var scrollUnderSelection: ScrollUnderSelection? = null
 
+    private class SelectionToRestore(val pageId: String, val strokeIds: Set<String>, val imageIds: Set<String>)
+
+    private var selectionToRestore: SelectionToRestore? = null
+
     fun registerObservers() {
         startViewportWork()
         if (changePageObserverJob?.isActive == true) return
@@ -152,7 +156,8 @@ class EditorControlTower(
         val transform = transforms[token] ?: return
         // A transform moves only the page it began on: left meanwhile, the rest of it is dropped.
         if (transform.pageId != page.currentPageId || !page.isTransformationAllowed) return
-        if (pan != Offset.Zero) holdSelectionForScroll()
+        if (scaleFactor != 1f) putDownSelectionForZoom()
+        else if (pan != Offset.Zero) holdSelectionForScroll()
         val factor = if (isZoomAllowed()) scaleFactor else 1f
         if (pan == Offset.Zero && factor == 1f) return
         viewModel.onViewportMoved()
@@ -193,7 +198,10 @@ class EditorControlTower(
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
                 (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
                 moveSelectionWithScroll()
-                if (transforms.isEmpty() && pendingWork.isEmpty()) releaseSelectionAfterScroll()
+                if (transforms.isEmpty() && pendingWork.isEmpty()) {
+                    releaseSelectionAfterScroll()
+                    restoreSelectionAfterZoom()
+                }
             }
         }
     }
@@ -523,6 +531,26 @@ class EditorControlTower(
         val held = scrollUnderSelection ?: return
         if (held.pageId != page.currentPageId) return
         viewModel.selectionState.selectionStartOffset = held.startOffset - (page.scroll - held.scroll).round()
+    }
+
+    private fun putDownSelectionForZoom() {
+        val selection = viewModel.selectionState
+        if (selection.selectedBitmap == null || selection.firstPageCut != null) return
+        val strokeIds = selection.selectedStrokes.orEmpty().map { it.id }.toSet()
+        val imageIds = selection.selectedImages.orEmpty().map { it.id }.toSet()
+        releaseSelectionAfterScroll()
+        dropSelection()
+        selectionToRestore = SelectionToRestore(page.currentPageId, strokeIds, imageIds)
+    }
+
+    private fun restoreSelectionAfterZoom() {
+        val restore = selectionToRestore ?: return
+        selectionToRestore = null
+        if (restore.pageId != page.currentPageId) return
+        val strokes = page.strokes.filter { it.id in restore.strokeIds }
+        val images = page.images.filter { it.id in restore.imageIds }
+        if (strokes.isEmpty() && images.isEmpty()) return
+        selectImagesAndStrokes(scope, page, viewModel, images, strokes)
     }
 
     private fun releaseSelectionAfterScroll() {
