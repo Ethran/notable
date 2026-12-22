@@ -9,6 +9,7 @@ import androidx.compose.ui.unit.round
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
+import com.ethran.notable.editor.state.OperationBlock
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.state.Operation
@@ -89,7 +90,12 @@ class EditorControlTower(
     // Held until the page has settled. Main thread only.
     private var scrollUnderSelection: ScrollUnderSelection? = null
 
-    private class SelectionToRestore(val pageId: String, val strokeIds: Set<String>, val imageIds: Set<String>)
+    private class SelectionToRestore(
+        val pageId: String,
+        val strokeIds: Set<String>,
+        val imageIds: Set<String>,
+        val step: OperationBlock?,
+    )
 
     private var selectionToRestore: SelectionToRestore? = null
 
@@ -538,9 +544,12 @@ class EditorControlTower(
         if (selection.selectedBitmap == null || selection.firstPageCut != null) return
         val strokeIds = selection.selectedStrokes.orEmpty().map { it.id }.toSet()
         val imageIds = selection.selectedImages.orEmpty().map { it.id }.toSet()
+        val earlierStep = selection.joinsStep
         releaseSelectionAfterScroll()
-        dropSelection()
-        selectionToRestore = SelectionToRestore(page.currentPageId, strokeIds, imageIds)
+        val committed = selection.applySelectionDisplaceAndCommit(page, history)
+        selection.reset()
+        val step = if (committed) history.lastStep(page.currentPageId) else earlierStep
+        selectionToRestore = SelectionToRestore(page.currentPageId, strokeIds, imageIds, step)
     }
 
     private fun restoreSelectionAfterZoom() {
@@ -551,6 +560,7 @@ class EditorControlTower(
         val images = page.images.filter { it.id in restore.imageIds }
         if (strokes.isEmpty() && images.isEmpty()) return
         selectImagesAndStrokes(scope, page, viewModel, images, strokes)
+        viewModel.selectionState.joinsStep = restore.step
     }
 
     private fun releaseSelectionAfterScroll() {

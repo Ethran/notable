@@ -90,6 +90,9 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     // The selected strokes' colour changed: committing records it even without a move.
     private var recoloured = false
 
+    /** The history step this selection's next change is recorded in, if still the page's last. */
+    var joinsStep: OperationBlock? = null
+
     // TODO: Bitmap should be change, if scale changes.
     var selectedBitmap by mutableStateOf<Bitmap?>(null)
 
@@ -122,6 +125,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         initialSelectedImages = null
         liftedZone = null
         recoloured = false
+        joinsStep = null
         secondPageCut = null
         firstPageCut = null
         selectedBitmap = null
@@ -354,15 +358,17 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     }
 
     fun applySelectionDisplaceAndCommit(page: PageView, history: History): Boolean {
+        val joining = joinsStep.also { joinsStep = null }
         val operationList = applySelectionDisplace(page)
         if (operationList.isNullOrEmpty()) return false
-        history.addOperationsToHistory(page.currentPageId, operationList)
+        history.addOperationsToHistory(page.currentPageId, operationList, joining)
         return true
     }
 
     fun deleteSelectionAndCommit(page: PageView, history: History) {
+        val joining = joinsStep.also { joinsStep = null }
         val operationList = deleteSelection(page)
-        history.addOperationsToHistory(page.currentPageId, operationList)
+        history.addOperationsToHistory(page.currentPageId, operationList, joining)
     }
 
     fun selectionToClipboard(scrollPos: Offset, context: Context): ClipboardContent {
