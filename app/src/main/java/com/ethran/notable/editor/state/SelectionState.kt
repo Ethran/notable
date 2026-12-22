@@ -21,6 +21,7 @@ import com.ethran.notable.editor.utils.offsetImage
 import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.editor.utils.selectionBitmap
 import com.ethran.notable.editor.utils.selectionBounds
+import com.ethran.notable.editor.utils.toIntOffset
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.onError
@@ -203,6 +204,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
 
         // 4. Final State Update & Return
         selectedBitmap = selectedBitmapNew
+        selectionStartOffset = IntOffset(pageBounds.left, pageBounds.top) - page.viewport.value.scroll.toIntOffset()
 
         return accumulatedError?.let { AppResult.Error(it) } ?: AppResult.Success(Unit)
     }
