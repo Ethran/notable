@@ -173,8 +173,13 @@ class ImportEngine @Inject constructor(
                 importedPageIds.add(pageId)
             }
         ).onError { error ->
-            // Keep the whole pages of a damaged file: it may be the only copy.
+            // Keep the whole pages of a damaged file: it may be the only copy. The page it breaks off
+            // in goes.
             if (importedPageIds.isEmpty()) bookRepo.delete(book.id)
+            else (bookRepo.getById(book.id)?.pageIds.orEmpty() - importedPageIds).forEach {
+                bookRepo.removePage(book.id, it)
+                pageRepo.delete(it)
+            }
             return AppResult.Error(persistentError?.let { it + error } ?: error)
         }
 

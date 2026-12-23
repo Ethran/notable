@@ -183,10 +183,21 @@ class XoppImportTest {
         fixture().use { cut.writeBytes(it.readBytes().copyOf(200_000)) }
 
         assertTrue(import(cut) is AppResult.Error)
-        val (first, second) = db.notebookDao().getAll().single().pageIds
-        for (pageId in listOf(first, second)) {
+        val pageIds = db.notebookDao().getAll().single().pageIds
+        assertEquals(2, pageIds.size)
+        assertEquals(pageIds.toSet(), db.pageDao().getAllIds().toSet())
+        for (pageId in pageIds) {
             assertTrue(db.pageDao().getPageWithDataById(pageId)!!.strokes.isNotEmpty())
         }
+    }
+
+    @Test(timeout = 60_000)
+    fun fileWithoutPages_failsTheImport() = runBlocking {
+        val empty = File(context.cacheDir, "Empty.xopp")
+        GZIPOutputStream(empty.outputStream()).use { it.write("<xournal/>".toByteArray()) }
+
+        assertTrue(import(empty) is AppResult.Error)
+        assertTrue(db.notebookDao().getAll().isEmpty())
     }
 
     /** Two-point lines, as a trim leaves beside a cut, survive an export with the gap between them. */

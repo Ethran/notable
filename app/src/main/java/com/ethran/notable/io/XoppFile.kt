@@ -414,8 +414,8 @@ class XoppFile @Inject constructor(
      *    delivered. The [images] list is complete at this point.
      *
      * Returns the number of pages read, or the error that stopped the import: a file that can't
-     * be opened or read to the end. Pages handed to the callbacks before the error are the caller's
-     * to keep or remove.
+     * be opened or read to the end, or that has no pages. Pages handed to the callbacks before the
+     * error are the caller's to keep or remove.
      */
     suspend fun importBook(
         uri: Uri,
@@ -451,10 +451,11 @@ class XoppFile @Inject constructor(
                         }
                         eventType = parser.next()
                     }
-                    log.i("Successfully imported book with $pageCount pages.")
+                    log.i("Read $pageCount pages.")
                 }
             }
-            AppResult.Success(pageCount)
+            if (pageCount > 0) AppResult.Success(pageCount)
+            else AppResult.Error(DomainError.FileError("The Xournal++ file has no pages"))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
