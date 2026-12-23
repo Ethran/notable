@@ -161,7 +161,6 @@ class ImportEngine @Inject constructor(
                     // TODO: Handle conflicts with existing pages.
                     pageRepo.create(page.copy(notebookId = book.id))
                     bookRepo.addPage(book.id, page.id)
-                    importedPageIds.add(page.id)
                 }
             },
             onStrokeBatch = { strokes ->
@@ -171,11 +170,11 @@ class ImportEngine @Inject constructor(
                 attempt("Failed to import page images") { imageRepo.create(images) }
                 // A thumbnail rendered while the page was half imported becomes stale.
                 attempt("Failed to finish importing page $pageId") { pageRepo.touchUpdatedAt(pageId) }
+                importedPageIds.add(pageId)
             }
         ).onError { error ->
-            // A file that can't be read to its end, or isn't a xopp file at all: a notebook with
-            // part of it, or none, would only look imported. Its pages go with it.
-            bookRepo.delete(book.id)
+            // Keep the whole pages of a damaged file: it may be the only copy.
+            if (importedPageIds.isEmpty()) bookRepo.delete(book.id)
             return AppResult.Error(persistentError?.let { it + error } ?: error)
         }
 
