@@ -7,7 +7,7 @@ enum class PageMove {
     /** The page before or after, or a new one: from its top, at the zoom there is. */
     TURN,
 
-    /** A page picked in QuickNav: from its top, large enough to read. */
+    /** A page picked in QuickNav: from its top, large enough to read ([PageView.firstBitmap]). */
     PICK,
 
     /** Back to the page QuickNav was opened on: as it was when another one was picked. */

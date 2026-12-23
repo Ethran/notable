@@ -12,8 +12,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 
-// A page scrolled near the view for less than this is not loaded: a fast scroll passes many of them.
-private val PASSING_BY = 120.milliseconds
+// A page scrolled near the view for less than this is not read: a fast scroll passes many of them.
+internal val PASSING_BY = 120.milliseconds
 
 /**
  * The pages of a strip on the screen and next to it: a lease on each, and its load. Main thread only.

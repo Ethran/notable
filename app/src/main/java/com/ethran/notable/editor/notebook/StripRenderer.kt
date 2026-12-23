@@ -1,15 +1,17 @@
 package com.ethran.notable.editor.notebook
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import androidx.compose.ui.graphics.toAndroidRect
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withScale
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
-import com.ethran.notable.editor.PageBackground
+import com.ethran.notable.editor.OpenPage
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.drawing.PageContent
 import com.ethran.notable.editor.drawing.SHEET_EDGE
@@ -26,25 +28,26 @@ import kotlin.math.floor
 /**
  * Draws a [NotebookStrip] as a [StripView] shows it: the desk, then every page's paper, then every
  * page's ink, so that ink running over the edge of its page can show on the page next to it
- * ([StripView.inkArea]).
+ * ([StripView.inkArea]). A page with a preview is drawn as that, both at once.
  *
  * Everything moves with the pages, the desk's dots too. So after a scroll only the part of the
  * screen it exposed needs drawing, and that part comes out as in a drawing of the whole screen.
  *
  * @param ink draws the strokes.
- * @param isHeld whether a page is held for the view. One that is not is drawn from what is in
- * memory, and no background is rendered for it: it is only passing by.
+ * @param paper draws a page's background, in page units.
+ * @param previewOf what stands in for a page, or null to draw the page itself.
  * @param isLoading whether a page is about to be drawn once it has loaded. Its ink waits for that.
  */
 internal class StripRenderer(
     private val context: Context,
     private val pageDataManager: PageDataManager,
-    private val background: PageBackground,
     private val ink: StrokeRenderer,
-    private val isHeld: (pageId: String) -> Boolean,
+    private val paper: (canvas: Canvas, page: OpenPage, viewport: PageViewport) -> Unit,
+    private val previewOf: (pageId: String) -> Bitmap?,
     private val isLoading: (pageId: String) -> Boolean,
 ) {
     private val log = ShipBook.getLogger("StripRenderer")
+    private val previewPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     /**
      * Draws [area] of the screen into [canvas], which is scaled by the view's zoom, without the ink
@@ -62,6 +65,7 @@ internal class StripRenderer(
         val beside = GlobalAppSettings.current.writeBesideSheet
         val start = System.nanoTime()
         var error: DomainError? = null
+        val previewed = HashSet<String>()
         // In screen pixels, as the pages' places on the screen are.
         canvas.withScale(1f / zoom, 1f / zoom) {
             withClip(area) {
@@ -69,14 +73,20 @@ internal class StripRenderer(
                 // A page's edge is drawn just outside its sheet.
                 for (page in view.pagesBetween(area.top - SHEET_EDGE, area.bottom + SHEET_EDGE)) {
                     val sheet = view.onScreen(page).toAndroidRect()
-                    withClip(sheet) {
-                        withScale(zoom, zoom) { drawPaper(this, strip, page, view.viewportOf(page)) }
+                    val preview = previewOf(page.pageId)
+                    if (preview != null) {
+                        drawBitmap(preview, null, sheet, previewPaint)
+                        previewed += page.pageId
+                    } else withClip(sheet) {
+                        drawColor(Color.WHITE)
+                        withScale(zoom, zoom) { paper(this, strip.page(page.pageId), view.viewportOf(page)) }
                     }
                     drawSheetEdge(this, sheet)
                 }
                 for (page in view.pagesReaching(area.top, area.bottom)) {
+                    if (page.pageId in previewed || isLoading(page.pageId)) continue
                     val shown = view.inkArea(page, beside).toAndroidRect()
-                    if (isLoading(page.pageId) || !shown.intersect(area)) continue
+                    if (!shown.intersect(area)) continue
                     val content = PageContent(
                         pageDataManager.getImages(page.pageId), pageDataManager.getStrokes(page.pageId),
                     ).without(ignoredStrokeIds, ignoredImageIds)
@@ -87,13 +97,6 @@ internal class StripRenderer(
         }
         log.d("Drew $area in ${(System.nanoTime() - start) / 1_000_000} ms")
         return error
-    }
-
-    private fun drawPaper(canvas: Canvas, strip: NotebookStrip, page: PlacedPage, viewport: PageViewport) {
-        canvas.drawColor(Color.WHITE)
-        val shown = strip.page(page.pageId)
-        if (isHeld(page.pageId)) background.drawForEditor(canvas, shown, viewport)
-        else background.drawWithoutFile(canvas, shown, viewport)
     }
 
     /** Draws [content] of a page at [viewport] into the part [shown] of the screen. */

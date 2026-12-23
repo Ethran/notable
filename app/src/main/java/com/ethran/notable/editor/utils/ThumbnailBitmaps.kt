@@ -19,14 +19,20 @@ fun storedThumbnailWidth(file: File): Int? {
     return options.outWidth.takeIf { it > 0 }
 }
 
-internal fun decodeThumbnail(file: File, onFailure: () -> Unit): Bitmap? {
+/**
+ * Decodes the thumbnail in [file]; null if that fails. With [width], one stored wider is decoded smaller,
+ * by a power of two, but at least that wide.
+ */
+internal fun decodeThumbnail(file: File, width: Int? = null, onFailure: () -> Unit): Bitmap? {
     if (file.length() == 0L) {
         log.w("decodeThumbnail: file is zero bytes: ${file.name}")
         onFailure()
         return null
     }
+    val options = BitmapFactory.Options()
+    if (width != null) options.inSampleSize = thumbnailSampleSize(storedThumbnailWidth(file) ?: 0, width)
     val bitmap = try {
-        BitmapFactory.decodeFile(file.absolutePath)
+        BitmapFactory.decodeFile(file.absolutePath, options)
     } catch (e: Exception) {
         log.e("decodeThumbnail: Exception while loading bitmap: ${e.message}")
         null
@@ -39,6 +45,10 @@ internal fun decodeThumbnail(file: File, onFailure: () -> Unit): Bitmap? {
     }
     return bitmap
 }
+
+/** The largest power of two that a thumbnail [stored] pixels wide can be divided by and still be [width] wide. */
+internal fun thumbnailSampleSize(stored: Int, width: Int): Int =
+    (stored / width.coerceAtLeast(1)).takeHighestOneBit().coerceAtLeast(1)
 
 /**
  * Writes [file] in place, for a file no reader opens while it is written. [write] writes the

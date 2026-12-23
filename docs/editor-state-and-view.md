@@ -103,16 +103,20 @@ part is drawn, and it has to look the same as in a drawing of the whole screen.
 leases and loads the pages on the screen, those next to them and the page in
 focus. It has their strokes recorded before they scroll into view
 ([StrokeRecordings](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecordings.kt)),
-so a pan plays them back and doesn't run the pens again. A page shows only its
-paper until it has loaded, and the pen stays off until every page on the screen
-has. A strip doesn't use the bitmap shelf or the first paint.
+so a pan plays them back and doesn't run the pens again. Until a page has loaded
+it shows its thumbnail, if that is current
+([PagePreviews](../app/src/main/java/com/ethran/notable/editor/notebook/PagePreviews.kt)).
+Zoomed far out, only the pages nearest the middle are loaded and the others keep
+their thumbnails. The pen stays off until every page on the screen has loaded. A
+strip doesn't use the bitmap shelf.
 
 Where a request for a page goes depends on its `PageMove`
 ([StripViews](../app/src/main/java/com/ethran/notable/editor/notebook/StripViews.kt)):
 
 - a page turn shows the page from its top at the zoom there is;
 - a page picked in QuickNav shows from its top too, fitted to the view unless it is
-  already readable and whole across, also if it is the page in focus;
+  already readable and whole across. QuickNav previews that same view, also for the
+  page in focus;
 - QuickNav's return button brings back the view the first page was picked from,
   until the user moves the view.
 

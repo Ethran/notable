@@ -39,8 +39,9 @@ com.ethran.notable/
         - StripView.kt — The strip as a view shows it: each page's viewport and place on the screen.
         - StripViews.kt — The view a page is shown in when it is asked for: opened, turned to or picked.
         - NotebookStrip.kt — The pages of a notebook that can be shown as a strip.
-        - VerticalNotebook.kt — The strip a PageView shows, if any, and which of its pages are held.
+        - VerticalNotebook.kt — The strip a PageView shows, if any: which of its pages are held, and what is drawn of them.
         - PagesInView.kt — Leases on the pages near the view, and their loads.
+        - PagePreviews.kt — The thumbnails that stand in for pages not loaded.
         - StripRenderer.kt — Draws a strip: the desk, all paper, then all ink.
     - state/ — Editor-specific state management:
         - History.kt — Undo/Redo logic, per page; over all pages of a strip.

@@ -34,7 +34,6 @@ import com.ethran.notable.editor.drawing.stripsAround
 import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
 import com.ethran.notable.editor.notebook.NotebookStrip
 import com.ethran.notable.editor.notebook.PlacedPage
-import com.ethran.notable.editor.notebook.StripRenderer
 import com.ethran.notable.editor.notebook.StripView
 import com.ethran.notable.editor.notebook.VerticalNotebook
 import com.ethran.notable.editor.utils.divideStrokesFromCut
@@ -276,12 +275,8 @@ class PageView(
     // The notebook this view shows as one vertical strip, if it does. The shown page is then the one
     // of its pages in focus, which edits and page commands go to, and the viewport is that page's.
     private val vertical = VerticalNotebook(
-        coroutineScope, pageDataManager, pageLeases, appRepository,
-        zoom = { viewportFlow.value.zoom }, partInView = ::partInView, onPageLoaded = ::showLoadedInStrip,
-    )
-    private val stripRenderer = StripRenderer(
-        context, pageDataManager, pageBackground, vertical.ink,
-        isHeld = vertical::isHeld, isLoading = vertical::isLoading,
+        context, coroutineScope, pageDataManager, pageLeases, appRepository, pageBackground, firstPaint,
+        zoom = { viewportFlow.value.zoom }, partInView = ::partInView, onPageRead = ::showReadInStrip,
     )
 
     init {
@@ -417,10 +412,15 @@ class PageView(
      * The bitmap [pageId] opens with in this view, for a preview (QuickNav): what [preparePage]
      * gets, so the page shown right after shows the same pixels ([FirstPaint.firstBitmap]). Unlike
      * [preparePage], it leaves the page's shelved bitmap where it is and shows nothing; it may
-     * render a changed PDF background the page will open with.
+     * render a changed PDF background the page will open with. Of a notebook's strip it shows what a
+     * [PageMove.PICK] goes to, the pages around included.
      */
     suspend fun firstBitmap(pageId: String): Bitmap {
         ensureNotMainThread("PageView.firstBitmap")
+        vertical.stripFor(pageId)?.let { strip ->
+            val view = withContext(Dispatchers.Main) { viewFor(strip, PageRequest(0, pageId, PageMove.PICK)) }
+            return vertical.firstPicture(strip, view)
+        }
         val edited = pageDataManager.hasUnsavedEdits(pageId)
         val page = OpenPage.load(appRepository, pageId, pageDataManager.getPageRecord(pageId))
         return firstPaint.firstBitmap(page, viewportToShow(page), viewWidth, viewHeight, edited)
@@ -510,9 +510,11 @@ class PageView(
 
     /** [switchToPage] for a page of [strip]: shows the strip with the page in focus. */
     private suspend fun switchInStrip(strip: NotebookStrip, request: PageRequest, skipIfReplaced: Boolean): Boolean {
+        val previews = vertical.previewsFor(strip) { viewFor(strip, request) }
         val shown = withContext(Dispatchers.Main) {
             // Checked where the page is shown, so no later request comes in between.
-            if (skipIfReplaced && requested.value.number != request.number) null else showInStrip(strip, request)
+            if (skipIfReplaced && requested.value.number != request.number) null
+            else showInStrip(strip, request, previews)
         }
         if (shown == true) postShownPage()
         return shown != false
@@ -524,11 +526,12 @@ class PageView(
         vertical.viewFor(strip, request, now = stripView(), fitFlow.value, viewSizeFlow.value)
 
     /**
-     * Shows [strip] with [request]'s page in focus, where [viewFor] says, drawn from what is in memory;
-     * the pages on the screen that are not are drawn as they load. Returns false once the view is disposed.
+     * Shows [strip] with [request]'s page in focus, where [viewFor] says, drawn from what is in memory.
+     * The pages on the screen that are not are drawn as they load, and until then from their [previews].
+     * Returns false once the view is disposed.
      */
     @MainThread
-    private fun showInStrip(strip: NotebookStrip, request: PageRequest): Boolean {
+    private fun showInStrip(strip: NotebookStrip, request: PageRequest, previews: Map<String, Bitmap>): Boolean {
         checkMainThread("PageView.showInStrip")
         val page = strip.page(request.pageId)
         loadingJob?.cancel()
@@ -537,7 +540,7 @@ class PageView(
             val from = stripView()
             val view = viewFor(strip, request)
             leaveShown()
-            vertical.show(strip, request.move, from)
+            vertical.show(strip, request.move, from, previews)
             openPageFlow.value = page
             extentFlow.value = extentIn(strip, page)
             viewportFlow.value = view.onWholePixels()
@@ -579,13 +582,13 @@ class PageView(
     }
 
     /**
-     * Draws the strip's page [pageId], loaded just now, where its ink shows, and posts it. A page next
-     * to the screen shows only by ink running over onto it, and without any nothing is posted: a post
-     * would turn the pen off.
+     * Draws the strip's page [pageId], whose data or preview was read just now, where its ink shows, and
+     * posts it. A page next to the screen shows only by ink running over onto it, and without any nothing
+     * is posted: a post would turn the pen off.
      */
     @MainThread
-    private fun showLoadedInStrip(pageId: String) {
-        checkMainThread("PageView.showLoadedInStrip")
+    private fun showReadInStrip(pageId: String) {
+        checkMainThread("PageView.showReadInStrip")
         val view = stripView() ?: return
         val page = view.layout[pageId] ?: return
         pageReady = vertical.allReady
@@ -992,10 +995,8 @@ class PageView(
         ignoredStrokeIds: List<String>,
         ignoredImageIds: List<String>,
     ): Boolean {
-        val strip = vertical.strip
-        if (strip != null) {
-            val view = checkNotNull(stripView())
-            val error = stripRenderer.draw(canvas, strip, view, screenArea, ignoredStrokeIds, ignoredImageIds)
+        stripView()?.let { view ->
+            val error = vertical.draw(canvas, view, screenArea, ignoredStrokeIds, ignoredImageIds)
             error?.let(::showDrawingError)
             return error == null
         }

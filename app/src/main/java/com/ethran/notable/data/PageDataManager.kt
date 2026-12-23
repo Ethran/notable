@@ -802,6 +802,9 @@ class PageDataManager @Inject constructor(
     private fun isUsableLocked(pageId: String): Boolean =
         (checkLoadStateLocked(pageId) as? LoadState.Settled)?.loaded == true
 
+    /** Whether [pageId]'s strokes and images can be read from memory now. */
+    internal fun isInMemory(pageId: String): Boolean = synchronized(lock) { isUsableLocked(pageId) }
+
     /**
      * - Verifies loaded data presence and job consistency.
      * - If inconsistent (a completed/cancelled job but partial data, or vice versa), reports it,

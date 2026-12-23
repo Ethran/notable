@@ -26,11 +26,13 @@ import com.ethran.notable.screenShortSide
 import com.ethran.notable.utils.ensureNotMainThread
 import dagger.hilt.EntryPoints
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapNotNull
 import java.io.File
 
 /**
  * Paints the editor viewport while the page content loads, and gives the bitmap a page opens with,
- * for a QuickNav preview.
+ * for a QuickNav preview. For a notebook's strip it reads its pages' [preview]s.
  */
 internal class FirstPaint(
     private val context: Context,
@@ -110,6 +112,26 @@ internal class FirstPaint(
         if (area != IntRect(0, 0, canvas.width, canvas.height))
             drawStrips(canvas, Rect(0, 0, canvas.width, canvas.height), area, canvas.width, canvas.height)
         log.d("First paint of page ${page.pageId}: $from, in ${System.currentTimeMillis() - start} ms")
+    }
+
+    /**
+     * [page]'s thumbnail, at least [width] pixels wide if it is stored so, or null if it has none that
+     * shows the page as it is now. With [wait] the page isn't about to be loaded: its thumbnail is then
+     * asked for, and waited for.
+     */
+    suspend fun preview(page: OpenPage, width: Int, wait: Boolean): Bitmap? {
+        val preview = currentPreview(page, width)
+        if (preview != null || !wait) return preview
+        return thumbnails.thumbnail(page.pageId).mapNotNull { currentPreview(page, width) }.first()
+    }
+
+    private suspend fun currentPreview(page: OpenPage, width: Int): Bitmap? {
+        // Checked before the record is read: a page clean by then has its edits in the record.
+        val edited = pageDataManager.hasUnsavedEdits(page.pageId)
+        val record = pageDataManager.getPageRecord(page.pageId) ?: return null
+        val choice = thumbnailChoice(page.copy(record = record), edited)
+        val file = choice.file?.takeIf { choice.usable } ?: return null
+        return decodeThumbnail(file, width) { thumbnails.repair(page.pageId, file, choice.shown, fullWidth = true) }
     }
 
     /**
