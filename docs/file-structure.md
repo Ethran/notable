@@ -34,8 +34,15 @@ com.ethran.notable/
         - CanvasEventBus.kt — App-wide canvas signals (redraw, refresh, resumed/focus state).
         - QuickNavScrubs.kt — QuickNav scrubs and their page previews; each scrub has its own id (`CanvasEventBus.quickNav`).
     - drawing/ — Rendering: page drawing (pageDrawing.kt), backgrounds (backgrounds.kt), dry-stroke renderers (StrokeRenderer.kt, AppStrokeRenderer.kt, onyx/ with the Onyx pen wrappers), pen styles (StrokeStyleRegistry.kt, penStrokes.kt), OpenGLRenderer/LineRenderer (front-buffered drawing on non-Onyx devices).
+    - notebook/ — A notebook shown as one vertical strip (see `docs/editor-state-and-view.md`):
+        - NotebookLayout.kt — Where the pages lie along the strip.
+        - StripView.kt — The strip as a view shows it: each page's viewport and place on the screen.
+        - NotebookStrip.kt — The pages of a notebook that can be shown as a strip.
+        - VerticalNotebook.kt — The strip a PageView shows, if any, and which of its pages are held.
+        - PagesInView.kt — Leases on the pages near the view, and their loads.
+        - StripRenderer.kt — Draws a strip: the desk, all paper, then all ink.
     - state/ — Editor-specific state management:
-        - History.kt — Undo/Redo logic, per page.
+        - History.kt — Undo/Redo logic, per page; over all pages of a strip.
         - Clipboard.kt — Copy/Paste support for strokes and images (`ClipboardStore`).
         - SelectionState.kt — Tracking selected elements.
         - EditorTypes.kt — Basic editor enums (Mode, PlacementMode, Shape).
@@ -45,7 +52,7 @@ com.ethran.notable/
     - EditorView.kt — The editor screen (navigation destination); creates the PageView, History and EditorControlTower.
     - EditorViewModel.kt — Editor UI state (`ToolbarUiState`) and the actions on it.
     - EditorControlTower.kt — High-level coordination of editor components; the gesture actions.
-    - PageView.kt — The editor's view of the shown page: page changes, scroll and zoom, the screen bitmap.
+    - PageView.kt — The editor's view of the shown page, or of a notebook's strip: page changes, scroll and zoom, the screen bitmap.
     - OpenPage.kt — Snapshot of the page a PageView shows.
     - PageRequest.kt — A numbered page change request.
     - SheetLayout.kt — Where a page's sheet sits in the view, the opening viewport and the fit's zoom.

@@ -63,6 +63,40 @@ final post. Each gesture has a token so settling one cannot re-enable ink
 during another. Tapping a scroll strip moves the page in one step
 (`requestScroll`) without holding the pen off.
 
+## A notebook as one strip
+
+With the experimental `verticalNotebooks` setting, `PageView` shows a notebook
+whose pages all have a sheet as one vertical strip. A notebook with an infinite
+page or a cover, and a page outside a notebook, are still shown page by page.
+
+One page of the strip has the focus. `openPage`, the viewport and page
+coordinates are that page's, so edits and page commands work as on a single
+page. [StripView](../app/src/main/java/com/ethran/notable/editor/notebook/StripView.kt)
+places the other pages around it. `PageView.focusOn` moves the focus, and
+nothing on the screen moves with it:
+
+- before an edit, to the page under the pen's first point;
+- once a pan or zoom rests, to the page at the middle of the view;
+- for undo and redo, to the page of the next step. Steps go in the order of the
+  edits, over all pages.
+
+A selection keeps the focus until it ends, and its ink stays with its page
+wherever it is put down. Otherwise the focus stays on a page that is on the
+screen.
+
+A stroke belongs to the page it began on and stays whole.
+[StripRenderer](../app/src/main/java/com/ethran/notable/editor/notebook/StripRenderer.kt)
+draws the paper of every page first and then the ink, which shows over the pages
+next to its own and no further. A selection put down past them is moved back to
+where it shows. Pages lie on whole screen pixels, and the dots around them move
+with them. So after a pan only the exposed part is drawn, and it has to look the
+same as in a drawing of the whole screen.
+
+[VerticalNotebook](../app/src/main/java/com/ethran/notable/editor/notebook/VerticalNotebook.kt)
+leases and loads the pages on the screen, those next to them and the page in
+focus. The pen stays off until every page on the screen has loaded. A strip
+doesn't use the bitmap shelf or the first paint.
+
 ## Drawing and closing the editor
 
 `DrawCanvas` consumes stylus and eraser events before they reach Compose.
