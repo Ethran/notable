@@ -459,9 +459,7 @@ class XoppFile @Inject constructor(
             throw e
         } catch (e: Exception) {
             log.e("Error importing book from $uri: ${e.message}")
-            AppResult.Error(
-                DomainError.FileError("Could not read the Xournal++ file after $pageCount pages: ${e.message}")
-            )
+            AppResult.Error(DomainError.FileError("Could not read the Xournal++ file after $pageCount pages"))
         }
     }
 
