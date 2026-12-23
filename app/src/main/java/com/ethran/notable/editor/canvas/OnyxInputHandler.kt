@@ -20,6 +20,7 @@ import com.ethran.notable.editor.utils.handleDraw
 import com.ethran.notable.editor.utils.handleErase
 import com.ethran.notable.editor.utils.handleScribbleToErase
 import com.ethran.notable.editor.utils.handleSelect
+import com.ethran.notable.editor.utils.liveStroke
 import com.ethran.notable.editor.utils.onSurfaceInit
 import com.ethran.notable.editor.utils.penToStroke
 import com.ethran.notable.editor.utils.rawDrawingArea
@@ -146,14 +147,13 @@ class OnyxInputHandler(
         when (toolbarState.mode) {
             // we need to change size according to zoom level before drawing on screen
             Mode.Draw, Mode.Line -> {
-                val scaledWidth = toolbarState.activePenSetting.strokeSize * page.zoom
-                pen.setStroke(
-                    penToStroke(toolbarState.pen), scaledWidth, toolbarState.activePenSetting.color
-                )
+                val (size, color) = toolbarState.activePenSetting
+                val (style, width) = liveStroke(toolbarState.pen, size, page.zoom)
+                pen.setStroke(style, width, color)
                 // Match the live square-pen nib angle to the dry render (+45°) so the calligraphy
                 // stroke doesn't rotate on pen-up.
                 if (toolbarState.pen == Pen.CALLIGRAPHY) {
-                    pen.setCalligraphyAngle(angleDegrees = 45f, strokeWidth = scaledWidth)
+                    pen.setCalligraphyAngle(angleDegrees = 45f, strokeWidth = width)
                 }
             }
 

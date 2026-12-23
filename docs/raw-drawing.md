@@ -17,6 +17,11 @@ also leave strokes without live ink.
 - **Live ink.** `DeviceCompat.isOnyxDevice` gates `TouchHelper` creation.
   Creation can fail even on BOOX. When `inputHandler.pen` is null, the controller
   uses `NoPenDevice` and OpenGL provides live ink.
+- **Live width.** The firmware's fountain pen draws 3 screen pixels wider than asked,
+  and the saved stroke is 3 page pixels wider than its size. `liveStroke`
+  ([pen.kt](../app/src/main/java/com/ethran/notable/editor/utils/pen.kt)) sets a width
+  that matches at every zoom. Zoomed out so far that the stroke is thinner than those
+  3 pixels, the live ink is a ballpoint's.
 - **Drawing area.** `PageView.penArea` says where the pen works: the sheet, the
   whole view, or in a notebook's strip a rectangle for each page. The firmware ends a
   stroke at the edge of a rectangle and begins a new one in the next. The area moves
