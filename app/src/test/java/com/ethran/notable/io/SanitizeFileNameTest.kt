@@ -22,4 +22,9 @@ class SanitizeFileNameTest {
         assertNotEquals(sanitizeFileName("$series vol. 1 Basics"), sanitizeFileName("$series vol. 2 Proofs"))
         assertEquals("a".repeat(76) + ".pdf", sanitizeFileName("a".repeat(100) + ".pdf"))
     }
+
+    @Test
+    fun aLongTitle_isNotCutInsideAnEmoji() {
+        assertEquals("a".repeat(79), sanitizeFileName("a".repeat(79) + "😀"))
+    }
 }

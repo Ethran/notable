@@ -226,7 +226,9 @@ fun sanitizeFileName(raw: String, maxLen: Int = 80): String {
     if (name.length > maxLen) {
         val dot = name.lastIndexOf('.')
         val tail = if (dot > 0 && name.length - dot < maxLen) name.substring(dot) else ""
-        name = name.take(maxLen - tail.length).trimEnd().trimEnd('.') + tail
+        // The cut can leave half of an emoji.
+        val start = name.take(maxLen - tail.length).trimEnd { it.isHighSurrogate() }
+        name = start.trimEnd().trimEnd('.') + tail
     }
     if (name.isBlank()) {
         name = "notable-export"
