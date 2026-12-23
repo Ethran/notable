@@ -81,6 +81,8 @@ data class AppSettings(
     val fitLandscape: FitMode = FitMode.REAL,
     /** Whether the pen writes, and the page shows, beside a page's sheet too, not only on it. */
     val writeBesideSheet: Boolean = false,
+    /** Experimental: whether a notebook whose pages all have a sheet shows as one vertical strip. */
+    val verticalNotebooks: Boolean = false,
     val quickNavPages: List<String> = listOf(),
     val scribbleToEraseEnabled: Boolean = false,
     val toolbarPosition: Position = Position.Top,
