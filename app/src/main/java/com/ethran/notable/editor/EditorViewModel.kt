@@ -723,7 +723,9 @@ class EditorViewModel @Inject constructor(
         // Check-on-open (P22): hint if the server has a newer version, so the user doesn't
         // unknowingly edit a stale copy and manufacture an avoidable conflict. Best-effort and
         // off the load path (a cheap conditional GET on the manifest).
-        val bookIdForCheck = bookId
+        // Not when only the focus moved along the notebook's strip: that opens nothing.
+        val focusMoved = _pageRequest.value?.let { it.inFocus && it.pageId == pageId } == true
+        val bookIdForCheck = bookId.takeUnless { focusMoved }
         if (bookIdForCheck != null) {
             appScope.launch {
                 if (syncOrchestrator.isRemoteNewer(bookIdForCheck)) {
@@ -925,10 +927,25 @@ class EditorViewModel @Inject constructor(
             viewModelScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
             return
         }
-        _toolbarState.update { it.copy(pageId = id) }
+        showPageInToolbar(id)
         // Do NOT sync here: syncing the notebook that is open in the editor could download a
         // newer remote copy and rewrite Room underneath the live in-memory state (P19).
         // Sync is deferred to editor close (see onDispose).
+    }
+
+    private fun showPageInToolbar(id: String) = _toolbarState.update { it.copy(pageId = id) }
+
+    /**
+     * Called by the [PageView] once it has moved the focus to [request]'s page of the notebook it
+     * shows as a strip: the page becomes the current one. Dropped if the user has asked for another
+     * page since, which the view is about to show.
+     */
+    @MainThread
+    fun onFocusMoved(request: PageRequest) {
+        checkMainThread("EditorViewModel.onFocusMoved")
+        if ((_pageRequest.value?.number ?: 0L) > request.number) return
+        _pageRequest.value = request
+        showPageInToolbar(request.pageId)
     }
 
     // --------------------------------------------------------

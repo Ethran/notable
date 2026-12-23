@@ -103,9 +103,10 @@ class DrawCanvas(
 
     fun registerObservers() = observers.registerAll()
 
-    // [area] of the page (null: all of it) is on the panel now.
+    // [area] of the page (null: all of it) is on the panel now. A strip is ready again only once the
+    // page scrolled into it has loaded, and is posted anew then.
     private fun pagePosted(area: ScreenArea?) {
-        if (area == null && page.pageReady) loadedShowingPosted = page.currentShowing
+        if (area == null) loadedShowingPosted = page.currentShowing.takeIf { page.pageReady }
     }
 
     /**
