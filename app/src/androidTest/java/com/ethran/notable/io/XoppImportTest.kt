@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import android.util.Xml
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -150,6 +151,19 @@ class XoppImportTest {
             listOf("Lecture (2)", "Zażółć gęślą jaźń", long),
             db.notebookDao().getAll().map { it.title }.sorted(),
         )
+    }
+
+    /** A document's address often ends in an id, as in Downloads. Its provider knows the name. */
+    @Test(timeout = 60_000)
+    fun titleOfADocument_isItsDisplayName_notItsId() = runBlocking {
+        // The one folder that the app's own provider shares.
+        File(context.cacheDir, "images").mkdirs()
+        val file = firstPageOfFixture("images/1000001234")
+        val uri = FileProvider.getUriForFile(context, "com.ethran.notable.provider", file, "Zażółć (2).XOPP")
+
+        importEngine.import(uri).successData()
+
+        assertEquals("Zażółć (2)", db.notebookDao().getAll().single().title)
     }
 
     /** Two-point lines, as a trim leaves beside a cut, survive an export with the gap between them. */
