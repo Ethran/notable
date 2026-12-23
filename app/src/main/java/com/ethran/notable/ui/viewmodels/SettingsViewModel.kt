@@ -2,6 +2,7 @@ package com.ethran.notable.ui.viewmodels
 
 import android.content.Context
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -130,6 +131,8 @@ class SettingsViewModel @Inject constructor(
             val hasPassword = persisted.password.isNotEmpty()
             val uiSettings = persisted.copy(password = "")
             withContext(Dispatchers.Main) {
+                // A password typed by now belongs to the address and user name replaced here.
+                syncUiState.passwordDraft.clearText()
                 syncUiState = syncUiState.copy(
                     syncSettings = uiSettings,
                     lastSavedSettings = uiSettings,
