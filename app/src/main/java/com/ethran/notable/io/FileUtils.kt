@@ -221,11 +221,12 @@ fun sanitizeFileName(raw: String, maxLen: Int = 80): String {
     // Prevent names like ".hidden" by stripping leading dots
     name = name.trim('.')
 
-    // Enforce max length, keeping a file's extension. A notebook's title can have a dot anywhere
-    // ("1. Introduction to …"), so only a short tail is one.
+    // Enforce max length, keeping what follows the last dot: a file's extension, or what tells two
+    // long titles apart ("… vol. 2 Proofs"). After an early dot ("1. Introduction to …") that is too long.
     if (name.length > maxLen) {
-        val ext = Regex("""\.\w{1,4}$""").find(name)?.value.orEmpty()
-        name = name.take(maxLen - ext.length).trimEnd().trimEnd('.') + ext
+        val dot = name.lastIndexOf('.')
+        val tail = if (dot > 0 && name.length - dot < maxLen) name.substring(dot) else ""
+        name = name.take(maxLen - tail.length).trimEnd().trimEnd('.') + tail
     }
     if (name.isBlank()) {
         name = "notable-export"

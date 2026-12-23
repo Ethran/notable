@@ -1,20 +1,25 @@
 package com.ethran.notable.io
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 
 class SanitizeFileNameTest {
-    /** An export is named after its notebook, and a dot in a title starts no extension. */
+    /** An export is named after its notebook, whose title can have a dot near its start. */
     @Test
-    fun aLongTitleWithADot_isCutAtItsEnd() {
+    fun aLongTitleWithAnEarlyDot_isCutAtItsEnd() {
         assertEquals(
             "1. Introduction to Algebraic Topology and Homotopy Theory with Applications to D",
             sanitizeFileName("1. Introduction to Algebraic Topology and Homotopy Theory with Applications to Data"),
         )
     }
 
+    /** Under one name, the export of one volume would replace the other's. */
     @Test
-    fun aLongFileName_keepsItsExtension() {
+    fun aLongName_keepsWhatFollowsItsLastDot() {
+        val series = "Lecture notes on ".repeat(5)
+
+        assertNotEquals(sanitizeFileName("$series vol. 1 Basics"), sanitizeFileName("$series vol. 2 Proofs"))
         assertEquals("a".repeat(76) + ".pdf", sanitizeFileName("a".repeat(100) + ".pdf"))
     }
 }
