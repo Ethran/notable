@@ -83,7 +83,8 @@ object EpdRefreshArbiter {
             EpdController.applyTransientUpdate(UpdateMode.ANIMATION_X)
             log.d("Animation mode enabled")
         } else {
-            EpdController.clearTransientUpdate(true)
+            // The demo passes true, which flashes the whole screen each time.
+            EpdController.clearTransientUpdate(false)
             log.d("Animation mode disabled")
         }
     }
