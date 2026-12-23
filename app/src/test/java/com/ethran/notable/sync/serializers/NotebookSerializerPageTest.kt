@@ -60,7 +60,6 @@ private val lenientJson = Json { ignoreUnknownKeys = true }
  *    Robolectric adds support for newer platform jars.
  * ---------------------------------------------------------------------------
  */
-
 class NotebookSerializerPageTest {
 
     private fun samplePage(

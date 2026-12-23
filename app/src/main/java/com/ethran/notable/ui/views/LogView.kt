@@ -64,11 +64,9 @@ fun BugReportScreen(
 
     fun submitBugReport() {
         try {
-            val title = viewModel.getIssueTitle()
-            val body = uiState.finalMarkdown
             val url = "https://github.com/ethran/notable/issues/new?" +
-                    "title=${URLEncoder.encode("Bug: $title", "UTF-8")}" +
-                    "&body=${URLEncoder.encode(body, "UTF-8")}"
+                    "title=${URLEncoder.encode(viewModel.getIssueTitle(), "UTF-8")}" +
+                    "&body=${URLEncoder.encode(viewModel.reportMarkdown(), "UTF-8")}"
 
             context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
         } catch (e: Exception) {
@@ -77,7 +75,7 @@ fun BugReportScreen(
     }
 
     fun copyReportToClipboard() {
-        copyToClipboard(context, uiState.finalMarkdown)
+        copyToClipboard(context, viewModel.reportMarkdown())
         Toast.makeText(context, "Report copied to clipboard", Toast.LENGTH_SHORT).show()
     }
 
@@ -182,8 +180,8 @@ fun BugReportScreenContent(
         // Action buttons
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             OutlinedButton(
-                onClick = { if (uiState.reportReady) onCopyClick() },
-                enabled = uiState.reportReady,
+                onClick = onCopyClick,
+                enabled = !uiState.isGenerating,
                 modifier = Modifier.weight(1f)
             ) {
                 Text("Copy Report")
@@ -192,9 +190,9 @@ fun BugReportScreenContent(
             Spacer(Modifier.width(16.dp))
 
             Button(
-                onClick = { if (uiState.reportReady) onSubmitClick() },
+                onClick = onSubmitClick,
                 modifier = Modifier.weight(1f),
-                enabled = uiState.description.text.isNotBlank() && uiState.reportReady
+                enabled = uiState.description.text.isNotBlank() && !uiState.isGenerating
             ) {
                 Text("Submit via GitHub")
             }
@@ -266,11 +264,9 @@ private fun ReportPreviewCard(
 @Preview(showBackground = true, name = "Report Screen - Logs Enabled")
 @Composable
 fun BugReportScreenPreview() {
-    val description = "App crashes when I click the favorite button."
     BugReportScreenContent(
         uiState = BugReportUiState(
-            description = rememberTextFieldState(description),
-            generatedDescription = description,
+            description = rememberTextFieldState("App crashes when I click the favorite button."),
             includeLogs = true,
             isGenerating = false,
             deviceInfo = "• Device: Google Pixel 7\n• Memory: 150MB used",

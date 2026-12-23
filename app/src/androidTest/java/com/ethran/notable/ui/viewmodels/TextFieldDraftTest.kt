@@ -24,17 +24,4 @@ class TextFieldDraftTest {
             assertFalse(visible.credentialsDirty)
         }
     }
-
-    @Test
-    fun reportCannotBeSharedBetweenAnEditAndRegeneration() {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            val state = BugReportUiState(isGenerating = false)
-            state.description.setTextAndPlaceCursorAtEnd("updated")
-            assertFalse(state.reportReady)
-            val generated = state.copy(generatedDescription = "updated")
-            assertTrue(generated.reportReady)
-            generated.description.clearText()
-            assertFalse(generated.reportReady)
-        }
-    }
 }

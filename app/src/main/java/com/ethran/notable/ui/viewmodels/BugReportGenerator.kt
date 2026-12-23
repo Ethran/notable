@@ -30,7 +30,7 @@ class BugReportGenerator(
     private val pageDataManager: PageDataManager
 ) {
     val deviceInfo: String = buildDeviceInfo(context)
-    private val logs: String = getRecentLogs(selectedTags, includeLibrariesLogs)
+    val formattedLogs: String = formatLogsForDisplay(getRecentLogs(selectedTags, includeLibrariesLogs))
 
     companion object {
         private const val MAX_LOG_LINES = 100
@@ -39,7 +39,6 @@ class BugReportGenerator(
     }
 
     fun rapportMarkdown(includeLogs: Boolean, description: String): String {
-        val formattedLogs = formatLogsForDisplay()
         val baseReport = buildString {
             append("### Description\n")
             append(description).append("\n\n")
@@ -177,7 +176,7 @@ class BugReportGenerator(
 
     }
 
-    fun formatLogsForDisplay(): String {
+    private fun formatLogsForDisplay(logs: String): String {
         return logs.lines().joinToString("\n") { line ->
             val match = Regex(LOG_LINE_REGEX).find(line)
             if (match != null) {

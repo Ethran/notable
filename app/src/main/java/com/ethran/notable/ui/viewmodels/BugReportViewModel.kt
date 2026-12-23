@@ -2,7 +2,6 @@ package com.ethran.notable.ui.viewmodels
 
 import android.app.Application
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ethran.notable.data.PageDataManager
@@ -27,13 +26,8 @@ data class BugReportUiState(
     // Generated Data
     val isGenerating: Boolean = true,
     val deviceInfo: String = "Loading device info...",
-    val formattedLogs: String = "Loading logs...",
-    val finalMarkdown: String = "",
-    val generatedDescription: String = ""
-) {
-    val reportReady: Boolean
-        get() = !isGenerating && description.text.toString() == generatedDescription
-}
+    val formattedLogs: String = "Loading logs..."
+)
 
 // Using HiltViewModel to inject PageDataManager
 @HiltViewModel
@@ -49,22 +43,20 @@ class BugReportViewModel @Inject constructor(
     )
     val uiState: StateFlow<BugReportUiState> = _uiState.asStateFlow()
 
+    private var generator: BugReportGenerator? = null
     private var generationJob: Job? = null
 
     init {
-        viewModelScope.launch {
-            snapshotFlow { _uiState.value.description.text.toString() }.collect { regenerateReport() }
-        }
+        collectLogs()
     }
 
     fun onIncludeLogsToggle(include: Boolean) {
         _uiState.update { it.copy(includeLogs = include) }
-        regenerateReport()
     }
 
     fun onIncludeLibrariesToggle(include: Boolean) {
         _uiState.update { it.copy(includeLibrariesLogs = include) }
-        regenerateReport()
+        collectLogs()
     }
 
     fun onTagToggle(tag: String, isChecked: Boolean) {
@@ -72,42 +64,39 @@ class BugReportViewModel @Inject constructor(
             val newTags = state.selectedTags.toMutableMap().apply { put(tag, isChecked) }
             state.copy(selectedTags = newTags)
         }
-        regenerateReport()
+        collectLogs()
     }
 
-    private fun regenerateReport() {
+    /** Reads the device info and the logs of the chosen tags. */
+    private fun collectLogs() {
         generationJob?.cancel() // Cancel previous job if user is toggling fast
 
         _uiState.update { it.copy(isGenerating = true) }
 
         val state = _uiState.value
-        val description = state.description.text.toString()
-        generationJob = viewModelScope.launch(Dispatchers.IO) {
-            val context = getApplication<Application>()
-
-            // Generate the raw data (Logs, Device Info)
-            val generator = BugReportGenerator(context, state.selectedTags, state.includeLibrariesLogs, pageDataManager)
-
-            // Format the final markdown string needed for Clipboard/GitHub
-            val markdown = generator.rapportMarkdown(
-                includeLogs = state.includeLogs,
-                description = description.ifBlank { "_No description provided_" }
-            )
-
-            val formattedLogs = generator.formatLogsForDisplay()
-            // A cancelled generation must never publish an older report over a newer one.
-            withContext(Dispatchers.Main) {
-                _uiState.update {
-                    it.copy(
-                        isGenerating = false,
-                        deviceInfo = generator.deviceInfo,
-                        formattedLogs = formattedLogs,
-                        finalMarkdown = markdown,
-                        generatedDescription = description
-                    )
-                }
+        generationJob = viewModelScope.launch {
+            val collected = withContext(Dispatchers.IO) {
+                BugReportGenerator(
+                    getApplication<Application>(), state.selectedTags, state.includeLibrariesLogs, pageDataManager
+                )
+            }
+            // Not reached once cancelled, so older logs never replace newer ones.
+            generator = collected
+            _uiState.update {
+                it.copy(
+                    isGenerating = false,
+                    deviceInfo = collected.deviceInfo,
+                    formattedLogs = collected.formattedLogs
+                )
             }
         }
+    }
+
+    /** The report to copy or submit, with the description as it is now. */
+    fun reportMarkdown(): String {
+        val state = _uiState.value
+        val description = state.description.text.toString().ifBlank { "_No description provided_" }
+        return generator?.rapportMarkdown(state.includeLogs, description).orEmpty()
     }
 
     // Helper for generating the GitHub issue title
