@@ -333,7 +333,7 @@ class CanvasObserverRegistry(
                 if (!CanvasEventBus.quickNav.isCurrent(scrub)) return@collectLatest
                 // Back on the page shown: this scrub's preview, or one an earlier scrub kept up
                 // while its page opens, gives way to the page itself.
-                if (pageId == page.currentPageId) {
+                if (isPageShown(pageId)) {
                     log.d("QuickNav scrub $scrub is on the page shown, $pageId")
                     endPreview(scrub)
                     return@collectLatest
@@ -355,6 +355,12 @@ class CanvasObserverRegistry(
             }
         }
     }
+
+    /**
+     * Whether picking [pageId] changes nothing: it is the page shown. In a strip the current page is
+     * only the one in focus. It is previewed, and gone to, like any other.
+     */
+    private fun isPageShown(pageId: String) = pageId == page.currentPageId && !page.showsStrip
 
     /**
      * Shows [preview] for [request] over the whole surface until its scrub ends ([endPreview]).
@@ -395,7 +401,7 @@ class CanvasObserverRegistry(
     private fun observeScrubEnd() {
         observerScope.launch(Dispatchers.Main) {
             CanvasEventBus.quickNav.ends.collect { (scrub, chosen) ->
-                if (chosen == null || chosen.pageId == page.currentPageId ||
+                if (chosen == null || isPageShown(chosen.pageId) ||
                     !drawCanvas.rawDrawing.retainPreview(scrub, chosen.pageId)
                 ) {
                     log.d("Scrub $scrub ended")

@@ -724,7 +724,7 @@ class EditorViewModel @Inject constructor(
         // unknowingly edit a stale copy and manufacture an avoidable conflict. Best-effort and
         // off the load path (a cheap conditional GET on the manifest).
         // Not when only the focus moved along the notebook's strip: that opens nothing.
-        val focusMoved = _pageRequest.value?.let { it.inFocus && it.pageId == pageId } == true
+        val focusMoved = _pageRequest.value?.let { it.move == PageMove.FOCUS && it.pageId == pageId } == true
         val bookIdForCheck = bookId.takeUnless { focusMoved }
         if (bookIdForCheck != null) {
             appScope.launch {
@@ -909,9 +909,14 @@ class EditorViewModel @Inject constructor(
      * meanwhile (one whose page was looked up first can take longer). The toolbar and the view
      * get the page. When the view swaps it in ([onPageShown]) the selection of the page left is
      * cleared and the notebook's stored open page follows.
+     *
+     * [inStrip]: the view shows a notebook's strip. Any [move] but a turn may go somewhere in it even for
+     * the current page.
      */
     @MainThread
-    fun changePage(id: String, request: Long = newPageRequest()) {
+    fun changePage(
+        id: String, request: Long = newPageRequest(), move: PageMove = PageMove.TURN, inStrip: Boolean = false,
+    ) {
         checkMainThread("EditorViewModel.changePage")
         val applied = _pageRequest.value?.number ?: 0L
         if (request < applied) {
@@ -920,8 +925,9 @@ class EditorViewModel @Inject constructor(
         }
         log.d("Changing page to $id, from $currentPageId")
         // Applied even for the page shown, so whoever waits for it sees it shown.
-        _pageRequest.value = PageRequest(request, id)
+        _pageRequest.value = PageRequest(request, id, move)
         if (id == currentPageId) {
+            if (inStrip && move != PageMove.TURN) return
             snackDispatcher.showOrUpdateSnack(SnackConf(text = "Tried to change to same page!", duration = 4000))
             // An ordinary redraw: it waits while a QuickNav preview owns the canvas.
             viewModelScope.launch { CanvasEventBus.refreshUi.emit(Unit) }

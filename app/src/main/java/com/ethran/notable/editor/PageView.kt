@@ -162,6 +162,9 @@ class PageView(
     // while a page change runs is skipped.
     private val requested = MutableStateFlow(PageRequest(0, initialPageId))
 
+    // Requests are numbered as they are made: those below this were made to the view before this one.
+    private val firstNumber = PageRequest.nextNumber()
+
     private val shownRequestsFlow = MutableStateFlow(0L)
 
     /**
@@ -287,7 +290,7 @@ class PageView(
             if (!switchToPage(PageRequest(0, initialPageId), skipIfReplaced = false)) return@launch
 
             requested.collect { request ->
-                if (request.pageId != currentPageId) switchToPage(request)
+                if (request.pageId != currentPageId || movesInStrip(request)) switchToPage(request)
                 else withContext(Dispatchers.Main) { markShown(request.number) }
             }
         }
@@ -302,12 +305,19 @@ class PageView(
     fun changePage(request: PageRequest) {
         // This view asked for it when it moved the focus there ([onFocusMoved]). One from the view
         // before it, when the editor is come back to, counts as any other: its number is the last.
-        if (request.inFocus && request.number <= shownRequests.value) return
+        if (request.move == PageMove.FOCUS && request.number <= shownRequests.value) return
         log.d("changePage requested: $currentPageId -> ${request.pageId}, request ${request.number}")
         requested.value = request
     }
 
     private fun markShown(number: Long) = shownRequestsFlow.update { max(it, number) }
+
+    /**
+     * Whether [request] goes somewhere even for the page in focus, which may show anywhere in a strip, or
+     * hardly at all. Not one the view before this already went by: the editor is come back to where it was.
+     */
+    private fun movesInStrip(request: PageRequest): Boolean = vertical.strip != null && request.number > firstNumber &&
+        (request.move == PageMove.PICK || request.move == PageMove.RETURN)
 
     /**
      * Shows [request]'s page in place of the page shown before, and returns false once the view is
@@ -416,12 +426,9 @@ class PageView(
         return firstPaint.firstBitmap(page, viewportToShow(page), viewWidth, viewHeight, edited)
     }
 
-    private fun savedPosition(page: OpenPage) =
-        Offset((page.record?.positionX ?: 0).toFloat(), (page.record?.positionY ?: 0).toFloat())
-
     private fun viewportToShow(page: OpenPage): PageViewport = openingViewport(
         left = synchronized(pageLock) { leftPages[page.pageId] },
-        saved = savedPosition(page),
+        saved = page.savedScroll,
         zoom = fitZoomFor(fitFlow.value, page.sheet, viewWidth),
         sheet = page.sheet,
         viewWidth = viewWidth,
@@ -449,7 +456,7 @@ class PageView(
             leaveShown()
             lease = pageLeases.acquire(page.pageId)
             previous?.close()
-            vertical.show(null)
+            vertical.showNone()
 
             val shown = viewportToShow(page)
             leftPages.remove(page.pageId)
@@ -511,12 +518,14 @@ class PageView(
         return shown != false
     }
 
+    /** The view [request] shows [strip] in, from where this one is now. */
+    @MainThread
+    private fun viewFor(strip: NotebookStrip, request: PageRequest): StripView =
+        vertical.viewFor(strip, request, now = stripView(), fitFlow.value, viewSizeFlow.value)
+
     /**
-     * Shows [strip] with [request]'s page in focus, drawn from what is in memory; the pages on the
-     * screen that are not are drawn as they load. The strip opens at the page's saved position,
-     * unless that leaves the page off the screen: saved zoomed out, it can be far above it. Then, and
-     * in the strip already shown, the page is shown from its top, there at the zoom there is.
-     * Returns false once the view is disposed.
+     * Shows [strip] with [request]'s page in focus, where [viewFor] says, drawn from what is in memory;
+     * the pages on the screen that are not are drawn as they load. Returns false once the view is disposed.
      */
     @MainThread
     private fun showInStrip(strip: NotebookStrip, request: PageRequest): Boolean {
@@ -525,19 +534,12 @@ class PageView(
         loadingJob?.cancel()
         synchronized(pageLock) {
             if (disposed) return false
-            val target = if (vertical.strip == null) PageViewport(savedPosition(page), fitZoomFor(fitFlow.value, page.sheet, viewWidth))
-            else {
-                // Pages are centred on each other.
-                val wider = (page.sheet?.width ?: 0) - (sheet?.width ?: 0)
-                PageViewport(Offset(scroll.x + wider / 2f, 0f), zoom)
-            }
+            val from = stripView()
+            val view = viewFor(strip, request)
             leaveShown()
-            vertical.show(strip)
+            vertical.show(strip, request.move, from)
             openPageFlow.value = page
             extentFlow.value = extentIn(strip, page)
-            fun view(at: PageViewport) = checkNotNull(stripView(framed(at)))
-            val view = view(target).takeIf { it.focus in it.pagesBetween() }
-                ?: view(target.copy(scroll = target.scroll.copy(y = 0f)))
             viewportFlow.value = view.onWholePixels()
             showing++
             followStrip()
@@ -672,7 +674,7 @@ class PageView(
         }
         updateContentHeight()
         recordPosition(pageId, viewportFlow.value)
-        onFocusMoved(PageRequest(shownRequests.value, pageId, inFocus = true))
+        onFocusMoved(PageRequest(shownRequests.value, pageId, PageMove.FOCUS))
         return true
     }
 
@@ -758,7 +760,7 @@ class PageView(
             disposed = true
             lease?.close()
             lease = null
-            vertical.show(null)
+            vertical.showNone()
         }
         cleanJob()
     }
@@ -1483,7 +1485,11 @@ class PageView(
             val next = if (transformPreview != null) fitted else stripView(fitted)?.onWholePixels() ?: fitted
             next.also { viewportFlow.value = it }
         }
-        if (vertical.strip == null) recordPosition(pageId, next) else followStrip()
+        if (vertical.strip == null) recordPosition(pageId, next)
+        else {
+            vertical.moved()
+            followStrip()
+        }
         return next
     }
 

@@ -51,6 +51,9 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>, private val gap: Int
     /** The whole strip, in [page]'s coordinates: what a view may move over. */
     fun areaFrom(page: PlacedPage) = IntRect(-page.left, -page.top, width - page.left, height - page.top)
 
+    /** What fitting a view to [page] frames, in its coordinates: its sheet's width, all along the strip. */
+    fun frameFrom(page: PlacedPage) = IntRect(0, -page.top, page.sheet.width, height - page.top)
+
     /** The page at height [y] of the strip; in a gap or past an end, the nearest one. */
     fun pageAt(y: Double): PlacedPage {
         val page = pages[lastFrom(y)]

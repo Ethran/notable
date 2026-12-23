@@ -37,6 +37,7 @@ com.ethran.notable/
     - notebook/ — A notebook shown as one vertical strip (see `docs/editor-state-and-view.md`):
         - NotebookLayout.kt — Where the pages lie along the strip.
         - StripView.kt — The strip as a view shows it: each page's viewport and place on the screen.
+        - StripViews.kt — The view a page is shown in when it is asked for: opened, turned to or picked.
         - NotebookStrip.kt — The pages of a notebook that can be shown as a strip.
         - VerticalNotebook.kt — The strip a PageView shows, if any, and which of its pages are held.
         - PagesInView.kt — Leases on the pages near the view, and their loads.

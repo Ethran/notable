@@ -33,9 +33,8 @@ internal class NotebookStrip private constructor(
     /** The whole strip, in [pageId]'s coordinates. */
     fun areaFrom(pageId: String): IntRect = layout.areaFrom(placed(pageId))
 
-    /** What fitting a view to [pageId] frames, in its coordinates: its sheet's width, all along the strip. */
-    fun frameFrom(pageId: String): IntRect =
-        areaFrom(pageId).let { IntRect(0, it.top, placed(pageId).sheet.width, it.bottom) }
+    /** What fitting a view to [pageId] frames, in its coordinates ([NotebookLayout.frameFrom]). */
+    fun frameFrom(pageId: String): IntRect = layout.frameFrom(placed(pageId))
 
     companion object {
         /**

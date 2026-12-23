@@ -2,16 +2,30 @@ package com.ethran.notable.editor
 
 import java.util.concurrent.atomic.AtomicLong
 
+/** Why a page is asked for. In a notebook's strip that says which view of the page is shown. */
+enum class PageMove {
+    /** The page before or after, or a new one: from its top, at the zoom there is. */
+    TURN,
+
+    /** A page picked in QuickNav: from its top, large enough to read. */
+    PICK,
+
+    /** Back to the page QuickNav was opened on: as it was when another one was picked. */
+    RETURN,
+
+    /** The view moved the focus there itself ([PageView.focusOn]), and the rest of the editor follows. */
+    FOCUS,
+}
+
 /**
  * A page change asked for. [number] orders requests as they were made, before their page is known
  * (Next looks its page up first); it goes with the request from where it is made to the frame
  * that shows its page ([PageView.shownRequests]).
  *
- * With [inFocus] the view already shows the page, and made the request for the rest of the editor
- * to follow ([PageView.focusOn]). It has the number of the last request shown, so that one the user
- * made meanwhile still comes after it.
+ * One for a [PageMove.FOCUS] has the number of the last request shown, so that one the user made
+ * meanwhile still comes after it.
  */
-data class PageRequest(val number: Long, val pageId: String, val inFocus: Boolean = false) {
+data class PageRequest(val number: Long, val pageId: String, val move: PageMove = PageMove.TURN) {
     companion object {
         private val numbers = AtomicLong()
 
@@ -19,6 +33,6 @@ data class PageRequest(val number: Long, val pageId: String, val inFocus: Boolea
         fun nextNumber(): Long = numbers.incrementAndGet()
 
         /** A request for [pageId], made now. */
-        fun to(pageId: String) = PageRequest(nextNumber(), pageId)
+        fun to(pageId: String, move: PageMove = PageMove.TURN) = PageRequest(nextNumber(), pageId, move)
     }
 }

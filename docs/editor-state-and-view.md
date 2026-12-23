@@ -107,6 +107,15 @@ so a pan plays them back and doesn't run the pens again. A page shows only its
 paper until it has loaded, and the pen stays off until every page on the screen
 has. A strip doesn't use the bitmap shelf or the first paint.
 
+Where a request for a page goes depends on its `PageMove`
+([StripViews](../app/src/main/java/com/ethran/notable/editor/notebook/StripViews.kt)):
+
+- a page turn shows the page from its top at the zoom there is;
+- a page picked in QuickNav shows from its top too, fitted to the view unless it is
+  already readable and whole across, also if it is the page in focus;
+- QuickNav's return button brings back the view the first page was picked from,
+  until the user moves the view.
+
 ## Drawing and closing the editor
 
 `DrawCanvas` consumes stylus and eraser events before they reach Compose.

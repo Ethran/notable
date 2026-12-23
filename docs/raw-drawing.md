@@ -65,7 +65,7 @@ also leave strokes without live ink.
   an area erase or scribble-to-erase.
 - **QuickNav.** A preview owns the surface for its scrub. Page redraws wait and
   the pen stays off. The preview shows what the page opens with. When the scrub
-  ends on another page, the preview stays until that page is shown (at most
+  ends on another page (in a strip, on any), the preview stays until it is shown (at most
   3 s), then a full page redraw is requested. Ending a scrub also ends a
   preview an earlier scrub kept up.
 - **Write failure.** The requested content stays pending. The idle canvas can

@@ -2,13 +2,18 @@ package com.ethran.notable.editor.notebook
 
 import android.graphics.Rect
 import androidx.annotation.MainThread
+import androidx.compose.ui.unit.IntSize
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
+import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.OpenPage
 import com.ethran.notable.editor.PageLeases
+import com.ethran.notable.editor.PageMove
+import com.ethran.notable.editor.PageRequest
 import com.ethran.notable.editor.drawing.StrokeRecordings
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
+import com.ethran.notable.editor.fitZoomFor
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -58,20 +63,56 @@ internal class VerticalNotebook(
     // The pages [follow] last found on the screen, and the one in focus; null after a [show].
     private var followed: Pair<List<PlacedPage>, PlacedPage>? = null
 
+    // The view a page was first picked from in QuickNav, to return to. Null once the user moved the view.
+    private var pickedFrom: StripView? = null
+
     /** The strip to show [pageId] in, or null if it is shown by itself. Reads the database. */
     suspend fun stripFor(pageId: String): NotebookStrip? =
         if (GlobalAppSettings.current.verticalNotebooks) NotebookStrip.of(pageId, appRepository, strip) else null
 
-    /** [strip] is what the view shows from now on; null: a page by itself, and every page is let go. */
+    /**
+     * The view, [size] large and with [fit] in force, that [request] shows [strip] in. [now] is the view
+     * of the strip shown, or null if none is.
+     */
     @MainThread
-    fun show(strip: NotebookStrip?) {
-        if (strip == null && this.strip == null) return
+    fun viewFor(strip: NotebookStrip, request: PageRequest, now: StripView?, fit: FitMode, size: IntSize): StripView {
+        val page = strip.placed(request.pageId)
+        val views = StripViews(strip.layout, page, size)
+        val fitZoom = fitZoomFor(fit, page.sheet, size.width)
+        if (now == null) return views.opened(strip.page(page.pageId).savedScroll, fitZoom)
+        return when (request.move) {
+            PageMove.TURN, PageMove.FOCUS -> views.turned(now)
+            PageMove.PICK -> views.picked(now, fitZoom)
+            // Asked for with no other page picked, the view stays.
+            PageMove.RETURN -> listOfNotNull(pickedFrom, now)
+                .firstOrNull { it.focus.pageId == page.pageId && IntSize(it.width, it.height) == size }
+                ?.let { views.asLeft(it.viewport) } ?: views.picked(now, fitZoom)
+        }
+    }
+
+    /** [strip] is what the view shows from now on, for a [move] from the view [from] of a strip or of none. */
+    @MainThread
+    fun show(strip: NotebookStrip, move: PageMove, from: StripView?) {
         this.strip = strip
         followed = null
-        if (strip == null) {
-            inView.clear()
-            ink.clear()
-        }
+        pickedFrom = if (move == PageMove.PICK) pickedFrom ?: from else null
+    }
+
+    /** The view shows a page by itself from now on: every page of the strip is let go. */
+    @MainThread
+    fun showNone() {
+        if (strip == null) return
+        strip = null
+        followed = null
+        pickedFrom = null
+        inView.clear()
+        ink.clear()
+    }
+
+    /** The user moved the view. */
+    @MainThread
+    fun moved() {
+        pickedFrom = null
     }
 
     /**
