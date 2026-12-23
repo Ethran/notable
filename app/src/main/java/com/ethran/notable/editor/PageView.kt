@@ -583,24 +583,25 @@ class PageView(
 
     /**
      * Draws the strip's page [pageId], whose data or preview was read just now, where its ink shows, and
-     * posts it. A page next to the screen shows only by ink running over onto it, and without any nothing
-     * is posted: a post would turn the pen off.
+     * posts it. A page next to the screen shows only by ink running over onto it. Without any nothing is
+     * posted, as a post turns the pen off, unless this was the last page the pen waited for.
      */
     @MainThread
     private fun showReadInStrip(pageId: String) {
         checkMainThread("PageView.showReadInStrip")
         val view = stripView() ?: return
         val page = view.layout[pageId] ?: return
+        val wasReady = pageReady
         pageReady = vertical.allReady
         updateContentHeight()
         // A zoom's preview is no rendered screen; the settle draws the page.
         if (transformPreview != null) return
         val shown = view.inkInView(page, writeBesideSheet).toAndroidRect()
-        if (shown.isEmpty) return
-        if (page !in view.pagesBetween() && !hasStrokes(view, page, shown) && !hasImages(view, page, shown)) return
-        drawAreaScreenCoordinates(shown)
+        val shows = !shown.isEmpty &&
+            (page in view.pagesBetween() || hasStrokes(view, page, shown) || hasImages(view, page, shown))
+        if (shows) drawAreaScreenCoordinates(shown)
         // The post that shows the page also turns the pen on, in that order.
-        coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
+        if (shows || pageReady && !wasReady) coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
     }
 
     /** The part of the strip's page [pageId] whose ink is in the view, in that page's coordinates, or null. */
