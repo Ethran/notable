@@ -18,7 +18,6 @@ import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.io.ExportEngine
 import com.ethran.notable.sync.SyncOrchestrator
 import com.ethran.notable.ui.SnackDispatcher
-import com.ethran.notable.utils.AppResult
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -40,7 +39,7 @@ internal fun createEditorViewModelForTest(
     val exportEngine = mockk<ExportEngine>(relaxed = true)
     val pageSaver = mockk<PageSaver>(relaxed = true)
     val syncOrchestrator = mockk<SyncOrchestrator>(relaxed = true).also {
-        coEvery { it.syncFromPageId(any()) } returns AppResult.Success(Unit)
+        coEvery { it.syncFromPageId(any()) } returns Unit
     }
     val snackDispatcher = mockk<SnackDispatcher>(relaxed = true)
 

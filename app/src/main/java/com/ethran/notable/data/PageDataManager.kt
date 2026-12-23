@@ -45,7 +45,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.lang.ref.SoftReference
-import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
@@ -1693,16 +1692,9 @@ class PageDataManager @Inject constructor(
         }
     }
 
-    private val componentCallbacksRegistered = AtomicBoolean(false)
-
-    /**
-     * Trims the cache on [context]'s memory signals. Registers once per process: MainActivity calls
-     * this on every creation, and each extra registration would trim again on every signal. Returns
-     * the callbacks this call registered, or null if they already were.
-     */
+    /** Trims the cache on [context]'s memory signals; returns the callbacks registered. */
     @IgnorableReturnValue
-    fun registerComponentCallbacks(context: Context): ComponentCallbacks2? {
-        if (!componentCallbacksRegistered.compareAndSet(false, true)) return null
+    fun registerComponentCallbacks(context: Context): ComponentCallbacks2 {
         val callbacks = object : ComponentCallbacks2 {
             @Suppress("DEPRECATION")
             override fun onTrimMemory(level: Int) {

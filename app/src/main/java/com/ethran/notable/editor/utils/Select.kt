@@ -19,7 +19,6 @@ import com.ethran.notable.editor.drawing.StrokeRenderers
 import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
-import com.ethran.notable.utils.onError
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -119,7 +118,7 @@ fun selectImagesAndStrokes(
             selectedCanvas,
             it,
             -pageBounds.takeTopLeftCornel().toOffset()
-        ).onError { error -> log.w("Drawing selected image ${it.id} failed: ${error.userMessage}") }
+        )
     }
     strokesToSelect.forEach {
         StrokeRenderers.current.drawStroke(

@@ -64,7 +64,10 @@ class SyncWorker(
                 SyncRequest.ForceDownload -> entryPoint.syncOrchestrator().forceDownloadAll()
                 is SyncRequest.UploadDeletion -> entryPoint.syncOrchestrator().uploadDeletion(syncRequest.notebookId)
                 is SyncRequest.SyncNotebook -> entryPoint.syncOrchestrator().syncNotebook(syncRequest.notebookId)
-                is SyncRequest.SyncFromPageId -> entryPoint.syncOrchestrator().syncFromPageId(syncRequest.pageId)
+                is SyncRequest.SyncFromPageId -> {
+                    entryPoint.syncOrchestrator().syncFromPageId(syncRequest.pageId)
+                    AppResult.Success(Unit)
+                }
             }
 
             // 4. Handle Results

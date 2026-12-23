@@ -22,7 +22,6 @@ import com.ethran.notable.editor.drawing.StrokeRenderers
 import com.ethran.notable.screenLongSide
 import com.ethran.notable.screenShortSide
 import com.ethran.notable.utils.ensureNotMainThread
-import com.ethran.notable.utils.onError
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.Log
 import kotlinx.coroutines.Dispatchers
@@ -159,11 +158,7 @@ class PageContentRenderer @Inject constructor(
                 repeat = resolvedBackgroundType is BackgroundType.ImageRepeating
             )
 
-            data.images.forEach { image ->
-                drawImage(context, canvas, image, -scroll).onError {
-                    Log.w("PageContentRenderer", "Image ${image.id} not drawn: ${it.userMessage}")
-                }
-            }
+            data.images.forEach { drawImage(context, canvas, it, -scroll) }
             data.strokes.forEach { StrokeRenderers.current.drawStroke(canvas, it, -scroll) }
         }
     }
