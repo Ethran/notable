@@ -26,5 +26,7 @@ class SanitizeFileNameTest {
     @Test
     fun aLongTitle_isNotCutInsideAnEmoji() {
         assertEquals("a".repeat(79), sanitizeFileName("a".repeat(79) + "😀"))
+        // Nothing is left in front of the dot, and the name must not start with it.
+        assertEquals("a".repeat(78), sanitizeFileName("😀." + "a".repeat(78)))
     }
 }
