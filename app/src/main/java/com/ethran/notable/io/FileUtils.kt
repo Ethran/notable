@@ -24,16 +24,12 @@ import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.delay
 import java.io.File
 import java.io.FileNotFoundException
-import java.io.FileOutputStream
-import java.io.IOException
-import java.io.OutputStream
-import java.security.DigestOutputStream
+import java.io.InputStream
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
-import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 
 private val fileUtilsLog = ShipBook.getLogger("FileUtilsLogger")
@@ -66,61 +62,46 @@ fun isReceivedFile(path: String): Boolean {
 }
 
 
-/** Bytes of the content hash in a saved file's name: 12 hex digits. */
-private const val NAME_HASH_BYTES = 6
+/** Hex digits of the content hash in a copied file's name. */
+private const val NAME_HASH_LENGTH = 12
 
-/** The hash [saveNamedByContent] puts at the end of a name, before the extension. */
-private val NAME_HASH = Regex("-[0-9a-f]{${NAME_HASH_BYTES * 2}}$")
-
-/** Folder of copies being written, inside the folder they go to: listing that folder skips it. */
-private const val PARTIAL_DIR = ".partial"
-
-/** A copy still in [PARTIAL_DIR] after this long was left by an import that never finished. */
-private val PARTIAL_MAX_AGE_MS = 1.hours.inWholeMilliseconds
+/** The hash [nameByContent] puts at the end of a name, before the extension. */
+private val NAME_HASH = Regex("-[0-9a-f]{$NAME_HASH_LENGTH}$")
 
 /**
- * Saves what [write] writes as a file in [outputDir], named after [fileName] and a hash of the
- * bytes (`scan-1a2b3c4d5e6f.pdf`). Files that share a name but not their bytes never replace each
- * other, here or on another device after sync, which finds images by name. The same bytes give the
- * same file, so a file imported again reuses its copy.
- *
- * The bytes go to a file in [PARTIAL_DIR] and are on disk before it moves into place, so an import
- * cut short leaves no file under the final name.
+ * [fileName] with a hash of [content] before its extension: `scan-1a2b3c4d5e6f.pdf`. Files that
+ * share a name but not their bytes get different names, so their copies never replace each other,
+ * here or on another device after sync, which finds images by name. The same file gets the same
+ * name, so importing it again makes no second copy.
  */
-internal fun saveNamedByContent(outputDir: File, fileName: String, write: (OutputStream) -> Unit): File {
-    val partialDir = File(outputDir, PARTIAL_DIR).apply { mkdirs() }
-    val now = System.currentTimeMillis()
-    partialDir.listFiles()?.filter { now - it.lastModified() > PARTIAL_MAX_AGE_MS }?.forEach { it.delete() }
-    val temp = File.createTempFile("import", ".tmp", partialDir)
-    try {
-        val digest = MessageDigest.getInstance("SHA-256")
-        FileOutputStream(temp).use { file ->
-            val out = DigestOutputStream(file.buffered(), digest)
-            write(out)
-            out.flush()
-            file.fd.sync()
-        }
-        val hash = digest.digest().copyOf(NAME_HASH_BYTES).toHexString()
-        val dot = fileName.lastIndexOf('.')
-        val name = if (dot > 0) "${fileName.substring(0, dot)}-$hash${fileName.substring(dot)}"
-        else "$fileName-$hash"
-        val target = File(outputDir, name)
-        // A target of another length is not these bytes (a copy cut short before they were synced):
-        // replace it.
-        val reusable = target.exists() && target.length() == temp.length()
-        if (!reusable && !temp.renameTo(target)) throw IOException("Could not save $target")
-        return target
-    } finally {
-        if (temp.exists()) temp.delete()
+internal fun nameByContent(fileName: String, content: InputStream): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(64 * 1024)
+    while (true) {
+        val read = content.read(buffer)
+        if (read < 0) break
+        digest.update(buffer, 0, read)
     }
+    val hash = digest.digest().toHexString().take(NAME_HASH_LENGTH)
+    val dot = fileName.lastIndexOf('.')
+    return if (dot > 0) "${fileName.substring(0, dot)}-$hash${fileName.substring(dot)}"
+    else "$fileName-$hash"
 }
 
-/** [name] without the hash [saveNamedByContent] adds, for showing it: `scan-1a2b3c4d5e6f` → `scan`. */
+/** [name] without the hash [nameByContent] adds, for showing it: `scan-1a2b3c4d5e6f` → `scan`. */
 fun withoutContentHash(name: String): String = name.replace(NAME_HASH, "")
 
-fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): File {
+private fun openUri(context: Context, uri: Uri): InputStream =
+    context.contentResolver.openInputStream(uri) ?: throw FileNotFoundException("Could not open $uri")
+
+/** The file in [outputDir] that a copy of [fileUri] goes to, named by [nameByContent]. */
+private fun copyTarget(context: Context, fileUri: Uri, outputDir: File): File {
     val fileName = getFileNameFromUri(context, fileUri)
-    val extension = File(fileName).extension
+    return File(outputDir, openUri(context, fileUri).use { nameByContent(fileName, it) })
+}
+
+fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): File {
+    val destFile = copyTarget(context, fileUri, outputDir)
 
     // Decide max allowed pixel dimensions
     val minDimension = 2048
@@ -148,12 +129,12 @@ fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): Fi
 
         // Decide output format: preserve PNG if possible, otherwise JPEG
         val outputFormat = when {
-            mime.equals("image/png", ignoreCase = true) || extension.equals(
+            mime.equals("image/png", ignoreCase = true) || destFile.extension.equals(
                 "png",
                 true
             ) -> Bitmap.CompressFormat.PNG
 
-            mime.equals("image/webp", ignoreCase = true) || extension.equals(
+            mime.equals("image/webp", ignoreCase = true) || destFile.extension.equals(
                 "webp", true
             ) -> {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -167,14 +148,17 @@ fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): Fi
             else -> Bitmap.CompressFormat.JPEG
         }
 
-        val quality = if (outputFormat == Bitmap.CompressFormat.PNG) 100 else 90
-        try {
-            return saveNamedByContent(outputDir, fileName) { out ->
-                check(resizedBitmap.compress(outputFormat, quality, out)) { "Could not compress $fileName" }
-            }
-        } finally {
-            resizedBitmap.recycle()
+        // Save resized bitmap to destFile
+        destFile.outputStream().use { out ->
+            val quality = if (outputFormat == Bitmap.CompressFormat.PNG) 100 else 90
+            check(resizedBitmap.compress(outputFormat, quality, out)) { "Could not compress $fileUri" }
+            out.flush()
         }
+
+        // Recycle to free memory
+        if (!resizedBitmap.isRecycled) resizedBitmap.recycle()
+
+        return destFile
     } catch (e: Throwable) {
         // If anything goes wrong, fallback to copying the original
         try {
@@ -192,12 +176,11 @@ fun isImageUri(context: Context, uri: Uri): Boolean {
 }
 
 
-/** Copies [fileUri] into [outputDir], named as [saveNamedByContent] names it. */
+/** Copies [fileUri] into [outputDir], named by [nameByContent]. */
 fun createFileFromContentUri(context: Context, fileUri: Uri, outputDir: File): File {
-    val fileName = getFileNameFromUri(context, fileUri)
-    val input = context.contentResolver.openInputStream(fileUri)
-        ?: throw FileNotFoundException("Could not open $fileUri")
-    return input.use { stream -> saveNamedByContent(outputDir, fileName) { out -> stream.copyTo(out) } }
+    val outputFile = copyTarget(context, fileUri, outputDir)
+    openUri(context, fileUri).use { input -> outputFile.outputStream().use { input.copyTo(it) } }
+    return outputFile
 }
 
 fun getFileNameFromUri(
@@ -272,7 +255,6 @@ fun sanitizeFileName(raw: String, maxLen: Int = 80): String {
     }
     return name
 }
-
 
 /** [path] resolved, so `/sdcard/…` and `/storage/emulated/0/…` name a file the same way. */
 fun canonicalPath(path: String): String =
