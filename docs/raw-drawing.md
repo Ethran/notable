@@ -17,6 +17,11 @@ also leave strokes without live ink.
 - **Live ink.** `DeviceCompat.isOnyxDevice` gates `TouchHelper` creation.
   Creation can fail even on BOOX. When `inputHandler.pen` is null, the controller
   uses `NoPenDevice` and OpenGL provides live ink.
+- **Drawing area.** `PageView.penArea` says where the pen works: the sheet, the
+  whole view, or in a notebook's strip a rectangle for each page. The firmware ends a
+  stroke at the edge of a rectangle and begins a new one in the next. The area moves
+  each time the pen comes on (`PenDevice.updateArea`), without a new session. The SDK
+  ignores an empty list and keeps the area it had.
 - **Saved strokes.** [`StrokeRenderers.current`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRenderer.kt)
   uses `OnyxStrokeRenderer` on every device. Its Canvas drawing works without a live pen.
 - Call `DrawCanvas.refreshUi(dirtyRect)` to show a changed area of the page

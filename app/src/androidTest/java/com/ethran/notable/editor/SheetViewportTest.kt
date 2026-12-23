@@ -252,9 +252,9 @@ class SheetViewportTest {
         val viewWidth = A6_SHEET.width * 2
         val viewHeight = A6_SHEET.height + 150
         val page = open(A6_SHEET, viewWidth, viewHeight)
-        assertEquals(page.sheetArea, page.penArea)
+        assertEquals(listOf(page.sheetArea), page.penArea(writes = true))
         writingBesideTheSheet {
-            assertEquals(IntRect(0, 0, viewWidth, viewHeight), page.penArea)
+            assertEquals(listOf(IntRect(0, 0, viewWidth, viewHeight)), page.penArea(writes = true))
         }
     }
 
@@ -275,7 +275,7 @@ class SheetViewportTest {
             assertEquals(PageViewport(), page.viewport.value)
             views.show(page, views.seedPage(null))
             assertEquals(PageViewport(), page.viewport.value)
-            withTimeout(2_000) { area.first { it == IntRect(0, 0, viewWidth, viewHeight) } }
+            withTimeout(2_000) { area.first { it == listOf(IntRect(0, 0, viewWidth, viewHeight)) } }
         } finally {
             watcher.cancel()
         }

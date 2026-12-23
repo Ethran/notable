@@ -50,19 +50,33 @@ class NotebookLayoutTest {
     }
 
     @Test
-    fun `ink reaches the neighbours of its page and no further`() {
+    fun `written beside the pages too, ink reaches the neighbours of its page and no further`() {
         val long = NotebookLayout(List(6) { "$it" to SheetSize(800, 1000) }, gap)
         val inPage3 = long.pages[3].top + 500.0
         assertEquals("234", ids(long.pagesReaching(inPage3, inPage3 + 10)))
-        assertEquals(long.pages[2].top..long.pages[4].bottom, long.inkSpan(long.pages[3]))
-        assertEquals(0..long.pages[1].bottom, long.inkSpan(long.pages[0]))
+        assertEquals(long.pages[2].top..long.pages[4].bottom, long.inkSpan(long.pages[3], beside = true))
+        assertEquals(0..long.pages[1].bottom, long.inkSpan(long.pages[0], beside = true))
+    }
+
+    @Test
+    fun `kept to the pages, pen and ink stay off the gaps and the desk`() {
+        // Page a's end, the gap, all of b, the gap, c's start; the strip stands out of the view on the left.
+        val view = StripView(layout, a, PageViewport(Offset(50f, 900f), 1f), 1000, 800)
+        assertEquals(listOf(IntRect(0, 0, 750, 100), IntRect(50, 140, 650, 640), IntRect(0, 680, 750, 800)), view.sheets)
+        assertEquals(IntRect(-50, -900, 750, 100), view.inkArea(a, beside = false))
+        assertEquals(IntRect(50, 140, 650, 640), view.inkArea(b, beside = false))
+        // Put down over the edge, or on the next page, ink goes back onto its own.
+        assertEquals(-60, layout.shiftIntoSpan(a, 900, 1060, beside = false))
+        assertEquals(-200, layout.shiftIntoSpan(a, 1100, 1200, beside = false))
+        assertEquals(30, layout.shiftIntoSpan(a, -30, 100, beside = false))
+        assertEquals(0, layout.shiftIntoSpan(b, 1040, 1540, beside = false))
     }
 
     @Test
     fun `ink put down past the neighbours of its page moves back to where it shows`() {
         // 0..1000, 1040..2040, 2080..3080, …
         val long = NotebookLayout(List(6) { "$it" to SheetSize(800, 1000) }, gap)
-        fun shift(page: Int, top: Int, bottom: Int) = long.shiftIntoSpan(long.pages[page], top, bottom)
+        fun shift(page: Int, top: Int, bottom: Int) = long.shiftIntoSpan(long.pages[page], top, bottom, beside = true)
         assertEquals("on the neighbour", 0, shift(0, 1900, 2040))
         assertEquals("two pages down", 2040 - 2600, shift(0, 2500, 2600))
         assertEquals("partly over", -60, shift(0, 1900, 2100))

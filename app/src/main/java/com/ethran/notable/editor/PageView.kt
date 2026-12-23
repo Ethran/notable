@@ -206,8 +206,8 @@ class PageView(
      * Where the pen writes on the screen ([penArea]), each time it moves: with the viewport, or
      * with the page shown, which may be at an equal viewport. To be collected on the main thread.
      */
-    val penAreas: Flow<IntRect> =
-        combine(extentFlow, viewportFlow, viewSizeFlow) { _, _, _ -> penArea }.distinctUntilChanged()
+    val penAreas: Flow<List<IntRect>> =
+        combine(extentFlow, viewportFlow, viewSizeFlow) { _, _, _ -> penArea(writes = true) }.distinctUntilChanged()
 
     // The fit in force: this device's setting for the view's orientation. It follows the view, not
     // the page, so it is set when the view is made, resized, or given another fit ([refit]).
@@ -611,12 +611,14 @@ class PageView(
 
     /**
      * The pages an edit across [area] of the screen may have to change: the strip's pages with
-     * strokes there, and last the page in focus.
+     * strokes showing there, and last the page in focus.
      */
     fun pagesInked(area: Rect): List<String> {
         val view = stripView() ?: return listOf(currentPageId)
-        val others = view.pagesReaching(area.top, area.bottom)
-            .filter { it != view.focus && hasStrokes(view, it, area) }
+        val others = view.pagesReaching(area.top, area.bottom).filter { page ->
+            val shown = view.inkArea(page, writeBesideSheet).toAndroidRect()
+            page != view.focus && shown.intersect(area) && hasStrokes(view, page, shown)
+        }
         return others.map { it.pageId } + currentPageId
     }
 
@@ -625,12 +627,12 @@ class PageView(
 
     /**
      * How far down content of the page in focus put at [zone] of it has to move to show. In a strip
-     * a page's ink shows over the pages next to it, but no further.
+     * a page's ink shows on its sheet, or, written beside too, over the pages next to it.
      */
     fun shiftToShow(zone: Rect): Int {
         val strip = vertical.strip ?: return 0
         val page = strip.placed(currentPageId)
-        return strip.layout.shiftIntoSpan(page, page.top + zone.top, page.top + zone.bottom)
+        return strip.layout.shiftIntoSpan(page, page.top + zone.top, page.top + zone.bottom, writeBesideSheet)
     }
 
     /**
@@ -1010,9 +1012,16 @@ class PageView(
     val sheetArea: IntRect
         get() = stripView()?.area ?: areaOnView(panArea, viewport.value, viewWidth, viewHeight)
 
-    /** Where the pen writes on the screen now: the sheet's area, or the whole view ([writeBesideSheet]). */
-    val penArea: IntRect
-        get() = if (writeBesideSheet) IntRect(0, 0, viewWidth, viewHeight) else sheetArea
+    /**
+     * Where the pen works on the screen now: the sheet's area, or the whole view ([writeBesideSheet]).
+     * In a strip it [writes] on the pages alone, but a lasso or an eraser may cross the gaps between
+     * them: cut there, it would lose its other half.
+     */
+    fun penArea(writes: Boolean): List<IntRect> = when {
+        writeBesideSheet -> listOf(IntRect(0, 0, viewWidth, viewHeight))
+        writes -> stripView()?.sheets ?: listOf(sheetArea)
+        else -> listOf(sheetArea)
+    }
 
     /** Whether the pen writes, and the page's content shows, on the strips around a sheet too. */
     private val writeBesideSheet: Boolean

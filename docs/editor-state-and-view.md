@@ -84,13 +84,20 @@ A selection keeps the focus until it ends, and its ink stays with its page
 wherever it is put down. Otherwise the focus stays on a page that is on the
 screen.
 
-A stroke belongs to the page it began on and stays whole.
+A stroke belongs to the page it began on, and `writeBesideSheet` decides how far
+its ink goes:
+
+- **Off:** ink stays on its page. The pen writes on the pages and not in the gaps
+  between them, so a line drawn over a page break becomes one stroke on each page.
+  A lasso or an eraser may still cross a gap.
+- **On:** the pen writes anywhere, and a stroke over a page break stays whole. A
+  page's ink shows over the pages next to it and no further.
+
+A selection put down where its ink wouldn't show is moved back to where it does.
 [StripRenderer](../app/src/main/java/com/ethran/notable/editor/notebook/StripRenderer.kt)
-draws the paper of every page first and then the ink, which shows over the pages
-next to its own and no further. A selection put down past them is moved back to
-where it shows. Pages lie on whole screen pixels, and the dots around them move
-with them. So after a pan only the exposed part is drawn, and it has to look the
-same as in a drawing of the whole screen.
+draws the paper of every page first and then the ink. Pages lie on whole screen
+pixels, and the dots around them move with them. So after a pan only the exposed
+part is drawn, and it has to look the same as in a drawing of the whole screen.
 
 [VerticalNotebook](../app/src/main/java/com/ethran/notable/editor/notebook/VerticalNotebook.kt)
 leases and loads the pages on the screen, those next to them and the page in

@@ -60,6 +60,10 @@ class StripView(
             screenX(layout.width).coerceIn(0, width), screenY(layout.height).coerceIn(0, height),
         )
 
+    /** The sheets on the screen, each cut to the view: the strip without the gaps between its pages. */
+    val sheets: List<IntRect>
+        get() = pagesBetween().map { onScreen(it).intersect(IntRect(0, 0, width, height)) }.filterNot { it.isEmpty }
+
     /** The page under the screen point [y] down the view; in a gap or past an end, the nearest one. */
     fun pageAt(y: Float): PlacedPage = layout.pageAt(stripY(y))
 
@@ -75,18 +79,16 @@ class StripView(
         layout.pagesReaching(stripY(top.toFloat()), stripY(bottom.toFloat()))
 
     /**
-     * Where [page]'s ink shows on the screen: over itself and its neighbours ([NotebookLayout.inkSpan]),
-     * as wide as the strip or, [beside] the pages too, as the view.
+     * Where [page]'s ink shows on the screen: on its sheet, or, [beside] the pages too, across the view
+     * over itself and its neighbours ([NotebookLayout.inkSpan]).
      */
     fun inkArea(page: PlacedPage, beside: Boolean): IntRect {
-        val span = layout.inkSpan(page)
-        val left = if (beside) 0 else screenX(0)
-        val right = if (beside) width else screenX(layout.width)
+        if (!beside) return onScreen(page)
+        val span = layout.inkSpan(page, beside = true)
         // Beside the pages includes above the first one and below the last.
-        val top = if (beside && page.index == 0) minOf(0, screenY(span.first)) else screenY(span.first)
-        val bottom = if (beside && page.index == layout.pages.lastIndex) maxOf(height, screenY(span.last))
-        else screenY(span.last)
-        return IntRect(left, top, right, bottom)
+        val top = if (page.index == 0) minOf(0, screenY(span.first)) else screenY(span.first)
+        val bottom = if (page.index == layout.pages.lastIndex) maxOf(height, screenY(span.last)) else screenY(span.last)
+        return IntRect(0, top, width, bottom)
     }
 
     private fun screenX(x: Int) = (x * zoom).roundToInt() - left

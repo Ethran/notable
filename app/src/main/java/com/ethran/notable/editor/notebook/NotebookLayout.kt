@@ -66,8 +66,8 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>, private val gap: Int
     }
 
     /**
-     * The pages whose ink may show between [top] and [bottom] of the strip. A stroke stays whole on
-     * the page it began on and shows over that page's neighbours too, but no further ([inkSpan]).
+     * The pages whose ink may show between [top] and [bottom] of the strip: those there, and their
+     * neighbours, whose ink may run over onto them ([inkSpan]).
      */
     fun pagesReaching(top: Double, bottom: Double): List<PlacedPage> {
         val first = (lastFrom(top) - 1).coerceAtLeast(0)
@@ -75,24 +75,28 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>, private val gap: Int
         return pages.subList(first, last + 1)
     }
 
-    /** From where to where along the strip [page]'s ink shows: over itself and the page either side. */
-    fun inkSpan(page: PlacedPage): IntRange {
+    /**
+     * From where to where along the strip [page]'s ink shows: on its own sheet, or, [beside] the pages
+     * too, over the page either side and no further.
+     */
+    fun inkSpan(page: PlacedPage, beside: Boolean): IntRange {
+        if (!beside) return page.top..page.bottom
         val above = pages.getOrNull(page.index - 1) ?: page
         val below = pages.getOrNull(page.index + 1) ?: page
         return above.top..below.bottom
     }
 
     /**
-     * How far along the strip [page]'s ink from [top] to [bottom] of it has to move to show whole: it
-     * doesn't on the pages past its neighbours ([inkSpan]). 0 where it shows, off the strip's ends, and
-     * for ink longer than that.
+     * How far along the strip [page]'s ink from [top] to [bottom] of it has to move to show whole
+     * ([inkSpan]). 0 where it shows, and for ink longer than that. [beside] the pages it shows off the
+     * strip's ends too.
      */
-    fun shiftIntoSpan(page: PlacedPage, top: Int, bottom: Int): Int {
-        val span = inkSpan(page)
+    fun shiftIntoSpan(page: PlacedPage, top: Int, bottom: Int, beside: Boolean): Int {
+        val span = inkSpan(page, beside)
         return when {
-            page.index + 1 < pages.lastIndex && bottom > span.last ->
+            bottom > span.last && !(beside && page.index + 1 >= pages.lastIndex) ->
                 maxOf(span.last - bottom, span.first - top).coerceAtMost(0)
-            page.index > 1 && top < span.first ->
+            top < span.first && !(beside && page.index <= 1) ->
                 minOf(span.first - top, span.last - bottom).coerceAtLeast(0)
             else -> 0
         }

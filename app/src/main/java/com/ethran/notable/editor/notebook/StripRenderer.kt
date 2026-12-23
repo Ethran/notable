@@ -23,7 +23,8 @@ import kotlin.math.floor
 
 /**
  * Draws a [NotebookStrip] as a [StripView] shows it: the desk, then every page's paper, then every
- * page's ink, so a stroke running over the edge of its page shows on the page beside it.
+ * page's ink, so that ink running over the edge of its page can show on the page next to it
+ * ([StripView.inkArea]).
  *
  * Everything moves with the pages, the desk's dots too. So after a scroll only the part of the
  * screen it exposed needs drawing, and that part comes out as in a drawing of the whole screen.
