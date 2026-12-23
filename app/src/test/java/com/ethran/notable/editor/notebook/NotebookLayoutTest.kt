@@ -89,6 +89,18 @@ class NotebookLayoutTest {
     }
 
     @Test
+    fun `scrolled by whole pixels, every page moves by as many`() {
+        val zoom = 1.37f
+        var view = StripView(layout, a, PageViewport(Offset(-50.3f, 700.7f), zoom), 1200, 900)
+        repeat(100) {
+            val from = view.onWholePixels()
+            val next = StripView(layout, a, from.copy(scroll = from.scroll + Offset(3f, -7f) / zoom), 1200, 900)
+            for (page in layout.pages) assertEquals(view.onScreen(page).translate(-3, 7), next.onScreen(page))
+            view = next
+        }
+    }
+
+    @Test
     fun `a page far down a long notebook sits to the pixel where the first one would`() {
         val long = NotebookLayout(List(20_000) { "$it" to SheetSize(1404, 1985) }, gap)
         val viewport = PageViewport(Offset(3.25f, 1000.75f), 2f)

@@ -31,6 +31,10 @@ internal class PageBackground(context: Context, private val pageDataManager: Pag
             )
         }
 
+    /** Draws a background that needs no file, and plain paper for one that does. */
+    fun drawWithoutFile(canvas: Canvas, page: OpenPage, viewport: PageViewport) =
+        draw(canvas, page, viewport) { _, _ -> null }
+
     private inline fun draw(
         canvas: Canvas,
         page: OpenPage,

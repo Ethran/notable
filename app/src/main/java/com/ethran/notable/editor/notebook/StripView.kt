@@ -9,6 +9,10 @@ import kotlin.math.roundToInt
 /**
  * A [layout] as a view [width] x [height] shows it: [focus], the page edits go to, at [viewport],
  * and the other pages around it. A scroll or another focus makes another one.
+ *
+ * Pages lie on whole screen pixels. Where they lie along the strip is rounded for the zoom alone,
+ * and the view's own place once for all of them, so scrolling by whole pixels moves every page by
+ * just as many, and moving the focus moves none.
  */
 class StripView(
     val layout: NotebookLayout,
@@ -17,7 +21,12 @@ class StripView(
     val width: Int,
     val height: Int,
 ) {
-    private val zoom get() = viewport.zoom
+    // In doubles: positions along the strip of a long notebook don't fit a float to the pixel.
+    private val zoom = viewport.zoom.toDouble()
+
+    // The view's top left corner, in screen pixels from the strip's.
+    private val left = ((focus.left + viewport.scroll.x.toDouble()) * zoom).roundToInt()
+    private val top = ((focus.top + viewport.scroll.y.toDouble()) * zoom).roundToInt()
 
     /** The viewport at which this view shows [page]. */
     fun viewportOf(page: PlacedPage): PageViewport {
@@ -25,6 +34,14 @@ class StripView(
         val apart = Offset((focus.left - page.left).toFloat(), (focus.top - page.top).toFloat())
         return viewport.copy(scroll = viewport.scroll + apart)
     }
+
+    /**
+     * [viewport] moved by less than a pixel, to where this view draws the pages. Scrolled by whole
+     * pixels from there, a view draws them exactly that far away.
+     */
+    fun onWholePixels(): PageViewport = viewport.copy(
+        scroll = Offset((left / zoom - focus.left).toFloat(), (top / zoom - focus.top).toFloat()),
+    )
 
     /** The same view with the focus on [page]: nothing on the screen moves. */
     fun focusedOn(page: PlacedPage) = StripView(layout, page, viewportOf(page), width, height)
@@ -34,7 +51,7 @@ class StripView(
         IntRect(screenX(page.left), screenY(page.top), screenX(page.right), screenY(page.bottom))
 
     /** Where the strip's top left corner lies on the screen: what the desk moves with. */
-    val origin: IntOffset get() = IntOffset(screenX(0), screenY(0))
+    val origin: IntOffset get() = IntOffset(-left, -top)
 
     /** Where the whole strip lies on the screen, cut to the view: the same whichever page has the focus. */
     val area: IntRect
@@ -53,8 +70,8 @@ class StripView(
     fun pagesBetween(top: Int = 0, bottom: Int = height): List<PlacedPage> =
         layout.pagesBetween(stripY(top.toFloat()), stripY(bottom.toFloat()))
 
-    /** The pages whose ink may show between [top] and [bottom] of the screen. */
-    fun pagesReaching(top: Int, bottom: Int): List<PlacedPage> =
+    /** The pages whose ink may show between [top] and [bottom] of the screen, by default in the view. */
+    fun pagesReaching(top: Int = 0, bottom: Int = height): List<PlacedPage> =
         layout.pagesReaching(stripY(top.toFloat()), stripY(bottom.toFloat()))
 
     /**
@@ -66,13 +83,13 @@ class StripView(
         val left = if (beside) 0 else screenX(0)
         val right = if (beside) width else screenX(layout.width)
         // Beside the pages includes above the first one and below the last.
-        val top = if (beside && page.index == 0) 0 else screenY(span.first)
-        val bottom = if (beside && page.index == layout.pages.lastIndex) height else screenY(span.last)
+        val top = if (beside && page.index == 0) minOf(0, screenY(span.first)) else screenY(span.first)
+        val bottom = if (beside && page.index == layout.pages.lastIndex) maxOf(height, screenY(span.last))
+        else screenY(span.last)
         return IntRect(left, top, right, bottom)
     }
 
-    // In doubles: positions along the strip of a long notebook don't fit a float to the pixel.
-    private fun screenX(x: Int) = ((x - focus.left - viewport.scroll.x.toDouble()) * zoom).roundToInt()
-    private fun screenY(y: Int) = ((y - focus.top - viewport.scroll.y.toDouble()) * zoom).roundToInt()
-    private fun stripY(y: Float) = focus.top + viewport.scroll.y.toDouble() + y / zoom.toDouble()
+    private fun screenX(x: Int) = (x * zoom).roundToInt() - left
+    private fun screenY(y: Int) = (y * zoom).roundToInt() - top
+    private fun stripY(y: Float) = (top + y) / zoom
 }
