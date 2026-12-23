@@ -131,6 +131,13 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         return !selectedStrokes.isNullOrEmpty() || !selectedImages.isNullOrEmpty()
     }
 
+    /**
+     * Whether something is selected or a page cut is open. Either belongs to the page it began on, so
+     * in a strip that page keeps the focus.
+     */
+    val isSelecting: Boolean
+        get() = isNonEmpty() || firstPageCut != null
+
     fun isResizable(): Boolean {
         return selectedImages?.count() == 1 && selectedStrokes.isNullOrEmpty()
     }
@@ -269,9 +276,15 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         // get snapshot of the selection
         val selectedStrokesCopy = selectedStrokes
         val selectedImagesCopy = selectedImages
-        val offset = selectionDisplaceOffset!!
+        var offset = selectionDisplaceOffset!!
         val finalZone = Rect(selectionRect!!)
         finalZone.offset(offset.x, offset.y)
+        if (offset != IntOffset.Zero || placementMode == PlacementMode.Paste) {
+            // Put down further away in a strip than its page's ink shows, it would vanish.
+            val shift = page.shiftToShow(finalZone)
+            finalZone.offset(0, shift)
+            offset += IntOffset(0, shift)
+        }
 
         // collect undo operations for strokes and images together, as a single change
         val operationList = mutableListOf<Operation>()

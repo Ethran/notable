@@ -624,6 +624,16 @@ class PageView(
     val showsStrip: Boolean get() = vertical.strip != null
 
     /**
+     * How far down content of the page in focus put at [zone] of it has to move to show. In a strip
+     * a page's ink shows over the pages next to it, but no further.
+     */
+    fun shiftToShow(zone: Rect): Int {
+        val strip = vertical.strip ?: return 0
+        val page = strip.placed(currentPageId)
+        return strip.layout.shiftIntoSpan(page, page.top + zone.top, page.top + zone.bottom)
+    }
+
+    /**
      * Moves the focus to [pageId], another page of the strip shown: from now on edits and page
      * commands go to it, and the viewport is that page's. Nothing on the screen moves. A selection
      * ends with it, as when its page is left. Returns whether the page has the focus.
@@ -1414,7 +1424,6 @@ class PageView(
         windowedBitmap = createBitmap(viewWidth, viewHeight).apply { eraseColor(Color.WHITE) }
         windowedCanvas = Canvas(windowedBitmap).apply { scale(zoom, zoom) }
         viewportBackBuffer = null
-        keepFocusOnScreen()
         // TODO: it might be worth to do it
         //  by redrawing only part of the screen, like in scroll and zoom.
         coroutineScope.launch {

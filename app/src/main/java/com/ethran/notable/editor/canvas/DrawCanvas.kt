@@ -147,6 +147,7 @@ class DrawCanvas(
 
             // Update page dimensions, redraw and refresh
             page.updateDimensions(width, height)
+            if (!viewModel.selectionState.isSelecting) page.keepFocusOnScreen()
             inputHandler.updateActiveSurface()
             onSurfaceChanged(this@DrawCanvas)
         }

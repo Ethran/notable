@@ -23,6 +23,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -45,6 +48,7 @@ class EditorControlTower(
     private val viewportMutex = Mutex()
     private val logEditorControlTower = ShipBook.getLogger("EditorControlTower")
     private var changePageObserverJob: Job? = null
+    private var selectionJob: Job? = null
 
     /** Viewport work, kept in the order it was asked for. Each is for the page it was made on. */
     private sealed interface ViewportCommand {
@@ -82,6 +86,7 @@ class EditorControlTower(
 
     fun registerObservers() {
         startViewportWork()
+        if (selectionJob?.isActive != true) selectionJob = scope.launch { focusAfterSelections() }
         if (changePageObserverJob?.isActive == true) return
 
         changePageObserverJob = scope.launch {
@@ -104,6 +109,8 @@ class EditorControlTower(
     fun unregisterObservers() {
         changePageObserverJob?.cancel()
         changePageObserverJob = null
+        selectionJob?.cancel()
+        selectionJob = null
         viewportWorkJob?.cancel()
         viewportWorkJob = null
         refineJob?.cancel()
@@ -140,8 +147,8 @@ class EditorControlTower(
 
     override fun requestTransform(token: Int, pan: Offset, scaleFactor: Float, zoomPivotPx: Offset) {
         val transform = transforms[token] ?: return
-        // A transform moves only the page it began on: left meanwhile, the rest of it is dropped.
-        if (transform.pageId != page.currentPageId || !page.isTransformationAllowed) return
+        // A transform moves only the page or strip it began on: left meanwhile, the rest is dropped.
+        if (!page.shows(transform.pageId) || !page.isTransformationAllowed) return
         val factor = if (isZoomAllowed()) scaleFactor else 1f
         if (pan == Offset.Zero && factor == 1f) return
         viewModel.onViewportMoved()
@@ -161,8 +168,10 @@ class EditorControlTower(
 
     // Zooming under an active selection (floating bitmap, in-progress page cut) would desync the
     // screen-space overlay from the strokes below it; with the select tool merely armed, zooming is fine.
-    private fun isZoomAllowed(): Boolean =
-        !viewModel.selectionState.isNonEmpty() && viewModel.selectionState.firstPageCut == null
+    private fun isZoomAllowed(): Boolean = !isSelecting
+
+    private val isSelecting: Boolean
+        get() = viewModel.selectionState.isSelecting
 
     /**
      * Single consumer that drains [pendingWork] and renders it, in order. Draining atomically
@@ -177,13 +186,25 @@ class EditorControlTower(
                 if (commands.isEmpty()) continue
                 // New input: the fingers are not resting, a pending render would only slow them.
                 refineJob?.cancel()
-                val settled = viewportMutex.withLock { render(commands) }
+                val settled = viewportMutex.withLock {
+                    render(commands).also { if (pendingWork.isEmpty() && it.containsAll(transforms.keys)) atRest() }
+                }
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
                 (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
             }
         }
     }
+
+    /** The view has come to rest: in a strip, the page at its middle gets the focus. */
+    private fun atRest() {
+        if (!isSelecting) page.focusAtCentre()
+    }
+
+    /** A selection holds the focus wherever the view goes, so its page may be off the screen when it ends. */
+    private suspend fun focusAfterSelections() =
+        viewModel.toolbarState.map { it.isSelectionActive }.distinctUntilChanged().filter { !it }
+            .collect { page.keepFocusOnScreen() }
 
     /**
      * Renders the preview of [sample]'s transform once no input has come for
@@ -251,7 +272,7 @@ class EditorControlTower(
         if (!isPageCutOpen()) return false
         val pan = samples.fold(Offset.Zero) { sum, sample -> sum + sample.pan }
         // No move (a pinch's samples, their zoom dropped) leaves the cut open, uncommitted.
-        if (pageId == page.currentPageId && pan != Offset.Zero) onOpenPageCut(pan / page.zoom)
+        if (page.shows(pageId) && pan != Offset.Zero) onOpenPageCut(pan / page.zoom)
         return true
     }
 
@@ -301,26 +322,31 @@ class EditorControlTower(
         viewModel.goToPreviousPage()
     }
 
-    override fun undo() {
-        scope.launch {
-            logEditorControlTower.i("Undo called")
-            history.undo()
-//            CanvasEventBus.refreshUi.emit(Unit)
-        }
-    }
+    override fun undo() = moveHistory("Undo") { history.undo() }
 
-    override fun redo() {
+    override fun redo() = moveHistory("Redo") { history.redo() }
+
+    private fun moveHistory(what: String, move: suspend () -> Unit) {
         scope.launch {
-            logEditorControlTower.i("Redo called")
-            history.redo()
-//            CanvasEventBus.refreshUi.emit(Unit)
+            logEditorControlTower.i("$what called")
+            // In a strip the step may be another page's: a selection would end with the focus, unplaced.
+            if (page.showsStrip && isSelecting) {
+                applySelectionDisplace()
+                viewModel.selectionState.reset()
+            }
+            move()
+            // What the step changed is on the screen, but its page need not be: ink runs over its edge.
+            if (!isSelecting) page.keepFocusOnScreen()
         }
     }
 
     fun resetZoomAndScroll() {
         val pageId = page.currentPageId
         scope.launch {
-            viewportMutex.withLock { page.resetView(pageId) }
+            viewportMutex.withLock {
+                page.resetView(pageId)
+                atRest()
+            }
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
@@ -331,7 +357,10 @@ class EditorControlTower(
         val pageId = page.currentPageId
         viewModel.saveFit(page.isLandscape, fit)
         scope.launch {
-            viewportMutex.withLock { page.refit(pageId) }
+            viewportMutex.withLock {
+                page.refit(pageId)
+                atRest()
+            }
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
@@ -459,6 +488,10 @@ class EditorControlTower(
      * and the pen never turns on in between. The selection takes its own EPD refresh handle
      * before the gesture receiver releases the gesture's.
      */
-    override fun selectRectangle(rect: Rect) = selectContentInRectangle(page, scope, viewModel, rect)
+    override fun selectRectangle(rect: Rect) {
+        // In a strip, on the page under it.
+        page.focusOn(page.pageAt(Offset(rect.exactCenterX(), rect.exactCenterY())))
+        selectContentInRectangle(page, scope, viewModel, rect)
+    }
 
 }
