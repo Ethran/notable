@@ -274,9 +274,12 @@ class PageView(
     // of its pages in focus, which edits and page commands go to, and the viewport is that page's.
     private val vertical = VerticalNotebook(
         coroutineScope, pageDataManager, pageLeases, appRepository,
-        zoom = { viewportFlow.value.zoom }, onPageLoaded = ::showLoadedInStrip,
+        zoom = { viewportFlow.value.zoom }, partInView = ::partInView, onPageLoaded = ::showLoadedInStrip,
     )
-    private val stripRenderer = StripRenderer(context, pageDataManager, pageBackground, isHeld = vertical::isHeld)
+    private val stripRenderer = StripRenderer(
+        context, pageDataManager, pageBackground, vertical.ink,
+        isHeld = vertical::isHeld, isLoading = vertical::isLoading,
+    )
 
     init {
         coroutineScope.launch(Dispatchers.IO) {
@@ -587,12 +590,20 @@ class PageView(
         updateContentHeight()
         // A zoom's preview is no rendered screen; the settle draws the page.
         if (transformPreview != null) return
-        val shown = view.inkArea(page, writeBesideSheet).toAndroidRect()
-        if (!shown.intersect(0, 0, viewWidth, viewHeight)) return
+        val shown = view.inkInView(page, writeBesideSheet).toAndroidRect()
+        if (shown.isEmpty) return
         if (page !in view.pagesBetween() && !hasStrokes(view, page, shown) && !hasImages(view, page, shown)) return
         drawAreaScreenCoordinates(shown)
         // The post that shows the page also turns the pen on, in that order.
         coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
+    }
+
+    /** The part of the strip's page [pageId] whose ink is in the view, in that page's coordinates, or null. */
+    private fun partInView(pageId: String): Rect? {
+        val view = stripView() ?: return null
+        val page = view.layout[pageId] ?: return null
+        val shown = view.inkInView(page, writeBesideSheet)
+        return if (shown.isEmpty) null else view.viewportOf(page).toPage(shown.toAndroidRect())
     }
 
     /** Whether [page] has strokes on [area] of the screen, by their bounds. */

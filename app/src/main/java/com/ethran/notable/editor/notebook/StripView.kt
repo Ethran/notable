@@ -24,6 +24,8 @@ class StripView(
     // In doubles: positions along the strip of a long notebook don't fit a float to the pixel.
     private val zoom = viewport.zoom.toDouble()
 
+    private val bounds = IntRect(0, 0, width, height)
+
     // The view's top left corner, in screen pixels from the strip's.
     private val left = ((focus.left + viewport.scroll.x.toDouble()) * zoom).roundToInt()
     private val top = ((focus.top + viewport.scroll.y.toDouble()) * zoom).roundToInt()
@@ -62,7 +64,7 @@ class StripView(
 
     /** The sheets on the screen, each cut to the view: the strip without the gaps between its pages. */
     val sheets: List<IntRect>
-        get() = pagesBetween().map { onScreen(it).intersect(IntRect(0, 0, width, height)) }.filterNot { it.isEmpty }
+        get() = pagesBetween().map { onScreen(it).intersect(bounds) }.filterNot { it.isEmpty }
 
     /** The page under the screen point [y] down the view; in a gap or past an end, the nearest one. */
     fun pageAt(y: Float): PlacedPage = layout.pageAt(stripY(y))
@@ -90,6 +92,9 @@ class StripView(
         val bottom = if (page.index == layout.pages.lastIndex) maxOf(height, screenY(span.last)) else screenY(span.last)
         return IntRect(0, top, width, bottom)
     }
+
+    /** The part of [page]'s [inkArea] in the view; empty if there is none. */
+    fun inkInView(page: PlacedPage, beside: Boolean): IntRect = inkArea(page, beside).intersect(bounds)
 
     private fun screenX(x: Int) = (x * zoom).roundToInt() - left
     private fun screenY(y: Int) = (y * zoom).roundToInt() - top

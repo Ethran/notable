@@ -24,6 +24,8 @@ also leave strokes without live ink.
   ignores an empty list and keeps the area it had.
 - **Saved strokes.** [`StrokeRenderers.current`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRenderer.kt)
   uses `OnyxStrokeRenderer` on every device. Its Canvas drawing works without a live pen.
+  The fountain and calligraphy pens take about 2 ms for a stroke every time they run, so a
+  notebook's strip draws through `StrokeRecordings`, which runs them once for each stroke.
 - Call `DrawCanvas.refreshUi(dirtyRect)` to show a changed area of the page
   bitmap. Pass the rectangle in [screen coordinates](editor-state-and-view.md#pageview)
   after scroll and zoom, or `null` for the whole page. `OnyxInputHandler` reports

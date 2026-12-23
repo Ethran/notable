@@ -18,6 +18,7 @@ private val logger = ShipBook.getLogger("NeoSquarePenWrapper")
  */
 object NeoSquarePenWrapper {
 
+    /** Returns whether the pen ran. */
     fun drawStroke(
         canvas: Canvas,
         paint: Paint,
@@ -25,10 +26,10 @@ object NeoSquarePenWrapper {
         strokeWidth: Float,
         brushAngle: Float,
         maxTouchPressure: Float,
-    ) {
+    ): Boolean {
         if (points.size < 2) {
             logger.e("Drawing strokes failed: Not enough points")
-            return
+            return false
         }
 
         // Pressure must be in [0, 1]; maxTouchPressure is the denominator of the incoming values
@@ -52,6 +53,7 @@ object NeoSquarePenWrapper {
             NeoPenRender(neoPen).render(canvas, paint, renderPoints)
         }
         if (rendered == null) logger.e("Drawing strokes failed: Pen creation failed")
+        return rendered != null
     }
 }
 

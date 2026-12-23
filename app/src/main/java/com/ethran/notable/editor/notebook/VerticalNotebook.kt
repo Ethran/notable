@@ -1,14 +1,18 @@
 package com.ethran.notable.editor.notebook
 
+import android.graphics.Rect
 import androidx.annotation.MainThread
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.OpenPage
 import com.ethran.notable.editor.PageLeases
+import com.ethran.notable.editor.drawing.StrokeRecordings
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 
@@ -21,6 +25,7 @@ private const val MAX_HELD = 8
  * is null): which of its pages are held, and their loads.
  *
  * @param zoom the view's zoom, for the width a page's background is rendered at.
+ * @param partInView the part of a page in the view, in page coordinates, or null. Main thread.
  * @param onPageLoaded a page on the screen or next to it was loaded. Main thread.
  */
 internal class VerticalNotebook(
@@ -29,15 +34,20 @@ internal class VerticalNotebook(
     pageLeases: PageLeases,
     private val appRepository: AppRepository,
     private val zoom: () -> Float,
+    private val partInView: (pageId: String) -> Rect?,
     onPageLoaded: (pageId: String) -> Unit,
 ) {
     private val log = ShipBook.getLogger("VerticalNotebook")
+
+    /** Draws the strip's strokes. Those of the pages held are recorded before they scroll into view. */
+    val ink = StrokeRecordings()
 
     private val inView = PagesInView(
         scope, pageLeases,
         isLoaded = pageDataManager::validatePageDataLoaded,
         load = ::load,
         onLoaded = onPageLoaded,
+        ahead = { ink.record(pageDataManager.getStrokes(it), onScreen = false) },
     )
 
     /** The strip shown, or null. Written on the main thread. */
@@ -58,7 +68,10 @@ internal class VerticalNotebook(
         if (strip == null && this.strip == null) return
         this.strip = strip
         followed = null
-        if (strip == null) inView.clear()
+        if (strip == null) {
+            inView.clear()
+            ink.clear()
+        }
     }
 
     /**
@@ -75,14 +88,14 @@ internal class VerticalNotebook(
         followed = now
         val middle = view.centrePage.index
         val nearest = view.pagesReaching().sortedBy { abs(it.index - middle) }.take(MAX_HELD)
-        inView.show(
-            visible = onScreen.map { it.pageId },
-            hold = (nearest + view.focus).map { it.pageId }.distinct(),
-            scrolled = scrolled,
-        )
+        val hold = (nearest + view.focus).map { it.pageId }.distinct()
+        ink.keep(hold.toSet())
+        inView.show(visible = onScreen.map { it.pageId }, hold = hold, scrolled = scrolled)
     }
 
     fun isHeld(pageId: String): Boolean = inView.isHeld(pageId)
+
+    fun isLoading(pageId: String): Boolean = inView.isLoading(pageId)
 
     /** Whether every page on the screen takes edits: it is held, and its load has ended, even failed. */
     val allReady: Boolean get() = inView.allReady
@@ -99,6 +112,10 @@ internal class VerticalNotebook(
             page.backgroundFilePage?.let {
                 pageDataManager.renderBackground(pageId, page.backgroundName, it, renderWidth(page))
             }
+            // Of what is in view, before the page is shown: that then holds the main thread up less.
+            val shown = withContext(Dispatchers.Main) { partInView(pageId) } ?: return
+            val strokes = pageDataManager.getStrokesInRectangle(shown, pageId, byBounds = true).orEmpty()
+            ink.record(strokes, onScreen = true)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

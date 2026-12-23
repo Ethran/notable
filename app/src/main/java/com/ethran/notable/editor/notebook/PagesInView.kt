@@ -21,6 +21,7 @@ private val PASSING_BY = 120.milliseconds
  * @param isLoaded whether a page's strokes and images are in memory.
  * @param load gets a page ready to draw, off the main thread; returns also when that failed.
  * @param onLoaded a page still held was loaded.
+ * @param ahead makes later drawings of a loaded page quicker, off the main thread.
  */
 @MainThread
 internal class PagesInView(
@@ -29,9 +30,10 @@ internal class PagesInView(
     private val isLoaded: (pageId: String) -> Boolean,
     private val load: suspend (pageId: String) -> Unit,
     private val onLoaded: (pageId: String) -> Unit,
+    private val ahead: suspend (pageId: String) -> Unit,
 ) {
     private class Held(val lease: PageLease) {
-        var loading: Job? = null
+        var work: Job? = null
         var ready = false
     }
 
@@ -42,6 +44,9 @@ internal class PagesInView(
     val allReady: Boolean get() = visible.all { held[it]?.ready == true }
 
     fun isHeld(pageId: String): Boolean = pageId in held
+
+    /** Whether [pageId] is held and [onLoaded] is still to come. */
+    fun isLoading(pageId: String): Boolean = held[pageId]?.ready == false
 
     /**
      * [visible] are the pages on the screen now. Holds and loads the pages [hold], and lets the others
@@ -60,25 +65,26 @@ internal class PagesInView(
     private fun hold(pageId: String, scrolled: Boolean) {
         val page = Held(pageLeases.acquire(pageId))
         held[pageId] = page
-        if (isLoaded(pageId)) {
-            page.ready = true
-            return
-        }
-        page.loading = scope.launch(Dispatchers.IO) {
+        val loaded = isLoaded(pageId)
+        page.ready = loaded
+        page.work = scope.launch(Dispatchers.IO) {
             if (scrolled) delay(PASSING_BY)
-            load(pageId)
-            withContext(Dispatchers.Main) {
-                // Let go and perhaps held again meanwhile: then another load is that one's.
-                if (held[pageId] !== page) return@withContext
-                page.ready = true
-                onLoaded(pageId)
+            if (!loaded) {
+                load(pageId)
+                withContext(Dispatchers.Main) {
+                    // Let go and perhaps held again meanwhile: then another load is that one's.
+                    if (held[pageId] !== page) return@withContext
+                    page.ready = true
+                    onLoaded(pageId)
+                }
             }
+            ahead(pageId)
         }
     }
 
     private fun letGo(pageId: String) {
         val page = held.remove(pageId) ?: return
-        page.loading?.cancel()
+        page.work?.cancel()
         page.lease.close()
     }
 }

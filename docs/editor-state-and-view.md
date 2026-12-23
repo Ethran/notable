@@ -101,8 +101,11 @@ part is drawn, and it has to look the same as in a drawing of the whole screen.
 
 [VerticalNotebook](../app/src/main/java/com/ethran/notable/editor/notebook/VerticalNotebook.kt)
 leases and loads the pages on the screen, those next to them and the page in
-focus. The pen stays off until every page on the screen has loaded. A strip
-doesn't use the bitmap shelf or the first paint.
+focus. It has their strokes recorded before they scroll into view
+([StrokeRecordings](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecordings.kt)),
+so a pan plays them back and doesn't run the pens again. A page shows only its
+paper until it has loaded, and the pen stays off until every page on the screen
+has. A strip doesn't use the bitmap shelf or the first paint.
 
 ## Drawing and closing the editor
 

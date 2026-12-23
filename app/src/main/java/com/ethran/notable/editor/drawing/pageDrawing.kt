@@ -191,11 +191,12 @@ class PageContent(val images: List<Image>, val strokes: List<Stroke>) {
 
 /**
  * Draws what of [content] lies in [pageArea] into [canvas], which is scaled to page pixels and has
- * the page point [scroll] at its top left corner. Returns what went wrong, or null; the rest is
- * drawn all the same.
+ * the page point [scroll] at its top left corner, its strokes with [strokeRenderer]. Returns what
+ * went wrong, or null; the rest is drawn all the same.
  */
 fun drawPageContent(
     context: Context, canvas: Canvas, content: PageContent, scroll: Offset, pageArea: Rect,
+    strokeRenderer: StrokeRenderer = StrokeRenderers.current,
 ): DomainError? {
     var persistentError: DomainError? = null
     try {
@@ -219,7 +220,7 @@ fun drawPageContent(
     try {
         content.strokes.forEach { stroke ->
             if (!strokeBounds(stroke).toRect().intersect(pageArea)) return@forEach
-            StrokeRenderers.current.drawStroke(canvas, stroke, -scroll)
+            strokeRenderer.drawStroke(canvas, stroke, -scroll)
         }
     } catch (e: Exception) {
         val error = DomainError.DrawingError("Strokes failed: ${e.message ?: e.toString()}")

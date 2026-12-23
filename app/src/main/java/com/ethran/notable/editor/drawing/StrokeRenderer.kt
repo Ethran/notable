@@ -11,7 +11,14 @@ import com.ethran.notable.editor.drawing.onyx.OnyxStrokeRenderer
  * the implementation.
  */
 interface StrokeRenderer {
-    fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset)
+    /** Returns whether [stroke] was drawn. If not, it may be another time. */
+    fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): Boolean
+
+    /**
+     * About how many bytes a recording of [stroke] takes ([StrokeRecordings]), or null if it is drawn
+     * anew every time.
+     */
+    fun recordedSize(stroke: Stroke): Int? = null
 }
 
 object StrokeRenderers {
