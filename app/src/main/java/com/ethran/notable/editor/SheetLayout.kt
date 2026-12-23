@@ -8,7 +8,9 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 /*
- * Where a page with a sheet sits in a view [viewWidth] x [viewHeight] pixels. The page is its sheet.
+ * Where a page with a sheet sits in a view [viewWidth] x [viewHeight] pixels. The page is its sheet;
+ * a notebook shown as one strip is an area holding all of its pages' sheets, in the coordinates of
+ * one of them, so the functions on an area serve both.
  * Panning and zooming may take the view past the sheet's edges until half of it shows the view
  * around the sheet, on either axis ([fittedToSheet]). Opening a page, a resize and a reset frame the
  * sheet instead ([framedOnSheet]): centred along an axis where it is shorter than the view, within
@@ -21,13 +23,21 @@ import kotlin.math.floor
  * the whole view when the sheet covers it or the page has no sheet. Rounded towards the sheet, so
  * the strips around it cover all of the view outside it.
  */
-fun sheetAreaFor(sheet: SheetSize?, viewport: PageViewport, viewWidth: Int, viewHeight: Int): IntRect {
-    if (sheet == null) return IntRect(0, 0, viewWidth, viewHeight)
+fun sheetAreaFor(sheet: SheetSize?, viewport: PageViewport, viewWidth: Int, viewHeight: Int): IntRect =
+    areaOnView(sheet?.area, viewport, viewWidth, viewHeight)
+
+/** This sheet's area, in its page's coordinates. */
+val SheetSize.area: IntRect
+    get() = IntRect(0, 0, width, height)
+
+/** [sheetAreaFor] of any [area] in page coordinates (null: an infinite canvas). */
+fun areaOnView(area: IntRect?, viewport: PageViewport, viewWidth: Int, viewHeight: Int): IntRect {
+    if (area == null) return IntRect(0, 0, viewWidth, viewHeight)
     val (scroll, zoom) = viewport
-    val left = startOnView(-scroll.x * zoom)
-    val top = startOnView(-scroll.y * zoom)
-    val right = endOnView((sheet.width - scroll.x) * zoom, viewWidth)
-    val bottom = endOnView((sheet.height - scroll.y) * zoom, viewHeight)
+    val left = startOnView((area.left - scroll.x) * zoom)
+    val top = startOnView((area.top - scroll.y) * zoom)
+    val right = endOnView((area.right - scroll.x) * zoom, viewWidth)
+    val bottom = endOnView((area.bottom - scroll.y) * zoom, viewHeight)
     return IntRect(left, top, right.coerceAtLeast(left), bottom.coerceAtLeast(top))
 }
 
@@ -39,16 +49,21 @@ private fun endOnView(at: Float, view: Int): Int = if (at > view - 0.5f) view el
  * [viewport] moved to where panning and zooming may take a view [viewWidth] x [viewHeight] of a page
  * with [sheet]: no more than half the view past any of the sheet's edges.
  */
-fun fittedToSheet(viewport: PageViewport, sheet: SheetSize?, viewWidth: Int, viewHeight: Int): PageViewport {
-    fun fit(sheetLength: Int?, viewLength: Int, scroll: Float): Float {
-        if (sheetLength == null) return scroll.coerceAtLeast(0f)
+fun fittedToSheet(viewport: PageViewport, sheet: SheetSize?, viewWidth: Int, viewHeight: Int): PageViewport =
+    fittedToArea(viewport, sheet?.area, viewWidth, viewHeight)
+
+/** [fittedToSheet] to any [area] in page coordinates (null: an infinite canvas). */
+fun fittedToArea(viewport: PageViewport, area: IntRect?, viewWidth: Int, viewHeight: Int): PageViewport {
+    fun fit(start: Int, end: Int, viewLength: Int, scroll: Float): Float {
         val half = viewLength / viewport.zoom / 2
-        return scroll.coerceIn(-half, sheetLength - half)
+        return scroll.coerceIn(start - half, end - half)
     }
+    val scroll = viewport.scroll
+    if (area == null) return viewport.copy(scroll = Offset(scroll.x.coerceAtLeast(0f), scroll.y.coerceAtLeast(0f)))
     return viewport.copy(
         scroll = Offset(
-            fit(sheet?.width, viewWidth, viewport.scroll.x),
-            fit(sheet?.height, viewHeight, viewport.scroll.y),
+            fit(area.left, area.right, viewWidth, scroll.x),
+            fit(area.top, area.bottom, viewHeight, scroll.y),
         ),
     )
 }
@@ -58,16 +73,21 @@ fun fittedToSheet(viewport: PageViewport, sheet: SheetSize?, viewWidth: Int, vie
  * along an axis where the sheet is shorter than the view, kept within the sheet's edges where it is
  * longer.
  */
-fun framedOnSheet(viewport: PageViewport, sheet: SheetSize?, viewWidth: Int, viewHeight: Int): PageViewport {
-    fun frame(sheetLength: Int?, viewLength: Int, scroll: Float): Float {
-        if (sheetLength == null) return scroll.coerceAtLeast(0f)
-        val slack = sheetLength - viewLength / viewport.zoom
-        return if (slack < 0f) slack / 2f else scroll.coerceIn(0f, slack)
+fun framedOnSheet(viewport: PageViewport, sheet: SheetSize?, viewWidth: Int, viewHeight: Int): PageViewport =
+    framedOnArea(viewport, sheet?.area, viewWidth, viewHeight)
+
+/** [framedOnSheet] on any [area] in page coordinates (null: an infinite canvas). */
+fun framedOnArea(viewport: PageViewport, area: IntRect?, viewWidth: Int, viewHeight: Int): PageViewport {
+    fun frame(start: Int, end: Int, viewLength: Int, scroll: Float): Float {
+        val slack = end - start - viewLength / viewport.zoom
+        return if (slack < 0f) start + slack / 2f else scroll.coerceIn(start.toFloat(), start + slack)
     }
+    val scroll = viewport.scroll
+    if (area == null) return viewport.copy(scroll = Offset(scroll.x.coerceAtLeast(0f), scroll.y.coerceAtLeast(0f)))
     return viewport.copy(
         scroll = Offset(
-            frame(sheet?.width, viewWidth, viewport.scroll.x),
-            frame(sheet?.height, viewHeight, viewport.scroll.y),
+            frame(area.left, area.right, viewWidth, scroll.x),
+            frame(area.top, area.bottom, viewHeight, scroll.y),
         ),
     )
 }
