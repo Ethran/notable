@@ -29,4 +29,14 @@ class SanitizeFileNameTest {
         // Nothing is left in front of the dot, and the name must not start with it.
         assertEquals("a".repeat(78), sanitizeFileName("😀." + "a".repeat(78)))
     }
+
+    /** Pages exported one by one go to the same folder: with one name, each would replace the last. */
+    @Test
+    fun pagesOfALongTitle_keepTheirNumbers() {
+        for (title in listOf("1. " + "x".repeat(75), "x".repeat(80))) {
+            // The exporter cleans the whole name once more.
+            val names = listOf(1, 2, 10).map { sanitizeFileName(pageFileName(title, it)) }
+            assertEquals(listOf("-p1", "-p2", "-p10"), names.map { it.substring(it.lastIndexOf("-p")) })
+        }
+    }
 }

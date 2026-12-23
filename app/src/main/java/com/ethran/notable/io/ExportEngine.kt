@@ -379,10 +379,7 @@ class ExportEngine @Inject constructor(
 
                 if (book != null) {
                     // Page inside a book
-                    val bookTitle = sanitizeFileName(book.title)
-                    val pageNumber = appRepository.getPageNumber(book.id, page.id) + 1
-                    val pageToken = if (pageNumber >= 1) "p$pageNumber" else "p_"
-                    "$bookTitle-$pageToken"
+                    pageFileName(book.title, appRepository.getPageNumber(book.id, page.id) + 1)
                 } else {
                     val timeStamp = getReadableUtcTimestamp()
                     "quickpage-$timeStamp"

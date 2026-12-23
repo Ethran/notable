@@ -206,7 +206,18 @@ fun getFileNameFromUri(
 }
 
 
-fun sanitizeFileName(raw: String, maxLen: Int = 80): String {
+private const val MAX_FILE_NAME_LENGTH = 80
+
+/**
+ * `Title-p3`, the file name of one exported page. A long title is shortened before the page number is
+ * added, so that no two pages of a notebook get one name.
+ */
+internal fun pageFileName(bookTitle: String, pageNumber: Int): String {
+    val page = if (pageNumber >= 1) "-p$pageNumber" else "-p_"
+    return sanitizeFileName(bookTitle, MAX_FILE_NAME_LENGTH - page.length) + page
+}
+
+fun sanitizeFileName(raw: String, maxLen: Int = MAX_FILE_NAME_LENGTH): String {
     // Normalize accents → é → e, Ł → L, etc.
     var name = Normalizer.normalize(raw, Normalizer.Form.NFD)
         .replace(Regex("\\p{Mn}+"), "") // remove diacritics
