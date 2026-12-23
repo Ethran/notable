@@ -15,6 +15,8 @@ import com.ethran.notable.utils.logCallStack
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 private const val MAX_UNDO_STEPS: Int = 20 // Maximum number of operations stored in the undo/redo history.
 private const val MAX_PAGES_WITH_HISTORY: Int = 3
@@ -38,22 +40,25 @@ sealed class Operation {
 }
 
 typealias OperationBlock = List<Operation>
-typealias OperationList = MutableList<OperationBlock>
 
 enum class UndoRedoType {
     Undo,
     Redo
 }
 
+/** One undo or redo step. [number] orders the steps of all pages as the edits were made; undone and redone, a step keeps it. */
+private class Step(val number: Long, val operations: OperationBlock)
+
 private class PageHistory {
-    val undoList: OperationList = mutableListOf()
-    val redoList: OperationList = mutableListOf()
+    val undoList = mutableListOf<Step>()
+    val redoList = mutableListOf<Step>()
 }
 
 /**
- * Undo and redo for the page shown. Each page has a history of its own, so undo never applies one
- * page's operations to another. Only the [MAX_PAGES_WITH_HISTORY] pages most recently edited or
- * undone on keep theirs.
+ * Undo and redo for the page shown, or, in a notebook's strip, for all of its pages in the order
+ * the edits were made. Each page has a history of its own, so undo never applies one page's
+ * operations to another. Only the [MAX_PAGES_WITH_HISTORY] pages most recently edited or undone on
+ * keep theirs.
  */
 class History @AssistedInject constructor(
     @Assisted private val pageView: PageView,
@@ -72,15 +77,29 @@ class History @AssistedInject constructor(
     private var drawingStep: Operation.DeleteStroke? = null
     private var lastDrawnAt = 0L
 
+    private var lastStepNumber = 0L
+
     // The time a stroke is drawn at; tests replace it.
     internal var clock: () -> Long = SystemClock::uptimeMillis
 
+    // In a strip a step may wait for its page to load, and the next one waits for it.
+    private val movingInStrip = Mutex()
+
     private suspend fun moveHistory(type: UndoRedoType) {
+        if (!pageView.showsStrip) return moveShownPage(type)
+        movingInStrip.withLock {
+            val pageId = pageToMove(type)
+            if (pageId == null) moveShownPage(type) else pageView.withFocusOn(pageId) { moveShownPage(type) }
+        }
+    }
+
+    private suspend fun moveShownPage(type: UndoRedoType) {
         // A step reads and writes the page's strokes, so it waits until they are loaded.
         if (!pageView.isPageDataLoaded) return
         val zoneAffected = undoRedo(type = type)
         if (zoneAffected != null) {
-            pageModel.drawAreaPageCoordinates(zoneAffected)
+            // In a strip the step may have changed a page the user has scrolled away from.
+            if (!pageView.reveal(zoneAffected)) pageModel.drawAreaPageCoordinates(zoneAffected)
             //moved to refresh after drawing
             CanvasEventBus.refreshUi.emit(Unit)
         } else {
@@ -96,6 +115,20 @@ class History @AssistedInject constructor(
 
     suspend fun redo() = moveHistory(UndoRedoType.Redo)
 
+    /**
+     * The page of the strip shown that the next undo or redo is for: that of the edit made last, or
+     * of the one undone last. Null if there is none.
+     */
+    private fun pageToMove(type: UndoRedoType): String? {
+        val pages = pageHistories.entries.filter { pageView.shows(it.key) }
+        return when (type) {
+            UndoRedoType.Undo -> pages.filter { it.value.undoList.isNotEmpty() }
+                .maxByOrNull { it.value.undoList.last().number }
+            // Steps are undone from the newest back, so the one undone last is the oldest.
+            UndoRedoType.Redo -> pages.filter { it.value.redoList.isNotEmpty() }
+                .minByOrNull { it.value.redoList.last().number }
+        }?.key
+    }
 
     private fun treatOperation(operation: Operation): Pair<Operation, Rect> {
         when (operation) {
@@ -158,15 +191,15 @@ class History @AssistedInject constructor(
 
         if (originList.isEmpty()) return null
 
-        val operationBlock = originList.removeAt(originList.lastIndex)
+        val step = originList.removeAt(originList.lastIndex)
         val revertOperations = mutableListOf<Operation>()
         val zoneAffected = Rect()
-        for (operation in operationBlock) {
+        for (operation in step.operations) {
             val (cancelOperation, thisZoneAffected) = treatOperation(operation = operation)
             revertOperations.add(cancelOperation)
             zoneAffected.union(thisZoneAffected)
         }
-        targetList.add(revertOperations.reversed())
+        targetList.add(Step(step.number, revertOperations.reversed()))
 
         // update the affected zone
         return zoneAffected
@@ -174,18 +207,19 @@ class History @AssistedInject constructor(
 
     /**
      * Records drawing [stroke] on its page. It joins the step of the strokes drawn just before it,
-     * if that step is still the page's last one, so a word written quickly is undone at once.
+     * if that step is still the last one, so a word written quickly is undone at once.
      */
     fun addDrawnStroke(stroke: Stroke) {
         val now = clock()
         val undoList = pageHistories[stroke.pageId]?.undoList
         val open = drawingStep
+        val last = undoList?.lastOrNull()
         drawingStep = if (
-            undoList != null && open != null && undoList.lastOrNull()?.singleOrNull() === open &&
+            last != null && open != null && last.operations.singleOrNull() === open &&
             now - lastDrawnAt < GROUP_DRAWN_STROKES_MS
         ) {
             Operation.DeleteStroke(open.strokeIds + stroke.id)
-                .also { undoList[undoList.lastIndex] = listOf(it) }
+                .also { undoList[undoList.lastIndex] = Step(last.number, listOf(it)) }
         } else {
             Operation.DeleteStroke(listOf(stroke.id))
                 .also { addOperationsToHistory(stroke.pageId, listOf(it)) }
@@ -200,9 +234,11 @@ class History @AssistedInject constructor(
             return
         }
         val history = pageHistories.getOrPut(pageId) { PageHistory() }
-        history.undoList.add(operations)
+        history.undoList.add(Step(++lastStepNumber, operations))
         if (history.undoList.size > MAX_UNDO_STEPS) history.undoList.removeAt(0)
-        history.redoList.clear()
+        // A strip has one line of edits, so what was undone on its other pages can't come back either.
+        if (pageView.showsStrip) pageHistories.values.forEach { it.redoList.clear() }
+        else history.redoList.clear()
     }
 
     @AssistedFactory
