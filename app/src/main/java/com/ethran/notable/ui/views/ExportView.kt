@@ -9,6 +9,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.aspectRatio
@@ -27,6 +30,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.ButtonDefaults
+import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
 import androidx.compose.material.Text
@@ -67,6 +71,8 @@ import com.ethran.notable.ui.theme.InkaTheme
 import com.ethran.notable.ui.viewmodels.ExportKind
 import com.ethran.notable.ui.viewmodels.ExportState
 import com.ethran.notable.ui.viewmodels.ExportViewModel
+import compose.icons.FeatherIcons
+import compose.icons.feathericons.AlertTriangle
 
 /**
  * The full-screen export of the notebook [bookId] or the page [pageId]. From the editor both are
@@ -191,6 +197,7 @@ private fun ExportContent(
                             text = stringResource(state.kind.hintId),
                             modifier = Modifier.padding(vertical = 8.dp),
                         )
+                        if (state.kind == ExportKind.XOPP) XoppWarning()
                         SaveToRow(state, onFolderChosen, onDefaultFolder)
                         if (state.waitingForSync) {
                             Text(
@@ -215,6 +222,28 @@ private fun ExportContent(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun XoppWarning() {
+    Row(
+        verticalAlignment = Alignment.Top,
+        modifier = Modifier
+            .padding(bottom = 8.dp)
+            .widthIn(max = 600.dp)
+            .border(2.dp, Color.Black)
+            .padding(12.dp),
+    ) {
+        Icon(
+            imageVector = FeatherIcons.AlertTriangle,
+            contentDescription = null,
+            modifier = Modifier.size(24.dp),
+        )
+        Column(modifier = Modifier.padding(start = 12.dp)) {
+            Text(stringResource(R.string.export_xopp_warning_title), fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.export_xopp_warning))
         }
     }
 }
