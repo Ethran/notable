@@ -107,6 +107,9 @@
     <string name="export_image_type">Image type</string>
     <string name="export_format_pdf_hint">A standard format for sharing and printing.</string>
     <string name="export_format_xopp_hint">Editable strokes and images, for Xournal++ or to import back into Notable.</string>
+    <string name="export_background">Background</string>
+    <string name="export_include_background">Include the page background</string>
+    <string name="export_background_unavailable_xopp">Not available for Xopp yet.</string>
     <string name="export_xopp_warning_title">Not everything is kept</string>
     <string name="export_xopp_warning">Page backgrounds become plain white and single dots are left out. Saving the file in Xournal++ turns every stroke into a ballpoint pen.</string>
     <string name="export_format_images_hint">One image per page.</string>

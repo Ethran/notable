@@ -17,6 +17,8 @@ import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.PageRepository
+import com.ethran.notable.data.db.PageWithData
+import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.di.IoDispatcher
 import com.ethran.notable.utils.AppResult
@@ -70,8 +72,14 @@ internal fun bookFileName(title: String, pages: Set<Int>?, maxLen: Int = 80): St
 data class ExportOptions(
     val targetFolderUri: Uri? = null, // can be made to also get from it fileName.
     val overwrite: Boolean = false,   // TODO: Fix it -- for now it does not work correctly (it overwrites the files too often)
-    val fileName: String? = null
+    val fileName: String? = null,
+    /** Whether PDF and image exports draw the page background; without it the ink is on white. */
+    val includeBackground: Boolean = true,
 )
+
+/** [this] page drawn on a blank background. */
+internal fun PageWithData.withoutBackground(): PageWithData =
+    copy(page = page.copy(background = "blank", backgroundType = BackgroundType.Native.key))
 
 @Singleton
 class ExportEngine @Inject constructor(
@@ -172,7 +180,7 @@ class ExportEngine @Inject constructor(
                 writeAction = { out ->
                     PdfDocument().use { doc ->
                         selectPages(book.pageIds, target.pages).forEachIndexed { index, (_, pageId) ->
-                            writePageToPdfDocument(doc, pageId, pageNumber = index + 1)
+                            writePageToPdfDocument(doc, pageId, pageNumber = index + 1, options.includeBackground)
                         }
                         doc.writeTo(out)
                     }
@@ -182,7 +190,7 @@ class ExportEngine @Inject constructor(
             is ExportTarget.Page -> {
                 writeAction = { out ->
                     PdfDocument().use { doc ->
-                        writePageToPdfDocument(doc, target.pageId, pageNumber = 1)
+                        writePageToPdfDocument(doc, target.pageId, pageNumber = 1, options.includeBackground)
                         doc.writeTo(out)
                     }
                 }
@@ -217,7 +225,7 @@ class ExportEngine @Inject constructor(
         when (target) {
             is ExportTarget.Page -> {
                 val pageId = target.pageId
-                val bitmap = pageContentRenderer.renderPageBitmap(pageId, RenderTarget.Full)
+                val bitmap = renderFullPage(pageId, options.includeBackground)
                 bitmap.useAndRecycle { bmp ->
                     val bytes = bmp.toBytes(compressFormat)
                     saveBytes(
@@ -235,7 +243,7 @@ class ExportEngine @Inject constructor(
                 val selected = selectPages(book.pageIds, target.pages)
                 selected.forEach { (number, pageId) ->
                     val fileName = "$prefix-p$number"
-                    val bitmap = pageContentRenderer.renderPageBitmap(pageId, RenderTarget.Full)
+                    val bitmap = renderFullPage(pageId, options.includeBackground)
                     bitmap.useAndRecycle { bmp ->
                         val bytes = bmp.toBytes(compressFormat)
                         saveBytes(folderUri, fileName, ext, mime, options.overwrite, bytes)
@@ -245,6 +253,14 @@ class ExportEngine @Inject constructor(
             }
         }
     }
+
+    private suspend fun renderFullPage(pageId: String, includeBackground: Boolean): Bitmap {
+        if (includeBackground) return pageContentRenderer.renderPageBitmap(pageId, RenderTarget.Full)
+        val data = pageContentRenderer.loadPageContent(pageId)
+            ?: throw IllegalArgumentException("Page with id $pageId not found")
+        return pageContentRenderer.renderPageBitmap(data.withoutBackground(), RenderTarget.Full, BackgroundType.Native)
+    }
+
     /* -------------------- XOPP export -------------------- */
 
     private suspend fun exportAsXopp(
@@ -403,9 +419,12 @@ class ExportEngine @Inject constructor(
     /* -------------------- Shared Drawing & PDF Helpers -------------------- */
 
     @VisibleForTesting
-    internal suspend fun writePageToPdfDocument(doc: PdfDocument, pageId: String, pageNumber: Int) {
+    internal suspend fun writePageToPdfDocument(
+        doc: PdfDocument, pageId: String, pageNumber: Int, includeBackground: Boolean = true,
+    ) {
         ensureNotMainThread("ExportPdf")
-        val data = pageContentRenderer.loadPageContent(pageId) ?: return
+        val loaded = pageContentRenderer.loadPageContent(pageId) ?: return
+        val data = if (includeBackground) loaded else loaded.withoutBackground()
         val (width, height) = exportSize(data)
         val scale = exportScale(width)
         // A page with a sheet is one PDF page of its sheet; an infinite page is cut into A4 pages if set.
@@ -418,6 +437,7 @@ class ExportEngine @Inject constructor(
                 data = data,
                 scroll = Offset(0f, part.topPx),
                 scaleFactor = scale,
+                resolvedBackground = if (includeBackground) null else BackgroundType.Native,
             )
             doc.finishPage(page)
         }

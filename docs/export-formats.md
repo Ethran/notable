@@ -15,7 +15,9 @@ Overview
   none, or by typing a range list ("1-3, 10"); the grid and the field show the same selection. The
   editor starts from the current page, the notebook dialog from all pages. A quick page has no page
   choice. "Save to" exports into Documents/notable, or into a folder chosen with the system folder
-  picker (`ExportOptions.targetFolderUri`, kept with a persistable permission).
+  picker (`ExportOptions.targetFolderUri`, kept with a persistable permission). "Include the page
+  background" (on by default) can leave PDF and image backgrounds out; it is greyed for Xopp, whose
+  export doesn't write backgrounds yet.
 - Linked export: a notebook with `linkedExternalUri` set (notebook dialog) is written as XOPP to that
   location every time the editor closes (`exportToLinkedFileAsync`, overwrite on).
 - Targets:
@@ -27,6 +29,8 @@ Overview
     - targetFolderUri: destination directory (SAF or file://)
     - overwrite: best-effort replacement of existing files (currently **not working** - replaces all the files.)
     - fileName: base name override (extension added automatically)
+    - includeBackground: PDF and images draw the page background; off, the page is drawn on a blank
+      background (`withoutBackground`). Xopp ignores it.
 
 Page size, for every format (`exportSize`)
 - Rotating the device must leave the export unchanged. Omit editor-only guides

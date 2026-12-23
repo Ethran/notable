@@ -24,12 +24,15 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.ButtonDefaults
+import androidx.compose.material.Checkbox
+import androidx.compose.material.CheckboxDefaults
 import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
@@ -47,6 +50,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.tooling.preview.Preview
@@ -113,6 +117,7 @@ fun ExportView(
                 },
                 onKindChange = viewModel::setKind,
                 onImageFormatChange = viewModel::setImageFormat,
+                onIncludeBackgroundChange = viewModel::setIncludeBackground,
                 onTogglePage = viewModel::togglePage,
                 onSelectAll = viewModel::selectAll,
                 onSelectNone = viewModel::selectNone,
@@ -144,6 +149,7 @@ private fun ExportContent(
     onExport: () -> Unit,
     onKindChange: (ExportKind) -> Unit,
     onImageFormatChange: (ExportFormat) -> Unit,
+    onIncludeBackgroundChange: (Boolean) -> Unit,
     onTogglePage: (Int) -> Unit,
     onSelectAll: () -> Unit,
     onSelectNone: () -> Unit,
@@ -197,6 +203,7 @@ private fun ExportContent(
                             text = stringResource(state.kind.hintId),
                             modifier = Modifier.padding(vertical = 8.dp),
                         )
+                        BackgroundRow(state, onIncludeBackgroundChange)
                         if (state.kind == ExportKind.XOPP) XoppWarning()
                         SaveToRow(state, onFolderChosen, onDefaultFolder)
                         if (state.waitingForSync) {
@@ -222,6 +229,53 @@ private fun ExportContent(
                     }
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun BackgroundRow(state: ExportState, onIncludeBackgroundChange: (Boolean) -> Unit) {
+    val enabled = state.canChooseBackground
+    val textColor = if (enabled) Color.Black else Color.Gray
+    FlowRow(
+        modifier = Modifier.padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = stringResource(R.string.export_background),
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .width(110.dp)
+                .align(Alignment.CenterVertically),
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.toggleable(
+                value = state.exportsBackground,
+                enabled = enabled,
+                role = Role.Checkbox,
+                onValueChange = onIncludeBackgroundChange,
+            ),
+        ) {
+            Checkbox(
+                checked = state.exportsBackground,
+                onCheckedChange = null,
+                enabled = enabled,
+                colors = CheckboxDefaults.colors(checkedColor = Color.Black, uncheckedColor = Color.Black),
+            )
+            Text(
+                text = stringResource(R.string.export_include_background),
+                color = textColor,
+                modifier = Modifier.padding(start = 8.dp, end = 8.dp),
+            )
+        }
+        if (!enabled) {
+            Text(
+                text = stringResource(R.string.export_background_unavailable_xopp),
+                color = textColor,
+                modifier = Modifier.align(Alignment.CenterVertically),
+            )
         }
     }
 }
@@ -431,6 +485,7 @@ private fun ExportPreview() {
         onExport = {},
         onKindChange = {},
         onImageFormatChange = {},
+        onIncludeBackgroundChange = {},
         onTogglePage = {},
         onSelectAll = {},
         onSelectNone = {},

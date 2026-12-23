@@ -54,7 +54,18 @@ data class ExportState(
     val folderName: String? = null,
     /** A sync is running; the notebook's pages are read once it ends. */
     val waitingForSync: Boolean = false,
+    /** The user's choice to draw page backgrounds; see [exportsBackground]. */
+    val includeBackground: Boolean = true,
 ) {
+    // TODO: allow it for Xopp once its export writes page backgrounds.
+    /** Whether [kind] can leave the page background out or keep it. */
+    val canChooseBackground: Boolean
+        get() = kind != ExportKind.XOPP
+
+    /** Whether the export draws page backgrounds. */
+    val exportsBackground: Boolean
+        get() = includeBackground && canChooseBackground
+
     val isRangeValid: Boolean
         get() = parsePageRanges(rangeText, pageIds.size) != null
 
@@ -157,6 +168,7 @@ class ExportViewModel @Inject constructor(
     fun setRangeText(text: String) = _state.update { it.withRangeText(text) }
     fun setKind(kind: ExportKind) = _state.update { it.copy(kind = kind) }
     fun setImageFormat(format: ExportFormat) = _state.update { it.copy(imageFormat = format) }
+    fun setIncludeBackground(include: Boolean) = _state.update { it.copy(includeBackground = include) }
 
     /** Exports into [uri], a folder from the system picker, keeping access to it for later exports. */
     fun setFolder(uri: Uri) {
@@ -178,7 +190,10 @@ class ExportViewModel @Inject constructor(
         val state = _state.value
         val target = state.target ?: return
         val format = state.format
-        val options = ExportOptions(targetFolderUri = state.folderUri?.toUri())
+        val options = ExportOptions(
+            targetFolderUri = state.folderUri?.toUri(),
+            includeBackground = state.exportsBackground,
+        )
         val heldSync = holdsSync
         holdsSync = false
         applicationScope.launch(ioDispatcher) {

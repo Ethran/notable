@@ -5,7 +5,9 @@ import com.ethran.notable.io.ExportTarget
 import com.ethran.notable.ui.viewmodels.ExportKind
 import com.ethran.notable.ui.viewmodels.ExportState
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ExportStateTest {
@@ -41,5 +43,14 @@ class ExportStateTest {
         val state = notebook.copy(kind = ExportKind.IMAGES)
         assertEquals(ExportFormat.PNG, state.format)
         assertEquals(ExportFormat.JPEG, state.copy(imageFormat = ExportFormat.JPEG).format)
+    }
+
+    @Test
+    fun `Xopp leaves the background out without changing the choice made for the other formats`() {
+        assertTrue(notebook.exportsBackground)
+        val xopp = notebook.copy(kind = ExportKind.XOPP)
+        assertFalse(xopp.exportsBackground)
+        assertTrue(xopp.copy(kind = ExportKind.PDF).exportsBackground)
+        assertFalse(notebook.copy(includeBackground = false).exportsBackground)
     }
 }
