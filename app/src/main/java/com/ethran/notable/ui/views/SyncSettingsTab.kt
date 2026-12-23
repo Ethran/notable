@@ -61,6 +61,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.editableText
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -691,6 +694,12 @@ fun SyncCredentialFields(
                     cursorBrush = SolidColor(MaterialTheme.colors.onSurface),
                     modifier = Modifier
                         .fillMaxWidth()
+                        // The field only draws dots: screen readers would get the plain password.
+                        .semantics {
+                            if (!passwordVisible) {
+                                editableText = AnnotatedString("•".repeat(passwordDraft.text.length))
+                            }
+                        }
                         .padding(vertical = 12.dp)
                 )
             }
