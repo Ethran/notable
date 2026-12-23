@@ -810,7 +810,7 @@ fun ManualSyncButton(
         is SyncState.Syncing -> stringResource(R.string.sync_status_syncing)
         is SyncState.Success -> stringResource(R.string.sync_synced)
         is SyncState.Error -> stringResource(R.string.sync_failed)
-        else -> stringResource(R.string.sync_now)
+        SyncState.Idle -> stringResource(R.string.sync_now)
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

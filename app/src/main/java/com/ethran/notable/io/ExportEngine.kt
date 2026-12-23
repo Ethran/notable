@@ -195,7 +195,7 @@ class ExportEngine @Inject constructor(
         val (ext, mime, compressFormat) = when (format) {
             ExportFormat.PNG -> Triple("png", "image/png", Bitmap.CompressFormat.PNG)
             ExportFormat.JPEG -> Triple("jpg", "image/jpeg", Bitmap.CompressFormat.JPEG)
-            else -> error("Unsupported image format")
+            ExportFormat.PDF, ExportFormat.XOPP -> error("$format is not an image format")
         }
 
         when (target) {
