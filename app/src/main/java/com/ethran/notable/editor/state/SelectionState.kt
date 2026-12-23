@@ -20,6 +20,7 @@ import com.ethran.notable.editor.utils.imageBoundsInt
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.offsetImage
 import com.ethran.notable.editor.utils.offsetStroke
+import com.ethran.notable.editor.utils.strokeBounds
 import com.ethran.notable.io.copyBitmapToClipboard
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
@@ -280,8 +281,13 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         val finalZone = Rect(selectionRect!!)
         finalZone.offset(offset.x, offset.y)
         if (offset != IntOffset.Zero || placementMode == PlacementMode.Paste) {
-            // Put down further away in a strip than its page's ink shows, it would vanish.
-            val shift = page.shiftToShow(finalZone)
+            // Put down further away in a strip than its page's ink shows, it would vanish. The ink alone
+            // counts: the selection's frame is wider, and may lie over the page's edge.
+            val ink = Rect()
+            selectedImagesCopy?.takeIf { it.isNotEmpty() }?.let { ink.union(imageBoundsInt(it)) }
+            selectedStrokesCopy?.takeIf { it.isNotEmpty() }?.let { ink.union(strokeBounds(it)) }
+            ink.offset(offset.x, offset.y)
+            val shift = page.shiftToShow(ink)
             finalZone.offset(0, shift)
             offset += IntOffset(0, shift)
         }
