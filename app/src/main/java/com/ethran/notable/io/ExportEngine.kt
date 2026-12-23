@@ -57,10 +57,15 @@ internal fun selectPages(pageIds: List<String>, pages: Set<Int>?): List<Pair<Int
     pageIds.mapIndexed { index, id -> index + 1 to id }
         .filter { (number, _) -> pages == null || number in pages }
 
-/** The file name of a book export of [pages]: [title], then the pages if not all of them ("Title-p1-3_10"). */
-internal fun bookFileName(title: String, pages: Set<Int>?): String =
-    if (pages.isNullOrEmpty()) title
-    else "$title-p" + pageRuns(pages).joinToString("_") { if (it.first == it.last) "${it.first}" else "${it.first}-${it.last}" }
+/**
+ * The file name of a book export of [pages]: [title], then the pages if not all of them ("Title-p1-3_10").
+ * The title is shortened so the name fits in [maxLen] and keeps its page suffix.
+ */
+internal fun bookFileName(title: String, pages: Set<Int>?, maxLen: Int = 80): String {
+    if (pages.isNullOrEmpty()) return title
+    val suffix = "-p" + pageRuns(pages).joinToString("_") { if (it.first == it.last) "${it.first}" else "${it.first}-${it.last}" }
+    return title.take((maxLen - suffix.length).coerceAtLeast(0)).trimEnd() + suffix
+}
 
 data class ExportOptions(
     val targetFolderUri: Uri? = null, // can be made to also get from it fileName.

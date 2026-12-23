@@ -1,6 +1,7 @@
 package com.ethran.notable.io
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
@@ -19,6 +20,14 @@ class ExportPageRangeTest {
         assertEquals("Book", bookFileName("Book", null))
         assertEquals("Book-p3", bookFileName("Book", setOf(3)))
         assertEquals("Book-p1-3_10", bookFileName("Book", setOf(10, 1, 2, 3)))
+    }
+
+    @Test
+    fun `a long title keeps the page suffix after the final sanitizing`() {
+        val title = sanitizeFileName("A".repeat(90))
+        val name = sanitizeFileName(bookFileName(title, setOf(1)))
+        assertEquals("A".repeat(77) + "-p1", name)
+        assertNotEquals(sanitizeFileName(bookFileName(title, null)), name)
     }
 
     @Test
