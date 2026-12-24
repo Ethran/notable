@@ -58,6 +58,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
@@ -108,8 +110,9 @@ class PageView(
      */
     private val onPageLeft: (pageId: String) -> Unit = {},
     /**
-     * Called when the view moves the focus along a notebook's strip itself ([focusAtCentre]), not for a
-     * [changePage]: the rest of the editor has to follow. On the main thread; [onPageShown] isn't called then.
+     * Called when the view moves the focus along a notebook's strip itself, not for a [changePage]: the rest
+     * of the editor has to follow. On the main thread. A scroll calls it alone ([focusAtCentre]), and if the
+     * page in focus was deleted it follows [onPageShown] ([followNotebook]).
      */
     private val onFocusMoved: (PageRequest) -> Unit = {},
     /**
@@ -283,14 +286,20 @@ class PageView(
         onPageRead = ::showReadInStrip,
     )
 
+    // Held while another page is put in the view, or its strip again: one change at a time.
+    private val switching = Mutex()
+
     init {
         coroutineScope.launch(Dispatchers.IO) {
             log.i("PageView init with initial pageId: $initialPageId")
             if (!switchToPage(PageRequest(0, initialPageId), skipIfReplaced = false)) return@launch
 
+            launch { vertical.newPageIds.collect { switching.withLock { followNotebook(it) } } }
             requested.collect { request ->
-                if (request.pageId != currentPageId || movesInStrip(request)) switchToPage(request)
-                else withContext(Dispatchers.Main) { markShown(request.number) }
+                switching.withLock {
+                    if (request.pageId != currentPageId || movesInStrip(request)) switchToPage(request)
+                    else withContext(Dispatchers.Main) { markShown(request.number) }
+                }
             }
         }
     }
@@ -519,7 +528,7 @@ class PageView(
         editedBeside.clear()
     }
 
-    /** [switchToPage] for a page of [strip]: shows the strip with the page in focus. */
+    /** [switchToPage] for a page of [strip]: shows the strip where [viewFor] says. */
     private suspend fun switchInStrip(strip: NotebookStrip, request: PageRequest, skipIfReplaced: Boolean): Boolean {
         val previews = vertical.previewsFor(strip) { viewFor(strip, request) }
         val shown = withContext(Dispatchers.Main) {
@@ -531,24 +540,42 @@ class PageView(
         return shown != false
     }
 
+    /**
+     * The strip's notebook has [pageIds] now: shows the strip they make, where the view is, or, if the page in
+     * focus is gone, on the nearest one, which the rest of the editor hears of.
+     */
+    private suspend fun followNotebook(pageIds: List<String>) {
+        val strip = vertical.strip ?: return
+        // A page change may have shown them meanwhile.
+        if (strip.pageIds == pageIds) return
+        val focus = currentPageId
+        val page = strip.nearest(focus, pageIds) ?: return
+        log.d("Pages ${strip.pageIds - pageIds} are gone, ${pageIds - strip.pageIds} new, on $focus")
+        // Not skipped for a page asked for meanwhile: one that has the focus already would leave the old strip up.
+        switchToPage(PageRequest(shownRequests.value, page, PageMove.STAY), skipIfReplaced = false)
+        withContext(Dispatchers.Main) {
+            if (currentPageId != focus) onFocusMoved(PageRequest(shownRequests.value, currentPageId, PageMove.FOCUS))
+        }
+    }
+
     /** The view [request] shows [strip] in, from where this one is now. */
     @MainThread
     private fun viewFor(strip: NotebookStrip, request: PageRequest): StripView =
         vertical.viewFor(strip, request, now = stripView(), fitFlow.value, viewSizeFlow.value)
 
     /**
-     * Shows [strip] with [request]'s page in focus, where [viewFor] says, drawn from what is in memory.
+     * Shows [strip] where [viewFor] says for [request], drawn from what is in memory.
      * The pages on the screen that are not are drawn as they load, and until then from their [previews].
      * Returns false once the view is disposed.
      */
     @MainThread
     private fun showInStrip(strip: NotebookStrip, request: PageRequest, previews: Map<String, Bitmap>): Boolean {
         checkMainThread("PageView.showInStrip")
-        val page = strip.page(request.pageId)
         loadingJob?.cancel()
         synchronized(pageLock) {
             if (disposed) return false
             val view = viewFor(strip, request)
+            val page = strip.page(view.focus.pageId)
             leaveShown()
             vertical.show(strip, previews)
             openPageFlow.value = page

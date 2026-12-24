@@ -123,6 +123,11 @@ bitmap shelf.
 [VerticalNotebook](../app/src/main/java/com/ethran/notable/editor/notebook/VerticalNotebook.kt)
 holds all this together for `PageView`.
 
+The strip follows the notebook's list of pages. QuickNav can delete a page that the
+strip shows, and a sync can add and delete pages. Ink put on a deleted page would be
+lost, so `PageView.followNotebook` then shows the strip again, with the view where it
+was, or on the nearest page if the one in focus is gone.
+
 Where a request for a page goes depends on its `PageMove`
 ([StripViews](../app/src/main/java/com/ethran/notable/editor/notebook/StripViews.kt)):
 

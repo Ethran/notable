@@ -3,6 +3,7 @@ package com.ethran.notable.editor.notebook
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import com.ethran.notable.editor.PageViewport
+import com.ethran.notable.editor.fittedToArea
 import com.ethran.notable.editor.framedOnArea
 
 /**
@@ -13,8 +14,11 @@ class StripViews(private val layout: NotebookLayout, private val page: PlacedPag
     fun at(viewport: PageViewport): StripView =
         asLeft(framedOnArea(viewport, layout.frameFrom(page), size.width, size.height))
 
-    /** The view that had the page at [viewport]: wherever the user had moved it. */
-    fun asLeft(viewport: PageViewport) = StripView(layout, page, viewport, size.width, size.height)
+    /** The view that had the page at [viewport]: wherever the user had moved it, as far as the strip still goes. */
+    fun asLeft(viewport: PageViewport): StripView {
+        val fitted = fittedToArea(viewport, layout.areaFrom(page), size.width, size.height)
+        return StripView(layout, page, fitted, size.width, size.height)
+    }
 
     private fun fromTop(x: Float, zoom: Float) = at(PageViewport(Offset(x, 0f), zoom))
 

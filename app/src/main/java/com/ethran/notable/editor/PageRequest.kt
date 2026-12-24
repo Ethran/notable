@@ -15,6 +15,9 @@ enum class PageMove {
 
     /** The view moved the focus there itself ([PageView.focusAtCentre]), and the rest of the editor follows. */
     FOCUS,
+
+    /** Nowhere, as only the pages around changed ([PageView.followNotebook]); there if the page in focus is gone. */
+    STAY,
 }
 
 /**

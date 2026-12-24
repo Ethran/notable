@@ -27,14 +27,25 @@ import com.ethran.notable.utils.ensureNotMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.milliseconds
 
 // Previews read at a time. The pages' own loads run meanwhile.
 private val reading = Dispatchers.IO.limitedParallelism(2)
+
+// A page added to go to it is asked for within this, and is shown by that alone.
+private val ASKED_FOR = 300.milliseconds
 
 /**
  * The notebook a view shows as one vertical strip, or none while it shows a page by itself ([strip]
@@ -78,10 +89,18 @@ internal class VerticalNotebook(
         context, contentOf, ink, paper = ::drawPaper, previewOf = inView::previewOf, isReady = inView::isReady,
     )
 
+    private val shown = MutableStateFlow<NotebookStrip?>(null)
+
     /** The strip shown, or null. Written on the main thread. */
-    @Volatile
-    var strip: NotebookStrip? = null
-        private set
+    val strip: NotebookStrip? get() = shown.value
+
+    /**
+     * The pages the strip shown should have, once those aren't its own any more: QuickNav deletes pages, a sync
+     * adds and deletes them. The view has to show them then, as what is put on a page that is gone is lost.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    val newPageIds: Flow<List<String>> =
+        shown.flatMapLatest { it?.newPageIds(appRepository)?.debounce(ASKED_FOR) ?: emptyFlow() }
 
     // The view QuickNav was opened on, for its return button.
     private var returnTo: StripView? = null
@@ -98,6 +117,7 @@ internal class VerticalNotebook(
     fun viewFor(strip: NotebookStrip, request: PageRequest, now: StripView?, fit: FitMode, size: IntSize): StripView {
         // A view to keep to, if its page is still there.
         val kept = when (request.move) {
+            PageMove.STAY -> now
             PageMove.RETURN -> returnTo?.takeIf { it.focus.pageId == request.pageId && IntSize(it.width, it.height) == size }
             else -> null
         }
@@ -132,7 +152,7 @@ internal class VerticalNotebook(
     /** [strip] is what the view shows from now on, with [read] from [previewsFor]. */
     @MainThread
     fun show(strip: NotebookStrip, read: Map<String, Bitmap>) {
-        this.strip = strip
+        shown.value = strip
         inView.put(read)
     }
 
@@ -140,7 +160,7 @@ internal class VerticalNotebook(
     @MainThread
     fun showNone() {
         if (strip == null) return
-        strip = null
+        shown.value = null
         inView.clear()
         ink.clear()
     }

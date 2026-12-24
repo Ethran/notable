@@ -1,17 +1,24 @@
 package com.ethran.notable.editor.notebook
 
 import androidx.compose.ui.unit.IntRect
+import androidx.lifecycle.asFlow
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.editor.OpenPage
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.mapNotNull
 import java.util.concurrent.ConcurrentHashMap
 
 // How many ids one query takes: SQLite before 3.32 (Android 11 and older) stops at 999.
 private const val IDS_PER_QUERY = 900
 
-/** A notebook shown as one vertical strip: its pages, and where each of them lies ([layout]). */
+/**
+ * A notebook shown as one vertical strip: its pages, and where each of them lies ([layout]). Which pages
+ * those are is decided here alone: by [of], and by [newPageIds] once they change.
+ */
 internal class NotebookStrip private constructor(
     val notebookId: String,
-    private val pageIds: List<String>,
+    val pageIds: List<String>,
     pages: List<OpenPage>,
 ) {
     val layout = NotebookLayout(pages.map { it.pageId to checkNotNull(it.sheet) })
@@ -35,6 +42,16 @@ internal class NotebookStrip private constructor(
 
     /** What fitting a view to [pageId] frames, in its coordinates ([NotebookLayout.frameFrom]). */
     fun frameFrom(pageId: String): IntRect = layout.frameFrom(placed(pageId))
+
+    /** The pages this strip should have by now, each time they aren't its [pageIds] any more. */
+    fun newPageIds(appRepository: AppRepository): Flow<List<String>> =
+        appRepository.bookRepository.getByIdLive(notebookId).asFlow().mapNotNull { it?.pageIds }.filter { it != pageIds }
+
+    /** [pageId] if it is one of those [left] of this strip's pages, or else the one after it, or before it. */
+    fun nearest(pageId: String, left: List<String>): String? {
+        val at = pageIds.indexOf(pageId)
+        return (pageIds.drop(at) + pageIds.take(at).asReversed()).firstOrNull { it in left }
+    }
 
     companion object {
         /**

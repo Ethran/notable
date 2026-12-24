@@ -100,4 +100,25 @@ class InkOverPagesTest {
         assertEquals(AppResult.Success(Unit), views.data.pageSaver.saveAll())
         assertEquals("saved", written, pages.map { views.data.storedStrokes(it).rows() })
     }
+
+    /** QuickNav and a sync delete pages of the notebook that is open. What is put on such a page is lost. */
+    @Test(timeout = 60_000)
+    fun aPageDeletedMeanwhile_leavesTheStrip() = runBlocking {
+        val pages = views.seedNotebook(A6_SHEET, A6_SHEET, A6_SHEET)
+        val view = views.open(pages[0], width = A6_SHEET.width, height = 800)
+        assertTrue(waitForCondition(5000) { view.showsStrip && view.pageReady })
+        suspend fun delete(pageId: String) = views.data.appRepository.run {
+            bookRepository.removePage(checkNotNull(pageRepository.getById(pageId)?.notebookId), pageId)
+            pageRepository.delete(pageId)
+        }
+
+        delete(pages[1])
+        assertTrue("the strip goes on without it", waitForCondition(5000) { !view.shows(pages[1]) })
+        assertEquals("the view stays where it is", pages[0], view.currentPageId)
+        delete(pages[0])
+        assertTrue(
+            "the next page takes the place of the one in focus",
+            waitForCondition(5000) { view.currentPageId == pages[2] && view.showsStrip && view.pageReady },
+        )
+    }
 }
