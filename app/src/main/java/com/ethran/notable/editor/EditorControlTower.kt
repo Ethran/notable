@@ -339,18 +339,23 @@ class EditorControlTower(
 
     private fun onOpenPageCut(offset: Offset) {
         val cutLine = viewModel.selectionState.firstPageCut ?: return
-        val result = page.applyPageCutOffset(cutLine, offset) ?: return
+        val pageId = page.currentPageId
+        scope.launch {
+            val result = page.pageDataManager.withWholePage(pageId) {
+                if (page.currentPageId == pageId) page.applyPageCutOffset(cutLine, offset) else null
+            } ?: return@launch
 
-        // commit to history
-        history.addOperationsToHistory(
-            page.currentPageId,
-            listOf(
-                Operation.DeleteStroke(result.movedStrokes.map { it.id }),
-                Operation.AddStroke(result.previousStrokes)
+            // commit to history
+            history.addOperationsToHistory(
+                pageId,
+                listOf(
+                    Operation.DeleteStroke(result.movedStrokes.map { it.id }),
+                    Operation.AddStroke(result.previousStrokes)
+                )
             )
-        )
 
-        viewModel.selectionState.reset()
+            viewModel.selectionState.reset()
+        }
     }
 
 

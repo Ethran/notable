@@ -86,6 +86,7 @@ class CanvasObserverRegistry(
 
         observeRefreshUiImmediately()
         observeForceUpdate()
+        observeTilesLoaded()
         observeRefreshUi()
         observeResume()
         observeZoom()
@@ -134,6 +135,14 @@ class CanvasObserverRegistry(
                 // before its data is in, its load does.
                 log.v("Force update, strokes to draw: ${page.strokes.size}")
                 if (page.redrawIfLoaded()) launch(Dispatchers.Default) { drawCanvas.refreshUiSuspend() }
+            }
+        }
+    }
+
+    private fun observeTilesLoaded() {
+        observerScope.launch(Dispatchers.Main) {
+            page.pageDataManager.tilesLoaded.collect { (pageId, area) ->
+                if (page.drawLoadedArea(pageId, area)) launch(Dispatchers.Default) { drawCanvas.refreshUiSuspend() }
             }
         }
     }

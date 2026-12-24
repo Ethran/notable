@@ -101,6 +101,9 @@ interface StrokeDao {
     @Query("DELETE FROM stroke WHERE id IN (:ids)")
     suspend fun deleteAll(ids: List<String>)
 
+    @Query("DELETE FROM StrokeTile WHERE strokeId IN (:ids)")
+    suspend fun untile(ids: List<String>)
+
     // Summed byte size of every stroke's compressed `points` blob for a page. Used to estimate a
     // page's resident memory cost *before* loading it (cache admission control). LENGTH() on a BLOB
     // returns its byte count; COALESCE keeps an empty page at 0 instead of null.
@@ -133,9 +136,13 @@ class StrokeRepository @Inject constructor(
         return db.update(strokes)
     }
 
-    /** Inserts [strokes], replacing the stored ones with the same ids. */
+    /**
+     * Inserts [strokes], replacing the stored ones with the same ids. A replaced stroke leaves its
+     * tile, whose bounds may no longer hold it, until the tiles are fitted again.
+     */
     suspend fun upsert(strokes: List<Stroke>) {
-        return db.upsert(strokes)
+        db.upsert(strokes)
+        strokes.map { it.id }.chunked(900).forEach { db.untile(it) }
     }
 
     suspend fun deleteAll(ids: List<String>) {

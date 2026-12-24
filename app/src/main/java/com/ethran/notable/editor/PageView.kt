@@ -516,7 +516,7 @@ class PageView(
             snackManager.showSnackDuring(text = "Loading strokes...") {
                 val timeToLoad = measureTimeMillis {
                     logCache.d("Start page loading, id $pageId")
-                    pageDataManager.requestPageLoadJoin(pageId)
+                    pageDataManager.requestPageLoadJoin(pageId, shownArea(viewport.value))
                 }
                 if (!pageDataManager.validatePageDataLoaded(pageId)) {
                     // PageDataManager shows the error. The page takes input anyway, without its strokes.
@@ -1180,7 +1180,25 @@ class PageView(
             fittedToSheet(target, shown.sheet, viewWidth, viewHeight).also { viewportFlow.value = it }
         }
         recordPosition(pageId, next)
+        pageDataManager.showArea(pageId, shownArea(next))
         return next
+    }
+
+    private fun shownArea(viewport: PageViewport): Rect = viewport.toPage(Rect(0, 0, viewWidth, viewHeight))
+
+    /**
+     * Draws [area] of [pageId], in page pixels, whose tiles just loaded, if the page is shown and
+     * the area on screen. Returns whether it drew.
+     */
+    @MainThread
+    fun drawLoadedArea(pageId: String, area: Rect): Boolean {
+        checkMainThread("PageView.drawLoadedArea")
+        if (!pageReady || transformPreview != null) return false
+        if (synchronized(pageLock) { disposed || currentPageId != pageId }) return false
+        val onScreen = toScreenCoordinates(area)
+        if (!onScreen.intersect(0, 0, viewWidth, viewHeight)) return false
+        drawAreaScreenCoordinates(onScreen)
+        return true
     }
 
     /** Records [viewport]'s scroll as [pageId]'s position, to be saved, in the whole pixels the record keeps. */

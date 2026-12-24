@@ -16,6 +16,7 @@ import com.ethran.notable.data.db.PageSyncStateRepository
 import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokeRepository
+import com.ethran.notable.data.db.TileRepository
 import com.ethran.notable.data.db.getPageIndex
 import com.ethran.notable.data.db.newPage
 import com.ethran.notable.data.events.AppEvent
@@ -41,6 +42,8 @@ class AppRepository @Inject constructor(
     val kvProxy: KvProxy,
     private val db: AppDatabase
 ) {
+    val tileRepository = TileRepository(db)
+
     fun recordLastOpenedPage(pageId: String) {
         kvProxy.updateAppSettings { it.withLastOpenedPage(pageId) }
     }
