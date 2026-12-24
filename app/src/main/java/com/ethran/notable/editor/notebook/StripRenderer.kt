@@ -9,7 +9,6 @@ import android.graphics.Rect
 import androidx.compose.ui.graphics.toAndroidRect
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withScale
-import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.OpenPage
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.drawing.PageContent
@@ -55,7 +54,6 @@ internal class StripRenderer(
      */
     fun draw(canvas: Canvas, strip: NotebookStrip, view: StripView, area: Rect): DomainError? {
         val zoom = view.viewport.zoom
-        val beside = GlobalAppSettings.current.writeBesideSheet
         val start = System.nanoTime()
         var error: DomainError? = null
         val previewed = HashSet<String>()
@@ -78,7 +76,7 @@ internal class StripRenderer(
                 }
                 for (page in view.pagesReaching(area.top, area.bottom)) {
                     if (page.pageId in previewed || isLoading(page.pageId)) continue
-                    val shown = view.inkArea(page, beside).toAndroidRect()
+                    val shown = view.inkArea(page).toAndroidRect()
                     if (!shown.intersect(area)) continue
                     drawInk(this, contentOf(page.pageId), view.viewportOf(page), shown)
                         ?.let { new -> error = error?.let { it + new } ?: new }

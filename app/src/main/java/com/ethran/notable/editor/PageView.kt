@@ -616,7 +616,7 @@ class PageView(
         val ink = shownPages.areaOf(Ink(pageDataManager.getStrokes(pageId), pageDataManager.getImages(pageId)))
         val shown = Rect().apply {
             union(view.onScreen(page).intersect(IntRect(0, 0, viewWidth, viewHeight)).toAndroidRect())
-            union(ink.intersect(view.inkInView(page, writeBesideSheet)).toAndroidRect())
+            union(ink.intersect(view.inkInView(page)).toAndroidRect())
         }
         if (!shown.isEmpty) drawAreaScreenCoordinates(shown)
         // The post that shows the page also turns the pen on, in that order.
@@ -627,7 +627,7 @@ class PageView(
     private fun partInView(pageId: String): Rect? {
         val view = stripView() ?: return null
         val page = view.layout[pageId] ?: return null
-        val shown = view.inkInView(page, writeBesideSheet)
+        val shown = view.inkInView(page)
         return if (shown.isEmpty) null else view.viewportOf(page).toPage(shown.toAndroidRect())
     }
 
@@ -639,7 +639,7 @@ class PageView(
 
     /** Which pages the view shows now, and where. */
     val shownPages: ShownPages
-        get() = stripView()?.let { ShownPages(it, writeBesideSheet) } ?: ShownPages(currentPageId, viewport.value)
+        get() = stripView()?.let { ShownPages(it) } ?: ShownPages(currentPageId, viewport.value)
 
     /** What undo goes through in one line of steps: the edits of the page shown, or of all pages of the strip shown. */
     val undoScope: String get() = vertical.strip?.notebookId ?: currentPageId
@@ -932,7 +932,7 @@ class PageView(
         else -> listOf(sheetArea)
     }
 
-    /** Whether the pen writes, and the page's content shows, on the strips around a sheet too. */
+    /** Whether the pen writes around a sheet too, and a page by itself shows what lies there. */
     private val writeBesideSheet: Boolean
         get() = GlobalAppSettings.current.writeBesideSheet
 

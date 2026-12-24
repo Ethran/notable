@@ -26,13 +26,10 @@ class ShownPages private constructor(
     /** The page the view goes by: its only one, or the one of the strip in focus. */
     val focus: ShownPage,
     private val strip: StripView?,
-    private val beside: Boolean,
 ) {
-    constructor(pageId: String, viewport: PageViewport) : this(ShownPage(pageId, viewport), strip = null, beside = true)
+    constructor(pageId: String, viewport: PageViewport) : this(ShownPage(pageId, viewport), strip = null)
 
-    /** The pages of [strip], whose ink shows [beside] their sheets too or not. */
-    constructor(strip: StripView, beside: Boolean) :
-        this(ShownPage(strip.focus.pageId, strip.viewport), strip, beside)
+    constructor(strip: StripView) : this(ShownPage(strip.focus.pageId, strip.viewport), strip)
 
     /** The page [pageId] of this view, on the screen or not, or null if it isn't of this view. */
     operator fun get(pageId: String): ShownPage? = when {
@@ -45,9 +42,8 @@ class ShownPages private constructor(
     fun at(y: Float): ShownPage = strip?.run { shown(pageAt(y)) } ?: focus
 
     /** The pages whose ink may show in [area] of the screen: where a tool used there has to look. */
-    fun under(area: IntRect): List<ShownPage> = strip?.run {
-        pagesReaching(area.top, area.bottom).filter { inkArea(it, beside).overlaps(area) }.map { shown(it) }
-    } ?: listOf(focus)
+    fun under(area: IntRect): List<ShownPage> =
+        strip?.run { pagesReaching(area.top, area.bottom).map { shown(it) } } ?: listOf(focus)
 
     /** [ink] of these pages with each stroke and image on the page it belongs to ([NotebookLayout.placed]). */
     fun placed(ink: Ink): Ink = strip?.layout?.placed(ink) ?: ink

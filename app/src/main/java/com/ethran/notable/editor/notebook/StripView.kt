@@ -46,9 +46,6 @@ class StripView(
         scroll = Offset((left / zoom - focus.left).toFloat(), (top / zoom - focus.top).toFloat()),
     )
 
-    /** The same view with the focus on [page]: nothing on the screen moves. */
-    fun focusedOn(page: PlacedPage) = StripView(layout, page, viewportOf(page), width, height)
-
     /** Where [page]'s sheet lies on the screen, not cut to the view. */
     fun onScreen(page: PlacedPage) =
         IntRect(screenX(page.left), screenY(page.top), screenX(page.right), screenY(page.bottom))
@@ -93,19 +90,17 @@ class StripView(
 
     /**
      * Where [page]'s ink shows on the screen: over itself and the pages next to it ([NotebookLayout.inkSpan]),
-     * so that ink over a break shows whole. As wide as its sheet, or, [beside] the sheets too, as the view.
+     * so that ink over a break shows whole, and beside them, above the first page and below the last too.
      */
-    fun inkArea(page: PlacedPage, beside: Boolean): IntRect {
+    fun inkArea(page: PlacedPage): IntRect {
         val span = layout.inkSpan(page)
-        if (!beside) return onScreen(page).copy(top = screenY(span.first), bottom = screenY(span.last))
-        // Beside the pages includes above the first one and below the last.
         val top = if (page.index == 0) minOf(0, screenY(span.first)) else screenY(span.first)
         val bottom = if (page.index == layout.pages.lastIndex) maxOf(height, screenY(span.last)) else screenY(span.last)
         return IntRect(0, top, width, bottom)
     }
 
     /** The part of [page]'s [inkArea] in the view; empty if there is none. */
-    fun inkInView(page: PlacedPage, beside: Boolean): IntRect = inkArea(page, beside).intersect(bounds)
+    fun inkInView(page: PlacedPage): IntRect = inkArea(page).intersect(bounds)
 
     private fun screenX(x: Int) = (x * zoom).roundToInt() - left
     private fun screenY(y: Int) = (y * zoom).roundToInt() - top

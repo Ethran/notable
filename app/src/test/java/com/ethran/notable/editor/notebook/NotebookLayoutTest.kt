@@ -92,26 +92,24 @@ class NotebookLayoutTest {
         // Page a's end, the gap, all of b, the gap, c's start; the strip stands out of the view on the left.
         val view = StripView(layout, a, PageViewport(Offset(50f, 900f), 1f), 1000, 800)
         assertEquals(listOf(IntRect(0, 0, 750, 100), IntRect(50, 140, 650, 640), IntRect(0, 680, 750, 800)), view.sheets)
-        assertEquals(IntRect(-50, -900, 750, 640), view.inkArea(a, beside = false))
-        assertEquals(IntRect(50, -900, 650, 1680), view.inkArea(b, beside = false))
-        assertEquals(IntRect(0, -900, 1000, 1680), view.inkArea(b, beside = true))
+        assertEquals(IntRect(0, -900, 1000, 640), view.inkArea(a))
+        assertEquals(IntRect(0, -900, 1000, 1680), view.inkArea(b))
     }
 
     @Test
     fun `a tool looks on the pages whose ink shows where it is used`() {
         // Pages a, b and c from 0, 104 and 158 of the screen down.
         val view = StripView(layout, a, PageViewport(Offset.Zero, .1f), 80, 400)
-        fun under(area: IntRect, beside: Boolean) = ShownPages(view, beside).under(area).joinToString("") { it.pageId }
-        assertEquals("ab", under(IntRect(20, 40, 60, 60), beside = false))
-        assertEquals("abc", under(IntRect(20, 90, 60, 170), beside = false))
-        assertEquals("beside the narrow page, its ink is hidden", "ac", under(IntRect(2, 120, 6, 130), beside = false))
-        assertEquals("abc", under(IntRect(2, 120, 6, 130), beside = true))
+        fun under(area: IntRect) = ShownPages(view).under(area).joinToString("") { it.pageId }
+        assertEquals("ab", under(IntRect(20, 40, 60, 60)))
+        assertEquals("abc", under(IntRect(20, 90, 60, 170)))
         assertEquals("a", ShownPages("a", view.viewport).under(IntRect(20, 90, 60, 170)).single().pageId)
     }
 
     @Test
     fun `another focus shows the same view`() {
         val view = StripView(layout, a, PageViewport(Offset(-50f, 700.5f), 1.5f), 1200, 900)
+        fun StripView.focusedOn(page: PlacedPage) = StripView(layout, page, viewportOf(page), width, height)
         val onB = view.focusedOn(b)
         assertEquals(PageViewport(Offset(-150f, 700.5f - 1040f), 1.5f), onB.viewport)
         for (page in layout.pages) {

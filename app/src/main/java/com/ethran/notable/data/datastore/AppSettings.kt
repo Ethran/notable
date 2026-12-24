@@ -79,7 +79,10 @@ data class AppSettings(
     /** How a page with a sheet opens on this device, held upright and sideways. */
     val fitPortrait: FitMode = FitMode.REAL,
     val fitLandscape: FitMode = FitMode.REAL,
-    /** Whether the pen writes, and the page shows, beside a page's sheet too, not only on it. */
+    /**
+     * Whether the pen writes beside a page's sheet too, and a page by itself shows what lies there. In a
+     * vertical notebook that always shows.
+     */
     val writeBesideSheet: Boolean = false,
     /** Experimental: whether a notebook whose pages all have a sheet shows as one vertical strip. */
     val verticalNotebooks: Boolean = false,
