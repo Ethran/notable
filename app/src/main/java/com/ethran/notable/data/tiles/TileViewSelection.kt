@@ -105,6 +105,92 @@ internal fun tilesToDrop(
     return dropped
 }
 
+/** How far ahead (ms of current scroll velocity) to prefetch tile previews while scrolling. */
+internal const val PREVIEW_LOOKAHEAD_MS = 300f
+
+/** Gap (ms) after which prior scroll position is treated as settled rather than continuous motion. */
+internal const val SCROLL_VELOCITY_RESET_MS = 400L
+
+/** Maximum number of look-ahead previews queued behind visible tiles per viewport update. */
+internal const val MAX_LOOKAHEAD_PREVIEWS = 18
+
+private const val LOOKAHEAD_MOVE_FRACTION = 0.15f
+
+/** Preview work split into tiles currently on screen and upcoming tiles in the scroll direction. */
+internal data class PreviewPlan(
+    val visible: List<PlacedTile>,
+    val lookahead: List<PlacedTile>,
+)
+
+/**
+ * Area ahead of [shown] to prefetch tile previews for, given scroll velocity ([velocityX],
+ * [velocityY]) in page pixels per millisecond.
+ *
+ * - At or below [OVERVIEW_ZOOM], returns null so workers and the preview cache focus exclusively
+ *   on tiles currently visible on screen.
+ * - When stationary (predicted travel below 15% of the viewport on both axes), falls back to
+ *   [wantedBounds] so adjacent screens stay warm.
+ * - When moving, projects forward by [PREVIEW_LOOKAHEAD_MS] in the direction of travel, clamped
+ *   between one screen and 2× width / 3× height ahead, without prefetching behind.
+ */
+internal fun previewLookaheadBounds(
+    shown: TileRect,
+    velocityX: Float,
+    velocityY: Float,
+    zoom: Float,
+    maxScreenWidth: Int,
+    maxScreenHeight: Int,
+): TileRect? {
+    if (zoom <= OVERVIEW_ZOOM) return null
+    val rawLeadX = velocityX * PREVIEW_LOOKAHEAD_MS
+    val rawLeadY = velocityY * PREVIEW_LOOKAHEAD_MS
+    val movingX = kotlin.math.abs(rawLeadX) >= shown.width * LOOKAHEAD_MOVE_FRACTION
+    val movingY = kotlin.math.abs(rawLeadY) >= shown.height * LOOKAHEAD_MOVE_FRACTION
+    if (!movingX && !movingY) return wantedBounds(shown, maxScreenWidth, maxScreenHeight)
+
+    val unitW = if (maxScreenWidth > 0) minOf(shown.width, maxScreenWidth) else shown.width
+    val unitH = if (maxScreenHeight > 0) minOf(shown.height, maxScreenHeight) else shown.height
+    val leadX = directionalLead(rawLeadX, movingX, unitW, 2 * unitW)
+    val leadY = directionalLead(rawLeadY, movingY, unitH, 3 * unitH)
+    val padX = if (movingX) 0 else unitW / 2
+    val padY = if (movingY) 0 else unitH / 2
+    return TileRect(
+        left = shown.left + minOf(0, leadX) - padX,
+        top = shown.top + minOf(0, leadY) - padY,
+        right = shown.right + maxOf(0, leadX) + padX,
+        bottom = shown.bottom + maxOf(0, leadY) + padY,
+    )
+}
+
+private fun directionalLead(rawLead: Float, moving: Boolean, minLead: Int, maxLead: Int): Int {
+    if (!moving) return 0
+    val mag = kotlin.math.abs(rawLead).toInt().coerceIn(minLead, maxLead)
+    return if (rawLead > 0f) mag else -mag
+}
+
+/**
+ * Splits [previewable] tiles into those currently intersecting [shown] (closest to viewport centre
+ * first) and upcoming tiles in [lookahead] (closest to [shown] first, capped at [maxLookahead]).
+ */
+internal fun pickPreviewPlan(
+    previewable: List<PlacedTile>,
+    shown: TileRect,
+    lookahead: TileRect?,
+    maxLookahead: Int = MAX_LOOKAHEAD_PREVIEWS,
+): PreviewPlan {
+    val comparator = closestToShownComparator(shown)
+    val visible = previewable
+        .filter { it.inkBounds?.intersects(shown) == true }
+        .sortedWith(comparator)
+    if (lookahead == null || maxLookahead <= 0) return PreviewPlan(visible, emptyList())
+    val visibleIds = visible.mapTo(HashSet()) { it.id }
+    val upcoming = previewable
+        .filter { it.id !in visibleIds && it.inkBounds?.intersects(lookahead) == true }
+        .sortedWith(comparator)
+        .take(maxLookahead)
+    return PreviewPlan(visible, upcoming)
+}
+
 private fun closestToShownComparator(shown: TileRect): Comparator<PlacedTile> {
     val cx = (shown.left + shown.right) / 2.0
     val cy = (shown.top + shown.bottom) / 2.0

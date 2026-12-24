@@ -392,4 +392,25 @@ class TileLoadingTest {
             context.unregisterComponentCallbacks(callbacks)
         }
     }
+
+    @Test(timeout = 30000)
+    fun fastScrollingLookAheadPrewarmsUpcomingPreviews() = runBlocking {
+        val pageId = seedTallPage()
+        pageDataManager.requestPageLoadJoin(pageId, sheetArea(0), zoom = 1f)
+        data.tilePreviews.clearCache()
+
+        // Simulate fast downward scroll from sheet 0 -> sheet 3 -> sheet 6 (~30 ms apart).
+        pageDataManager.showArea(pageId, sheetArea(0), zoom = 1f)
+        delay(30)
+        pageDataManager.showArea(pageId, sheetArea(3), zoom = 1f)
+        delay(30)
+        pageDataManager.showArea(pageId, sheetArea(6), zoom = 1f)
+
+        // Sheet 8 (2 screens ahead of sheet 6, beyond stationary wantedBounds) should be pre-warmed.
+        val aheadTileId = data.db.tileDao().tilesOf(pageId).first { it.top >= 8 * 1400 && it.top < 9 * 1400 }.id
+        withTimeout(10.seconds) {
+            while (data.tilePreviews.cached(aheadTileId) == null) delay(20)
+        }
+        assertNotNull("upcoming tile ahead of fast downward scroll should be prefetched", data.tilePreviews.cached(aheadTileId))
+    }
 }

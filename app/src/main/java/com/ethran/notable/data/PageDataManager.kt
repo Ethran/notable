@@ -32,10 +32,13 @@ import com.ethran.notable.data.model.BackgroundType.AutoPdf.getPage
 import com.ethran.notable.data.tiles.InkBounds
 import com.ethran.notable.data.tiles.OVERVIEW_ZOOM
 import com.ethran.notable.data.tiles.PlacedTile
+import com.ethran.notable.data.tiles.SCROLL_VELOCITY_RESET_MS
 import com.ethran.notable.data.tiles.TileRect
 import com.ethran.notable.data.tiles.intersects
 import com.ethran.notable.data.tiles.keptBounds
+import com.ethran.notable.data.tiles.pickPreviewPlan
 import com.ethran.notable.data.tiles.pickViewTiles
+import com.ethran.notable.data.tiles.previewLookaheadBounds
 import com.ethran.notable.data.tiles.tilesToDrop
 import com.ethran.notable.data.tiles.wantedBounds
 import com.ethran.notable.editor.PageViewport
@@ -125,8 +128,31 @@ private class PageCacheEntry(val pageId: String) {
     val tileReadMutex = Mutex()
     var shownArea: Rect? = null
     var shownZoom: Float = 1f
+    var shownAtMs: Long = 0L
+    var scrollVelocityX: Float = 0f
+    var scrollVelocityY: Float = 0f
     var tileLoadJob: Job? = null
     var wholePageUsers = 0
+
+    fun updateShown(shown: Rect, zoom: Float, nowMs: Long, immediate: Boolean) {
+        val prev = shownArea
+        val dt = nowMs - shownAtMs
+        if (prev == null || immediate || dt !in 1L..SCROLL_VELOCITY_RESET_MS) {
+            scrollVelocityX = 0f
+            scrollVelocityY = 0f
+        } else {
+            val dx = (shown.left + shown.right - prev.left - prev.right) / 2f
+            val dy = (shown.top + shown.bottom - prev.top - prev.bottom) / 2f
+            scrollVelocityX = smoothVelocity(scrollVelocityX, dx / dt)
+            scrollVelocityY = smoothVelocity(scrollVelocityY, dy / dt)
+        }
+        shownArea = Rect(shown)
+        shownZoom = zoom
+        shownAtMs = nowMs
+    }
+
+    private fun smoothVelocity(prev: Float, instant: Float): Float =
+        if (prev == 0f || (prev > 0f) != (instant > 0f)) instant else (prev + instant) / 2f
 
     val complete: Boolean get() = tiles?.all { it.inkBounds == null || it.id in loadedTiles } ?: true
 
@@ -890,7 +916,7 @@ class PageDataManager @Inject constructor(
     /** A part of a page, in page pixels, that has more to draw since its tiles or their previews loaded. */
     data class TilesLoaded(val pageId: String, val area: Rect)
 
-    private val tilesLoadedFlow = MutableSharedFlow<TilesLoaded>(extraBufferCapacity = 16)
+    private val tilesLoadedFlow = MutableSharedFlow<TilesLoaded>(extraBufferCapacity = 64)
 
     /** Parts of pages whose tiles loaded, to be drawn again. */
     val tilesLoaded: SharedFlow<TilesLoaded> = tilesLoadedFlow.asSharedFlow()
@@ -933,17 +959,19 @@ class PageDataManager @Inject constructor(
      * [immediate]). A page loaded whole, or still loading, only records it.
      */
     fun showArea(pageId: String, shown: Rect, zoom: Float = 1f, immediate: Boolean = false) {
-        val previewed = synchronized(lock) {
+        val now = SystemClock.elapsedRealtime()
+        val plan = synchronized(lock) {
             val entry = entries[pageId] ?: return
-            entry.shownArea = Rect(shown)
-            entry.shownZoom = zoom
+            entry.updateShown(shown, zoom, now, immediate)
             val tiles = entry.tiles
             if (!entry.loaded || tiles == null) return
             val shownRect = shown.toTileRect()
             val kept = keptBounds(shownRect, screenShortSide, screenLongSide)
             if (entry.wholePageUsers == 0) dropTilesForViewLocked(entry, shownRect, kept, zoom)
-            val previewRect = if (zoom <= OVERVIEW_ZOOM) shownRect else wantedBounds(shownRect, screenShortSide, screenLongSide)
-            val previewed = entry.previewableTiles().filter { it.inkBounds?.intersects(previewRect) == true }
+            val lookahead = previewLookaheadBounds(
+                shownRect, entry.scrollVelocityX, entry.scrollVelocityY, zoom, screenShortSide, screenLongSide,
+            )
+            val plan = pickPreviewPlan(entry.previewableTiles(), shownRect, lookahead)
             entry.tileLoadJob?.cancel()
             entry.tileLoadJob = if (zoom > OVERVIEW_ZOOM) {
                 dataLoadingScope.launch {
@@ -951,9 +979,13 @@ class PageDataManager @Inject constructor(
                     loadViewTiles(entry)
                 }
             } else null
-            previewed
+            plan
         }
-        previewed.forEach { requestPreview(pageId, it) }
+        tilePreviews.setViewport(
+            pageId = pageId,
+            visible = plan.visible.mapNotNull { previewTarget(pageId, it) },
+            lookahead = plan.lookahead.mapNotNull { previewTarget(pageId, it) },
+        )
     }
 
     /** A tile's preview to draw where its strokes are not loaded: [bitmap] stretched over [area], in page pixels. */
@@ -972,6 +1004,19 @@ class PageDataManager @Inject constructor(
             if (bitmap == null) requestPreview(pageId, tile)
             bitmap?.let { TilePreview(it, previewArea(tile.inkBounds ?: return@mapNotNull null)) }
         }
+    }
+
+    private fun previewTarget(pageId: String, tile: PlacedTile): TilePreviews.Target? {
+        val area = previewArea(tile.inkBounds ?: return null)
+        return TilePreviews.Target(tile.id) { emitPreviewReady(pageId, area) }
+    }
+
+    private fun emitPreviewReady(pageId: String, area: Rect) {
+        val visible = synchronized(lock) {
+            val shown = entries[pageId]?.shownArea ?: return
+            Rect.intersects(shown, area)
+        }
+        if (visible) tilesLoadedFlow.tryEmit(TilesLoaded(pageId, area))
     }
 
     private fun requestPreview(pageId: String, tile: PlacedTile) {
