@@ -116,10 +116,11 @@ than eight pages fit on the screen (`StripView.isOverview`), pages that come nea
 only as their thumbnails, unless they have edits that aren't saved yet, and the pen
 stays off. That goes by the zoom alone, so a scroll doesn't change it.
 
-The strokes of loaded pages are recorded before they scroll into view
-([StrokeRecordings](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecordings.kt)),
-so a pan plays them back and doesn't run the pens again. A strip doesn't use the
-bitmap shelf.
+The strokes of loaded pages are recorded before they scroll into view, the nearest
+first ([StrokeRecordings](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecordings.kt)),
+so a pan plays them back and doesn't run the pens again. For the same reason a page
+keeps its thumbnail until all that the view shows of it by then is recorded. A strip
+doesn't use the bitmap shelf.
 [VerticalNotebook](../app/src/main/java/com/ethran/notable/editor/notebook/VerticalNotebook.kt)
 holds all this together for `PageView`.
 

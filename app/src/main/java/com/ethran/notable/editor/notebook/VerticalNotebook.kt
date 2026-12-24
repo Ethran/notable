@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 
 // Previews read at a time. The pages' own loads run meanwhile.
@@ -53,7 +54,8 @@ private val ASKED_FOR = 300.milliseconds
  *
  * @param contentOf a page's images and strokes, those of them to draw. Main thread.
  * @param zoom the view's zoom, for the width a page's background is rendered at.
- * @param partInView the part of a page in the view, in page coordinates, or null. Main thread.
+ * @param viewOn what the view shows, in the coordinates of a page of the strip, or null if it isn't of it.
+ * Main thread.
  * @param onPageRead a page on the screen or next to it has more to show: it was loaded, or its preview
  * was read. Main thread.
  */
@@ -67,7 +69,7 @@ internal class VerticalNotebook(
     private val firstPaint: FirstPaint,
     contentOf: (pageId: String) -> PageContent,
     private val zoom: () -> Float,
-    private val partInView: (pageId: String) -> Rect?,
+    private val viewOn: (pageId: String) -> Rect?,
     onPageRead: (pageId: String) -> Unit,
 ) {
     private val log = ShipBook.getLogger("VerticalNotebook")
@@ -82,7 +84,7 @@ internal class VerticalNotebook(
         load = ::load,
         readPreview = { pageId, width, wait -> openPage(pageId)?.let { readPreview(it, width, wait) } },
         onRead = onPageRead,
-        ahead = { ink.record(pageDataManager.getStrokes(it), onScreen = false) },
+        ahead = ::recordRest,
     )
 
     private val renderer = StripRenderer(
@@ -246,16 +248,25 @@ internal class VerticalNotebook(
             page.backgroundFilePage?.let {
                 pageDataManager.renderBackground(pageId, page.backgroundName, it, renderWidth(page))
             }
-            // Of what is in view, before the page is shown: that then holds the main thread up less.
-            val shown = withContext(Dispatchers.Main) { partInView(pageId) } ?: return
-            val strokes = pageDataManager.getStrokesInRectangle(shown, pageId, byBounds = true).orEmpty()
-            ink.record(strokes, onScreen = true)
+            // What is in view of it, before the page is shown: drawing that would hold the main thread up. A
+            // scroll goes on meanwhile, so until no more of the page has come into view.
+            do {
+                val shown = withContext(Dispatchers.Main) { viewOn(pageId) } ?: return
+                val strokes = pageDataManager.getStrokesInRectangle(shown, pageId, byBounds = true).orEmpty()
+            } while (ink.record(strokes, onScreen = true) > 0)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // The page takes edits all the same, as one shown by itself does.
             log.e("Loading page $pageId failed", e)
         }
+    }
+
+    /** Records the rest of a page's strokes from the view outwards: a scroll comes to the nearest first. */
+    private suspend fun recordRest(pageId: String) {
+        val shown = withContext(Dispatchers.Main) { viewOn(pageId) } ?: return
+        val middle = shown.top + shown.bottom
+        ink.record(pageDataManager.getStrokes(pageId).sortedBy { abs(it.top + it.bottom - middle) }, onScreen = false)
     }
 
     private fun renderWidth(page: OpenPage) = backgroundRenderWidth(page.sheet, zoom())

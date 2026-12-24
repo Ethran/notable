@@ -54,10 +54,10 @@ class StrokeRecordings(
     }
 
     /**
-     * Records those of [strokes] that aren't yet, as far as there is room, so that drawing them is quick.
-     * [onScreen]: they are about to be drawn.
+     * Records those of [strokes] that aren't yet, in that order and as far as there is room, so that drawing
+     * them is quick. [onScreen]: they are about to be drawn. Returns how many it recorded.
      */
-    suspend fun record(strokes: List<Stroke>, onScreen: Boolean) {
+    suspend fun record(strokes: List<Stroke>, onScreen: Boolean): Int {
         val recorded = AtomicInteger()
         val time = measureTime {
             coroutineScope {
@@ -71,6 +71,7 @@ class StrokeRecordings(
         }
         if (recorded.get() > 0)
             log.d("Recorded $recorded of ${strokes.size} strokes in $time, ${recordings.size / 1024} KiB in all")
+        return recorded.get()
     }
 
     /** The recordings of the pages [pageIds] stay; the others go once there is no more room. */

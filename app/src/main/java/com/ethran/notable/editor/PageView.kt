@@ -282,7 +282,7 @@ class PageView(
     // of its pages in focus, which page commands go to, and the viewport is that page's.
     private val vertical = VerticalNotebook(
         context, coroutineScope, pageDataManager, pageLeases, appRepository, pageBackground, firstPaint,
-        contentOf = ::contentOf, zoom = { viewportFlow.value.zoom }, partInView = ::partInView,
+        contentOf = ::contentOf, zoom = { viewportFlow.value.zoom }, viewOn = ::viewOn,
         onPageRead = ::showReadInStrip,
     )
 
@@ -648,12 +648,11 @@ class PageView(
         if (!shown.isEmpty || pageReady && !wasReady) coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
     }
 
-    /** The part of the strip's page [pageId] whose ink is in the view, in that page's coordinates, or null. */
-    private fun partInView(pageId: String): Rect? {
+    /** What the view shows, in the coordinates of the strip's page [pageId], or null if that isn't of the strip. */
+    private fun viewOn(pageId: String): Rect? {
         val view = stripView() ?: return null
         val page = view.layout[pageId] ?: return null
-        val shown = view.inkInView(page)
-        return if (shown.isEmpty) null else view.viewportOf(page).toPage(shown.toAndroidRect())
+        return view.viewportOf(page).toPage(Rect(0, 0, viewWidth, viewHeight))
     }
 
     /** Whether [pageId] is on this view: the page shown, or any page of the strip shown. */
