@@ -832,6 +832,7 @@ class EditorViewModel @Inject constructor(
         selectionState.reset()
         shownPageId.value = pageId
         appRepository.recordLastOpenedPage(pageId)
+        tileOptimizer.markForFitting(listOf(pageId))
         if (notebookId == null) return
         val logFailure = CoroutineExceptionHandler { _, error -> log.e("Failed to save open page $pageId", error) }
         // Enter the repository's write queue in show order. The application scope drains it after close.

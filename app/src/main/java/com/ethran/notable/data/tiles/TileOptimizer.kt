@@ -37,7 +37,7 @@ fun tileLimitsFor(sheet: SheetSize?): TileLimits = TileLimits(
 
 /**
  * The optimization pass: fits the tiles of edited pages to their strokes. Saves only mark pages
- * ([pagesEdited]); the pass runs when a document is closed and before a sync ([optimizeEdited]).
+ * ([markForFitting]); the pass runs when a document is closed and before a sync ([optimizeEdited]).
  *
  * Pages are read and planned in parallel, outside any transaction. Each page is then written in a
  * short transaction of its own, as plans go, unless it changed since it was read: then it is read
@@ -49,8 +49,8 @@ class TileOptimizer @Inject constructor(private val db: AppDatabase) {
     private val passMutex = Mutex()
     private val edited = HashSet<String>()
 
-    /** Marks [pageIds] as edited, for the next [optimizeEdited]. */
-    fun pagesEdited(pageIds: Collection<String>) {
+    /** Marks [pageIds], edited or shown, to be fitted by the next [optimizeEdited]. */
+    fun markForFitting(pageIds: Collection<String>) {
         if (pageIds.isEmpty()) return
         synchronized(edited) { edited += pageIds }
     }
@@ -61,7 +61,7 @@ class TileOptimizer @Inject constructor(private val db: AppDatabase) {
         if (pageIds.isEmpty()) return@withLock
         val start = System.currentTimeMillis()
         val failed = optimize(pageIds).filterValues { it.isFailure }.keys
-        pagesEdited(failed)
+        markForFitting(failed)
         log.i("Tiled ${pageIds.size} page(s) in ${System.currentTimeMillis() - start} ms, ${failed.size} failed")
     }
 

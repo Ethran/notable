@@ -1,12 +1,14 @@
 package com.ethran.notable.data.db
 
 import androidx.room.Dao
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Upsert
+import androidx.room.withTransaction
 import com.ethran.notable.data.PageMemoryModel
 import com.ethran.notable.data.tiles.InkBounds
 import com.ethran.notable.data.tiles.PlacedTile
@@ -65,7 +67,7 @@ data class StrokeFootprint(
     val blobBytes: Long,
     val tileId: String?,
 ) {
-    fun toTileStroke() = TileStroke(id, left, top, right, bottom, PageMemoryModel.estimateResidentBytes(blobBytes))
+    fun toTileStroke() = TileStroke(id, left, top, right, bottom, PageMemoryModel.estimateResidentBytes(1, blobBytes))
 }
 
 @Dao
@@ -88,6 +90,55 @@ interface TileDao {
 
     @Upsert
     suspend fun upsertAssignments(rows: List<StrokeTile>)
+
+    @Query("SELECT EXISTS(SELECT 1 FROM Tile WHERE pageId = :pageId)")
+    suspend fun hasTiles(pageId: String): Boolean
+
+    @Query(
+        "SELECT s.*, st.tileId AS tileId FROM Stroke s LEFT JOIN StrokeTile st ON st.strokeId = s.id " +
+            "WHERE s.pageId = :pageId AND (st.tileId IS NULL OR st.tileId IN (:tileIds))"
+    )
+    suspend fun untiledStrokesAnd(pageId: String, tileIds: List<String>): List<TiledStroke>
+
+    @Query(
+        "SELECT s.*, st.tileId AS tileId FROM Stroke s JOIN StrokeTile st ON st.strokeId = s.id " +
+            "WHERE st.tileId IN (:tileIds)"
+    )
+    suspend fun strokesOf(tileIds: List<String>): List<TiledStroke>
+
+    @Query(
+        "SELECT COUNT(*) AS count, COALESCE(SUM(LENGTH(s.points)), 0) AS pointBytes FROM Stroke s LEFT JOIN StrokeTile st ON st.strokeId = s.id " +
+            "WHERE s.pageId = :pageId AND st.strokeId IS NULL"
+    )
+    suspend fun untiledStrokeStats(pageId: String): StoredStrokeStats
+
+    @Query("SELECT * FROM Image WHERE pageId = :pageId")
+    suspend fun imagesOf(pageId: String): List<Image>
+
+    @Query("SELECT * FROM Page WHERE id = :pageId")
+    suspend fun pageOf(pageId: String): Page?
+}
+
+/** A stroke with its tile; null if it isn't tiled yet. */
+data class TiledStroke(
+    @Embedded val stroke: Stroke,
+    val tileId: String?,
+)
+
+/** Reads tiles and the strokes they hold. */
+class TileRepository(private val db: AppDatabase) {
+    suspend fun hasTiles(pageId: String): Boolean = db.tileDao().hasTiles(pageId)
+
+    suspend fun tilesOf(pageId: String): List<PlacedTile> = db.tileDao().tilesOf(pageId).map { it.toPlacedTile() }
+
+    /** What [pageId]'s strokes not tiled yet cost in memory once loaded. */
+    suspend fun untiledCostBytes(pageId: String): Long {
+        val stats = db.tileDao().untiledStrokeStats(pageId)
+        return PageMemoryModel.estimateResidentBytes(stats.count, stats.pointBytes)
+    }
+
+    /** Runs [block] in one transaction, so the tiles it reads match the strokes it reads. */
+    suspend fun <T> read(block: suspend TileDao.() -> T): T = db.withTransaction { db.tileDao().block() }
 }
 
 fun Tile.toPlacedTile() = PlacedTile(
