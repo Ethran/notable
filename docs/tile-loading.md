@@ -90,9 +90,13 @@ content, so thumbnails, export and sync read Room. The content height counts the
 
 Where a tile's strokes aren't loaded, its preview stands in: a ¼-scale PNG of its ink, drawn between
 the images and the strokes. Previews are rendered after the pass fits a page, in the background, and
-when one is first needed and missing. Moving the view decodes the previews of the tiles around it
-into a 12 MiB in-memory cache, and `tilesLoaded` reports each as it arrives. A dirty tile has no
-preview: it loads instead. The first pass of each process deletes the previews of deleted pages.
+when one is first needed and missing. Moving the view updates a prioritized queue drained by
+`availableProcessors - 1` workers into a 12 MiB in-memory cache: tiles on screen decode first,
+upcoming tiles in the scroll velocity direction prefetch ahead (up to three screens), and tiles
+scrolled past are dropped before starting. Background `refresh` runs on a single lane and yields
+while interactive previews are loading. `tilesLoaded` reports visible previews as they arrive. A
+dirty tile has no preview: it loads instead. The first pass of each process deletes the previews of
+deleted pages.
 
 ## PDF backgrounds
 

@@ -78,4 +78,43 @@ class TileViewSelectionTest {
         assertTrue("tile-2" !in dropped) // on-screen kept
         assertEquals(3, dropped.size) // 5 non-dirty minus 2 kept = 3 dropped
     }
+
+    @Test
+    fun `fast downward scroll projects preview lookahead forward without prefetching behind`() {
+        val shown = TileRect(0, 4 * 1400, 1000, 5 * 1400)
+        // 10 px/ms downward -> 3000 px ahead (~2.14 screens), clamped within [1400, 4200].
+        val lookahead = previewLookaheadBounds(
+            shown = shown,
+            velocityX = 0f,
+            velocityY = 10f,
+            zoom = 1f,
+            maxScreenWidth = 1000,
+            maxScreenHeight = 1400,
+        )!!
+        assertEquals(shown.top, lookahead.top)
+        assertEquals(shown.bottom + 3000, lookahead.bottom)
+    }
+
+    @Test
+    fun `upward scroll and overview zoom bound preview lookahead appropriately`() {
+        val shown = TileRect(0, 5 * 1400, 1000, 6 * 1400)
+        val up = previewLookaheadBounds(shown, velocityX = 0f, velocityY = -30f, zoom = 1f, maxScreenWidth = 1000, maxScreenHeight = 1400)!!
+        assertEquals(shown.top - 3 * 1400, up.top) // clamped at 3 screens ahead
+        assertEquals(shown.bottom, up.bottom) // nothing behind
+
+        val overview = previewLookaheadBounds(shown, velocityX = 0f, velocityY = 10f, zoom = OVERVIEW_ZOOM, maxScreenWidth = 1000, maxScreenHeight = 1400)
+        assertEquals(null, overview)
+    }
+
+    @Test
+    fun `pickPreviewPlan puts visible tiles first and upcoming tiles nearest to shown`() {
+        val tiles = (0 until 10).map { sheetTile(it) }
+        val shown = TileRect(0, 3 * 1400, 1000, 4 * 1400)
+        val lookahead = TileRect(0, 3 * 1400, 1000, 7 * 1400)
+
+        val plan = pickPreviewPlan(tiles, shown, lookahead, maxLookahead = 2)
+
+        assertEquals(listOf("tile-3"), plan.visible.map { it.id })
+        assertEquals(listOf("tile-4", "tile-5"), plan.lookahead.map { it.id })
+    }
 }
