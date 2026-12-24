@@ -191,14 +191,6 @@ class PageView(
     // place and the fit depend on besides the page and the viewport.
     private val viewSizeFlow = MutableStateFlow(IntSize(viewWidth, viewHeight))
 
-    /**
-     * Where the pen writes on the screen ([penArea]), each time it moves: with the viewport, or
-     * with the page shown, which may be at an equal viewport.
-     */
-    val penAreas: Flow<IntRect> = combine(shownSheetFlow, viewportFlow, viewSizeFlow) { sheet, viewport, size ->
-        penAreaFor(sheetAreaFor(sheet, viewport, size.width, size.height), size.width, size.height)
-    }.distinctUntilChanged()
-
     // The fit in force: this device's setting for the view's orientation. It follows the view, not
     // the page, so it is set when the view is made, resized, or given another fit ([refit]).
     private val fitFlow = MutableStateFlow(deviceFit())

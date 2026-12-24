@@ -41,7 +41,6 @@ class CanvasObserverRegistry(
     private val page: PageView,
     private val viewModel: EditorViewModel,
     private val history: History,
-    private val inputHandler: OnyxInputHandler,
 ) {
     private val log = ShipBook.getLogger("CanvasObservers")
     private val pageDataManager = page.pageDataManager
@@ -60,9 +59,6 @@ class CanvasObserverRegistry(
         // cancels the previous one, guaranteeing exactly one live observer set even if an old
         // DrawCanvas instance leaked.
         private var activeObserverJob: Job? = null
-
-        // How long the pen's area on the screen stays put before the pen session follows.
-        private val PEN_AREA_SETTLE = 150.milliseconds
 
         // How long a QuickNav preview waits for the chosen page before it ends anyway. A page
         // shows within a few hundred ms; this only covers a page change that never came.
@@ -87,14 +83,10 @@ class CanvasObserverRegistry(
         observePageReadiness()
         observeFastRefresh()
         observePageCut()
-        observeZoom()
         observeClearPage()
         observeRestartAfterConfChange()
         observeReloadFromDb()
-        observePenChanges()
         observeToolbarState()
-        observeToolbar()
-        observeMode()
         observeQuickNav()
         observeScrubEnd()
     }
@@ -145,26 +137,6 @@ class CanvasObserverRegistry(
         }
     }
 
-    @OptIn(FlowPreview::class)
-    private fun observeZoom() {
-        observerScope.launch {
-            page.viewport.map { it.zoom }.distinctUntilChanged().drop(1).collect { zoom ->
-                log.v("zoom level change: $zoom")
-                inputHandler.updatePenAndStroke()
-            }
-        }
-        // Where the pen works (the sheet, unless writing beside it is on) follows the viewport and
-        // the shown page's sheet, so the session is rebuilt over the new area when it changes. Once
-        // it has settled: a pan or pinch changes it at every step, and a rebuild takes tens of
-        // milliseconds.
-        observerScope.launch {
-            page.penAreas.drop(1).debounce(PEN_AREA_SETTLE).collect { area ->
-                    log.v("pen area now at $area on the screen")
-                    inputHandler.updateActiveSurface()
-                }
-        }
-    }
-
     private fun observeClearPage() {
         observerScope.launch {
             CanvasEventBus.clearPageSignal.collect {
@@ -189,45 +161,9 @@ class CanvasObserverRegistry(
         }
     }
 
-    private fun observePenChanges() {
-        // On Main, like every other caller of updatePenAndStroke: the pen style setters must not
-        // run from two threads at once.
-        observerScope.launch {
-            viewModel.toolbarState
-                // Preset id, not just the base pen type: switching between two ballpen
-                // presets changes color/size without changing `pen`.
-                .map { it.pen to it.penPresetId }
-                .distinctUntilChanged()
-                .collect { pen ->
-                    log.v("pen change: $pen")
-                    inputHandler.updatePenAndStroke()
-                }
-        }
-        observerScope.launch {
-            viewModel.toolbarState
-                .map { it.penSettings }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect { penSettings ->
-                    log.v("pen settings change: $penSettings")
-                    inputHandler.updatePenAndStroke()
-                }
-        }
-        observerScope.launch {
-            viewModel.toolbarState
-                .map { it.eraser }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect { eraser ->
-                    log.v("eraser change: $eraser")
-                    // The side-button eraser's track and the hand eraser's style both follow it.
-                    inputHandler.configurePen()
-                }
-        }
-    }
-
     private fun observeToolbarState() {
-        // Whatever changes in it shows in the toolbar or in a menu, and may turn the pen on or off.
+        // Whatever changes in it shows in the toolbar or in a menu, and may turn the pen on or off or
+        // change how it draws.
         observerScope.launch {
             viewModel.toolbarState.collect { drawCanvas.rawDrawing.uiChanged() }
         }
@@ -247,33 +183,6 @@ class CanvasObserverRegistry(
                             "quickNav=${state.isQuickNavOpen}, selection=${state.isSelectionActive}, " +
                             "selectionGesture=${state.isSelectionGestureActive})"
                     )
-                }
-        }
-    }
-
-    private fun observeToolbar() {
-        observerScope.launch {
-            viewModel.toolbarState
-                .map { it.isToolbarOpen }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect { isToolbarOpen ->
-                    log.v("istoolbaropen change: $isToolbarOpen")
-                    // The session is rebuilt over the new area: it shows the page and arms the pen.
-                    inputHandler.updateActiveSurface()
-                }
-        }
-    }
-
-    private fun observeMode() {
-        observerScope.launch {
-            viewModel.toolbarState
-                .map { it.mode }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect { mode ->
-                    log.v("mode change: $mode")
-                    inputHandler.updatePenAndStroke()
                 }
         }
     }

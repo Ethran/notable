@@ -1,14 +1,14 @@
 package com.ethran.notable.editor.canvas
 
-import android.graphics.Color
 import androidx.core.graphics.toRect
+import com.ethran.notable.data.datastore.AppSettings
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
-import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.calculateBoundingBox
 import com.ethran.notable.editor.utils.copyInput
@@ -18,8 +18,6 @@ import com.ethran.notable.editor.utils.handleDraw
 import com.ethran.notable.editor.utils.handleErase
 import com.ethran.notable.editor.utils.handleScribbleToErase
 import com.ethran.notable.editor.utils.handleSelect
-import com.ethran.notable.editor.utils.penToStroke
-import com.ethran.notable.editor.utils.rawDrawingArea
 import com.ethran.notable.editor.utils.transformToLine
 import com.ethran.notable.ui.convertDpToPixel
 import com.onyx.android.sdk.data.note.TouchPoint
@@ -29,7 +27,6 @@ import com.onyx.android.sdk.pen.data.TouchPointList
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
@@ -85,15 +82,15 @@ class OnyxInputHandler(
             rawDrawing.penTouched()
             penDownPageId = page.currentPageId
             val pen = this@OnyxInputHandler.pen ?: return
-            // Set again at each erase start. configurePen already set it when the pen came on;
-            // whether this second call is needed has not been tested. It costs about 1 ms.
+            // Set again at each erase start. It was set when the pen came on; whether this second
+            // call is needed has not been tested. It costs about 1 ms.
             pen.enableEraserTrack(toolbarState.eraser)
-            // Width comes from the style's params, so this touches colour only, not thickness.
+            // Width comes from the style's params, so this touches colour only, not thickness. The
+            // erase ends the pen (clearTrack), which comes back with the stroke's own colour.
             pen.setEraserTrackColor()
         }
 
         override fun onEndRawErasing(p0: Boolean, p1: TouchPoint?) {
-            updatePenAndStroke()
         }
 
         override fun onRawErasingTouchPointListReceived(plist: TouchPointList?) =
@@ -104,13 +101,8 @@ class OnyxInputHandler(
     }
 
     /** This surface's Onyx pen; null without one. Declared after [inputCallback], which it uses. */
-    val pen: TouchHelperPenDevice? = createTouchHelper()?.let { helper ->
-        TouchHelperPenDevice(helper, drawCanvas, inputCallback) {
-            val toolbarHeight = if (toolbarState.isToolbarOpen)
-                convertDpToPixel(TOOLBAR_HEIGHT, drawCanvas.context).toInt() else 0
-            rawDrawingArea(drawCanvas, toolbarHeight, page.penArea)
-        }
-    }
+    val pen: TouchHelperPenDevice? =
+        createTouchHelper()?.let { helper -> TouchHelperPenDevice(helper, drawCanvas, inputCallback) }
 
     private fun createTouchHelper(): TouchHelper? {
         if (!DeviceCompat.isOnyxDevice) return null
@@ -125,66 +117,20 @@ class OnyxInputHandler(
         }
     }
 
-    fun updatePenAndStroke() {
-        val pen = this.pen ?: return
-        // it takes around 11 ms to run on Note 4c.
-        log.i("Update pen and stroke")
-        when (toolbarState.mode) {
-            // we need to change size according to zoom level before drawing on screen
-            Mode.Draw, Mode.Line -> {
-                val scaledWidth = toolbarState.activePenSetting.strokeSize * page.zoom
-                pen.setStroke(
-                    penToStroke(toolbarState.pen), scaledWidth, toolbarState.activePenSetting.color
-                )
-                // Match the live square-pen nib angle to the dry render (+45°) so the calligraphy
-                // stroke doesn't rotate on pen-up.
-                if (toolbarState.pen == Pen.CALLIGRAPHY) {
-                    pen.setCalligraphyAngle(angleDegrees = 45f, strokeWidth = scaledWidth)
-                }
-            }
-
-            // The hand eraser's feedback: a grey marker for the pen eraser, a dashed line for the
-            // lasso. (The side-button eraser draws the firmware's own track, see configurePen.)
-            Mode.Erase -> when (toolbarState.eraser) {
-                Eraser.PEN -> pen.setStroke(penToStroke(Pen.MARKER), 30f, Color.GRAY)
-                Eraser.SELECT, Eraser.TRIM -> pen.setDashedStroke(width = 3f, color = Color.BLACK)
-            }
-
-            Mode.Select -> pen.setStroke(penToStroke(Pen.BALLPEN), 3f, Color.GRAY)
-        }
+    /** How the pen should draw now, and where: read for each pass of the controller. */
+    fun penSetup(): PenSetup {
+        val state = toolbarState
+        return PenSetup(
+            stroke = state.liveStroke(page.zoom),
+            eraser = state.eraser,
+            area = penArea(
+                drawCanvas.width, drawCanvas.height, page.penArea,
+                toolbarHeight = if (state.isToolbarOpen) convertDpToPixel(TOOLBAR_HEIGHT, drawCanvas.context).toInt() else 0,
+                toolbarOnTop = GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top,
+            ),
+        )
     }
 
-    /**
-     * Configures the side-button eraser's track and the pen style for the current tool. Run by the
-     * controller after every [PenDevice.resetPenDefaults], which clears them, and before the pen's
-     * input comes on: SDK callbacks reach the UI thread after the firmware has started a stroke,
-     * so this cannot wait for one. Also run when the tool changes.
-     */
-    fun configurePen() {
-        val pen = this.pen ?: return
-        pen.enableEraserTrack(toolbarState.eraser)
-        updatePenAndStroke()
-    }
-
-    private var surfaceSetupJob: Job? = null
-
-    fun updateActiveSurface() {
-        // Takes at least 50ms on Note 4c, so bursts (toolbar change + surfaceCreated when the
-        // editor opens) are coalesced: a newer request cancels one that has not started yet.
-        log.i("Update editable surface")
-        surfaceSetupJob?.cancel()
-        surfaceSetupJob = coroutineScope.launch {
-            // Before surfaceCreated there is nothing to set up (no surface, possibly zero size);
-            // surfaceCreated calls this again once the surface exists.
-            if (!drawCanvas.holder.surface.isValid) {
-                log.d("Surface not ready, skipping surface setup")
-                return@launch
-            }
-            // Recreates the session over the area outside the toolbar and turns the pen back on
-            // if it should draw; the pen style is armed in the same step.
-            rawDrawing.rebuildSession()
-        }
-    }
     private fun onRawDrawingList(plist: TouchPointList) {
         val currentLastStrokeEndTime = lastStrokeEndTime
         lastStrokeEndTime = System.currentTimeMillis()

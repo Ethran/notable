@@ -1,6 +1,5 @@
 package com.ethran.notable.editor.utils
 
-import android.graphics.Rect
 import android.os.Build
 import android.view.View
 import android.view.Window
@@ -9,9 +8,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.unit.IntRect
-import com.ethran.notable.data.datastore.AppSettings
-import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.onyx.android.sdk.api.device.epd.EpdController
 import com.onyx.android.sdk.api.device.epd.UpdateMode
 import com.onyx.android.sdk.api.device.epd.UpdateOption
@@ -19,8 +15,6 @@ import com.onyx.android.sdk.device.Device
 import com.onyx.android.sdk.utils.DeviceInfoUtil
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.delay
-import kotlin.math.max
-import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
 
 private val log = ShipBook.getLogger("einkHelper")
@@ -37,29 +31,6 @@ fun isRecommendedRefreshMode(): Boolean {
 
 fun getCurRefreshModeString(): String {
     return (Device.currentDevice().appScopeRefreshMode).toString()
-}
-
-/** Where raw drawing works ([limit]) and where it must not ([exclude], the toolbar). */
-data class RawDrawingArea(val limit: Rect, val exclude: Rect)
-
-/**
- * Where raw drawing works on [view]: the [penArea] (the sheet's area, or the whole view), but not
- * the toolbar.
- */
-fun rawDrawingArea(view: View, toolbarHeight: Int, penArea: IntRect): RawDrawingArea {
-    val viewWidth = view.width
-    val viewHeight = view.height
-    return if (GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top) {
-        RawDrawingArea(
-            limit = Rect(penArea.left, max(penArea.top, toolbarHeight), penArea.right, penArea.bottom),
-            exclude = Rect(0, 0, viewWidth, toolbarHeight),
-        )
-    } else {
-        RawDrawingArea(
-            limit = Rect(penArea.left, penArea.top, penArea.right, min(penArea.bottom, viewHeight - toolbarHeight)),
-            exclude = Rect(0, viewHeight - toolbarHeight, viewWidth, viewHeight),
-        )
-    }
 }
 
 /** How long something drawn now takes to be in the picture the firmware repaints. */

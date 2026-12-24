@@ -1,5 +1,6 @@
 package com.ethran.notable.editor.canvas
 
+import com.ethran.notable.editor.utils.Eraser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -26,11 +27,12 @@ class RawDrawingControllerTest {
      */
     private class FakePenDevice : PenDevice {
         var created = false
+        var sessions = 0
         var render = false
         var input = false
 
-        /** The pen style was set after the last [resetPenDefaults]. */
-        var armed = false
+        /** Set after the last [resetPenDefaults]. */
+        var setup: PenSetup? = null
 
         /** Called before input changes, with the new value. */
         var beforeInputChange: (Boolean) -> Unit = {}
@@ -53,20 +55,26 @@ class RawDrawingControllerTest {
 
         override fun setInputEnabled(enabled: Boolean) {
             if (!created || input == enabled) return
-            if (enabled) assertTrue("input on before the pen is configured", armed)
+            if (enabled) assertTrue("input on before the pen is configured", setup != null)
             beforeInputChange(enabled)
             input = enabled
         }
 
         override fun resetPenDefaults() {
             assertFalse("pen defaults reset with input on", input && created)
-            armed = false
+            setup = null
         }
 
-        override fun openSession() {
+        override fun configure(setup: PenSetup) {
+            assertFalse("the area moved with the pen on", input)
+            this.setup = setup
+        }
+
+        override fun openSession(area: PenArea) {
             render = false
             input = false
             created = true
+            sessions++
         }
 
         override fun closeSession() {
@@ -133,6 +141,14 @@ class RawDrawingControllerTest {
         val device = FakePenDevice()
         var wanted = true
 
+        /** The tool in use, by its width. */
+        var tool = 1
+        private val setup
+            get() = PenSetup(LiveStroke(0, tool.toFloat(), 0), Eraser.PEN, PenArea(ScreenArea(0, 5, 100, 100), ScreenArea(0, 0, 100, 5)))
+
+        /** Between surfaceCreated and surfaceDestroyed. */
+        private var surfaceExists = false
+
         /** Whether the surface takes posts. */
         var surfaceValid = true
 
@@ -166,10 +182,11 @@ class RawDrawingControllerTest {
         val controller = RawDrawingController<String>(
             pen = device,
             drawingWanted = { wanted },
-            configurePen = { device.armed = true },
+            penSetup = { setup },
             postToSurface = { area, preview, force ->
                 writes += Write(timer.now, area, preview, force, surfaceValid, device.input, device.render)
                 assertTrue("write without a session", device.created)
+                assertTrue("write to a destroyed surface", surfaceExists)
                 if (preview == null) {
                     assertEquals("page written over a preview", null, this.preview)
                 } else {
@@ -226,12 +243,15 @@ class RawDrawingControllerTest {
         // The events production sends, each noting the page change it makes. Each is a task of its
         // own, unless it is called in [task].
 
-        fun rebuildSession() = task {
+        /** The surface is created, or gets another size. */
+        fun openSession() = task {
+            surfaceExists = true
             newLayer()
-            controller.rebuildSession()
+            controller.openSession()
         }
 
         fun closeSession() = task {
+            surfaceExists = false
             newLayer()
             controller.closeSession()
         }
@@ -244,7 +264,7 @@ class RawDrawingControllerTest {
 
         /** The editor opens: the page is shown, and the pen has come on. */
         fun open() {
-            rebuildSession()
+            openSession()
             timer.advanceBy(PAUSE)
             assertTrue(device.input)
         }
@@ -256,6 +276,12 @@ class RawDrawingControllerTest {
             wantedReported = true
             if (frozen) uiUnseen = true
             controller.uiChanged()
+        }
+
+        /** Another pen or colour is picked, or the toolbar opens. */
+        fun toolChanged() = task {
+            tool++
+            uiChanged()
         }
 
         /** The page starts to move or has settled, fast refresh starts, the page has loaded. */
@@ -327,7 +353,7 @@ class RawDrawingControllerTest {
         fun assertInvariants(step: String) {
             assertEquals("$step: input and render together", device.input, device.render)
             assertEquals("$step: record matches the device", device.input, controller.enabled)
-            assertTrue("$step: enabled without the pen style", !device.input || device.armed)
+            if (device.input) assertEquals("$step: the pen draws as another tool", setup, device.setup)
             if (preview != null) assertFalse("$step: pen on over a preview", device.input)
         }
 
@@ -361,7 +387,7 @@ class RawDrawingControllerTest {
         repeat(1000) { seed ->
             val random = Random(seed)
             val h = Harness()
-            h.rebuildSession()
+            h.openSession()
             // The collector reports a change one dispatch later; other work can run in between.
             var uiChangePending = false
             val trace = mutableListOf<String>()
@@ -371,7 +397,8 @@ class RawDrawingControllerTest {
                     uiChangePending = true
                     "wanted=${h.wanted}"
                 }
-                5, 6 -> { h.uiChanged(); "uiChanged" }
+                5 -> { h.uiChanged(); "uiChanged" }
+                6 -> { h.toolChanged(); "toolChanged" }
                 in 7..10 -> {
                     val a = if (random.nextInt(3) == 0) null else area(random)
                     h.pageChanged(a)
@@ -383,7 +410,7 @@ class RawDrawingControllerTest {
                     h.erase(a, quick)
                     "erase($a, $quick)"
                 }
-                14, 15 -> { h.rebuildSession(); "rebuildSession" }
+                14, 15 -> { h.openSession(); "openSession" }
                 16 -> { h.closeSession(); "closeSession" }
                 17 -> {
                     h.surfaceValid = !h.surfaceValid
@@ -428,7 +455,7 @@ class RawDrawingControllerTest {
             // Scrubbing ends (whichever way), the surface works and is there, the collector catches up.
             h.previewOwner?.let { h.endPreview(it) }
             h.surfaceValid = true
-            if (!h.device.created) h.rebuildSession()
+            if (!h.device.created) h.openSession()
             if (uiChangePending) h.uiChanged()
             h.pageChanged(ScreenArea(0, 0, 1, 1)) // any later event writes what failed before
             val step = "seed $seed, at the end of ${trace.joinToString()}"
@@ -442,7 +469,7 @@ class RawDrawingControllerTest {
     @Test
     fun openingASessionShowsThePageThenTurnsThePenOn() {
         val h = Harness()
-        h.rebuildSession()
+        h.openSession()
         assertTrue(h.writes.single().wholePage)
         assertFalse("the page is on its way to the panel", h.device.input)
         h.timer.advanceBy(PAUSE)
@@ -538,7 +565,30 @@ class RawDrawingControllerTest {
         h.uiChanged(wanted = false)
         h.uiChanged(wanted = true)
         h.assertConverged("after a menu")
-        assertTrue(h.device.armed)
+    }
+
+    /** A zoom, or the toolbar opening: with nothing written, nothing has to be posted for it. */
+    @Test
+    fun aPenThatHasTouchedNothingTakesANewSetupWithoutAPost() {
+        val h = Harness()
+        h.open()
+        val writes = h.writes.size
+        h.tool++
+        h.drawingWantedChanged(true)
+        assertTrue("at once", h.device.input)
+        h.assertInvariants("after the new setup")
+        assertEquals(writes, h.writes.size)
+    }
+
+    /** Android reports a surface created and then its size: opening a session takes over 50 ms. */
+    @Test
+    fun aSurfaceCreatedAndResizedInOneTaskOpensOneSession() {
+        val h = Harness()
+        h.task {
+            h.openSession()
+            h.openSession()
+        }
+        assertEquals(1, h.device.sessions)
     }
 
     // --- Page changes while the pen draws ---
@@ -813,7 +863,7 @@ class RawDrawingControllerTest {
         h.pageChanged(box) // fails, and so do all its recovery wakes
         h.timer.advanceUntilIdle()
         h.closeSession()
-        h.rebuildSession() // its first write fails too
+        h.openSession() // its first write fails too
         h.surfaceValid = true
         h.timer.advanceBy(500)
         assertTrue("recovered without another event", h.pageWrites().last().let { it.ok && it.wholePage })
@@ -837,7 +887,7 @@ class RawDrawingControllerTest {
         h.open()
         h.showPreview("p1")
         h.closeSession()
-        h.rebuildSession()
+        h.openSession()
         assertEquals("p1", h.writes.last().preview)
         assertFalse(h.device.input)
     }

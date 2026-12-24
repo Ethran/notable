@@ -21,14 +21,8 @@ import com.ethran.notable.testing.onMain
 import com.ethran.notable.testing.pinchAndSettle
 import com.ethran.notable.testing.testStroke
 import com.ethran.notable.utils.AppResult
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -268,17 +262,11 @@ class SheetViewportTest {
         val viewWidth = A6_SHEET.width * 2
         val viewHeight = A6_SHEET.height + 150
         val page = open(A6_SHEET, viewWidth, viewHeight)
-        val watcher = CoroutineScope(Dispatchers.Default)
-        val area = page.penAreas.stateIn(watcher, SharingStarted.Eagerly, null)
-        try {
-            onMain { page.moveViewBy(page.currentPageId, -page.scroll) }
-            assertEquals(PageViewport(), page.viewport.value)
-            views.show(page, views.seedPage(null))
-            assertEquals(PageViewport(), page.viewport.value)
-            withTimeout(2_000) { area.first { it == IntRect(0, 0, viewWidth, viewHeight) } }
-        } finally {
-            watcher.cancel()
-        }
+        onMain { page.moveViewBy(page.currentPageId, -page.scroll) }
+        assertEquals(PageViewport(), page.viewport.value)
+        views.show(page, views.seedPage(null))
+        assertEquals(PageViewport(), page.viewport.value)
+        assertEquals(IntRect(0, 0, viewWidth, viewHeight), page.penArea)
     }
 
     /**

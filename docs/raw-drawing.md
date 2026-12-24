@@ -54,6 +54,10 @@ Note Air 4C:
   since it came on, it is just switched off and the area is posted plainly.
 - **The pen comes back**, with drawing still wanted, 300 ms after the last post on monochrome Onyx or
   500 ms on colour Onyx, so the post reaches the panel. After an erased stroke 150 ms do.
+- **Tool, zoom, toolbar.** How the pen draws and where is one value, `PenSetup`. It is made anew
+  for each pass from the tool, the zoom, the sheet and the toolbar. The pen takes it when it comes
+  on; when it changes, the pen goes off and comes back with the new one. A session is opened again
+  only for a new or resized surface: that takes over 50 ms and shows the whole page.
 - **Menus and the toolbar.** The canvas has nothing to post for them. After writing, the pen has to
   end so that they show (`uiChanged`, sent for every change of `ToolbarUiState`); the strokes are
   posted then. Otherwise a menu only turns the pen off. It comes back 150 ms after the menu closed.

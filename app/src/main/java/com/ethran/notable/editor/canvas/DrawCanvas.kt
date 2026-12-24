@@ -83,15 +83,13 @@ class DrawCanvas(
             inputHandler.pen != null && viewModel.toolbarState.value.isDrawing && page.pageReady &&
                 !CanvasEventBus.pageMoving.value && !EpdRefreshArbiter.isFast.value
         },
-        configurePen = inputHandler::configurePen,
+        penSetup = inputHandler::penSetup,
         postToSurface = { area, preview, force -> surfaceWriter.write(area?.toRect(), preview, force) },
         timer = ScopeMainTimer(coroutineScope),
         pauseMillis = DeviceCompat::penPauseMillis,
     )
 
-    private val observers = CanvasObserverRegistry(
-        coroutineScope, this, page, viewModel, history, inputHandler
-    )
+    private val observers = CanvasObserverRegistry(coroutineScope, this, page, viewModel, history)
 
     fun registerObservers() {
         page.onScreenChanged = { area -> rawDrawing.pageChanged(area?.toScreenArea()) }
@@ -105,8 +103,7 @@ class DrawCanvas(
     private val surfaceCallback = object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
             log.i("surface created $holder")
-            // A new session over the surface: it shows the whole page, then the pen comes on.
-            inputHandler.updateActiveSurface()
+            rawDrawing.openSession()
         }
 
         override fun surfaceChanged(
@@ -119,12 +116,12 @@ class DrawCanvas(
 
             // Update page dimensions, redraw and refresh
             page.updateDimensions(width, height)
-            inputHandler.updateActiveSurface()
+            rawDrawing.openSession()
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             log.i("surface destroyed ${this@DrawCanvas.hashCode()}")
-            // Closes the session of this canvas's own TouchHelper; surfaceCreated reopens it.
+            // Closes the session of this canvas's own TouchHelper; surfaceCreated opens a new one.
             rawDrawing.closeSession()
         }
     }

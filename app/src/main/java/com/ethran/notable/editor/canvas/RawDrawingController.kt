@@ -20,15 +20,17 @@ private const val RECOVERY_ATTEMPTS = 5
 /**
  * Owns one canvas surface: what it shows (the page or a preview [P]) and whether the Onyx pen
  * draws. Events only note what changed and ask for a pass; one [pass] runs after the main-thread
- * task they came in. Apart from opening and closing the session, only a pass writes the surface or
- * switches the pen, so these rules hold whatever the order of events, and changes that come together
- * are shown in one post:
+ * task they came in. Apart from closing the session, only a pass writes the surface or switches the
+ * pen, so these rules hold whatever the order of events, and changes that come together are shown
+ * in one post:
  * - The pen is on or off as a whole (input and firmware render together) and no page write runs
  *   under it.
  * - From its first touch ([penTouched]) the panel takes nothing but ink, until the pen ends
  *   ([endPen]). So a change of the page or of the UI around it ([uiChanged]) ends the pen, and the
  *   strokes only the firmware shows are posted with it. A pen that has touched nothing is just
  *   switched off, for a change of the page only: the UI shows by itself.
+ * - The pen keeps the [penSetup] it came on with. When another one is wanted (a new colour, a zoom,
+ *   the toolbar), it goes off and comes back with that.
  * - The pen comes back [pauseMillis] after the last post, and a little after the last change of the
  *   UI: touching the screen while a picture is on its way to the panel loses it.
  * - While a preview is shown ([showPreview] until [endPreview] by its owner or a later one) the
@@ -40,7 +42,7 @@ private const val RECOVERY_ATTEMPTS = 5
  * - Without a session nothing is written; a new session shows the whole page.
  *
  * @param drawingWanted whether the pen may draw now: the user wants to, and the page is ready for it.
- * @param configurePen eraser channel and pen style; run after every [PenDevice.resetPenDefaults].
+ * @param penSetup how the pen should draw now, and where.
  * @param postToSurface draws an area (null: all) of the page or a preview and posts it; returns
  *   whether it was posted. Forced: the post reaches the panel while raw drawing owns the screen.
  * @param pauseMillis how long the pen stays off after a post, so that the post reaches the panel;
@@ -50,7 +52,7 @@ private const val RECOVERY_ATTEMPTS = 5
 class RawDrawingController<P : Any>(
     private val pen: PenDevice,
     private val drawingWanted: () -> Boolean,
-    private val configurePen: () -> Unit,
+    private val penSetup: () -> PenSetup,
     private val postToSurface: (area: ScreenArea?, preview: P?, force: Boolean) -> Boolean,
     private val timer: MainTimer,
     private val pauseMillis: (quick: Boolean) -> Long,
@@ -61,6 +63,9 @@ class RawDrawingController<P : Any>(
 
     private var sessionOpen = false
 
+    /** What the pen came on with last. */
+    private var setup: PenSetup? = null
+
     /** The pen draws: input and render on (what the SDK was last told). */
     var enabled = false
         private set
@@ -69,6 +74,9 @@ class RawDrawingController<P : Any>(
     private var touched = false
 
     // --- What the surface should show, and what is still to write ---
+
+    /** There is a new surface: a session is to open over it. */
+    private var newSurface = false
 
     /** A preview owns the surface (QuickNav); null: the page does. */
     private var preview: Preview<P>? = null
@@ -113,27 +121,20 @@ class RawDrawingController<P : Any>(
     // --- Events ---
 
     /**
-     * The surface was created or resized, or the toolbar moved: recreates the session over the new
-     * drawing area. The whole page (or the preview) is shown again, then the pen comes back on.
+     * The surface was created or resized: a new session opens over it, the whole page (or the
+     * preview) is shown, then the pen comes on.
      */
-    fun rebuildSession() {
+    fun openSession() {
         checkThread()
-        pen.setDrawingEnabled(false)
-        pen.closeSession()
-        pen.openSession()
-        sessionOpen = true
-        newSurface()
-        requestPass("session rebuilt")
+        newSurface = true
+        requestPass("new surface")
     }
 
-    /** The surface was destroyed. Nothing is written until [rebuildSession]. */
+    /** The surface was destroyed. Nothing is written until [openSession]. */
     fun closeSession() {
         checkThread()
-        pen.setDrawingEnabled(false)
-        pen.closeSession()
-        sessionOpen = false
-        newSurface()
-        requestPass("session closed")
+        newSurface = false
+        dropSession()
     }
 
     /** [drawingWanted] may have changed. */
@@ -243,9 +244,9 @@ class RawDrawingController<P : Any>(
     }
 
     /**
-     * Brings the surface and the pen to what the events noted, in this order: ends the pen if
-     * something has to be shown or it is not wanted, writes what the surface still lacks, turns the
-     * pen back on if allowed. Then sets a timer for the next deadline (a pause ending, a retry).
+     * Brings the surface and the pen to what the events noted, in this order: opens a session over a
+     * new surface, ends the pen if it must, writes what the surface still lacks, turns the pen back
+     * on if allowed. Then sets a timer for the next deadline (a pause ending, a retry).
      */
     private fun pass() {
         passRequested = false
@@ -253,8 +254,9 @@ class RawDrawingController<P : Any>(
         cancelWake = null
         failedThisPass = false
         var wake: Long? = null
+        if (newSurface) startSession()
         if (sessionOpen) {
-            if (enabled && (!penAllowed() || pageStale != null || (uiPending && touched))) endPen()
+            if (enabled && mustEndPen()) endPen()
             if (!enabled) {
                 writeContent()
                 if (uiPending) holdPen(quick = true)
@@ -270,6 +272,10 @@ class RawDrawingController<P : Any>(
         triggers.clear()
         steps.clear()
     }
+
+    /** The pen, on now, is not wanted, stands in the way of something to show, or draws wrong. */
+    private fun mustEndPen() =
+        !penAllowed() || pageStale != null || (uiPending && touched) || penSetup() != setup
 
     /** The pen may draw now: wanted, the page owns the surface, nothing is settling. */
     private fun penAllowed() =
@@ -299,11 +305,13 @@ class RawDrawingController<P : Any>(
     }
 
     private fun turnPenOn() {
+        val wanted = penSetup()
         pen.resetPenDefaults()
-        configurePen()
+        pen.configure(wanted)
         pen.setInputEnabled(true)
         pen.setRenderEnabled(true)
         enabled = true
+        setup = wanted
         steps += "pen on"
     }
 
@@ -336,12 +344,23 @@ class RawDrawingController<P : Any>(
         penOffUntil = max(penOffUntil, timer.nowMillis + pauseMillis(quick))
     }
 
-    /** A new surface (or none) shows nothing yet: the whole page, or the preview, is to write. */
-    private fun newSurface() {
-        enabled = false // closing or opening a session clears the SDK's flags
+    /** Opens a session over a new surface, which shows nothing yet: the page, or the preview, is to write. */
+    private fun startSession() {
+        newSurface = false
+        dropSession()
+        pen.openSession(penSetup().area)
+        sessionOpen = true
+        steps += "session opened"
+    }
+
+    private fun dropSession() {
+        pen.setDrawingEnabled(false)
+        pen.closeSession()
+        sessionOpen = false
+        enabled = false
         touched = false
-        preview?.shown = false
         firmwareInk = null
+        preview?.shown = false
         failures = 0
         markPage(Stale.Whole)
     }
