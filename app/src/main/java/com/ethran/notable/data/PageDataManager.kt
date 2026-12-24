@@ -41,6 +41,7 @@ import com.ethran.notable.data.tiles.pickViewTiles
 import com.ethran.notable.data.tiles.previewLookaheadBounds
 import com.ethran.notable.data.tiles.tilesToDrop
 import com.ethran.notable.data.tiles.wantedBounds
+import com.ethran.notable.data.tiles.warmPreviewOrder
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
@@ -960,6 +961,8 @@ class PageDataManager @Inject constructor(
      */
     fun showArea(pageId: String, shown: Rect, zoom: Float = 1f, immediate: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
+        val needsWarm = !tilePreviews.isWarmedFor(pageId)
+        var warmTiles: List<PlacedTile>? = null
         val plan = synchronized(lock) {
             val entry = entries[pageId] ?: return
             entry.updateShown(shown, zoom, now, immediate)
@@ -972,6 +975,7 @@ class PageDataManager @Inject constructor(
                 shownRect, entry.scrollVelocityX, entry.scrollVelocityY, zoom, screenShortSide, screenLongSide,
             )
             val plan = pickPreviewPlan(entry.previewableTiles(), shownRect, lookahead)
+            if (needsWarm) warmTiles = warmPreviewOrder(tiles, entry.dirtyTiles, shownRect)
             entry.tileLoadJob?.cancel()
             entry.tileLoadJob = if (zoom > OVERVIEW_ZOOM) {
                 dataLoadingScope.launch {
@@ -980,6 +984,9 @@ class PageDataManager @Inject constructor(
                 }
             } else null
             plan
+        }
+        warmTiles?.let { tiles ->
+            tilePreviews.warmPage(pageId, tiles.mapNotNull { previewTarget(pageId, it) })
         }
         tilePreviews.setViewport(
             pageId = pageId,
@@ -1001,7 +1008,7 @@ class PageDataManager @Inject constructor(
         } ?: return emptyList()
         return tiles.mapNotNull { tile ->
             val bitmap = tilePreviews.cached(tile.id)
-            if (bitmap == null) requestPreview(pageId, tile)
+            if (!tilePreviews.hasFullPreview(tile.id)) requestPreview(pageId, tile)
             bitmap?.let { TilePreview(it, previewArea(tile.inkBounds ?: return@mapNotNull null)) }
         }
     }

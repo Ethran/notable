@@ -191,6 +191,19 @@ internal fun pickPreviewPlan(
     return PreviewPlan(visible, upcoming)
 }
 
+/**
+ * Non-dirty tiles with ink ordered nearest to [shown] first, for warming the whole-page 1/8×
+ * scrub preview cache when a page opens. Includes currently loaded tiles so scrubbing away and
+ * back has instant previews too.
+ */
+internal fun warmPreviewOrder(
+    tiles: List<PlacedTile>,
+    dirty: Set<String>,
+    shown: TileRect,
+): List<PlacedTile> = tiles
+    .filter { it.inkBounds != null && it.id !in dirty }
+    .sortedWith(closestToShownComparator(shown))
+
 private fun closestToShownComparator(shown: TileRect): Comparator<PlacedTile> {
     val cx = (shown.left + shown.right) / 2.0
     val cy = (shown.top + shown.bottom) / 2.0

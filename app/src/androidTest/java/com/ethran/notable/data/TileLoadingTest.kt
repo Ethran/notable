@@ -406,11 +406,42 @@ class TileLoadingTest {
         delay(30)
         pageDataManager.showArea(pageId, sheetArea(6), zoom = 1f)
 
-        // Sheet 8 (2 screens ahead of sheet 6, beyond stationary wantedBounds) should be pre-warmed.
+        // Sheet 8 (2 screens ahead of sheet 6, beyond stationary wantedBounds) should be pre-warmed at 1/4x.
         val aheadTileId = data.db.tileDao().tilesOf(pageId).first { it.top >= 8 * 1400 && it.top < 9 * 1400 }.id
         withTimeout(10.seconds) {
-            while (data.tilePreviews.cached(aheadTileId) == null) delay(20)
+            while (!data.tilePreviews.hasFullPreview(aheadTileId)) delay(20)
         }
-        assertNotNull("upcoming tile ahead of fast downward scroll should be prefetched", data.tilePreviews.cached(aheadTileId))
+        assertTrue("upcoming tile ahead of fast downward scroll should be prefetched at 1/4x", data.tilePreviews.hasFullPreview(aheadTileId))
+    }
+
+    @Test(timeout = 30000)
+    fun openingATiledPageGeneratesMissingPreviewsAndWarmsScrubCache() = runBlocking {
+        val pageId = seedTallPage()
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val pageDir = File(File(context.cacheDir, "tiles"), pageId)
+        pageDir.deleteRecursively()
+        data.tilePreviews.clearCache()
+
+        // Open at sheet 0 only; never scroll to sheet 9.
+        pageDataManager.requestPageLoadJoin(pageId, sheetArea(0), zoom = 1f)
+        val farTileId = data.db.tileDao().tilesOf(pageId).first { it.top >= 9 * 1400 }.id
+        val farFile = File(pageDir, "$farTileId.png")
+
+        withTimeout(15.seconds) {
+            while (!farFile.exists() || data.tilePreviews.cached(farTileId) == null) delay(20)
+        }
+        assertTrue("missing preview PNG should be generated on page open", farFile.exists())
+        val warmBitmap = data.tilePreviews.cached(farTileId)
+        assertNotNull("far tile should be warm in 1/8x scrub cache on page open", warmBitmap)
+        assertTrue("scrub cache should hold 1/8x preview, not full 1/4x", !data.tilePreviews.hasFullPreview(farTileId))
+
+        // Re-opening after cache clear warms from disk into scrubCache without regenerating.
+        data.tilePreviews.clearCache()
+        assertNull(data.tilePreviews.cached(farTileId))
+        pageDataManager.showArea(pageId, sheetArea(0), zoom = 1f, immediate = true)
+        withTimeout(10.seconds) {
+            while (data.tilePreviews.cached(farTileId) == null) delay(20)
+        }
+        assertNotNull("disk PNG should re-warm into scrub cache on reopen", data.tilePreviews.cached(farTileId))
     }
 }

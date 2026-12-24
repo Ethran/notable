@@ -8,6 +8,7 @@ import android.graphics.Rect
 import android.util.LruCache
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.scale
 import androidx.room.withTransaction
 import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.data.db.Stroke
@@ -21,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
@@ -38,11 +40,15 @@ const val TILE_PREVIEW_SCALE = 0.25f
 
 private const val MAX_PREVIEW_SIDE = 1024
 private const val CACHE_BYTES = 12 * 1024 * 1024
+private const val SCRUB_CACHE_BYTES = 16 * 1024 * 1024
+private const val SCRUB_CACHE_BUDGET = SCRUB_CACHE_BYTES * 7 / 8
+private const val SCRUB_SAMPLE_SIZE = 2
 private const val TILES_DIR = "tiles"
 private const val EXTENSION = ".png"
 private const val TEMP_SUFFIX = ".tmp"
 private const val PRIORITY_VISIBLE = 0
 private const val PRIORITY_LOOKAHEAD = 1
+private const val PRIORITY_WARM = 2
 private const val REFRESH_YIELD_MS = 50L
 
 // Leave one core for UI / pen input while scaling preview decode and render with available cores.
@@ -67,8 +73,11 @@ internal fun drawPreview(area: Rect, strokes: List<Stroke>): Bitmap {
 }
 
 /**
- * Low-resolution pictures of tiles, drawn where a tile's strokes are not loaded: a PNG per tile in
- * `cacheDir/tiles/<pageId>/<tileId>.png`, and the latest ones decoded in memory.
+ * Low-resolution pictures of tiles, drawn where a tile's strokes are not loaded: a ¼-scale PNG per
+ * tile in `cacheDir/tiles/<pageId>/<tileId>.png`, kept in memory in two tiers:
+ * - [cache]: crisp ¼-scale previews for visible and look-ahead tiles (12 MiB).
+ * - [scrubCache]: whole-page ⅛-scale previews decoded with `inSampleSize = 2` (16 MiB), warmed
+ *   when a page opens so fast scroll-strip scrubbing hits RAM with zero blank frames.
  *
  * A tile keeps its id only while it holds the same strokes, so a tile's preview never goes stale.
  * Only a tile some of whose strokes left it since it was tiled has none: it must load.
@@ -86,6 +95,7 @@ class TilePreviews @Inject constructor(
         val tileId: String,
         val priority: Int,
         val order: Int,
+        val generation: Long,
         val onReady: () -> Unit,
     )
 
@@ -96,40 +106,70 @@ class TilePreviews @Inject constructor(
     private val cache = object : LruCache<String, Bitmap>(CACHE_BYTES) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
+    private val scrubCache = object : LruCache<String, Bitmap>(SCRUB_CACHE_BYTES) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
 
     private val queueLock = Any()
     private val pending = LinkedHashMap<String, PendingRequest>()
-    private val inFlight = HashSet<String>()
+    private val inFlight = HashMap<String, Int>()
 
     // Tiles confirmed to have no preview to make (gone, empty, or dirty).
     private val missing = HashSet<String>()
     private var workersStarted = false
     private val workSignal = Channel<Unit>(capacity = PREVIEW_WORKERS)
 
+    @Volatile
+    private var warmedPageId: String? = null
+    private var warmGeneration = 0L
+    private var warmBytes = 0L
+    private var warmRefreshJob: Job? = null
+
     // Tiles currently being rendered to disk, shared across [request] and [refresh] so two workers
     // never duplicate the same render or race on the file.
     private val rendering = HashMap<String, CompletableDeferred<Unit>>()
 
-    /** The decoded preview of [tileId], if in memory. Doesn't block. */
-    fun cached(tileId: String): Bitmap? = cache.get(tileId)
+    /** The best decoded preview of [tileId] in memory (¼-scale if present, else ⅛-scale). Doesn't block. */
+    fun cached(tileId: String): Bitmap? = cache.get(tileId) ?: scrubCache.get(tileId)
 
-    /** Clears all decoded previews from memory; files on disk remain. */
-    fun clearCache() = cache.evictAll()
+    /** Whether the crisp ¼-scale preview of [tileId] is already in memory. */
+    fun hasFullPreview(tileId: String): Boolean = cache.get(tileId) != null
 
-    /** Shrinks the in-memory preview cache to half its normal size under memory pressure. */
-    fun trimCache() = cache.trimToSize(CACHE_BYTES / 2)
+    /** Whether [warmPage] has already been started for [pageId] since the last page switch or cache clear. */
+    fun isWarmedFor(pageId: String): Boolean = warmedPageId == pageId
+
+    /** Clears all decoded previews from memory and cancels in-flight warm-up; files on disk remain. */
+    fun clearCache() {
+        synchronized(queueLock) {
+            warmedPageId = null
+            warmGeneration++
+            warmBytes = 0L
+            pending.entries.removeAll { it.value.priority == PRIORITY_WARM }
+            warmRefreshJob?.cancel()
+            warmRefreshJob = null
+        }
+        cache.evictAll()
+        scrubCache.evictAll()
+    }
+
+    /** Shrinks the in-memory preview caches to half their normal size under memory pressure. */
+    fun trimCache() {
+        cache.trimToSize(CACHE_BYTES / 2)
+        scrubCache.trimToSize(SCRUB_CACHE_BYTES / 2)
+    }
 
     /**
-     * Brings the preview of [pageId]'s [tileId] into memory in the background, rendering it first
-     * if it has none, then calls [onReady]. Does nothing for one in memory or on its way.
+     * Brings the crisp ¼-scale preview of [pageId]'s [tileId] into memory in the background,
+     * rendering it first if it has none, then calls [onReady]. Does nothing for one already at
+     * ¼-scale in memory or on its way.
      */
     fun request(pageId: String, tileId: String, onReady: () -> Unit) {
         if (cache.get(tileId) != null) return
         val wake = synchronized(queueLock) {
-            if (tileId in inFlight || tileId in missing) return
+            if (tileId in missing || (inFlight[tileId] ?: Int.MAX_VALUE) <= PRIORITY_VISIBLE) return
             val existing = pending[tileId]
             if (existing != null && existing.priority <= PRIORITY_VISIBLE) return
-            pending[tileId] = PendingRequest(pageId, tileId, PRIORITY_VISIBLE, 0, onReady)
+            pending[tileId] = PendingRequest(pageId, tileId, PRIORITY_VISIBLE, 0, 0L, onReady)
             ensureWorkersStartedLocked()
             true
         }
@@ -137,19 +177,19 @@ class TilePreviews @Inject constructor(
     }
 
     /**
-     * Replaces queued preview work for [pageId] with [visible] tiles first and [lookahead] tiles
-     * next. Tiles scrolled past are dropped before starting so fast scrolling never stalls behind
-     * stale work.
+     * Replaces queued foreground preview work for [pageId] with [visible] tiles first and
+     * [lookahead] tiles next. Tiles scrolled past are dropped before starting so fast scrolling
+     * never stalls behind stale work, while lower-priority whole-page warm-up stays queued behind.
      */
     fun setViewport(pageId: String, visible: List<Target>, lookahead: List<Target>) {
         val toWake = synchronized(queueLock) {
-            pending.entries.removeAll { it.value.pageId == pageId }
+            pending.entries.removeAll { it.value.pageId == pageId && it.value.priority < PRIORITY_WARM }
             var added = 0
             visible.forEachIndexed { order, target ->
-                if (enqueueLocked(pageId, target, PRIORITY_VISIBLE, order)) added++
+                if (enqueueForegroundLocked(pageId, target, PRIORITY_VISIBLE, order)) added++
             }
             lookahead.forEachIndexed { order, target ->
-                if (enqueueLocked(pageId, target, PRIORITY_LOOKAHEAD, order)) added++
+                if (enqueueForegroundLocked(pageId, target, PRIORITY_LOOKAHEAD, order)) added++
             }
             if (added > 0) ensureWorkersStartedLocked()
             added.coerceAtMost(PREVIEW_WORKERS)
@@ -157,11 +197,54 @@ class TilePreviews @Inject constructor(
         repeat(toWake) { workSignal.trySend(Unit) }
     }
 
-    private fun enqueueLocked(pageId: String, target: Target, priority: Int, order: Int): Boolean {
+    /**
+     * Warms [pageId]'s whole-page ⅛-scale [scrubCache] in the background (nearest tiles first, up
+     * to [SCRUB_CACHE_BUDGET]), and runs a one-time background pass to generate any PNG previews
+     * missing on disk for [pageId]. Cancels any previous page's warm-up.
+     */
+    fun warmPage(pageId: String, targets: List<Target>) {
+        if (targets.isEmpty()) return
+        val generation: Long
+        val toWake = synchronized(queueLock) {
+            pending.entries.removeAll { it.value.priority == PRIORITY_WARM }
+            warmedPageId = pageId
+            generation = ++warmGeneration
+            warmBytes = 0L
+            warmRefreshJob?.cancel()
+            var added = 0
+            targets.forEachIndexed { order, target ->
+                if (enqueueWarmLocked(pageId, target, order, generation)) added++
+            }
+            if (added > 0) ensureWorkersStartedLocked()
+            warmRefreshJob = refreshScope.launch {
+                try {
+                    refreshPage(pageId, scrubGeneration = generation)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    log.e("Warm preview generation for page $pageId failed", e)
+                }
+            }
+            added.coerceAtMost(PREVIEW_WORKERS)
+        }
+        repeat(toWake) { workSignal.trySend(Unit) }
+    }
+
+    private fun enqueueForegroundLocked(pageId: String, target: Target, priority: Int, order: Int): Boolean {
+        val id = target.tileId
+        if (id in missing || cache.get(id) != null) return false
+        if ((inFlight[id] ?: Int.MAX_VALUE) <= priority) return false
+        val existing = pending[id]
+        if (existing != null && existing.priority <= priority) return false
+        pending[id] = PendingRequest(pageId, id, priority, order, 0L, target.onReady)
+        return true
+    }
+
+    private fun enqueueWarmLocked(pageId: String, target: Target, order: Int, generation: Long): Boolean {
         val id = target.tileId
         val alreadyHandled = id in pending || id in inFlight || id in missing
-        if (alreadyHandled || cache.get(id) != null) return false
-        pending[id] = PendingRequest(pageId, id, priority, order, target.onReady)
+        if (alreadyHandled || scrubCache.get(id) != null) return false
+        pending[id] = PendingRequest(pageId, id, PRIORITY_WARM, order, generation, target.onReady)
         return true
     }
 
@@ -174,15 +257,26 @@ class TilePreviews @Inject constructor(
     }
 
     private fun takeNextPending(): PendingRequest? = synchronized(queueLock) {
-        val next = pending.values.minWithOrNull(compareBy<PendingRequest>({ it.priority }, { it.order }))
+        val next = pending.values
+            .filter { it.tileId !in inFlight }
+            .minWithOrNull(compareBy<PendingRequest>({ it.priority }, { it.order }))
             ?: return null
         pending.remove(next.tileId)
-        inFlight += next.tileId
+        inFlight[next.tileId] = next.priority
         next
     }
 
+    private fun finishInFlight(job: PendingRequest, markMissing: Boolean) {
+        val wakeUpgrade = synchronized(queueLock) {
+            inFlight.remove(job.tileId)
+            if (markMissing) missing += job.tileId
+            job.tileId in pending
+        }
+        if (wakeUpgrade) workSignal.trySend(Unit)
+    }
+
     private fun hasForegroundWork(): Boolean = synchronized(queueLock) {
-        pending.isNotEmpty() || inFlight.isNotEmpty()
+        inFlight.values.any { it < PRIORITY_WARM } || pending.values.any { it.priority < PRIORITY_WARM }
     }
 
     private suspend fun workerLoop() {
@@ -192,26 +286,60 @@ class TilePreviews @Inject constructor(
                 workSignal.receive()
                 continue
             }
-            var failed = false
-            val bitmap = try {
-                load(job.pageId, job.tileId)
-            } catch (e: CancellationException) {
-                synchronized(queueLock) { inFlight -= job.tileId }
-                throw e
-            } catch (e: Exception) {
-                failed = true
-                log.e("Preview of tile ${job.tileId} of page ${job.pageId} failed", e)
-                null
+            if (job.priority == PRIORITY_WARM) runWarmJob(job) else runForegroundJob(job)
+        }
+    }
+
+    private fun runWarmJob(job: PendingRequest) {
+        try {
+            val active = synchronized(queueLock) {
+                job.generation == warmGeneration && warmBytes < SCRUB_CACHE_BUDGET
             }
-            synchronized(queueLock) {
-                inFlight -= job.tileId
-                if (bitmap == null && !failed) missing += job.tileId
-            }
-            if (bitmap != null) {
-                cache.put(job.tileId, bitmap)
-                job.onReady()
+            if (!active) return
+            val bitmap = decodeScrubFromDisk(job.pageId, job.tileId) ?: return
+            if (putScrubIfCurrent(job.generation, job.tileId, bitmap)) job.onReady()
+        } catch (e: Exception) {
+            log.e("Warm preview decode of tile ${job.tileId} failed", e)
+        } finally {
+            finishInFlight(job, markMissing = false)
+        }
+    }
+
+    private suspend fun runForegroundJob(job: PendingRequest) {
+        var failed = false
+        val bitmap = try {
+            load(job.pageId, job.tileId)
+        } catch (e: CancellationException) {
+            finishInFlight(job, markMissing = false)
+            throw e
+        } catch (e: Exception) {
+            failed = true
+            log.e("Preview of tile ${job.tileId} of page ${job.pageId} failed", e)
+            null
+        }
+        finishInFlight(job, markMissing = bitmap == null && !failed)
+        if (bitmap != null) {
+            cache.put(job.tileId, bitmap)
+            job.onReady()
+        }
+    }
+
+    private fun putScrubIfCurrent(generation: Long, tileId: String, bitmap: Bitmap): Boolean {
+        val bytes = bitmap.allocationByteCount.toLong()
+        val keep = synchronized(queueLock) {
+            if (generation != warmGeneration || warmBytes >= SCRUB_CACHE_BUDGET) {
+                false
+            } else {
+                warmBytes += bytes
+                true
             }
         }
+        if (!keep) {
+            bitmap.recycle()
+            return false
+        }
+        scrubCache.put(tileId, bitmap)
+        return true
     }
 
     /**
@@ -221,7 +349,7 @@ class TilePreviews @Inject constructor(
     fun refresh(pageId: String) {
         refreshScope.launch {
             try {
-                refreshPage(pageId)
+                refreshPage(pageId, scrubGeneration = null)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -230,24 +358,39 @@ class TilePreviews @Inject constructor(
         }
     }
 
-    private suspend fun refreshPage(pageId: String) {
+    private suspend fun refreshPage(pageId: String, scrubGeneration: Long?) {
         val dir = pageFolder(root, pageId) ?: return
         val tiles = db.tileDao().countedTilesOf(pageId)
-        val ids = tiles.mapTo(HashSet()) { it.tile.id }
-        // Only remove completed PNGs for gone tiles; leave in-flight temp files alone.
-        dir.listFiles()
-            ?.filter { it.name.endsWith(EXTENSION) && it.name.removeSuffix(EXTENSION) !in ids }
-            ?.forEach { it.delete() }
+        deleteGoneTilePreviews(dir, tiles.mapTo(HashSet()) { it.tile.id })
         var rendered = 0
         for (counted in tiles) {
             if (counted.dirty || counted.tile.strokeCount == 0) continue
             val tileId = counted.tile.id
             val file = File(dir, tileId + EXTENSION)
-            if (file.exists()) continue
+            if (file.exists()) {
+                warmExistingForScrub(pageId, tileId, scrubGeneration)
+                continue
+            }
             while (hasForegroundWork()) delay(REFRESH_YIELD_MS)
-            if (renderToDiskIfIdle(pageId, tileId, file)) rendered++
+            if (renderToDiskIfIdle(pageId, tileId, file, scrubGeneration)) rendered++
         }
         if (rendered > 0) log.d("Rendered $rendered tile preview(s) of page $pageId")
+    }
+
+    private fun deleteGoneTilePreviews(dir: File, liveIds: Set<String>) {
+        // Only remove completed PNGs for gone tiles; leave in-flight temp files alone.
+        dir.listFiles()
+            ?.filter { it.name.endsWith(EXTENSION) && it.name.removeSuffix(EXTENSION) !in liveIds }
+            ?.forEach { it.delete() }
+    }
+
+    private fun warmExistingForScrub(pageId: String, tileId: String, scrubGeneration: Long?) {
+        if (scrubGeneration == null || scrubCache.get(tileId) != null || !isWarmActive(scrubGeneration)) return
+        decodeScrubFromDisk(pageId, tileId)?.let { putScrubIfCurrent(scrubGeneration, tileId, it) }
+    }
+
+    private fun isWarmActive(generation: Long): Boolean = synchronized(queueLock) {
+        generation == warmGeneration && warmBytes < SCRUB_CACHE_BUDGET
     }
 
     /** Deletes the previews of pages not in [existingPageIds], and stale temp files. Not on the main thread. */
@@ -259,6 +402,13 @@ class TilePreviews @Inject constructor(
                 dir.listFiles()?.filter { it.name.endsWith(TEMP_SUFFIX) }?.forEach { it.delete() }
             }
         }
+    }
+
+    private fun decodeScrubFromDisk(pageId: String, tileId: String): Bitmap? {
+        val file = pageFolder(root, pageId)?.let { File(it, tileId + EXTENSION) } ?: return null
+        if (!file.exists()) return null
+        val options = BitmapFactory.Options().apply { inSampleSize = SCRUB_SAMPLE_SIZE }
+        return BitmapFactory.decodeFile(file.path, options)
     }
 
     private suspend fun load(pageId: String, tileId: String): Bitmap? {
@@ -297,7 +447,12 @@ class TilePreviews @Inject constructor(
     }
 
     // Renders [tileId] to [file] unless another worker is already rendering it; returns whether it rendered.
-    private suspend fun renderToDiskIfIdle(pageId: String, tileId: String, file: File): Boolean {
+    private suspend fun renderToDiskIfIdle(
+        pageId: String,
+        tileId: String,
+        file: File,
+        scrubGeneration: Long?,
+    ): Boolean {
         val gate = synchronized(rendering) {
             if (tileId in rendering) return false
             CompletableDeferred<Unit>().also { rendering[tileId] = it }
@@ -305,12 +460,24 @@ class TilePreviews @Inject constructor(
         return try {
             if (file.exists()) return false
             val bitmap = render(pageId, tileId, file) ?: return false
-            bitmap.recycle()
+            if (scrubGeneration != null) {
+                val scrub = downsampleForScrub(bitmap)
+                putScrubIfCurrent(scrubGeneration, tileId, scrub)
+                if (scrub !== bitmap) bitmap.recycle()
+            } else {
+                bitmap.recycle()
+            }
             true
         } finally {
             synchronized(rendering) { rendering.remove(tileId) }
             gate.complete(Unit)
         }
+    }
+
+    private fun downsampleForScrub(bitmap: Bitmap): Bitmap {
+        val w = (bitmap.width / SCRUB_SAMPLE_SIZE).coerceAtLeast(1)
+        val h = (bitmap.height / SCRUB_SAMPLE_SIZE).coerceAtLeast(1)
+        return bitmap.scale(w, h)
     }
 
     // Null for a tile that is gone, has no ink, or lost strokes since it was tiled.
