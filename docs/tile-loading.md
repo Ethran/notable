@@ -93,9 +93,9 @@ the images and the strokes. Previews are kept in memory in two tiers: a 12 MiB �
 visible and look-ahead tiles, and a 16 MiB ⅛-scale scrub cache decoded with `inSampleSize = 2` so
 an entire long page stays warm in RAM for blank-free scroll-strip scrubbing.
 
-Opening a tiled page warms its ⅛-scale scrub cache and runs a one-time background pass to generate
-any PNG previews missing on disk, both across `availableProcessors - 1` workers (nearest tiles
-first, with missing-PNG generation yielding while interactive previews load). Moving the view updates the prioritized queue: visible tiles decode to
+Opening a tiled page warms its ⅛-scale scrub cache across `availableProcessors - 1` workers (nearest
+tiles first) and runs a one-time background pass across `(availableProcessors / 2).coerceIn(1, 4)`
+yielding workers (nearest tiles first) to generate any PNG previews missing on disk. Moving the view updates the prioritized queue: visible tiles decode to
 ¼-scale first, upcoming tiles in the scroll velocity direction prefetch ahead (up to three screens),
 and stale foreground requests are dropped before starting. `tilesLoaded` reports visible previews as
 they arrive. A dirty tile has no preview: it loads instead. The first pass of each process deletes
