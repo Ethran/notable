@@ -153,9 +153,8 @@ class TilePlannerTest {
         val plan = page.optimize()
         assertConsistent(page)
 
-        assertEquals(1, plan.deletions.size)
+        assertEquals(setOf(upper.id, lower.id), plan.deletions.toSet())
         val merged = page.tileAt(100f, 100f)
-        assertTrue(merged.id == upper.id || merged.id == lower.id)
         assertEquals(TileRect(upper.rect.left, upper.rect.top, upper.rect.right, lower.rect.bottom), merged.rect)
         assertEquals(80, merged.strokeCount)
         assertEquals(7, page.tiles.values.count { it.rect.top < limits.cellHeight })
@@ -175,6 +174,22 @@ class TilePlannerTest {
         val ink = tile.inkBounds!!
         assertEquals(100f, ink.top)
         assertEquals(2000f, ink.bottom)
+    }
+
+    @Test
+    fun `a tile whose stroke was saved again gets a new id, its neighbours keep theirs`() {
+        val page = laidOutExampleA()
+        val before = page.tiles.toMap()
+        val edited = page.tileAt(100f, 100f)
+        page.assigned.remove(page.members(edited.id).first().id)
+
+        val plan = page.optimize()
+        assertConsistent(page)
+
+        assertEquals(listOf(edited.id), plan.deletions)
+        val replacement = page.tileAt(100f, 100f)
+        assertEquals(edited.copy(id = replacement.id), replacement)
+        (before.keys - edited.id).forEach { assertEquals(before[it], page.tiles[it]) }
     }
 
     @Test

@@ -82,6 +82,21 @@ interface TileDao {
     @Query("SELECT * FROM Tile WHERE pageId = :pageId")
     suspend fun tilesOf(pageId: String): List<Tile>
 
+    @Query(
+        "SELECT t.*, COUNT(st.strokeId) AS tiledCount FROM Tile t LEFT JOIN StrokeTile st ON st.tileId = t.id " +
+            "WHERE t.pageId = :pageId GROUP BY t.id"
+    )
+    suspend fun countedTilesOf(pageId: String): List<CountedTile>
+
+    @Query("SELECT * FROM Tile WHERE id = :tileId")
+    suspend fun tile(tileId: String): Tile?
+
+    @Query("SELECT COUNT(*) FROM StrokeTile WHERE tileId = :tileId")
+    suspend fun tiledCount(tileId: String): Int
+
+    @Query("SELECT DISTINCT tileId FROM StrokeTile WHERE strokeId IN (:strokeIds)")
+    suspend fun tilesHolding(strokeIds: List<String>): List<String>
+
     @Upsert
     suspend fun upsertTiles(tiles: List<Tile>)
 
@@ -117,6 +132,18 @@ interface TileDao {
 
     @Query("SELECT * FROM Page WHERE id = :pageId")
     suspend fun pageOf(pageId: String): Page?
+}
+
+/**
+ * A tile with the number of strokes still in it: fewer than its [Tile.strokeCount] once one was
+ * saved again or deleted since it was tiled.
+ */
+data class CountedTile(
+    @Embedded val tile: Tile,
+    val tiledCount: Int,
+) {
+    /** Whether strokes left the tile since it was tiled, so it no longer matches its preview. */
+    val dirty: Boolean get() = tiledCount != tile.strokeCount
 }
 
 /** A stroke with its tile; null if it isn't tiled yet. */

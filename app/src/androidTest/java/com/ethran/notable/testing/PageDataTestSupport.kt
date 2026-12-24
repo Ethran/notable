@@ -26,6 +26,7 @@ import com.ethran.notable.data.db.StrokeRepository
 import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.data.events.DefaultAppEventBus
 import com.ethran.notable.data.tiles.TileOptimizer
+import com.ethran.notable.io.TilePreviews
 import com.ethran.notable.editor.utils.Pen
 import java.util.UUID
 
@@ -102,12 +103,14 @@ internal class PageDataTestHarness(context: Context) {
     val appRepository = createAppRepositoryForTest(context, db, pageDao, strokeDao)
     val appEventBus = DefaultAppEventBus()
     val backgroundFileWatcher = BackgroundFileWatcher(appEventBus)
+    val tilePreviews = TilePreviews(context, db)
     val pageDataManager = PageDataManager(
         appRepository = appRepository,
         appEventBus = appEventBus,
         backgroundFileWatcher = backgroundFileWatcher,
+        tilePreviews = tilePreviews,
     )
-    val pageSaver by lazy { PageSaver(pageDataManager, appRepository, db, appEventBus, TileOptimizer(db)) }
+    val pageSaver by lazy { PageSaver(pageDataManager, appRepository, db, appEventBus, TileOptimizer(db, tilePreviews)) }
 
     /** The page's strokes as stored, without the pressure normalization a load applies. */
     suspend fun storedStrokes(pageId: String): List<Stroke> =

@@ -12,6 +12,7 @@ import com.ethran.notable.testing.testStroke
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -27,7 +28,8 @@ import kotlin.time.Duration.Companion.seconds
 
 /**
  * A tiled page loads the strokes around what the view shows, loads more as the view moves and
- * drops what it leaves far behind, but never a stroke edited since it loaded.
+ * drops what it leaves far behind, but never a stroke edited since it loaded. Where strokes are
+ * not loaded, a preview of their tile stands in, unless strokes left the tile since it was tiled.
  */
 @RunWith(AndroidJUnit4::class)
 class TileLoadingTest {
@@ -56,7 +58,7 @@ class TileLoadingTest {
             (0 until strokesPerSheet).map { i -> testStroke(page.id, x = 100f + i * 30f, y = index * 1400f + 100f + i * 40f) }
         }
         data.db.strokeDao().create(strokes)
-        if (tiled) TileOptimizer(data.db).optimize(listOf(page.id))
+        if (tiled) TileOptimizer(data.db, data.tilePreviews).optimize(listOf(page.id))
         return page.id
     }
 
@@ -137,5 +139,37 @@ class TileLoadingTest {
         pageDataManager.requestPageLoadJoin(pageId, sheetArea(0))
 
         assertEquals((0 until sheets).toSet(), loadedSheets(pageId))
+    }
+
+    @Test(timeout = 30000)
+    fun aTileNotLoadedIsDrawnFromItsPreview() = runBlocking {
+        val pageId = seedTallPage()
+        pageDataManager.requestPageLoadJoin(pageId, sheetArea(0))
+
+        val previews = withTimeout(10.seconds) {
+            var shown = pageDataManager.tilePreviews(pageId, sheetArea(3))
+            while (shown.isEmpty()) {
+                delay(20)
+                shown = pageDataManager.tilePreviews(pageId, sheetArea(3))
+            }
+            shown
+        }
+
+        val preview = previews.single()
+        assertTrue("${preview.area} outside sheet 3", Rect(sheetArea(3)).apply { inset(-2, -2) }.contains(preview.area))
+        assertTrue(preview.bitmap.width < preview.area.width())
+        assertTrue("loaded tiles have no preview", pageDataManager.tilePreviews(pageId, sheetArea(0)).isEmpty())
+    }
+
+    @Test(timeout = 30000)
+    fun aTileAStrokeLeftLoadsInsteadOfItsPreview() = runBlocking {
+        val pageId = seedTallPage()
+        val saved = data.db.tileDao().strokeFootprints(pageId).first { it.top >= 3 * 1400 && it.top < 4 * 1400 }
+        data.db.strokeDao().untile(listOf(saved.id))
+
+        pageDataManager.requestPageLoadJoin(pageId, sheetArea(0))
+
+        assertEquals(setOf(0, 1, 3), loadedSheets(pageId))
+        assertTrue(pageDataManager.tilePreviews(pageId, sheetArea(3)).isEmpty())
     }
 }

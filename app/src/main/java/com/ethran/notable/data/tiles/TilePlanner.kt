@@ -32,7 +32,9 @@ data class TilePlan(
  * at most half the cap, so a tile doesn't flip between one and two. A cell is laid out afresh only
  * when its tiles don't cover it exactly (it has none yet, or the sheet changed size), when a stroke
  * is in none of them, or when it holds so little
- * that one tile would do. A tile laid out where a stored one was keeps its id.
+ * that one tile would do. A tile laid out where a stored one was keeps its id while it holds the
+ * same strokes, which none were saved again since they were tiled; otherwise it gets a new id. So
+ * what is derived from a tile's strokes, such as its preview, is valid for as long as its id.
  */
 fun planTiles(
     strokes: List<TileStroke>,
@@ -61,7 +63,8 @@ fun planTiles(
         val storedByRect = tiles.associateBy { it.rect }
         val kept = HashSet<String>()
         for (slot in merged(slotsOf(cell, inCell, tiles, limits), limits.capBytes / 2)) {
-            val id = slot.id?.takeIf { it !in kept } ?: storedByRect[slot.group.rect]?.id?.takeIf { it !in kept } ?: newId()
+            val reused = slot.id?.takeIf { it !in kept } ?: storedByRect[slot.group.rect]?.id?.takeIf { it !in kept }
+            val id = reused?.takeIf { holdsExactly(storedById[it], slot.group.strokes, assigned) } ?: newId()
             kept += id
             val placed = placedTile(id, slot.group)
             if (placed != storedById[id]) upserts += placed
@@ -71,6 +74,9 @@ fun planTiles(
     }
     return TilePlan(upserts, deletions, assignments)
 }
+
+private fun holdsExactly(tile: PlacedTile?, strokes: List<TileStroke>, assigned: Map<String, String>): Boolean =
+    tile != null && tile.strokeCount == strokes.size && strokes.all { assigned[it.id] == tile.id }
 
 /** A tile to be: the id of the stored tile it continues, if any, and its rectangle and strokes. */
 private class Slot(val id: String?, val group: TileGroup) {
