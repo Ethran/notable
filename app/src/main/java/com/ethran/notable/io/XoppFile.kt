@@ -23,10 +23,13 @@ import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.screenShortSide
+import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.ensureNotMainThread
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.Log
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.apache.commons.compress.compressors.gzip.GzipCompressorInputStream
@@ -182,7 +185,7 @@ class XoppFile @Inject constructor(
     // Export
     // -----------------------------------------------------------------------------------------
 
-    suspend fun writeToXoppStream(target: ExportTarget, output: OutputStream) =
+    suspend fun writeToXoppStream(target: ExportTarget, output: OutputStream): Unit =
         withContext(Dispatchers.IO) {
             val tmp = File(
                 context.cacheDir, when (target) {
@@ -408,71 +411,68 @@ class XoppFile @Inject constructor(
      *    off ownership of the list; the caller must not hold a reference after returning.
      *
      * 3. [onPageFinalized] — called once when all strokes and images for the page have been
-     *    delivered. The [images] list is complete at this point.
+     *    delivered. The [images] list is complete at this point. A page the file breaks off in is
+     *    finalized too, with what was read of it.
      *
-     * Example migration in ImportEngine (or wherever importBook is called):
-     * ```
-     * // OLD:
-     * xoppFile.importBook(uri) { pageWithData ->
-     *     pageRepo.insertPageWithData(pageWithData)
-     * }
-     *
-     * // NEW:
-     * xoppFile.importBook(
-     *     uri,
-     *     onPageCreated   = { page   -> pageRepo.insertPage(page) },
-     *     onStrokeBatch   = { batch  -> strokeRepo.insertAll(batch) },
-     *     onPageFinalized = { pageId, images -> imageRepo.insertAll(images) },
-     * )
-     * ```
+     * Returns the error that stopped the import, if any: a file that can't be opened or read to
+     * its end, or that has no pages. The last page created may then be incomplete.
      */
     suspend fun importBook(
         uri: Uri,
         onPageCreated: suspend (Page) -> Unit,
         onStrokeBatch: suspend (List<Stroke>) -> Unit,
         onPageFinalized: suspend (pageId: String, images: List<Image>) -> Unit,
-    ) = withContext(Dispatchers.IO) {
+    ): AppResult<Unit, DomainError> = withContext(Dispatchers.IO) {
         log.v("Importing book from $uri")
         ensureNotMainThread("xoppImportBook")
 
         val parseState = ParseState()
+        var pageCount = 0
 
         try {
-            context.contentResolver.openInputStream(uri)?.use { inputStream ->
+            val input = context.contentResolver.openInputStream(uri)
+                ?: return@withContext AppResult.Error(DomainError.FileError("Could not open $uri"))
+            input.use { inputStream ->
                 GzipCompressorInputStream(BufferedInputStream(inputStream)).use { gzipIn ->
                     val parser = Xml.newPullParser()
                     parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
                     parser.setInput(gzipIn, null)
 
                     var eventType = parser.eventType
-                    var pageCount = 0
                     while (eventType != XmlPullParser.END_DOCUMENT) {
                         if (eventType == XmlPullParser.START_TAG && parser.name == "page") {
                             val page = Page()
-                            onPageCreated(page)
-                            val images = parsePageContentStreaming(
-                                parser, page, parseState, onStrokeBatch
-                            )
-                            onPageFinalized(page.id, images)
                             pageCount++
+                            onPageCreated(page)
+                            parsePageContentStreaming(
+                                parser, page, parseState, onStrokeBatch, onPageFinalized
+                            )
                         }
                         eventType = parser.next()
                     }
-                    log.i("Successfully imported book with $pageCount pages.")
+                    // The parser takes an end inside an open element for a normal one.
+                    if (parser.depth > 0) throw IOException("The file ends inside an element")
+                    log.i("Read $pageCount pages.")
                 }
             }
+            if (pageCount > 0) AppResult.Success(Unit)
+            else AppResult.Error(DomainError.FileError("The Xournal++ file has no pages"))
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             log.e("Error importing book from $uri: ${e.message}")
+            val reached = if (pageCount > 0) " past page $pageCount, which may be incomplete" else ""
+            AppResult.Error(DomainError.FileError("Could not read the Xournal++ file$reached"))
         }
     }
 
     /**
      * Parses the content of one `<page>` element, flushing strokes to [onStrokeBatch] in
-     * batches of [STROKE_SAVE_BATCH_SIZE]. Returns the complete list of images for the page
+     * batches of [STROKE_SAVE_BATCH_SIZE]. Hands all images to [onPageFinalized] at the end
      * (images are few so collecting them is fine).
      *
      * Ownership of each batch ArrayList is transferred to the caller on each [onStrokeBatch]
-     * invocation; a fresh list is started immediately after, so old stroke objects become
+     * invocation; a fresh list is started right before, so old stroke objects become
      * unreachable as soon as the caller's suspend function returns.
      */
     private suspend fun parsePageContentStreaming(
@@ -480,42 +480,38 @@ class XoppFile @Inject constructor(
         page: Page,
         state: ParseState,
         onStrokeBatch: suspend (List<Stroke>) -> Unit,
-    ): List<Image> {
+        onPageFinalized: suspend (pageId: String, images: List<Image>) -> Unit,
+    ) {
         val images = mutableListOf<Image>()
         // Pre-sized to the batch limit so the backing array is never re-allocated mid-batch.
         var strokeBatch = ArrayList<Stroke>(STROKE_SAVE_BATCH_SIZE)
 
-        var eventType = parser.next()
-        while (eventType != XmlPullParser.END_DOCUMENT &&
-            !(eventType == XmlPullParser.END_TAG && parser.name == "page")
-        ) {
-            if (eventType == XmlPullParser.START_TAG) {
+        try {
+            while (parser.next() != XmlPullParser.END_DOCUMENT &&
+                !(parser.eventType == XmlPullParser.END_TAG && parser.name == "page")
+            ) {
+                if (parser.eventType != XmlPullParser.START_TAG) continue
                 when (parser.name) {
                     "stroke" -> {
-                        parseStrokeStreaming(parser, page, state)?.let { stroke ->
-                            strokeBatch.add(stroke)
-                            if (strokeBatch.size >= STROKE_SAVE_BATCH_SIZE) {
-                                // Hand off ownership of this batch to the caller, then start
-                                // a fresh list. Old Stroke/StrokePoint objects become
-                                // unreachable as soon as onStrokeBatch returns.
-                                onStrokeBatch(strokeBatch)
-                                strokeBatch = ArrayList(STROKE_SAVE_BATCH_SIZE)
-                            }
+                        strokeBatch.add(parseStrokeStreaming(parser, page, state) ?: continue)
+                        if (strokeBatch.size >= STROKE_SAVE_BATCH_SIZE) {
+                            // Start a fresh list, then hand off ownership of this batch to
+                            // the caller. Old Stroke/StrokePoint objects become unreachable
+                            // as soon as onStrokeBatch returns.
+                            val fullBatch = strokeBatch
+                            strokeBatch = ArrayList(STROKE_SAVE_BATCH_SIZE)
+                            onStrokeBatch(fullBatch)
                         }
                     }
 
                     "image" -> parseImageStreaming(parser, page, state)?.let { images.add(it) }
                 }
             }
-            eventType = parser.next()
+        } finally {
+            // Also when the file breaks off here: what was read of the page stays.
+            if (strokeBatch.isNotEmpty()) onStrokeBatch(strokeBatch)
+            onPageFinalized(page.id, images)
         }
-
-        // Flush the final partial batch (if any).
-        if (strokeBatch.isNotEmpty()) {
-            onStrokeBatch(strokeBatch)
-        }
-
-        return images
     }
 
     // -----------------------------------------------------------------------------------------

@@ -69,6 +69,7 @@ class BackgroundFileWatcher @Inject constructor(
      *
      * Touches the filesystem: **must not** be called while holding the page-cache lock.
      */
+    @IgnorableReturnValue
     fun watch(pageId: String, filePath: String): Boolean {
         synchronized(registryLock) {
             pagesByFile.getOrPut(filePath) { mutableSetOf() }.add(pageId)

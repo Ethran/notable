@@ -322,12 +322,15 @@ class SyncOrchestrator @Inject constructor(
     private suspend fun saveEdits(): AppResult<Unit, DomainError> =
         pageSaver.saveAll().mapError { DomainError.SyncError("${it.userMessage}; sync will try again later") }
 
+    /** Syncs the notebook of [pageId] as its note closes, if the settings ask for that. */
     suspend fun syncFromPageId(pageId: String) {
         val settings = kvProxy.getSyncSettings()
         if (!settings.syncEnabled || !settings.syncOnNoteClose) return
         try {
-            val page = appRepository.pageRepository.getById(pageId) ?: return
-            page.notebookId?.let { syncNotebook(it) }
+            val notebookId = appRepository.pageRepository.getById(pageId)?.notebookId ?: return
+            syncNotebook(notebookId).onError { log.e(TAG, "Auto-sync failed: ${it.userMessage}") }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             log.e(TAG, "Auto-sync failed: ${e.message}")
         }
