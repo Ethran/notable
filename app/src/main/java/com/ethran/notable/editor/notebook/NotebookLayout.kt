@@ -12,6 +12,9 @@ import com.ethran.notable.editor.utils.offsetStroke
 /** The desk between two pages of a strip, in page pixels. */
 const val PAGE_GAP = 40
 
+// Once more pages than this fit on the screen, they are too small to work on, and too many to load.
+private const val MOST_PAGES = 8
+
 /** A page of a [NotebookLayout]: its [sheet], with its top left corner at ([left], [top]) of the strip. */
 data class PlacedPage(
     val index: Int,
@@ -48,6 +51,14 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>, gap: Int = PAGE_GAP)
     }
 
     val height: Int = pages.last().bottom
+
+    /**
+     * The height of [MOST_PAGES] pages in a row where they are lowest, as slides among portrait pages are. A strip
+     * of fewer pages counts as if it went on like that.
+     */
+    val heightOfMost: Double =
+        if (pages.size < MOST_PAGES) height.toDouble() * MOST_PAGES / pages.size
+        else (MOST_PAGES - 1..pages.lastIndex).minOf { pages[it].bottom - pages[it - MOST_PAGES + 1].top }.toDouble()
 
     private val byId = pages.associateBy { it.pageId }
 

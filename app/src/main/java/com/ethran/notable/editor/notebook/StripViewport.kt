@@ -9,9 +9,6 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-// Once more pages than this fit on the screen, they are too small to work on, and too many to load.
-private const val MOST_PAGES = 8
-
 /**
  * A [layout] as a view [width] x [height] shows it: [focus], the page the toolbar shows, at [viewport],
  * and the other pages around it. A scroll or another focus makes another one.
@@ -36,8 +33,8 @@ class StripViewport(
     private val left = ((focus.left + viewport.scroll.x.toDouble()) * zoom).roundToInt()
     private val top = ((focus.top + viewport.scroll.y.toDouble()) * zoom).roundToInt()
 
-    // Overviews are zoomed out further than this. For pages of different heights it goes by their average.
-    private val overviewZoom = height.toDouble() * layout.pages.size / layout.height / MOST_PAGES
+    // Overviews are zoomed out further than this.
+    private val overviewZoom = height / layout.heightOfMost
 
     /**
      * Whether the pages are only to be looked at, as their previews. That goes by the zoom alone: a scroll

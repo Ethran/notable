@@ -112,9 +112,10 @@ part is drawn, and it has to look the same as in a drawing of the whole screen.
 leases and loads the pages on the screen, those next to them and the page in
 focus. Until a page has loaded it shows its thumbnail, if that is current. The pen
 stays off until every page on the screen has loaded. Zoomed out so far that more
-than eight pages fit on the screen (`StripViewport.isOverview`), pages that come near
-show only as their thumbnails, unless they have edits that aren't saved yet, and the
-pen stays off. That goes by the zoom alone, so a scroll doesn't change it.
+than eight pages fit on the screen where they are lowest (`StripViewport.isOverview`),
+pages that come near show only as their thumbnails, unless they have edits that aren't
+saved yet, and the pen stays off. That goes by the zoom alone, so a scroll doesn't
+change it.
 
 The strokes of loaded pages are recorded before they scroll into view, the nearest
 first ([StrokeRecordings](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecordings.kt)),
