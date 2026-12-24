@@ -7,6 +7,8 @@ import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.movedDown
 import com.ethran.notable.testing.testStroke
+import com.ethran.notable.testing.waitForCondition
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -15,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 
 /**
  * The pass skips a page as it left it, and only such a page: one changed since is tiled again.
@@ -119,5 +122,29 @@ class TileOptimizerTest {
         pages.forEach { assertTrue(allTiled(it.id)) }
         assertEquals(5 to 5, progress.last())
         assertEquals(0, optimizer.tileUntiledPages())
+
+        // Startup tiling must not kick off bulk preview PNG generation in the background.
+        delay(200)
+        val tilesRoot = File(ApplicationProvider.getApplicationContext<android.content.Context>().cacheDir, "tiles")
+        pages.forEach { page ->
+            val files = File(tilesRoot, page.id).listFiles().orEmpty()
+            assertTrue("startup tiling should leave preview rendering on demand", files.isEmpty())
+        }
+    }
+
+    @Test(timeout = 30000)
+    fun downloadedAndDuplicatedPagesAreTiledInBackground() = runBlocking {
+        val synced = Page(sheet = sheet)
+        data.appRepository.replaceDownloadedPage(
+            synced,
+            listOf(testStroke(synced.id, x = 100f, y = 100f)),
+            emptyList(),
+        )
+        data.tileOptimizer.fitInBackground()
+        assertTrue(waitForCondition(5000) { runBlocking { allTiled(synced.id) } })
+
+        data.appRepository.duplicatePage(synced.id)
+        val duplicateId = data.db.pageDao().getAllIds().single { it != synced.id }
+        assertTrue(waitForCondition(5000) { runBlocking { allTiled(duplicateId) } })
     }
 }

@@ -12,7 +12,10 @@ import com.ethran.notable.io.TilePreviews
 import com.ethran.notable.screenLongSide
 import com.ethran.notable.screenShortSide
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.joinAll
@@ -52,6 +55,9 @@ class TileOptimizer @Inject constructor(
     private val log = ShipBook.getLogger("TileOptimizer")
     private val passMutex = Mutex()
     private val edited = HashSet<String>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var backgroundJob: Job? = null
+    private var backgroundPending = false
     private var swept = false
 
     /** Marks [pageIds], edited or shown, to be fitted by the next [optimizeEdited]. */
@@ -60,8 +66,41 @@ class TileOptimizer @Inject constructor(
         synchronized(edited) { edited += pageIds }
     }
 
+    /**
+     * Marks [pageIds] (if any) and starts a background pass to fit all marked pages without
+     * blocking the caller or bulk-generating previews. Concurrent calls coalesce into one pass.
+     */
+    fun fitInBackground(pageIds: Collection<String> = emptyList()) {
+        synchronized(edited) {
+            edited += pageIds
+            if (edited.isEmpty()) return
+            backgroundPending = true
+            if (backgroundJob?.isActive == true) return
+            backgroundJob = scope.launch {
+                while (true) {
+                    synchronized(edited) {
+                        if (!backgroundPending) {
+                            backgroundJob = null
+                            return@launch
+                        }
+                        backgroundPending = false
+                    }
+                    optimizeEdited(refreshPreviews = false)
+                }
+            }
+        }
+    }
+
+    internal fun cancelBackground() {
+        synchronized(edited) {
+            backgroundPending = false
+            backgroundJob?.cancel()
+            backgroundJob = null
+        }
+    }
+
     /** Fits the tiles of every page edited since the last pass. A page that fails stays marked. */
-    suspend fun optimizeEdited() = passMutex.withLock {
+    suspend fun optimizeEdited(refreshPreviews: Boolean = true) = passMutex.withLock {
         if (!swept) {
             swept = true
             withContext(Dispatchers.IO) { previews.deleteMissingPages(db.pageDao().getAllIds().toHashSet()) }
@@ -69,7 +108,7 @@ class TileOptimizer @Inject constructor(
         val pageIds = synchronized(edited) { edited.toList().also { edited.clear() } }
         if (pageIds.isEmpty()) return@withLock
         val start = System.currentTimeMillis()
-        val results = optimize(pageIds)
+        val results = optimize(pageIds, refreshPreviews = refreshPreviews)
         val failed = results.filterValues { it.isFailure }.keys
         val unchanged = results.values.count { it.getOrNull()?.isEmpty == true }
         markForFitting(failed)
@@ -79,13 +118,15 @@ class TileOptimizer @Inject constructor(
     /**
      * Tiles every page that has strokes and no tiles yet, such as all of them after the migration
      * that added tiles. Reports pages done and in total to [onProgress]. Returns how many it tiled.
+     * Previews are left to render on demand so opening the app afterwards doesn't churn in the
+     * background.
      */
     suspend fun tileUntiledPages(onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): Int = passMutex.withLock {
         val pageIds = withContext(Dispatchers.IO) { db.tileDao().untiledPages() }
         if (pageIds.isEmpty()) return@withLock 0
         val start = System.currentTimeMillis()
         onProgress(0, pageIds.size)
-        val results = optimize(pageIds, onProgress)
+        val results = optimize(pageIds, onProgress, refreshPreviews = false)
         val failed = results.filterValues { it.isFailure }.keys
         log.i("Tiled ${pageIds.size} untiled page(s) in ${System.currentTimeMillis() - start} ms, ${failed.size} failed")
         pageIds.size - failed.size
@@ -101,6 +142,7 @@ class TileOptimizer @Inject constructor(
     suspend fun optimize(
         pageIds: Collection<String>,
         onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+        refreshPreviews: Boolean = true,
     ): Map<String, Result<TilePlan?>> = coroutineScope {
         val ids = pageIds.distinct()
         val queue = Channel<String>(Channel.UNLIMITED)
@@ -123,7 +165,7 @@ class TileOptimizer @Inject constructor(
                 onSuccess = { catching(pageId) { it?.let { page -> commit(pageId, page) } } },
                 onFailure = { Result.failure(it) },
             )
-            if (results.getValue(pageId).isSuccess) previews.refresh(pageId)
+            if (refreshPreviews && results.getValue(pageId).isSuccess) previews.refresh(pageId)
             onProgress(results.size, ids.size)
         }
         results

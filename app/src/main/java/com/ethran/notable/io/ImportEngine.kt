@@ -12,6 +12,7 @@ import com.ethran.notable.data.db.StrokeRepository
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.data.model.BackgroundType
+import com.ethran.notable.data.tiles.TileOptimizer
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.onError
@@ -77,6 +78,7 @@ class ImportEngine @Inject constructor(
     private val imageRepo: ImageRepository,
     private val appEventBus: AppEventBus,
     private val thumbnailQueue: ThumbnailQueue,
+    private val tileOptimizer: TileOptimizer,
 ) {
     private val log = ShipBook.getLogger("ImportEngine")
 
@@ -139,6 +141,7 @@ class ImportEngine @Inject constructor(
         bookRepo.createEmpty(book)
 
         val importedPageIds = mutableListOf<String>()
+        val pagesWithStrokes = HashSet<String>()
         var persistentError: DomainError? = null
 
         // Runs [block]; a failure is logged and kept, and the import goes on.
@@ -166,7 +169,10 @@ class ImportEngine @Inject constructor(
                 }
             },
             onStrokeBatch = { strokes ->
-                attempt("Failed to import stroke batch") { strokeRepo.create(strokes) }
+                attempt("Failed to import stroke batch") {
+                    strokeRepo.create(strokes)
+                    strokes.forEach { pagesWithStrokes += it.pageId }
+                }
             },
             onPageFinalized = { pageId, images ->
                 attempt("Failed to import page images") { imageRepo.create(images) }
@@ -178,6 +184,7 @@ class ImportEngine @Inject constructor(
         // What was read of a damaged file stays, as it may be the only copy.
         if (importedPageIds.isEmpty()) bookRepo.delete(book.id)
         thumbnailQueue.enqueue(importedPageIds)
+        if (pagesWithStrokes.isNotEmpty()) tileOptimizer.fitInBackground(pagesWithStrokes)
         return persistentError?.let { AppResult.Error(it) } ?: AppResult.Success(importedPageIds)
     }
 
@@ -208,13 +215,16 @@ class ImportEngine @Inject constructor(
         bookRepo.createEmpty(book)
 
         val importedPageIds = mutableListOf<String>()
+        val pagesWithStrokes = ArrayList<String>()
         var persistentError: DomainError? = null
 
         importPdf(fileToSave, sheets, options) { pageData ->
             try {
                 pageRepo.create(pageData.page.copy(notebookId = book.id))
-                if (pageData.strokes.isNotEmpty())
+                if (pageData.strokes.isNotEmpty()) {
                     strokeRepo.create(pageData.strokes)
+                    pagesWithStrokes += pageData.page.id
+                }
                 if (pageData.images.isNotEmpty())
                     imageRepo.create(pageData.images)
                 bookRepo.addPage(book.id, pageData.page.id)
@@ -234,6 +244,7 @@ class ImportEngine @Inject constructor(
             return AppResult.Error(it)
         }
         thumbnailQueue.enqueue(importedPageIds)
+        if (pagesWithStrokes.isNotEmpty()) tileOptimizer.fitInBackground(pagesWithStrokes)
         return AppResult.Success(importedPageIds)
     }
 
