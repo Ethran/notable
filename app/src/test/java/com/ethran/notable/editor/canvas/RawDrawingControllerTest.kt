@@ -7,10 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
-/** The pauses the harness gives the controller: after a post, and after a quick change. */
-private const val PAUSE = 300L
-private const val QUICK_PAUSE = 150L
-
 /**
  * The controller's rules, checked at every write and every SDK call against fakes of the panel
  * and the SDK. A random test drives the same events production sends (strokes, erases, menus, page
@@ -199,7 +195,6 @@ class RawDrawingControllerTest {
                 surfaceValid
             },
             timer = timer,
-            pauseMillis = { if (it) QUICK_PAUSE else PAUSE },
             checkThread = {},
             log = {},
         )
@@ -221,7 +216,7 @@ class RawDrawingControllerTest {
             pending.removeAll { covers(area, it) }
             ink.removeAll { covers(area, it) }
             val quick = force && quickErase && !uiChange
-            settlesAt = maxOf(settlesAt, timer.now + if (quick) QUICK_PAUSE else PAUSE)
+            settlesAt = maxOf(settlesAt, timer.now + if (quick) QUICK_PEN_PAUSE_MS else PEN_PAUSE_MS)
         }
 
         /** Runs [events] as one main-thread task; then what is due runs, such as the pass they asked for. */
@@ -232,7 +227,7 @@ class RawDrawingControllerTest {
             timer.runDue()
             if (uiChange) {
                 if (surfaceValid && device.created) assertFalse("a UI change nobody sees", uiUnseen)
-                if (!device.input) settlesAt = maxOf(settlesAt, timer.now + QUICK_PAUSE)
+                if (!device.input) settlesAt = maxOf(settlesAt, timer.now + QUICK_PEN_PAUSE_MS)
             }
             if (wantedReported) assertFalse("pen on although not wanted", device.input && !wanted)
             quickErase = false
@@ -265,7 +260,7 @@ class RawDrawingControllerTest {
         /** The editor opens: the page is shown, and the pen has come on. */
         fun open() {
             openSession()
-            timer.advanceBy(PAUSE)
+            timer.advanceBy(PEN_PAUSE_MS)
             assertTrue(device.input)
         }
 
@@ -472,7 +467,7 @@ class RawDrawingControllerTest {
         h.openSession()
         assertTrue(h.writes.single().wholePage)
         assertFalse("the page is on its way to the panel", h.device.input)
-        h.timer.advanceBy(PAUSE)
+        h.timer.advanceBy(PEN_PAUSE_MS)
         assertTrue(h.device.input)
         assertTrue(h.device.render)
     }
@@ -488,7 +483,7 @@ class RawDrawingControllerTest {
         h.timer.advanceBy(1_000)
         h.uiChanged(wanted = true)
         assertFalse("the menu is still on the panel", h.device.input)
-        h.timer.advanceBy(QUICK_PAUSE)
+        h.timer.advanceBy(QUICK_PEN_PAUSE_MS)
         assertTrue(h.device.input)
         assertEquals(writes, h.writes.size)
     }
@@ -524,7 +519,7 @@ class RawDrawingControllerTest {
         h.stroke(box)
         h.uiChanged() // the harness checks that the toolbar gets through
         assertFalse(h.device.input)
-        h.timer.advanceBy(PAUSE)
+        h.timer.advanceBy(PEN_PAUSE_MS)
         assertTrue(h.device.input)
     }
 
@@ -550,7 +545,7 @@ class RawDrawingControllerTest {
         assertFalse(h.device.input)
         val writes = h.writes.size
         h.drawingWantedChanged(true)
-        h.timer.advanceBy(PAUSE - 1)
+        h.timer.advanceBy(PEN_PAUSE_MS - 1)
         assertFalse("off while the post settles", h.device.input)
         h.timer.advanceBy(1)
         assertTrue(h.device.input)
@@ -602,7 +597,7 @@ class RawDrawingControllerTest {
         assertEquals("only what changed", box, w.area)
         assertFalse("nothing holds the panel", w.force)
         assertFalse(h.device.input)
-        h.timer.advanceBy(PAUSE - 1)
+        h.timer.advanceBy(PEN_PAUSE_MS - 1)
         assertFalse("off while the post settles", h.device.input)
         h.timer.advanceBy(1)
         assertTrue(h.device.input)
@@ -615,7 +610,7 @@ class RawDrawingControllerTest {
         h.pageChanged(null) // a scroll starts
         h.timer.advanceBy(200)
         h.pageChanged(null) // and goes on
-        h.timer.advanceBy(PAUSE - 1)
+        h.timer.advanceBy(PEN_PAUSE_MS - 1)
         assertFalse(h.device.input)
         h.timer.advanceBy(1)
         assertTrue(h.device.input)
@@ -640,7 +635,7 @@ class RawDrawingControllerTest {
         h.open()
         h.erase(box, quick = true)
         assertEquals(box, h.writes.last().area)
-        h.timer.advanceBy(QUICK_PAUSE - 1)
+        h.timer.advanceBy(QUICK_PEN_PAUSE_MS - 1)
         assertFalse(h.device.input)
         h.timer.advanceBy(1)
         assertTrue(h.device.input)
@@ -667,7 +662,7 @@ class RawDrawingControllerTest {
         h.open()
         h.surfaceValid = false
         h.pageChanged(box)
-        h.timer.advanceBy(PAUSE)
+        h.timer.advanceBy(PEN_PAUSE_MS)
         assertFalse("the pen waits for the page", h.device.input)
         h.surfaceValid = true
         h.timer.advanceBy(500) // no editor event: the recovery wake
@@ -687,7 +682,7 @@ class RawDrawingControllerTest {
         h.uiChanged(wanted = false) // a popup opens during the pause
         assertTrue(h.pageWrites().last().let { it.ok && it.area == box.union(otherBox) })
         h.uiChanged(wanted = true)
-        h.timer.advanceBy(PAUSE - 1)
+        h.timer.advanceBy(PEN_PAUSE_MS - 1)
         assertFalse("off while that post settles", h.device.input)
         h.assertConverged("after the popup")
     }
@@ -809,7 +804,7 @@ class RawDrawingControllerTest {
         h.pageChanged(box) // the next event
         assertTrue("the whole page, not just box", h.pageWrites().last().let { it.ok && it.wholePage })
         assertFalse("a post after a failure settles first", h.device.input)
-        h.timer.advanceBy(PAUSE - 1)
+        h.timer.advanceBy(PEN_PAUSE_MS - 1)
         assertFalse(h.device.input)
         h.timer.advanceBy(1)
         h.assertConverged("after the page was shown")

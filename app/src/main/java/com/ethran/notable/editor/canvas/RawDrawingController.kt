@@ -13,6 +13,15 @@ import kotlin.time.Duration.Companion.milliseconds
 
 private val rawDrawingLog = ShipBook.getLogger("RawDrawing")
 
+/**
+ * How long the pen stays off after a post. Measured on a BOOX: a picture takes about 165 ms from the
+ * post to the panel, and a touch in the first 120 ms loses it.
+ */
+internal const val PEN_PAUSE_MS = 300L
+
+/** The same after an erased stroke, and after a change of the UI with the pen off. */
+internal const val QUICK_PEN_PAUSE_MS = 150L
+
 /** An idle canvas retries a failed write this often, this many times in a row. */
 private const val RECOVERY_MS = 500L
 private const val RECOVERY_ATTEMPTS = 5
@@ -31,8 +40,8 @@ private const val RECOVERY_ATTEMPTS = 5
  *   switched off, for a change of the page only: the UI shows by itself.
  * - The pen keeps the [penSetup] it came on with. When another one is wanted (a new colour, a zoom,
  *   the toolbar), it goes off and comes back with that.
- * - The pen comes back [pauseMillis] after the last post, and a little after the last change of the
- *   UI: touching the screen while a picture is on its way to the panel loses it.
+ * - The pen comes back [PEN_PAUSE_MS] after the last post, and [QUICK_PEN_PAUSE_MS] after the last
+ *   change of the UI: touching the screen while a picture is on its way to the panel loses it.
  * - While a preview is shown ([showPreview] until [endPreview] by its owner or a later one) the
  *   page is not written and the pen is off; afterwards the whole page is shown.
  * - A failed write keeps its area stale and the pen off. It is retried every [RECOVERY_MS], at most
@@ -45,8 +54,6 @@ private const val RECOVERY_ATTEMPTS = 5
  * @param penSetup how the pen should draw now, and where.
  * @param postToSurface draws an area (null: all) of the page or a preview and posts it; returns
  *   whether it was posted. Forced: the post reaches the panel while raw drawing owns the screen.
- * @param pauseMillis how long the pen stays off after a post, so that the post reaches the panel;
- *   less after a quick one: an erased stroke ([clearTrack]), or a change of the UI with the pen off.
  */
 @MainThread
 class RawDrawingController<P : Any>(
@@ -55,7 +62,6 @@ class RawDrawingController<P : Any>(
     private val penSetup: () -> PenSetup,
     private val postToSurface: (area: ScreenArea?, preview: P?, force: Boolean) -> Boolean,
     private val timer: MainTimer,
-    private val pauseMillis: (quick: Boolean) -> Long,
     private val checkThread: () -> Unit = { checkMainThread("RawDrawingController") },
     private val log: (String) -> Unit = { rawDrawingLog.d(it) },
 ) {
@@ -341,7 +347,7 @@ class RawDrawingController<P : Any>(
 
     /** Keeps the pen off until what was just posted, or is about to be, is on the panel. */
     private fun holdPen(quick: Boolean = false) {
-        penOffUntil = max(penOffUntil, timer.nowMillis + pauseMillis(quick))
+        penOffUntil = max(penOffUntil, timer.nowMillis + if (quick) QUICK_PEN_PAUSE_MS else PEN_PAUSE_MS)
     }
 
     /** Opens a session over a new surface, which shows nothing yet: the page, or the preview, is to write. */

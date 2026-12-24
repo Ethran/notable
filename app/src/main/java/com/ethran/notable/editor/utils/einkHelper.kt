@@ -108,16 +108,4 @@ object DeviceCompat {
             false
         }
     }
-
-    /**
-     * How long the pen stays off after a post, so that the post reaches the panel: 500 ms on a colour
-     * device, 300 ms on a monochrome one. With less, the post is lost along with the firmware's ink
-     * (measured on a BOOX). After a [quick] change, a small area such as an erased stroke, 150 ms do;
-     * they were too short after a large scribble.
-     */
-    fun penPauseMillis(quick: Boolean): Long = when {
-        quick -> 150
-        isColorDevice() -> 500
-        else -> 300
-    }
 }

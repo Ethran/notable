@@ -11,7 +11,6 @@ import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.OpenGLRenderer
 import com.ethran.notable.editor.state.History
-import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
@@ -85,7 +84,6 @@ class DrawCanvas(
         penSetup = inputHandler::penSetup,
         postToSurface = { area, preview, force -> surfaceWriter.write(area?.toRect(), preview, force) },
         timer = ScopeMainTimer(coroutineScope),
-        pauseMillis = DeviceCompat::penPauseMillis,
     )
 
     private val observers = CanvasObserverRegistry(coroutineScope, this, page, viewModel, history)

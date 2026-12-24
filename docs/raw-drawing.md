@@ -52,8 +52,8 @@ Note Air 4C:
   of the area that changed and of the strokes only the firmware shows, then exits raw drawing. That
   also clears what the page doesn't have, such as an eraser's track. If the pen has touched nothing
   since it came on, it is just switched off and the area is posted plainly.
-- **The pen comes back**, with drawing still wanted, 300 ms after the last post on monochrome Onyx or
-  500 ms on colour Onyx, so the post reaches the panel. After an erased stroke 150 ms do.
+- **The pen comes back**, with drawing still wanted, 300 ms after the last post, so the post reaches
+  the panel. After an erased stroke 150 ms do.
 - **Tool, zoom, toolbar.** How the pen draws and where is one value, `PenSetup`. It is made anew
   for each pass from the tool, the zoom, the sheet and the toolbar. The pen takes it when it comes
   on; when it changes, the pen goes off and comes back with the new one. A session is opened again
@@ -65,7 +65,7 @@ Note Air 4C:
   (`PageView.pageReady`) and been posted.
 - **Page moving.** During a scroll, pan or zoom (`CanvasEventBus.pageMoving`) the pen stays off, and
   then until fast refresh ends (`EpdRefreshArbiter.isFast`). The page, rough until then, is posted
-  once more, and the pen comes back one such wait later. With the pen touching the screen earlier
+  once more, and the pen comes back 300 ms later. With the pen touching the screen earlier
   the rough picture would stay.
 - **QuickNav.** A preview owns the surface for its scrub. Page redraws wait and
   the pen stays off. The preview shows what the page opens with. When the scrub
