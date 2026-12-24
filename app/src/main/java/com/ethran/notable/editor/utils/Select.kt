@@ -137,7 +137,6 @@ fun selectImagesAndStrokes(
     viewModel.selectionState.selectionStartOffset = startOffset
     viewModel.selectionState.selectionDisplaceOffset = IntOffset(0, 0)
     viewModel.selectionState.placementMode = PlacementMode.Move
-    viewModel.selectionState.holdRefresh()
     page.drawAreaPageCoordinates(
         pageBounds,
         ignoredImageIds = imagesToSelect.map { it.id },
@@ -282,7 +281,6 @@ fun selectContentInRectangle(
                 strokesToSelect = strokesToSelect
             )
         } else {
-            viewModel.selectionState.releaseRefresh()
             viewModel.snackDispatcher.showOrUpdateSnack(
                 SnackConf(
                     text = "There isn't anything.",
@@ -291,7 +289,6 @@ fun selectContentInRectangle(
             )
         }
     } else {
-        viewModel.selectionState.releaseRefresh()
         viewModel.snackDispatcher.showOrUpdateSnack( // Show or update!!
             SnackConf(
                 text = "Page is empty!",

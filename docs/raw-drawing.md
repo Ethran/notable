@@ -37,9 +37,9 @@ Note Air 4C:
   screen of what earlier pictures left on it, without a flash.
 - **Fast refresh** (animation mode) is one state for the whole tablet. Hold it with an
   `EpdRefreshArbiter` handle, or for a moment at each step of a drag (`holdForStep`), which cannot
-  be left on. Lists need nothing: `autoEInkAnimationOnScroll` is around the whole app and around
-  each dialog. The firmware's own fast refresh, which starts with every vertical swipe and ends
-  with a flash, is kept out (`keepOutFirmwareScrollRefresh`).
+  be left on, as while a selection moves. Lists need nothing: `autoEInkAnimationOnScroll` is around
+  the whole app and around each dialog. The firmware's own fast refresh, which starts with every
+  vertical swipe and ends with a flash, is kept out (`keepOutFirmwareScrollRefresh`).
 
 ## Stroke points
 

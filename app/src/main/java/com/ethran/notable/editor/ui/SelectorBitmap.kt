@@ -31,6 +31,7 @@ import com.ethran.notable.R
 import com.ethran.notable.data.datastore.BUTTON_SIZE
 import com.ethran.notable.editor.EditorControlTower
 import com.ethran.notable.editor.ui.toolbar.ToolbarButton
+import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.io.shareBitmap
 import com.ethran.notable.ui.noRippleClickable
 import compose.icons.FeatherIcons
@@ -83,6 +84,7 @@ fun SelectedBitmap(
                 .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
+                        EpdRefreshArbiter.holdForStep("selection")
                         selectionState.selectionDisplaceOffset =
                             controlTower.page.removeZoom(
                                 selectionDisplaceOffset + dragAmount.round()

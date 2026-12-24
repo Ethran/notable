@@ -420,8 +420,7 @@ class EditorControlTower(
 
     /**
      * Selects synchronously, so the selection is active before the gesture clears its own flag
-     * and the pen never turns on in between. The selection takes its own EPD refresh handle
-     * before the gesture receiver releases the gesture's.
+     * and the pen never turns on in between.
      */
     override fun selectRectangle(rect: Rect) = selectContentInRectangle(page, viewModel, rect)
 
