@@ -30,18 +30,13 @@ private val forLater = Dispatchers.Default.limitedParallelism(2)
  * played back from then on. An Onyx pen takes about 2 ms for a stroke each time it runs, a playback
  * less than a tenth of that. For any thread.
  */
-class StrokeRecordings(
-    private val renderer: StrokeRenderer = StrokeRenderers.current,
-    maxBytes: Long = MAX_BYTES,
-) : StrokeRenderer {
+class StrokeRecordings(private val renderer: StrokeRenderer = StrokeRenderers.current) : StrokeRenderer {
     private val log = ShipBook.getLogger("StrokeRecordings")
 
     /** What was drawn, with the page point ([left], [top]) at its top left corner. */
     private class Recording(val picture: Picture, val left: Int, val top: Int)
 
-    private val recordings = StrokeCache<Recording>(maxBytes)
-
-    override fun recordedSize(stroke: Stroke): Int? = renderer.recordedSize(stroke)
+    private val recordings = StrokeCache<Recording>(MAX_BYTES)
 
     @IgnorableReturnValue
     override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): Boolean {

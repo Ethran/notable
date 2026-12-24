@@ -31,7 +31,7 @@ data class PlacedPage(
  * still given by the viewport of one of the pages ([StripViewport]), so ink keeps its page's
  * coordinates, and they stay as exact at the end of a long notebook as on its first page.
  */
-class NotebookLayout(sheets: List<Pair<String, SheetSize>>, private val gap: Int = PAGE_GAP) {
+class NotebookLayout(sheets: List<Pair<String, SheetSize>>, gap: Int = PAGE_GAP) {
     init {
         require(sheets.isNotEmpty()) { "A strip needs a page" }
     }

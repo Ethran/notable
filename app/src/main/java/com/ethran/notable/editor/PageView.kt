@@ -313,11 +313,11 @@ class PageView(
     private fun markShown(number: Long) = shownRequestsFlow.update { max(it, number) }
 
     /**
-     * Whether [request] goes somewhere even for the page in focus, which may show anywhere in a strip, or
-     * hardly at all. Not one the view before this already went by: the editor is come back to where it was.
+     * Whether [request] goes somewhere even for the page in focus ([PageMove.setsView]). Not one the view
+     * before this already went by: the editor is come back to where it was.
      */
-    private fun movesInStrip(request: PageRequest): Boolean = vertical.strip != null && request.number > firstNumber &&
-        (request.move == PageMove.PICK || request.move == PageMove.RETURN)
+    private fun movesInStrip(request: PageRequest): Boolean =
+        vertical.strip != null && request.move.setsView && request.number > firstNumber
 
     /**
      * Shows [request]'s page in place of the page shown before, and returns false once the view is

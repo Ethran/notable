@@ -93,7 +93,7 @@ class EditorControlTower(
 
                 // Switch to Main thread for Compose state mutations
                 withContext(Dispatchers.Main) {
-                    viewModel.changePage(request.pageId, request.number, request.move, inStrip = page.showsStrip)
+                    viewModel.changePage(request, inStrip = page.showsStrip)
                 }
                 // no need for this, we are listening for change of current page,
                 // in EditorView

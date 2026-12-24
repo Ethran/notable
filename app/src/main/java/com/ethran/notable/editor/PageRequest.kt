@@ -2,16 +2,19 @@ package com.ethran.notable.editor
 
 import java.util.concurrent.atomic.AtomicLong
 
-/** Why a page is asked for. In a notebook's strip that says which view of the page is shown. */
-enum class PageMove {
+/**
+ * Why a page is asked for. In a notebook's strip that says which view of the page is shown. [setsView]: it
+ * goes to that view even if the page has the focus already, which may show anywhere on the screen.
+ */
+enum class PageMove(val setsView: Boolean = false) {
     /** The page before or after, or a new one: from its top, at the zoom there is. */
     TURN,
 
     /** A page picked in QuickNav: from its top, fitted to the view ([PageView.firstBitmap]). */
-    PICK,
+    PICK(setsView = true),
 
     /** Back to the page QuickNav was opened on, as it was then. */
-    RETURN,
+    RETURN(setsView = true),
 
     /** The view moved the focus there itself ([PageView.focusAtCentre]), and the rest of the editor follows. */
     FOCUS,

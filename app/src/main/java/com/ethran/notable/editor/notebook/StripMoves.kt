@@ -27,7 +27,7 @@ internal class StripMoves(private val strip: NotebookStrip, private val fit: Fit
         val page = strip.placed(pageId)
         return kept?.let(::asLeft) ?: when {
             now == null -> opened(page)
-            move == PageMove.PICK || move == PageMove.RETURN -> fromTop(page, x = 0f, fitZoom(page))
+            move.setsView -> fromTop(page, x = 0f, fitZoom(page))
             else -> turned(page, now)
         }
     }

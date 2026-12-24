@@ -72,7 +72,7 @@ class InkOverPagesTest {
             val (scroll, zoom) = view.viewport.value
             val points = listOf(200f to top, 230f to (top + bottom) / 2, 260f to bottom)
                 .map { (x, y) -> StrokePoint(x / zoom + scroll.x, y / zoom + scroll.y, pressure = .5f) }
-            assertTrue(handleDraw(view, view.currentPageId, history, 5f, Color.BLACK, Pen.BALLPEN, points))
+            assertTrue(handleDraw(view, history, 5f, Color.BLACK, Pen.BALLPEN, points))
         }
         val written = ink()
         assertEquals("each on the page at its middle", listOf(1, 2), counts())

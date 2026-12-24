@@ -226,7 +226,6 @@ class OnyxInputHandler(
 
                 handleDraw(
                     drawCanvas.page,
-                    page.currentPageId,
                     history,
                     toolbarState.activePenSetting.strokeSize,
                     toolbarState.activePenSetting.color,
@@ -270,7 +269,6 @@ class OnyxInputHandler(
                     // draw the stroke
                     handleDraw(
                         drawCanvas.page,
-                        page.currentPageId,
                         history,
                         toolbarState.activePenSetting.strokeSize,
                         toolbarState.activePenSetting.color,

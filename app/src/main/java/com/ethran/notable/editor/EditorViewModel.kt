@@ -908,30 +908,33 @@ class EditorViewModel @Inject constructor(
     /** Numbers a page request when the user makes it, for [changePage]. */
     fun newPageRequest(): Long = PageRequest.nextNumber()
 
+    /** [changePage] to [id], for the page request numbered [request]. */
+    @MainThread
+    fun changePage(id: String, request: Long = newPageRequest()) = changePage(PageRequest(request, id))
+
     /**
-     * Changes the current page to [id], for page [request]; dropped if a later request was applied
+     * Changes the current page to that of [request]; dropped if a later request was applied
      * meanwhile (one whose page was looked up first can take longer). The toolbar and the view
      * get the page. When the view swaps it in ([onPageShown]) the selection of the page left is
      * cleared and the notebook's stored open page follows.
      *
-     * [inStrip]: the view shows a notebook's strip. Any [move] but a turn may go somewhere in it even for
-     * the current page.
+     * [inStrip]: the view shows a notebook's strip, which may move even for the current page
+     * ([PageMove.setsView]).
      */
     @MainThread
-    fun changePage(
-        id: String, request: Long = newPageRequest(), move: PageMove = PageMove.TURN, inStrip: Boolean = false,
-    ) {
+    fun changePage(request: PageRequest, inStrip: Boolean = false) {
         checkMainThread("EditorViewModel.changePage")
+        val id = request.pageId
         val applied = _pageRequest.value?.number ?: 0L
-        if (request < applied) {
-            log.d("Page request $request for $id dropped: request $applied came after it")
+        if (request.number < applied) {
+            log.d("Page request ${request.number} for $id dropped: request $applied came after it")
             return
         }
         log.d("Changing page to $id, from $currentPageId")
         // Applied even for the page shown, so whoever waits for it sees it shown.
-        _pageRequest.value = PageRequest(request, id, move)
+        _pageRequest.value = request
         if (id == currentPageId) {
-            if (inStrip && move != PageMove.TURN) return
+            if (inStrip && request.move.setsView) return
             snackDispatcher.showOrUpdateSnack(SnackConf(text = "Tried to change to same page!", duration = 4000))
             // An ordinary redraw: it waits while a QuickNav preview owns the canvas.
             viewModelScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
