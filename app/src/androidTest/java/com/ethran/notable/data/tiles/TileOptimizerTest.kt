@@ -9,13 +9,17 @@ import com.ethran.notable.testing.movedDown
 import com.ethran.notable.testing.testStroke
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The pass skips a page as it left it, and only such a page: one changed since is tiled again. */
+/**
+ * The pass skips a page as it left it, and only such a page: one changed since is tiled again.
+ * Pages never tiled are all tiled at once, a single time.
+ */
 @RunWith(AndroidJUnit4::class)
 class TileOptimizerTest {
 
@@ -33,16 +37,17 @@ class TileOptimizerTest {
         data.close()
     }
 
-    private suspend fun tiledPage(): Page {
+    private suspend fun untiledPage(): Page {
         val page = Page(sheet = sheet)
         data.db.pageDao().create(page)
         val strokes = (0 until 3).flatMap { index ->
             (0 until 10).map { i -> testStroke(page.id, x = 100f + i * 30f, y = index * 1400f + 100f + i * 40f) }
         }
         data.db.strokeDao().create(strokes)
-        optimize(page.id)
         return page
     }
+
+    private suspend fun tiledPage(): Page = untiledPage().also { optimize(it.id) }
 
     private suspend fun optimize(pageId: String): TilePlan = optimizer.optimize(listOf(pageId)).getValue(pageId).getOrThrow()!!
 
@@ -81,5 +86,19 @@ class TileOptimizerTest {
 
         assertFalse(plan.isEmpty)
         assertTrue(optimize(page.id).isEmpty)
+    }
+
+    @Test(timeout = 30000)
+    fun everyPageWithoutTilesIsTiledOnce() = runBlocking {
+        val pages = List(5) { untiledPage() }
+        data.db.pageDao().create(Page(sheet = sheet))
+        val progress = ArrayList<Pair<Int, Int>>()
+
+        val tiled = optimizer.tileUntiledPages { done, total -> progress += done to total }
+
+        assertEquals(5, tiled)
+        pages.forEach { assertTrue(allTiled(it.id)) }
+        assertEquals(5 to 5, progress.last())
+        assertEquals(0, optimizer.tileUntiledPages())
     }
 }
