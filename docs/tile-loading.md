@@ -102,7 +102,8 @@ It is always ready, so a scroll never shows blank paper. Above 1×, once the vie
 them over that bitmap, under the template lines and the ink.
 
 - With MuPDF, a batch opens the file once, parses the page into a display list once, and renders its
-  tiles on up to four threads. Android's renderer renders them one after another.
+  tiles on a shared pool of up to four daemon threads (aborting via MuPDF cookies if the view moves
+  before the batch finishes). Android's renderer renders them one after another.
 - Tiles are drawn on white, so they cover the softer bitmap under them.
 - Tiles that leave the view, or were rendered at another zoom, are dropped after the next render.
   Leaving the page drops them all. Only the page on screen has tiles.

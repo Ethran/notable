@@ -7,14 +7,20 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.annotation.WorkerThread
 import androidx.core.graphics.createBitmap
+import com.artifex.mupdf.fitz.Cookie
+import com.artifex.mupdf.fitz.DisplayList
 import com.artifex.mupdf.fitz.Document
 import com.artifex.mupdf.fitz.Matrix
 import com.artifex.mupdf.fitz.android.AndroidDrawDevice
 import io.shipbook.shipbooksdk.Log
 import io.shipbook.shipbooksdk.ShipBook
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
 /* -----------------------------------------------------------------------
@@ -31,6 +37,12 @@ import kotlin.math.roundToInt
 private val log = ShipBook.getLogger("renderPdf")
 
 private val CLIP_THREADS = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
+private const val COOKIE_POLL_MS = 25L
+
+private val clipThreadIds = AtomicInteger()
+private val clipExecutor: ExecutorService = Executors.newFixedThreadPool(CLIP_THREADS) { runnable ->
+    Thread(runnable, "pdf-clips-${clipThreadIds.incrementAndGet()}").apply { isDaemon = true }
+}
 
 /* ---------------------- Android native (alpha) ----------------------- */
 
@@ -309,6 +321,7 @@ fun renderPdfClips(
 private fun renderClipsMuPdf(
     file: File, pageIndex: Int, targetWidthPx: Int, clips: List<Rect>, keepGoing: () -> Boolean,
 ): List<PdfClip?> {
+    if (!keepGoing()) return List(clips.size) { null }
     val doc = Document.openDocument(file.absolutePath)
     try {
         if (pageIndex !in 0 until doc.countPages()) return emptyList()
@@ -321,30 +334,13 @@ private fun renderClipsMuPdf(
             val scale = targetWidthPx / pageW
             val fullW = (pageW * scale).roundToInt()
             val fullH = (pageH * scale).roundToInt()
+            val sanitizedClips = clips.map { sanitizeClip(it, fullW, fullH) }
+            val validCount = sanitizedClips.count { it != null }
+            if (validCount == 0 || !keepGoing()) return List(clips.size) { null }
             val content = page.toDisplayList()
-            try {
-                val parts = arrayOfNulls<PdfClip>(clips.size)
-                val next = AtomicInteger()
-                val workers = List(CLIP_THREADS.coerceAtMost(clips.size)) {
-                    thread(name = "pdf-clips-$it") {
-                        while (true) {
-                            val index = next.getAndIncrement()
-                            if (index >= clips.size || !keepGoing()) break
-                            val part = sanitizeClip(clips[index], fullW, fullH) ?: continue
-                            try {
-                                val bitmap = createBitmap(part.width(), part.height()).apply { eraseColor(Color.WHITE) }
-                                val matrix = Matrix(scale, scale).apply { translate(-part.left / scale, -part.top / scale) }
-                                val scissor = com.artifex.mupdf.fitz.Rect(0f, 0f, part.width().toFloat(), part.height().toFloat())
-                                AndroidDrawDevice(bitmap).useSafely { dev -> content.run(dev, matrix, scissor, null) }
-                                parts[index] = PdfClip(part, bitmap)
-                            } catch (t: Throwable) {
-                                log.e("PDF part $part of page $pageIndex failed: ${t.message}")
-                            }
-                        }
-                    }
-                }
-                workers.forEach { it.join() }
-                return parts.toList()
+            return try {
+                MuPdfClipBatch(content, pageIndex, scale, sanitizedClips, keepGoing)
+                    .renderAll(validCount)
             } finally {
                 closeQuietly(content)
             }
@@ -353,6 +349,87 @@ private fun renderClipsMuPdf(
         }
     } finally {
         doc.destroy()
+    }
+}
+
+private class MuPdfClipBatch(
+    private val content: DisplayList,
+    private val pageIndex: Int,
+    private val scale: Float,
+    private val clips: List<Rect?>,
+    private val keepGoing: () -> Boolean,
+) {
+    private val parts = arrayOfNulls<PdfClip>(clips.size)
+    private val next = AtomicInteger()
+    private val aborted = AtomicBoolean(false)
+
+    fun renderAll(validCount: Int): List<PdfClip?> {
+        val workerCount = CLIP_THREADS.coerceAtMost(validCount)
+        val cookies = List(workerCount) { Cookie() }
+        val done = CountDownLatch(workerCount)
+        var submitted = 0
+        try {
+            for (worker in 0 until workerCount) {
+                val cookie = cookies[worker]
+                clipExecutor.execute {
+                    try {
+                        runWorker(cookie)
+                    } finally {
+                        done.countDown()
+                    }
+                }
+                submitted++
+            }
+        } finally {
+            repeat(workerCount - submitted) { done.countDown() }
+            if (submitted < workerCount && aborted.compareAndSet(false, true)) {
+                cookies.forEach { it.abort() }
+            }
+            awaitWorkersWithAbort(done, cookies)
+            cookies.forEach { it.destroy() }
+        }
+        return parts.toList()
+    }
+
+    private fun runWorker(cookie: Cookie) {
+        while (true) {
+            val index = next.getAndIncrement()
+            if (index >= clips.size || aborted.get() || !keepGoing()) break
+            val part = clips[index] ?: continue
+            val bitmap = createBitmap(part.width(), part.height()).apply { eraseColor(Color.WHITE) }
+            var keep = false
+            try {
+                val matrix = Matrix(scale, scale).apply { translate(-part.left / scale, -part.top / scale) }
+                val scissor = com.artifex.mupdf.fitz.Rect(0f, 0f, part.width().toFloat(), part.height().toFloat())
+                AndroidDrawDevice(bitmap).useSafely { dev -> content.run(dev, matrix, scissor, cookie) }
+                if (!aborted.get() && keepGoing()) {
+                    parts[index] = PdfClip(part, bitmap)
+                    keep = true
+                }
+            } catch (t: Throwable) {
+                log.e("PDF part $part of page $pageIndex failed: ${t.message}")
+            } finally {
+                if (!keep) bitmap.recycle()
+            }
+        }
+    }
+
+    private fun awaitWorkersWithAbort(done: CountDownLatch, cookies: List<Cookie>) {
+        var interrupted = false
+        while (true) {
+            try {
+                if (done.await(COOKIE_POLL_MS, TimeUnit.MILLISECONDS)) break
+                if (!aborted.get() && !keepGoing() && aborted.compareAndSet(false, true)) {
+                    cookies.forEach { it.abort() }
+                }
+            } catch (_: InterruptedException) {
+                interrupted = true
+                if (aborted.compareAndSet(false, true)) {
+                    cookies.forEach { it.abort() }
+                }
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt()
     }
 }
 
