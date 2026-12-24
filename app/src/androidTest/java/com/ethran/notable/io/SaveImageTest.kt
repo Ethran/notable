@@ -3,6 +3,7 @@ package com.ethran.notable.io
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
 import androidx.test.core.app.ApplicationProvider
@@ -34,6 +35,7 @@ class SaveImageTest {
         val copy = BitmapFactory.decodeFile(saveImageFromContentUri(context, large.toUri(), images).path)
 
         assertEquals(2400 to 50, copy.width to copy.height)
+        assertEquals("A PNG stays one, so it can be transparent", Color.TRANSPARENT, copy.getPixel(0, 0))
         assertEquals("not an image", saveImageFromContentUri(context, unreadable.toUri(), images).readText())
     }
 }
