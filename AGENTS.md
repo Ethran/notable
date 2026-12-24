@@ -48,6 +48,7 @@ Read only the sections that apply to your task. For small changes, skim the rele
 | --- | --- |
 | Finding code | [file-structure.md](docs/file-structure.md) |
 | Editor, page loading, saving | [editor-data-flow.md](docs/editor-data-flow.md), [editor-state-and-view.md](docs/editor-state-and-view.md) |
+| Tiles, previews, PDF background tiles | [tile-loading.md](docs/tile-loading.md) |
 | Async work, timers, page switches | [editor-concurrency.md](docs/editor-concurrency.md) |
 | Pen input, drawing surface, refresh | [raw-drawing.md](docs/raw-drawing.md) |
 | Room entities, migrations | [Version and migrations](docs/database-structure.md#20-version-and-migrations) |
