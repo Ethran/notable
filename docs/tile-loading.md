@@ -65,9 +65,13 @@ side and a screen above and below. A page without tiles loads whole, through the
 
 As the view moves, `PageView` reports what it shows to `PageDataManager.showArea`:
 
-- Tiles coming near load in the background. `PageDataManager.tilesLoaded` reports the area they
-  cover, and the view redraws only that.
-- Tiles more than about three screens away drop their strokes.
+- Tiles coming near load in the background once the view settles (100 ms during continuous pan or
+  pinch, immediately after a settled zoom or page open). Prefetch margins stay bounded to one
+  screen, and non-dirty tiles for a viewport are capped at 32 MiB (closest to the centre first).
+  `PageDataManager.tilesLoaded` reports the area they cover, and the view redraws only that.
+- At or below 0.25× zoom (where ¼-scale previews are already pixel-sharp), non-dirty stroke tiles
+  are dropped and not loaded, so zoomed-out overviews render from previews alone.
+- Tiles more than about three screens away (or beyond a 64 MiB kept cap) drop their strokes.
 - **Ink is never lost.** A stroke edited this session is never dropped, and its tile becomes dirty:
   it stays loaded and shows no preview. Saves that land while tiles are read are merged as during a
   [page load](editor-data-flow.md#editing-and-saving). If the page was re-tiled while open, the next

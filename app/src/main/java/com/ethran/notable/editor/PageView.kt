@@ -541,7 +541,8 @@ class PageView(
             snackManager.showSnackDuring(text = "Loading strokes...") {
                 val timeToLoad = measureTimeMillis {
                     logCache.d("Start page loading, id $pageId")
-                    pageDataManager.requestPageLoadJoin(pageId, shownArea(viewport.value))
+                    val currentViewport = viewport.value
+                    pageDataManager.requestPageLoadJoin(pageId, shownArea(currentViewport), currentViewport.zoom)
                 }
                 if (!pageDataManager.validatePageDataLoaded(pageId)) {
                     // PageDataManager shows the error. The page takes input anyway, without its strokes.
@@ -1039,7 +1040,7 @@ class PageView(
 
     /** Moves [pageId]'s view to [target], as fitted by [commitViewport], and redraws it whole. */
     private fun redrawAt(pageId: String, target: PageViewport) {
-        val next = commitViewport(pageId, target) ?: return
+        val next = commitViewport(pageId, target, immediateTiles = true) ?: return
         // Create a scaled bitmap to represent zoomed view
         val scaledWidth = windowedCanvas.width
         val scaledHeight = windowedCanvas.height
@@ -1155,7 +1156,7 @@ class PageView(
         // with another fit. The shown page goes to the new fit here, the pages left before when they
         // come back ([openingViewport]).
         fitFlow.value = deviceFit()
-        val _ = commitViewport(openPage.pageId, framed(viewportFlow.value.copy(zoom = fitZoom)))
+        val _ = commitViewport(openPage.pageId, framed(viewportFlow.value.copy(zoom = fitZoom)), immediateTiles = true)
         // Blank at the new size, rather than read from disk on the main thread; the redraw below
         // fills it.
         val zoom = viewportFlow.value.zoom
@@ -1190,7 +1191,7 @@ class PageView(
      * page is shown, no page is shown yet, the page is missing, or the view is disposed.
      */
     @MainThread
-    private fun commitViewport(pageId: String, target: PageViewport): PageViewport? {
+    private fun commitViewport(pageId: String, target: PageViewport, immediateTiles: Boolean = false): PageViewport? {
         checkMainThread("PageView.commitViewport")
         val next = synchronized(pageLock) {
             val shown = openPage
@@ -1198,7 +1199,7 @@ class PageView(
             fittedToSheet(target, shown.sheet, viewWidth, viewHeight).also { viewportFlow.value = it }
         }
         recordPosition(pageId, next)
-        pageDataManager.showArea(pageId, shownArea(next))
+        pageDataManager.showArea(pageId, shownArea(next), next.zoom, immediate = immediateTiles)
         return next
     }
 
