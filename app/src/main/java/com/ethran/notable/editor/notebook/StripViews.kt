@@ -5,9 +5,6 @@ import androidx.compose.ui.unit.IntSize
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.framedOnArea
 
-// How small a page picked may show, as a part of the zoom that fits it to the view.
-private const val LEAST_OF_FIT = 0.5f
-
 /**
  * The views of a [layout], [size] large, that [page] is shown in when it is asked for. Each keeps to the
  * strip as a fit does ([framedOnArea]).
@@ -35,10 +32,6 @@ class StripViews(private val layout: NotebookLayout, private val page: PlacedPag
         return fromTop(now.viewport.scroll.x + wider / 2f, now.viewport.zoom)
     }
 
-    /**
-     * Gone to the page from the view [now], to see that page: from its top, fitted at [fitZoom], or
-     * smaller at the zoom there is, as long as that shows it large enough.
-     */
-    fun picked(now: StripView, fitZoom: Float): StripView =
-        fromTop(0f, now.viewport.zoom.takeIf { it in fitZoom * LEAST_OF_FIT..fitZoom } ?: fitZoom)
+    /** Gone to the page to see that one: from its top, fitted at [fitZoom]. */
+    fun picked(fitZoom: Float): StripView = fromTop(0f, fitZoom)
 }

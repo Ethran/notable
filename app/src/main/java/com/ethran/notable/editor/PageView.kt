@@ -549,10 +549,9 @@ class PageView(
         loadingJob?.cancel()
         synchronized(pageLock) {
             if (disposed) return false
-            val from = stripView()
             val view = viewFor(strip, request)
             leaveShown()
-            vertical.show(strip, request.move, from, previews)
+            vertical.show(strip, previews)
             openPageFlow.value = page
             extentFlow.value = extentIn(strip, page)
             viewportFlow.value = view.onWholePixels()
@@ -583,7 +582,7 @@ class PageView(
 
     /** QuickNav was opened: its return button goes back to how the view is now. */
     @MainThread
-    fun onQuickNavOpened() = vertical.forgetPickedFrom()
+    fun onQuickNavOpened() = vertical.returnTo(stripView())
 
     /** The strip as the view shows it at [viewport], or null for a page by itself. */
     private fun stripView(viewport: PageViewport = viewportFlow.value): StripView? = vertical.strip?.let {
@@ -1373,11 +1372,7 @@ class PageView(
             val next = if (transformPreview != null) fitted else stripView(fitted)?.onWholePixels() ?: fitted
             next.also { viewportFlow.value = it }
         }
-        if (vertical.strip == null) recordPosition(pageId, next)
-        else {
-            vertical.forgetPickedFrom()
-            followStrip()
-        }
+        if (vertical.strip == null) recordPosition(pageId, next) else followStrip()
         return next
     }
 

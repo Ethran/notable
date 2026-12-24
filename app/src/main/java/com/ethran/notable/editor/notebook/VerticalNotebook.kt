@@ -97,8 +97,8 @@ internal class VerticalNotebook(
     // previews are for the next time they are drawn: shown at once, they would only cost a refresh.
     private val stillDrawn = HashSet<String>()
 
-    // The view a page was first picked from since QuickNav was opened, to return to, if it can.
-    private var pickedFrom: StripView? = null
+    // The view QuickNav was opened on, for its return button.
+    private var returnTo: StripView? = null
 
     /** The strip to show [pageId] in, or null if it is shown by itself. Reads the database. */
     suspend fun stripFor(pageId: String): NotebookStrip? =
@@ -110,17 +110,21 @@ internal class VerticalNotebook(
      */
     @MainThread
     fun viewFor(strip: NotebookStrip, request: PageRequest, now: StripView?, fit: FitMode, size: IntSize): StripView {
+        // A view to keep to, if its page is still there.
+        val kept = when (request.move) {
+            PageMove.RETURN -> returnTo?.takeIf { it.focus.pageId == request.pageId && IntSize(it.width, it.height) == size }
+            else -> null
+        }
+        kept?.let { strip.layout[it.focus.pageId] }
+            ?.let { return StripViews(strip.layout, it, size).asLeft(kept.viewport) }
+
         val page = strip.placed(request.pageId)
         val views = StripViews(strip.layout, page, size)
         val fitZoom = fitZoomFor(fit, page.sheet, size.width)
-        if (now == null) return views.opened(strip.page(page.pageId).savedScroll, fitZoom)
-        return when (request.move) {
-            PageMove.TURN, PageMove.FOCUS -> views.turned(now)
-            PageMove.PICK -> views.picked(now, fitZoom)
-            // Asked for with no other page picked, the view stays.
-            PageMove.RETURN -> listOfNotNull(pickedFrom, now)
-                .firstOrNull { it.focus.pageId == page.pageId && IntSize(it.width, it.height) == size }
-                ?.let { views.asLeft(it.viewport) } ?: views.picked(now, fitZoom)
+        return when {
+            now == null -> views.opened(strip.page(page.pageId).savedScroll, fitZoom)
+            request.move == PageMove.PICK || request.move == PageMove.RETURN -> views.picked(fitZoom)
+            else -> views.turned(now)
         }
     }
 
@@ -138,16 +142,12 @@ internal class VerticalNotebook(
         return previews.readNow(unread)
     }
 
-    /**
-     * [strip] is what the view shows from now on, for a [move] from the view [from] of a strip or of
-     * none, with [read] from [previewsFor].
-     */
+    /** [strip] is what the view shows from now on, with [read] from [previewsFor]. */
     @MainThread
-    fun show(strip: NotebookStrip, move: PageMove, from: StripView?, read: Map<UnreadPage, Bitmap>) {
+    fun show(strip: NotebookStrip, read: Map<UnreadPage, Bitmap>) {
         this.strip = strip
         followed = null
         previews.put(read)
-        pickedFrom = if (move == PageMove.PICK) pickedFrom ?: from else null
     }
 
     /** The view shows a page by itself from now on: every page of the strip is let go. */
@@ -156,17 +156,16 @@ internal class VerticalNotebook(
         if (strip == null) return
         strip = null
         followed = null
-        pickedFrom = null
         stillDrawn.clear()
         inView.clear()
         previews.show(emptyList(), scrolled = false)
         ink.clear()
     }
 
-    /** QuickNav can't return to an earlier view any more: the user moved this one, or opened QuickNav anew. */
+    /** QuickNav was opened on [view] (null: a page by itself): its return button goes back there. */
     @MainThread
-    fun forgetPickedFrom() {
-        pickedFrom = null
+    fun returnTo(view: StripView?) {
+        returnTo = view
     }
 
     /**

@@ -32,18 +32,9 @@ class StripViewsTest {
     }
 
     @Test
-    fun `a page picked shows from its top, fitted if it was too small or cut`() {
-        fun picked(zoom: Float) = viewsOf(3).picked(view(1, 0f, 0f, zoom), fitZoom = 1f).viewport
-        assertEquals("an overview", PageViewport(Offset.Zero, 1f), picked(0.1f))
-        assertEquals("zoomed in", PageViewport(Offset.Zero, 1f), picked(1.7f))
-        // Smaller, but readable: the zoom the user chose, with the pages in the middle.
-        assertEquals(PageViewport(Offset(-200f, 0f), 2 / 3f).zoom, picked(2 / 3f).zoom)
-        assertEquals(0f, picked(2 / 3f).scroll.y)
-    }
-
-    @Test
-    fun `at the end of the strip a page picked shows as far up as the strip goes`() {
-        val last = viewsOf(5).picked(view(1, 0f, 0f, 0.5f), fitZoom = 1f)
+    fun `a page picked shows fitted, from its top or, at the end, as far up as the strip goes`() {
+        assertEquals(PageViewport(Offset.Zero, 1f), viewsOf(3).picked(fitZoom = 1f).viewport)
+        val last = viewsOf(5).picked(fitZoom = 0.5f)
         // Two views of its height fit the screen, so the page before it shows as well.
         assertEquals(-1000f, last.viewport.scroll.y)
         assertEquals(listOf("4", "5"), last.pagesBetween().map { it.pageId })

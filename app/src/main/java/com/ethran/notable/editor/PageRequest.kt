@@ -7,10 +7,10 @@ enum class PageMove {
     /** The page before or after, or a new one: from its top, at the zoom there is. */
     TURN,
 
-    /** A page picked in QuickNav: from its top, large enough to read ([PageView.firstBitmap]). */
+    /** A page picked in QuickNav: from its top, fitted to the view ([PageView.firstBitmap]). */
     PICK,
 
-    /** Back to the page QuickNav was opened on: as it was when another one was picked. */
+    /** Back to the page QuickNav was opened on, as it was then. */
     RETURN,
 
     /** The view moved the focus there itself ([PageView.focusAtCentre]), and the rest of the editor follows. */
