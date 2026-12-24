@@ -29,8 +29,11 @@ import com.ethran.notable.editor.utils.EpdRefreshArbiter
 
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.milliseconds
 
 private val log = ShipBook.getLogger("GestureReceiver")
 
@@ -293,7 +296,6 @@ private fun finishModalGesture(recognizer: Recognizer, ctx: GestureContext): Boo
                 GestureEvent.HoldSelect(recognizer.tracker.dragRect() ?: IntRect.Zero),
                 ctx
             )
-            ctx.updateSelectionCues(null, null)
             applyGestureMode(recognizer, GestureMode.Normal, ctx)
         }
 
@@ -393,22 +395,14 @@ private suspend fun AwaitPointerEventScope.awaitDoubleTap(
 
 /**
  * Last-resort cleanup, run in the gesture's `finally`. Returning the mode to
- * Normal releases the refresh handle (with the settle delay) and lets the pen
- * draw again. A gesture abandoned in Selection mode additionally needs its
- * visual cues removed; one abandoned in Transform mode (cancelled mid-pinch,
- * e.g. by losing window focus) needs the settling [finishModalGesture] would
- * have done, or the preview stays on screen and the pen off.
+ * Normal releases the refresh handle, removes the selection's visual cues and
+ * lets the pen draw again. A gesture abandoned in Transform mode (cancelled
+ * mid-pinch, e.g. by losing window focus) needs the settling
+ * [finishModalGesture] would have done, or the preview stays on screen and the
+ * pen off.
  */
 private fun cleanupGesture(recognizer: Recognizer, ctx: GestureContext) {
-    when (recognizer.mode) {
-        GestureMode.Selection -> {
-            ctx.updateSelectionCues(null, null)
-        }
-
-        GestureMode.Transform -> log.d("Transform (pan/zoom) abandoned -- settling")
-
-        GestureMode.Scroll, GestureMode.Normal -> {}
-    }
+    if (recognizer.mode == GestureMode.Transform) log.d("Transform (pan/zoom) abandoned -- settling")
     // Settles a scroll or a transform.
     applyGestureMode(recognizer, GestureMode.Normal, ctx)
 }
@@ -445,8 +439,16 @@ private fun applyGestureMode(
         }
 
         GestureMode.Normal -> {
-            // The settle window lets a follow-up flick re-acquire before quality refresh returns.
-            ctx.refreshHandle?.releaseAfterMillis(GESTURE_REFRESH_SETTLE_MS)
+            if (previous == GestureMode.Selection) {
+                ctx.refreshHandle?.release()
+                ctx.scope.launch {
+                    delay(SELECTION_CUES_SETTLE_MS.milliseconds)
+                    ctx.updateSelectionCues(null, null)
+                }
+            } else {
+                // The settle window lets a follow-up flick re-acquire before quality refresh returns.
+                ctx.refreshHandle?.releaseAfterMillis(GESTURE_REFRESH_SETTLE_MS)
+            }
             ctx.refreshHandle = null
         }
     }

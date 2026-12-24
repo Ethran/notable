@@ -35,6 +35,11 @@ const val TOUCH_RELAND_GRACE_MS = 80L
 // quality refresh, so no longer than that needs.
 const val GESTURE_REFRESH_SETTLE_MS = 250L
 
+// How long the grey of hold-to-select stays after the end of its fast refresh.
+// Taken away before, it leaves a lighter rectangle on a BOOX: the firmware
+// repaints what fast refresh has drawn about 150 ms after its end.
+const val SELECTION_CUES_SETTLE_MS = 200L
+
 // Distance thresholds in dp; a raw pixel count is a different physical
 // distance on every panel, so distances are declared here and resolved to
 // px once per pointerInput block via [GestureThresholds].
