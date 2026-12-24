@@ -168,7 +168,7 @@ fun handleScribbleToErase(
         history.addOperationsToHistory(page.currentPageId, listOf(Operation.DeleteStroke(listOf(scribbleStroke.id))))
         history.addOperationsToHistory(page.currentPageId, listOf(Operation.AddStroke(deletedStrokes + scribbleStroke)))
         // Return the erased region in SCREEN coordinates (mirrors handleErase). The caller
-        // pushes this rect to the SurfaceView/EPD via commitErase, and the surface bitmap
+        // pushes this rect to the SurfaceView/EPD via RawDrawingController.showPage, and the surface bitmap
         // (windowedBitmap) is in screen space — returning page coords here pushed the wrong
         // region whenever scrolled/zoomed. The caller unions this with the scribble track so
         // the firmware ink is cleared in the same post.

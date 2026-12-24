@@ -275,13 +275,11 @@ class OnyxInputHandler(
                     rawDrawing.strokeDrawn(strokeArea.toScreenArea())
                 } else {
                     log.d("Erased by scribble, $erasedByScribbleDirtyRect")
-                    // Union the scribble track (firmware screen coords) with the erased
-                    // strokes' bounds so commitErase overwrites both in one pass while
-                    // still frozen. Scribble is not drawn into the page bitmap — we only
-                    // need the region to cover the firmware's live track.
+                    // The scribble's track (firmware screen coords) and the erased strokes'
+                    // bounds, in one post. The scribble is not in the page bitmap, so showing
+                    // the page there clears it.
                     val dirty = trackArea(plist).apply { union(erasedByScribbleDirtyRect) }
-                    // Use areaErase=true for the longer 500ms settle (scribble is a large gesture).
-                    rawDrawing.commitErase(dirty.toScreenArea(), areaErase = true)
+                    rawDrawing.showPage(dirty.toScreenArea())
                 }
             }
         }
@@ -328,9 +326,7 @@ class OnyxInputHandler(
         if (!takesInput(pageId)) {
             // Made on a page no longer shown, or not loaded yet: only the eraser track is cleared.
             log.i("Erasing made on page $pageId dropped, it is not shown or not loaded")
-            rawDrawing.commitErase(
-                strokeArea.toScreenArea(), areaErase = toolbarState.eraser.isLasso
-            )
+            rawDrawing.showPage(strokeArea.toScreenArea(), quick = !toolbarState.eraser.isLasso)
             return
         }
         val viewport = page.viewport.value
@@ -343,18 +339,13 @@ class OnyxInputHandler(
             eraser = toolbarState.eraser
         )
 
-        // Single atomic commit of the whole touched region: the native eraser indicator
-        // track spans strokeArea, the erased strokes' bounds are zoneEffected, so repainting
-        // their union both wipes the indicator and shows the erased result in one pass.
-        // commitErase blocks input, draws synchronously, then drops the firmware overlay so
-        // indicator + strokes disappear together (no double refresh, no gap to draw into).
+        // One post of the whole touched region: the native eraser indicator track spans
+        // strokeArea, the erased strokes' bounds are zoneEffected, so showing their union both
+        // wipes the indicator and shows the erased result (no double refresh).
         val dirty = Rect(strokeArea)
         if (zoneEffected != null) dirty.union(zoneEffected)
-        // Area (lasso/select) erase needs the longer 500ms settle; the
-        // pen/marker erase uses the 150ms stroke settle.
-        rawDrawing.commitErase(
-            dirty.toScreenArea(), areaErase = toolbarState.eraser.isLasso
-        )
+        // A lasso erase is a large change; after the pen eraser the pen comes back sooner.
+        rawDrawing.showPage(dirty.toScreenArea(), quick = !toolbarState.eraser.isLasso)
     }
 
 }

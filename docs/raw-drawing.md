@@ -9,8 +9,9 @@ also leave strokes without live ink.
 ## Ownership
 
 - [`RawDrawingController`](../app/src/main/java/com/ethran/notable/editor/canvas/RawDrawingController.kt)
-  decides what to show and when to enable pen input and rendering. Its events and
-  timer run on the main thread. Start at `applyState()` for the write and pen order.
+  decides what to show and when to enable pen input and rendering. Its events only note what
+  changed; one `pass()` after the main-thread task writes the surface and switches the pen. Start
+  there for the order.
 - Only `SurfaceWriter` may lock and post the editor surface. Only `PenDevice.kt`
   may switch raw drawing on or off or set the firmware's live pen style.
   `RawDrawingOwnershipTest` enforces these boundaries.
@@ -22,7 +23,7 @@ also leave strokes without live ink.
 - Call `DrawCanvas.refreshUi(dirtyRect)` to show a changed area of the page
   bitmap. Pass the rectangle in [screen coordinates](editor-state-and-view.md#pageview)
   after scroll and zoom, or `null` for the whole page. `OnyxInputHandler` reports
-  strokes and commits erases after updating the page bitmap.
+  strokes, and the tracks to clear, after updating the page bitmap.
 - To show an area, post it. The SDK's `refreshScreenRegion` sends no picture to the panel, and the
   firmware ignores the update mode of a view, so neither helps. `refreshScreen()` cleans the whole
   screen of what earlier pictures left on it, without a flash.
@@ -39,22 +40,18 @@ also leave strokes without live ink.
 
 ## What gets shown
 
-- **Page redraw.** If the pen is active, the controller freezes firmware rendering,
-  posts the whole page to preserve live ink, then exits raw drawing. With drawing
-  still wanted, it waits 300 ms on monochrome Onyx or 500 ms on colour Onyx before
-  enabling the pen: the post needs that long to reach the panel, and turning raw
-  drawing on sooner loses it (measured on a BOOX). A first-attempt post when the pen is already off, such as after a
-  popup closes, allows immediate enable if there is no active settle. A successful
-  page post during a settle or after a failure holds the pen off for at least the
-  post-settle interval.
+- **Page redraw.** If the pen is active, the controller blocks its input, forces through one post
+  of the area that changed and of the strokes only the firmware shows, then exits raw drawing. That
+  also clears what the page doesn't have, such as an eraser's track. With drawing still wanted, it
+  waits 300 ms on monochrome Onyx or 500 ms on colour Onyx before enabling the pen: the post needs
+  that long to reach the panel, and turning raw drawing on sooner loses it (measured on a BOOX).
+  After an erased stroke 150 ms do. A first-attempt post when the pen is already off, such as after a
+  popup closes, allows immediate enable if there is no active pause. A successful
+  page post during a pause or after a failure holds the pen off for at least another one.
 - **New page.** The pen comes on only once the shown page has loaded
   (`PageView.pageReady`) and been posted whole.
 - **Page moving.** During a scroll, pan or zoom (`pageMoving`) the pen stays off.
   Once the page settles it is posted whole, then the post settle applies.
-- **Erase.** With the pen active, the controller blocks input and forces through
-  a post covering the erase and any firmware-only ink before clearing the
-  firmware layer. The erase settle is 150 ms for a stroke erase and 500 ms for
-  an area erase or scribble-to-erase.
 - **QuickNav.** A preview owns the surface for its scrub. Page redraws wait and
   the pen stays off. The preview shows what the page opens with. When the scrub
   ends on another page, the preview stays until that page is shown (at most

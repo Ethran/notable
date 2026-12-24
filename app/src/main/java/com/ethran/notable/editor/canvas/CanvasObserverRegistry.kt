@@ -364,7 +364,7 @@ class CanvasObserverRegistry(
                 log.d("QuickNav preview of $request dropped: not the last one asked for")
                 return@post
             }
-            val _ = drawCanvas.rawDrawing.showPreview(request.scrub, request.pageId, preview)
+            drawCanvas.rawDrawing.showPreview(request.scrub, request.pageId, preview)
         }
     }
 

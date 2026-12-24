@@ -92,8 +92,7 @@ class DrawCanvas(
             surfaceWriter.write(area?.toRect(), preview, force).also { if (it && preview == null) pagePosted(area) }
         },
         timer = ScopeMainTimer(coroutineScope),
-        postSettleMillis = DeviceCompat::postSettleMillis,
-        eraseSettleMillis = DeviceCompat::eraseSettleMillis,
+        pauseMillis = DeviceCompat::penPauseMillis,
     )
 
     private val observers = CanvasObserverRegistry(
