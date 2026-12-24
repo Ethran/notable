@@ -43,11 +43,14 @@ its row's `strokeCount` no longer matches its `StrokeTile` rows.
 The pass, `TileOptimizer`, re-tiles pages:
 
 - **When a document closes and before every sync**, for the pages shown or edited since the last
-  pass. A page as the last pass left it (every stroke tiled, no tile dirty, each tile inside its
-  cell) is skipped without being read.
+  pass. A page as the last pass left it (every stroke tiled, no tile dirty, each occupied cell still
+  covered by its tiles) is skipped without being read.
+- **In the background after sync downloads, imports, and page/notebook duplication** (without
+  bulk-rendering previews), so newly added pages don't sit untiled until the next cold start.
 - **Once at startup** for every page with strokes and no tiles, such as all of them after the
   migration that added tiles. It runs behind the init screen, which shows its progress and takes no
-  input. A page added untiled later, by a sync for example, is tiled at the next start.
+  input, and skips bulk preview rendering so opening the app afterwards doesn't churn in the
+  background.
 
 Reading and planning are the heavy part, so a planner per processor reads a page's stroke
 footprints (bounds and stored size, not points) and plans it, outside any transaction. A single

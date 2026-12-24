@@ -21,6 +21,7 @@ import com.ethran.notable.data.db.getPageIndex
 import com.ethran.notable.data.db.newPage
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.model.BackgroundType
+import com.ethran.notable.data.tiles.TileOptimizer
 import com.ethran.notable.sync.downloadedPageRow
 import io.shipbook.shipbooksdk.ShipBook
 import java.util.Date
@@ -40,7 +41,8 @@ class AppRepository @Inject constructor(
     val notebookSyncStateRepository: NotebookSyncStateRepository,
     val pageSyncStateRepository: PageSyncStateRepository,
     val kvProxy: KvProxy,
-    private val db: AppDatabase
+    private val db: AppDatabase,
+    private val tileOptimizer: TileOptimizer,
 ) {
     val tileRepository = TileRepository(db)
 
@@ -116,6 +118,7 @@ class AppRepository @Inject constructor(
             strokeRepository.create(strokes)
             imageRepository.create(images)
         }
+        if (strokes.isNotEmpty()) tileOptimizer.markForFitting(listOf(page.id))
     }
 
     /**
@@ -168,31 +171,41 @@ class AppRepository @Inject constructor(
         }
         val notebookId = pageWithData.page.notebookId
         val duplicatedPageId = copyPage(pageWithData, notebookId)
-        if (notebookId == null) return
-        bookRepository.addPage(notebookId, duplicatedPageId, afterPageId = pageId)
+        if (notebookId != null) {
+            bookRepository.addPage(notebookId, duplicatedPageId, afterPageId = pageId)
+        }
+        if (pageWithData.strokes.isNotEmpty()) tileOptimizer.fitInBackground(listOf(duplicatedPageId))
     }
 
     /** Copies a notebook and its contents, excluding its external link. */
-    suspend fun duplicateNotebook(notebookId: String): String? = db.withTransaction {
-        val source = bookRepository.getById(notebookId) ?: return@withTransaction null
-        val pageIds = source.pageIds.map { UUID.randomUUID().toString() }
-        val copy = source.copy(
-            id = UUID.randomUUID().toString(),
-            title = "${source.title} (copy)",
-            pageIds = pageIds,
-            openPageId = pageIds.firstOrNull(),
-            linkedExternalUri = null,
-            createdAt = Date(),
-            updatedAt = Date()
-        )
-        bookRepository.createEmpty(copy)
-        for ((sourcePageId, pageId) in source.pageIds.zip(pageIds)) {
-            // Throwing rolls the whole copy back.
-            val page = pageRepository.getWithDataById(sourcePageId)
-                ?: error("Page $sourcePageId of notebook $notebookId is missing")
-            copyPage(page, copy.id, pageId)
+    suspend fun duplicateNotebook(notebookId: String): String? {
+        val copiedWithStrokes = ArrayList<String>()
+        val copyId = db.withTransaction {
+            val source = bookRepository.getById(notebookId) ?: return@withTransaction null
+            val pageIds = source.pageIds.map { UUID.randomUUID().toString() }
+            val copy = source.copy(
+                id = UUID.randomUUID().toString(),
+                title = "${source.title} (copy)",
+                pageIds = pageIds,
+                openPageId = pageIds.firstOrNull(),
+                linkedExternalUri = null,
+                createdAt = Date(),
+                updatedAt = Date()
+            )
+            bookRepository.createEmpty(copy)
+            for ((sourcePageId, pageId) in source.pageIds.zip(pageIds)) {
+                // Throwing rolls the whole copy back.
+                val page = pageRepository.getWithDataById(sourcePageId)
+                    ?: error("Page $sourcePageId of notebook $notebookId is missing")
+                copyPage(page, copy.id, pageId)
+                if (page.strokes.isNotEmpty()) copiedWithStrokes += pageId
+            }
+            copy.id
         }
-        copy.id
+        if (copyId != null && copiedWithStrokes.isNotEmpty()) {
+            tileOptimizer.fitInBackground(copiedWithStrokes)
+        }
+        return copyId
     }
 
     /** Copies [source] with its strokes and images into [notebookId] as page [id]; returns [id]. */

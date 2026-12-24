@@ -264,6 +264,7 @@ class SyncOrchestrator @Inject constructor(
             AppResult.Error(error)
         } finally {
             syncMutex.unlock()
+            tileOptimizer.fitInBackground()
         }
     }.also { result ->
         // Auto-reset the transient Success state after a delay, but off the caller's path so
@@ -286,6 +287,7 @@ class SyncOrchestrator @Inject constructor(
                 runSingleNotebookSync(notebookId)
             } finally {
                 syncMutex.unlock()
+                tileOptimizer.fitInBackground()
             }
         }
 
@@ -446,6 +448,7 @@ class SyncOrchestrator @Inject constructor(
             }
         } finally {
             syncMutex.unlock()
+            tileOptimizer.fitInBackground()
         }
     }.also { result ->
         if (result is AppResult.Success) appScope.launch {
@@ -498,6 +501,7 @@ class SyncOrchestrator @Inject constructor(
             runResolutionTransfer(notebookId, client)
         } finally {
             syncMutex.unlock()
+            tileOptimizer.fitInBackground()
         }
     }
 
@@ -528,6 +532,7 @@ class SyncOrchestrator @Inject constructor(
             else runResolutionTransfer(notebookId, client)
         } finally {
             syncMutex.unlock()
+            tileOptimizer.fitInBackground()
         }
     }
 

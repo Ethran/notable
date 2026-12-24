@@ -35,6 +35,7 @@ internal fun createAppRepositoryForTest(
     db: AppDatabase,
     pageDao: PageDao = db.pageDao(),
     strokeDao: StrokeDao = db.strokeDao(),
+    tileOptimizer: TileOptimizer = TileOptimizer(db, TilePreviews(context, db)),
 ): AppRepository {
     val kvRepository = KvRepository(db.kvDao(), context)
     return AppRepository(
@@ -47,6 +48,7 @@ internal fun createAppRepositoryForTest(
         pageSyncStateRepository = PageSyncStateRepository(db.pageSyncStateDao()),
         kvProxy = KvProxy(kvRepository, CryptoHelper()),
         db = db,
+        tileOptimizer = tileOptimizer,
     )
 }
 
@@ -99,17 +101,18 @@ internal class PageDataTestHarness(context: Context) {
             db.strokeDao().upsert(strokes)
         }
     }
-    val appRepository = createAppRepositoryForTest(context, db, pageDao, strokeDao)
+    val tilePreviews = TilePreviews(context, db)
+    val tileOptimizer = TileOptimizer(db, tilePreviews)
+    val appRepository = createAppRepositoryForTest(context, db, pageDao, strokeDao, tileOptimizer)
     val appEventBus = DefaultAppEventBus()
     val backgroundFileWatcher = BackgroundFileWatcher(appEventBus)
-    val tilePreviews = TilePreviews(context, db)
     val pageDataManager = PageDataManager(
         appRepository = appRepository,
         appEventBus = appEventBus,
         backgroundFileWatcher = backgroundFileWatcher,
         tilePreviews = tilePreviews,
     )
-    val pageSaver by lazy { PageSaver(pageDataManager, appRepository, db, appEventBus, TileOptimizer(db, tilePreviews)) }
+    val pageSaver by lazy { PageSaver(pageDataManager, appRepository, db, appEventBus, tileOptimizer) }
 
     /** The page's strokes as stored, without the pressure normalization a load applies. */
     suspend fun storedStrokes(pageId: String): List<Stroke> =
@@ -118,7 +121,10 @@ internal class PageDataTestHarness(context: Context) {
     suspend fun storedImages(pageId: String): List<Image> =
         db.pageDao().getPageWithDataById(pageId)?.images.orEmpty()
 
-    fun close() = db.close()
+    fun close() {
+        tileOptimizer.cancelBackground()
+        db.close()
+    }
 }
 
 /** What identifies a stroke's stored state: its id, page and geometry. */

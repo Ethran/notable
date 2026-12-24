@@ -18,6 +18,7 @@ import com.ethran.notable.data.db.StrokeDao
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.db.StrokeRepository
 import com.ethran.notable.data.events.DefaultAppEventBus
+import com.ethran.notable.data.tiles.TileOptimizer
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.TestDatabaseFactory
@@ -52,6 +53,8 @@ class XoppImportTest {
     /** Called on the importing thread before each batch of strokes is written. */
     private var beforeStrokeBatch: () -> Unit = {}
 
+    private lateinit var tileOptimizer: TileOptimizer
+
     @Before
     fun setUp() {
         db = TestDatabaseFactory.createInMemory(context)
@@ -65,14 +68,16 @@ class XoppImportTest {
                 strokeDao.create(strokes)
             }
         }
+        tileOptimizer = TileOptimizer(db, TilePreviews(context, db))
         importEngine = ImportEngine(
             context, pageRepo, bookRepo, StrokeRepository(samplingStrokeDao),
-            ImageRepository(db.ImageDao()), appEventBus
+            ImageRepository(db.ImageDao()), appEventBus, tileOptimizer
         ).apply { xoppFile = XoppFile(context, pageRepo, bookRepo, appEventBus) }
     }
 
     @After
     fun tearDown() {
+        tileOptimizer.cancelBackground()
         db.close()
     }
 

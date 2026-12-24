@@ -12,6 +12,8 @@ import com.ethran.notable.data.db.PageDao
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.StrokeRepository
 import com.ethran.notable.data.events.DefaultAppEventBus
+import com.ethran.notable.data.tiles.TileOptimizer
+import com.ethran.notable.io.TilePreviews
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.io.ImportEngine
 import com.ethran.notable.io.ThumbnailQueue
@@ -75,7 +77,8 @@ class FollowedPdfImportTest {
                 return db.pageDao().create(page)
             }
         }
-        val appRepository = createAppRepositoryForTest(context, db, pageDao = pageDao)
+        val tileOptimizer = TileOptimizer(db, TilePreviews(context, db))
+        val appRepository = createAppRepositoryForTest(context, db, pageDao = pageDao, tileOptimizer = tileOptimizer)
         val importEngine = ImportEngine(
             context,
             PageRepository(pageDao),
@@ -83,6 +86,7 @@ class FollowedPdfImportTest {
             StrokeRepository(db.strokeDao()),
             ImageRepository(db.ImageDao()),
             DefaultAppEventBus(),
+            tileOptimizer,
         )
         val thumbnails = mockk<ThumbnailQueue>(relaxed = true)
         resolver = DeepLinkResolver(appRepository, importEngine, thumbnails, scope)
