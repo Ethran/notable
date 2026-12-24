@@ -69,9 +69,11 @@ class TileOptimizer @Inject constructor(
         val pageIds = synchronized(edited) { edited.toList().also { edited.clear() } }
         if (pageIds.isEmpty()) return@withLock
         val start = System.currentTimeMillis()
-        val failed = optimize(pageIds).filterValues { it.isFailure }.keys
+        val results = optimize(pageIds)
+        val failed = results.filterValues { it.isFailure }.keys
+        val unchanged = results.values.count { it.getOrNull()?.isEmpty == true }
         markForFitting(failed)
-        log.i("Tiled ${pageIds.size} page(s) in ${System.currentTimeMillis() - start} ms, ${failed.size} failed")
+        log.i("Tiled ${pageIds.size} page(s) in ${System.currentTimeMillis() - start} ms, $unchanged unchanged, ${failed.size} failed")
     }
 
     /** Fits the tiles of [pageIds]; each result is what changed, null for a page that is gone. */
@@ -92,7 +94,10 @@ class TileOptimizer @Inject constructor(
     }
 
     private suspend fun optimizePage(pageId: String, readers: Semaphore): TilePlan? {
-        val planned = readers.withPermit { withContext(Dispatchers.IO) { readAndPlan(pageId) } } ?: return null
+        val planned = readers.withPermit {
+            withContext(Dispatchers.IO) { fittedPage(pageId)?.let { Planned(it, UNCHANGED) } ?: readAndPlan(pageId) }
+        } ?: return null
+        if (planned.plan.isEmpty) return planned.plan
         return try {
             db.withTransaction {
                 val page = db.pageDao().getById(pageId) ?: return@withTransaction null
@@ -104,6 +109,23 @@ class TileOptimizer @Inject constructor(
             log.w("Strokes of page $pageId changed while it was tiled, tiling it again: ${e.message}")
             db.withTransaction { readAndPlan(pageId)?.let { write(pageId, it.plan) } }
         }
+    }
+
+    /**
+     * The page [pageId] if it is as the last pass left it, so planning it again would change
+     * nothing: every stroke is in a tile, no tile lost strokes, and each tile still fits its cell.
+     */
+    private suspend fun fittedPage(pageId: String): Page? {
+        val dao = db.tileDao()
+        if (dao.hasUntiledStrokes(pageId)) return null
+        val page = db.pageDao().getById(pageId) ?: return null
+        val limits = tileLimitsFor(page.sheet)
+        val fitted = dao.countedTilesOf(pageId).all { counted ->
+            val tile = counted.tile
+            !counted.dirty && cellOf(tile.left.toFloat(), tile.top.toFloat(), limits)
+                .contains(TileRect(tile.left, tile.top, tile.right, tile.bottom))
+        }
+        return page.takeIf { fitted }
     }
 
     private class Planned(val page: Page, val plan: TilePlan)
@@ -142,5 +164,6 @@ class TileOptimizer @Inject constructor(
     private companion object {
         const val SQL_BATCH = 900
         const val PARALLEL_READS = 4
+        val UNCHANGED = TilePlan(emptyList(), emptyList(), emptyMap())
     }
 }
