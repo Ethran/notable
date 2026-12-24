@@ -193,13 +193,26 @@ class History @AssistedInject constructor(
         lastDrawnAt = now
     }
 
-    /** Records [operations], made on [pageId], in that page's history. */
-    fun addOperationsToHistory(pageId: String, operations: OperationBlock) {
+    /** The last step recorded on [pageId], or null. */
+    fun lastStep(pageId: String): OperationBlock? = pageHistories[pageId]?.undoList?.lastOrNull()
+
+    /**
+     * Records [operations], made on [pageId], in that page's history. With [joining] still the
+     * page's last step, they become part of it, undone and redone together with it.
+     */
+    fun addOperationsToHistory(
+        pageId: String, operations: OperationBlock, joining: OperationBlock? = null
+    ) {
         if (operations.isEmpty()) {
             logCallStack("History: No operations to add to history")
             return
         }
         val history = pageHistories.getOrPut(pageId) { PageHistory() }
+        if (joining != null && history.undoList.lastOrNull() === joining) {
+            history.undoList[history.undoList.lastIndex] = operations + joining
+            history.redoList.clear()
+            return
+        }
         history.undoList.add(operations)
         if (history.undoList.size > MAX_UNDO_STEPS) history.undoList.removeAt(0)
         history.redoList.clear()

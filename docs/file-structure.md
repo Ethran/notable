@@ -27,6 +27,7 @@ com.ethran.notable/
     - canvas/ — The drawing surface and its hardware-specific logic (see `docs/raw-drawing.md`):
         - DrawCanvas.kt — The `SurfaceView` the editor draws on.
         - OnyxInputHandler.kt — Onyx raw drawing (pen input → strokes, erasing, lasso).
+        - SelectBelowGesture.kt — Detects the lasso stroke the pen stops and holds on, to select what is below it.
         - RawDrawingController.kt — The only owner of the canvas surface and of the pen's on/off state.
         - SurfaceWriter.kt — The only code that locks and posts the surface.
         - PenDevice.kt — The only caller of the Onyx `TouchHelper`'s raw-drawing switches and live pen style.
@@ -39,7 +40,7 @@ com.ethran.notable/
         - Clipboard.kt — Copy/Paste support for strokes and images (`ClipboardStore`).
         - SelectionState.kt — Tracking selected elements.
         - EditorTypes.kt — Basic editor enums (Mode, PlacementMode, Shape).
-    - ui/ — Editor-specific UI components (EditorSurface, Topbar, PageMenu, ScrollIndicator, selection bitmap and cues, Select dropdown).
+    - ui/ — Editor-specific UI components (EditorSurface, Topbar, PageMenu, ScrollIndicator, selection bitmap and cues, Select dropdown, Select below button).
         - toolbar/ — The data-driven toolbar (see `docs/toolbar-architecture.md`); model/ holds its elements, layout and pen presets.
     - utils/ — Internal editor utilities: drawing and erasing (draw.kt, eraser.kt), lasso selection (Select.kt), input conversion (handleInput.kt), pens (pen.kt), images (ImageHandler.kt), page thumbnails: reading and writing them (ThumbnailBitmaps.kt), the thumbnails' colours (ThumbnailPalette.kt) and PNG format (PalettePng.kt), e-ink refresh modes (einkHelper.kt, EpdRefreshArbiter.kt), geometry and operations.
     - EditorView.kt — The editor screen (navigation destination); creates the PageView, History and EditorControlTower.

@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.geometry.Offset
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,6 +18,7 @@ import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.getPageIndex
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
+import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.editor.EditorViewModel.Companion.DEFAULT_PEN_SETTINGS
@@ -130,6 +132,8 @@ data class ToolbarUiState(
     val hasWindowFocus: Boolean = true,
     /** A finger is holding/dragging a selection rectangle on the canvas. */
     val isSelectionGestureActive: Boolean = false,
+    /** The "Select below" button is offered; null: it is not. */
+    val selectBelowPrompt: SelectBelowPrompt? = null,
 ) {
     /** The active preset's setting — what the drawing pipeline draws with. The fallback
      * only triggers if the active preset was deleted mid-session. */
@@ -151,8 +155,12 @@ data class ToolbarUiState(
                 !(isMenuOpen || isEraserMenuOpen || isLassoMenuOpen || isFitModeMenuOpen ||
                         isBackgroundSelectorModalOpen) &&
                 penMenuPresetId == null &&
+                selectBelowPrompt == null &&
                 !isQuickNavOpen
 }
+
+/** A lasso stroke the pen held on: [line] in page coordinates, [stroke] as drawn on screen. */
+data class SelectBelowPrompt(val line: List<SimplePointF>, val stroke: List<SimplePointF>)
 
 
 // --------------------------------------------------------
@@ -177,7 +185,7 @@ sealed class ToolbarAction {
 
     object Undo : ToolbarAction()
     object Redo : ToolbarAction()
-    object Paste : ToolbarAction()
+    object ClearClipboard : ToolbarAction()
     object ResetView : ToolbarAction()
     data class ChangeFit(val fit: FitMode) : ToolbarAction()
     object ClearAllStrokes : ToolbarAction()
@@ -206,7 +214,8 @@ sealed class ToolbarAction {
 sealed class CanvasCommand {
     object Undo : CanvasCommand()
     object Redo : CanvasCommand()
-    object Paste : CanvasCommand()
+    /** Paste centred on [centre], in page coordinates. */
+    data class PasteAt(val centre: Offset) : CanvasCommand()
     object ResetView : CanvasCommand()
     /** Store [mode] as the fit for the current orientation and move the page to the viewport it asks for. */
     data class ChangeFit(val fit: FitMode) : CanvasCommand()
@@ -386,6 +395,8 @@ class EditorViewModel @Inject constructor(
 
     fun onToolbarAction(action: ToolbarAction) {
         log.v("onToolbarAction: $action")
+        // Any use of the toolbar withdraws the offer: it keeps the pen off.
+        showSelectBelowPrompt(null)
         when (action) {
             is ToolbarAction.ToggleToolbar -> {
                 // A closed toolbar shows no popups, so none may keep the pen off.
@@ -469,7 +480,7 @@ class EditorViewModel @Inject constructor(
 
             ToolbarAction.Undo -> sendCanvasCommand(CanvasCommand.Undo)
             ToolbarAction.Redo -> sendCanvasCommand(CanvasCommand.Redo)
-            ToolbarAction.Paste -> sendCanvasCommand(CanvasCommand.Paste)
+            ToolbarAction.ClearClipboard -> ClipboardStore.set(null)
             ToolbarAction.ResetView -> sendCanvasCommand(CanvasCommand.ResetView)
             is ToolbarAction.ChangeFit -> sendCanvasCommand(CanvasCommand.ChangeFit(action.fit))
             ToolbarAction.ClearAllStrokes -> sendCanvasCommand(CanvasCommand.ClearAllStrokes)
@@ -667,6 +678,10 @@ class EditorViewModel @Inject constructor(
         checkMainThread("setScrollIndicatorHeld")
         scrollIndicatorHeld = held
         onViewportMoved()
+    }
+
+    fun showSelectBelowPrompt(prompt: SelectBelowPrompt?) {
+        _toolbarState.update { it.copy(selectBelowPrompt = prompt) }
     }
 
     // --------------------------------------------------------
@@ -956,6 +971,8 @@ class EditorViewModel @Inject constructor(
         log.v("sendUiEvent: $event")
         viewModelScope.launch { uiEventChannel.send(event) }
     }
+
+    fun pasteAt(centre: Offset) = sendCanvasCommand(CanvasCommand.PasteAt(centre))
 
     private fun sendCanvasCommand(command: CanvasCommand) {
         log.v("sendCanvasCommand: $command")

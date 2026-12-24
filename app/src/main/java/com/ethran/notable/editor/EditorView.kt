@@ -17,6 +17,7 @@ import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.ui.EditorSurface
 import com.ethran.notable.editor.ui.ScrollHandleIndicators
 import com.ethran.notable.editor.ui.ScrollIndicators
+import com.ethran.notable.editor.ui.SelectBelowButton
 import com.ethran.notable.editor.ui.SelectedBitmap
 import com.ethran.notable.editor.ui.toolbar.PositionedToolbar
 import com.ethran.notable.gestures.EditorGestureReceiver
@@ -152,7 +153,7 @@ fun EditorView(
                 when (command) {
                     CanvasCommand.Undo -> editorControlTower.undo()
                     CanvasCommand.Redo -> editorControlTower.redo()
-                    CanvasCommand.Paste -> editorControlTower.pasteFromClipboard()
+                    is CanvasCommand.PasteAt -> editorControlTower.pasteFromClipboard(command.centre)
                     CanvasCommand.ResetView -> editorControlTower.resetZoomAndScroll()
                     is CanvasCommand.ChangeFit -> editorControlTower.setFit(command.fit)
                     CanvasCommand.ClearAllStrokes -> {
@@ -206,11 +207,19 @@ fun EditorView(
             EditorSurface(
                 viewModel = viewModel,
                 page = page,
-                history = history
+                history = history,
+                onPenTap = { editorControlTower.dropSelection() },
             )
             SelectedBitmap(
-                context = context, controlTower = editorControlTower
+                context = context,
+                controlTower = editorControlTower,
+                isToolbarOpen = toolbarState.isToolbarOpen,
             )
+            toolbarState.selectBelowPrompt?.let {
+                SelectBelowButton(
+                    it.stroke, toolbarState.isToolbarOpen, editorControlTower::answerSelectBelow
+                )
+            }
             PositionedToolbar(viewModel = viewModel)
             when (GlobalAppSettings.current.scrollIndicatorStyle) {
                 AppSettings.ScrollIndicatorStyle.Strip -> ScrollIndicators(

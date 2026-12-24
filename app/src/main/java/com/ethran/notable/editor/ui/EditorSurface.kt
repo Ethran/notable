@@ -14,11 +14,13 @@ import io.shipbook.shipbooksdk.ShipBook
 
 private val log = ShipBook.getLogger("EditorSurface")
 
+/** The page's drawing surface; [onPenTap] runs when the pen taps it without moving. */
 @Composable
 fun EditorSurface(
     viewModel: EditorViewModel,
     page: PageView,
-    history: History
+    history: History,
+    onPenTap: () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
     log.i("recompose surface")
@@ -30,7 +32,8 @@ fun EditorSurface(
                 coroutineScope = coroutineScope,
                 viewModel = viewModel,
                 page = page,
-                history = history
+                history = history,
+                onPenTap = onPenTap,
             ).apply {
                 attachRenderer()
                 registerObservers()
