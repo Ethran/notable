@@ -1,8 +1,8 @@
 package com.ethran.notable.editor.notebook
 
-import androidx.compose.ui.unit.IntRect
 import androidx.lifecycle.asFlow
 import com.ethran.notable.data.AppRepository
+import com.ethran.notable.editor.Extent
 import com.ethran.notable.editor.OpenPage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
@@ -37,11 +37,9 @@ internal class NotebookStrip(
         if (page.record != null && pages[page.pageId]?.sheet == page.sheet) pages[page.pageId] = page
     }
 
-    /** The whole strip, in [pageId]'s coordinates. */
-    fun areaFrom(pageId: String): IntRect = layout.areaFrom(placed(pageId))
-
-    /** What fitting a view to [pageId] frames, in its coordinates ([NotebookLayout.frameFrom]). */
-    fun frameFrom(pageId: String): IntRect = layout.frameFrom(placed(pageId))
+    /** What a view moves over that has page [pageId] in focus. */
+    fun extentFrom(pageId: String): Extent =
+        placed(pageId).let { Extent(it.sheet, whole = layout.areaFrom(it), framed = layout.frameFrom(it)) }
 
     /** The pages this strip should have by now, each time those aren't its [pageIds]; none if its notebook is gone. */
     fun newPageIds(appRepository: AppRepository): Flow<List<String>> = appRepository.bookRepository

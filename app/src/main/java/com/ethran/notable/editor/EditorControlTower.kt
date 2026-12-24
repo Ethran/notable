@@ -183,7 +183,10 @@ class EditorControlTower(
                 // New input: the fingers are not resting, a pending render would only slow them.
                 refineJob?.cancel()
                 val settled = viewportMutex.withLock {
-                    render(commands).also { if (pendingWork.isEmpty() && it.containsAll(transforms.keys)) page.focusAtCentre() }
+                    render(commands).also { settled ->
+                        val atRest = pendingWork.isEmpty() && settled.containsAll(transforms.keys)
+                        if (atRest) page.focusAtCentre()
+                    }
                 }
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
@@ -325,10 +328,7 @@ class EditorControlTower(
     fun resetZoomAndScroll() {
         val pageId = page.currentPageId
         scope.launch {
-            viewportMutex.withLock {
-                page.resetView(pageId)
-                page.focusAtCentre()
-            }
+            viewportMutex.withLock { page.resetView(pageId) }
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
@@ -339,10 +339,7 @@ class EditorControlTower(
         val pageId = page.currentPageId
         viewModel.saveFit(page.isLandscape, fit)
         scope.launch {
-            viewportMutex.withLock {
-                page.refit(pageId)
-                page.focusAtCentre()
-            }
+            viewportMutex.withLock { page.refit(pageId) }
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }

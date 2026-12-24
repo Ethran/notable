@@ -9,7 +9,7 @@ import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
-import com.ethran.notable.editor.fittedToSheet
+import com.ethran.notable.editor.fittedToArea
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.gestures.GestureActions
 
@@ -114,7 +114,7 @@ internal class ScrollGeometry(
     }
 
     /**
-     * On a sheet the view's centre goes from one end of the sheet to the other ([fittedToSheet]);
+     * On a sheet the view's centre goes from one end of the sheet to the other ([fittedToArea]);
      * without one the view's start goes from 0 to where its end meets [length]. Null when the view
      * shows all of it, unless [held] on a sheet.
      */

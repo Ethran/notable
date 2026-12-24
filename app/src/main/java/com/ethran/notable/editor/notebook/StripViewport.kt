@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.IntRect
 import com.ethran.notable.editor.PageViewport
 import kotlin.math.ceil
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 // Once more pages than this fit on the screen, they are too small to work on, and too many to load.
@@ -105,8 +106,34 @@ class StripViewport(
         return IntRect(0, top, width, bottom)
     }
 
-    /** The part of [page]'s [inkArea] in the view; empty if there is none. */
-    fun inkInView(page: PlacedPage): IntRect = inkArea(page).intersect(bounds)
+    /**
+     * The part of the view that [page] shows in: its sheet, and its ink, which lies at [ink] of the screen, where
+     * that runs over the pages next to it. Empty if there is none.
+     */
+    fun partOf(page: PlacedPage, ink: IntRect): IntRect {
+        val sheet = onScreen(page).intersect(bounds)
+        val over = ink.intersect(inkArea(page)).intersect(bounds)
+        return when {
+            sheet.isEmpty -> over
+            over.isEmpty -> sheet
+            else -> IntRect(
+                min(sheet.left, over.left), min(sheet.top, over.top),
+                max(sheet.right, over.right), max(sheet.bottom, over.bottom),
+            )
+        }
+    }
+
+    /** Whether some of [area] of the screen is in the view. */
+    fun shows(area: IntRect): Boolean = area.overlaps(bounds)
+
+    /**
+     * How far to scroll, in screen pixels, to have [area], which is off the screen, at the middle of the view: up
+     * or down alone, unless it lies beside the view.
+     */
+    fun wayTo(area: IntRect): Offset {
+        val isBeside = area.right <= 0 || area.left >= width
+        return Offset(if (isBeside) area.center.x - width / 2f else 0f, area.center.y - height / 2f)
+    }
 
     private fun screenX(x: Int) = (x * zoom).roundToInt() - left
     private fun screenY(y: Int) = (y * zoom).roundToInt() - top

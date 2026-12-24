@@ -108,7 +108,7 @@ internal class FirstPaint(
         if (thumbnail == null || page.sheet == null)
             canvas.withScale(viewport.zoom, viewport.zoom) { pageBackground.drawReady(this, page, viewport) }
         thumbnail?.let { drawThumbnail(canvas, it, page.sheet, viewport, key?.top ?: 0) }
-        val area = sheetAreaFor(page.sheet, viewport, canvas.width, canvas.height)
+        val area = areaOnView(page.sheet?.area, viewport, canvas.width, canvas.height)
         if (area != IntRect(0, 0, canvas.width, canvas.height))
             drawStrips(canvas, Rect(0, 0, canvas.width, canvas.height), area, canvas.width, canvas.height)
         log.d("First paint of page ${page.pageId}: $from, in ${System.currentTimeMillis() - start} ms")
