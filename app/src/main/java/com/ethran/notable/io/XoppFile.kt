@@ -411,7 +411,8 @@ class XoppFile @Inject constructor(
      *    off ownership of the list; the caller must not hold a reference after returning.
      *
      * 3. [onPageFinalized] — called once when all strokes and images for the page have been
-     *    delivered. The [images] list is complete at this point.
+     *    delivered. The [images] list is complete at this point. A page the file breaks off in is
+     *    finalized too, with what was read of it.
      *
      * Returns the error that stopped the import, if any: a file that can't be opened or read to
      * its end, or that has no pages. The last page created may then be incomplete.
@@ -443,10 +444,9 @@ class XoppFile @Inject constructor(
                             val page = Page()
                             pageCount++
                             onPageCreated(page)
-                            val images = parsePageContentStreaming(
-                                parser, page, parseState, onStrokeBatch
+                            parsePageContentStreaming(
+                                parser, page, parseState, onStrokeBatch, onPageFinalized
                             )
-                            onPageFinalized(page.id, images)
                         }
                         eventType = parser.next()
                     }
@@ -468,11 +468,11 @@ class XoppFile @Inject constructor(
 
     /**
      * Parses the content of one `<page>` element, flushing strokes to [onStrokeBatch] in
-     * batches of [STROKE_SAVE_BATCH_SIZE]. Returns the complete list of images for the page
+     * batches of [STROKE_SAVE_BATCH_SIZE]. Hands all images to [onPageFinalized] at the end
      * (images are few so collecting them is fine).
      *
      * Ownership of each batch ArrayList is transferred to the caller on each [onStrokeBatch]
-     * invocation; a fresh list is started immediately after, so old stroke objects become
+     * invocation; a fresh list is started right before, so old stroke objects become
      * unreachable as soon as the caller's suspend function returns.
      */
     private suspend fun parsePageContentStreaming(
@@ -480,42 +480,38 @@ class XoppFile @Inject constructor(
         page: Page,
         state: ParseState,
         onStrokeBatch: suspend (List<Stroke>) -> Unit,
-    ): List<Image> {
+        onPageFinalized: suspend (pageId: String, images: List<Image>) -> Unit,
+    ) {
         val images = mutableListOf<Image>()
         // Pre-sized to the batch limit so the backing array is never re-allocated mid-batch.
         var strokeBatch = ArrayList<Stroke>(STROKE_SAVE_BATCH_SIZE)
 
-        var eventType = parser.next()
-        while (eventType != XmlPullParser.END_DOCUMENT &&
-            !(eventType == XmlPullParser.END_TAG && parser.name == "page")
-        ) {
-            if (eventType == XmlPullParser.START_TAG) {
+        try {
+            while (parser.next() != XmlPullParser.END_DOCUMENT &&
+                !(parser.eventType == XmlPullParser.END_TAG && parser.name == "page")
+            ) {
+                if (parser.eventType != XmlPullParser.START_TAG) continue
                 when (parser.name) {
                     "stroke" -> {
-                        parseStrokeStreaming(parser, page, state)?.let { stroke ->
-                            strokeBatch.add(stroke)
-                            if (strokeBatch.size >= STROKE_SAVE_BATCH_SIZE) {
-                                // Hand off ownership of this batch to the caller, then start
-                                // a fresh list. Old Stroke/StrokePoint objects become
-                                // unreachable as soon as onStrokeBatch returns.
-                                onStrokeBatch(strokeBatch)
-                                strokeBatch = ArrayList(STROKE_SAVE_BATCH_SIZE)
-                            }
+                        strokeBatch.add(parseStrokeStreaming(parser, page, state) ?: continue)
+                        if (strokeBatch.size >= STROKE_SAVE_BATCH_SIZE) {
+                            // Start a fresh list, then hand off ownership of this batch to
+                            // the caller. Old Stroke/StrokePoint objects become unreachable
+                            // as soon as onStrokeBatch returns.
+                            val fullBatch = strokeBatch
+                            strokeBatch = ArrayList(STROKE_SAVE_BATCH_SIZE)
+                            onStrokeBatch(fullBatch)
                         }
                     }
 
                     "image" -> parseImageStreaming(parser, page, state)?.let { images.add(it) }
                 }
             }
-            eventType = parser.next()
+        } finally {
+            // Also when the file breaks off here: what was read of the page stays.
+            if (strokeBatch.isNotEmpty()) onStrokeBatch(strokeBatch)
+            onPageFinalized(page.id, images)
         }
-
-        // Flush the final partial batch (if any).
-        if (strokeBatch.isNotEmpty()) {
-            onStrokeBatch(strokeBatch)
-        }
-
-        return images
     }
 
     // -----------------------------------------------------------------------------------------

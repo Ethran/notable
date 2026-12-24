@@ -167,7 +167,7 @@ class XoppImportTest {
         assertEquals("Zażółć (2)", db.notebookDao().getAll().single().title)
     }
 
-    /** As an interrupted download leaves a file. It may be the only copy, so its pages stay. */
+    /** As an interrupted download leaves a file. It may be the only copy, so what was read stays. */
     @Test(timeout = 60_000)
     fun fileCutOffInItsThirdPage_failsTheImport_andKeepsWhatWasRead() = runBlocking {
         val cut = File(context.cacheDir, "Cut.xopp")
@@ -176,7 +176,7 @@ class XoppImportTest {
         assertTrue(import(cut).errorMessage().contains("page 3"))
         val pageIds = db.notebookDao().getAll().single().pageIds
         assertEquals(3, pageIds.size)
-        for (pageId in pageIds.take(2)) {
+        for (pageId in pageIds) {
             assertTrue(db.pageDao().getPageWithDataById(pageId)!!.strokes.isNotEmpty())
         }
     }
