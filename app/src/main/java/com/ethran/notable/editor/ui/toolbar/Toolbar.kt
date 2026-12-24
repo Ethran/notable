@@ -31,6 +31,7 @@ import com.ethran.notable.editor.ui.toolbar.model.ToolbarLayout
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.ui.dialogs.BackgroundSelector
+import com.ethran.notable.ui.views.ExportView
 
 /** The open toolbar's height: raw drawing is kept out of it, and the scroll handles clear it. */
 val TOOLBAR_HEIGHT = 40.dp
@@ -59,6 +60,14 @@ fun ToolbarContent(
             pageNumberInBook = uiState.currentPageNumber,
             onChange = { type, path -> onAction(ToolbarAction.BackgroundChanged(type, path)) },
             onClose = { onAction(ToolbarAction.ToggleBackgroundSelector(false)) }
+        )
+    }
+
+    if (uiState.isExportOpen) {
+        ExportView(
+            bookId = uiState.notebookId,
+            pageId = uiState.pageId,
+            onClose = { onAction(ToolbarAction.ToggleExport(false)) }
         )
     }
 

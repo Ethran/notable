@@ -7,9 +7,6 @@ import androidx.lifecycle.viewModelScope
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.data.db.Notebook
-import com.ethran.notable.io.ExportEngine
-import com.ethran.notable.io.ExportFormat
-import com.ethran.notable.io.ExportTarget
 import com.ethran.notable.io.getLinkedFilesDir
 import com.ethran.notable.sync.SyncRequest
 import com.ethran.notable.sync.SyncScheduler
@@ -38,7 +35,6 @@ import java.util.UUID
 class NotebookConfigViewModel @AssistedInject constructor(
     @Assisted private val bookId: String,
     private val appRepository: AppRepository,
-    private val exportEngine: ExportEngine,
     private val syncScheduler: SyncScheduler,
     private val snackDispatcher: SnackDispatcher,
 ) : ViewModel() {
@@ -97,10 +93,6 @@ class NotebookConfigViewModel @AssistedInject constructor(
     fun duplicate() = launchWithSnack("Duplicating notebook...") {
         if (appRepository.duplicateNotebook(bookId) != null) "Notebook duplicated."
         else "Duplicating failed: notebook not found."
-    }
-
-    fun export(format: ExportFormat) = launchWithSnack("Exporting the book to $format...") {
-        exportEngine.export(target = ExportTarget.Book(bookId = bookId), format = format)
     }
 
     /**

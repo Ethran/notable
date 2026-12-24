@@ -38,6 +38,7 @@ shares one mutex across the process. Other devices can still write at any time.
 | Check on open | Read-only conditional manifest GET outside the mutex. Uncertain results show no hint. **Sync now** closes the editor before syncing that notebook. |
 | Targeted deletion | WorkManager, outside the mutex. |
 | Resolve a conflict | Waits for the mutex and holds it through the follow-up transfer. |
+| Export of a notebook | [SyncGate](../app/src/main/java/com/ethran/notable/sync/SyncGate.kt): the export screen holds sync from reading the notebook's pages until the export ends, because pages are chosen by number. Every sync above waits for the hold to end instead of being skipped; the screen waits for a running sync before reading the pages. |
 
 **Cancel** covers all WorkManager jobs tagged `sync-work`, including the periodic
 schedule. App startup restores the schedule. An in-flight synchronous HTTP call

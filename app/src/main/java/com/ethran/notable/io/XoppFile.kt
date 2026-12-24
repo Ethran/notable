@@ -204,7 +204,7 @@ class XoppFile @Inject constructor(
                         is ExportTarget.Book -> {
                             val book = bookRepo.getById(target.bookId)
                                 ?: throw IOException("Book not found: ${target.bookId}")
-                            book.pageIds.forEach { pageId ->
+                            selectPages(book.pageIds, target.pages).forEach { (_, pageId) ->
                                 writePage(pageId, writer)
                             }
                         }

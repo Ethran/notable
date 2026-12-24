@@ -17,6 +17,8 @@ import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.PageRepository
+import com.ethran.notable.data.db.PageWithData
+import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.di.IoDispatcher
 import com.ethran.notable.utils.AppResult
@@ -47,15 +49,37 @@ import kotlin.coroutines.cancellation.CancellationException
 enum class ExportFormat { PDF, PNG, JPEG, XOPP }
 
 sealed class ExportTarget {
-    data class Book(val bookId: String) : ExportTarget()
+    /** The pages of a notebook: all of them, or only the 1-based page numbers in [pages]. */
+    data class Book(val bookId: String, val pages: Set<Int>? = null) : ExportTarget()
     data class Page(val pageId: String) : ExportTarget()
+}
+
+/** The (1-based page number, page ID) of each page of [pageIds] that [pages] selects, or of every page if it's null. */
+internal fun selectPages(pageIds: List<String>, pages: Set<Int>?): List<Pair<Int, String>> =
+    pageIds.mapIndexed { index, id -> index + 1 to id }
+        .filter { (number, _) -> pages == null || number in pages }
+
+/**
+ * The file name of a book export of [pages]: [title], then the pages if not all of them ("Title-p1-3_10").
+ * The title is shortened so the name fits in [maxLen] and keeps its page suffix.
+ */
+internal fun bookFileName(title: String, pages: Set<Int>?, maxLen: Int = 80): String {
+    if (pages.isNullOrEmpty()) return title
+    val suffix = "-p" + pageRuns(pages).joinToString("_") { if (it.first == it.last) "${it.first}" else "${it.first}-${it.last}" }
+    return title.take((maxLen - suffix.length).coerceAtLeast(0)).trimEnd() + suffix
 }
 
 data class ExportOptions(
     val targetFolderUri: Uri? = null, // can be made to also get from it fileName.
     val overwrite: Boolean = false,   // TODO: Fix it -- for now it does not work correctly (it overwrites the files too often)
-    val fileName: String? = null
+    val fileName: String? = null,
+    /** Whether PDF and image exports draw the page background; without it the ink is on white. */
+    val includeBackground: Boolean = true,
 )
+
+/** [this] page drawn on a blank background. */
+internal fun PageWithData.withoutBackground(): PageWithData =
+    copy(page = page.copy(background = "blank", backgroundType = BackgroundType.Native.key))
 
 @Singleton
 class ExportEngine @Inject constructor(
@@ -80,7 +104,7 @@ class ExportEngine @Inject constructor(
         // Exporters read pages from the database, so it must have every edit made so far.
         pageSaver.saveAll().onError { return "Export cancelled: ${it.userMessage}" }
         // prepare file name and folder
-        val (folderUri, baseFileName) = createFileNameAndFolder(target, format, options)
+        val (folderUri, baseFileName) = createFileNameAndFolder(target, options)
         // TODO: Retrieve all necessary data from the target, so that specific format exporter does not need to handle reading from db.
         //       For book it should be done page by page.
         return when (format) {
@@ -117,7 +141,7 @@ class ExportEngine @Inject constructor(
                 pageSaver.saveAll()
                     .flatMap {
                         val (folderUri, fileName) = createFileNameAndFolder(
-                            target, ExportFormat.XOPP,
+                            target,
                             ExportOptions(targetFolderUri = uriStr.toUri()),
                         )
                         writeFile(folderUri, "$fileName.xopp", "application/x-xopp", overwrite = true) { out ->
@@ -155,8 +179,8 @@ class ExportEngine @Inject constructor(
                 val book = bookRepo.getById(target.bookId) ?: return "Book ID not found"
                 writeAction = { out ->
                     PdfDocument().use { doc ->
-                        book.pageIds.forEachIndexed { index, pageId ->
-                            writePageToPdfDocument(doc, pageId, pageNumber = index + 1)
+                        selectPages(book.pageIds, target.pages).forEachIndexed { index, (_, pageId) ->
+                            writePageToPdfDocument(doc, pageId, pageNumber = index + 1, options.includeBackground)
                         }
                         doc.writeTo(out)
                     }
@@ -166,7 +190,7 @@ class ExportEngine @Inject constructor(
             is ExportTarget.Page -> {
                 writeAction = { out ->
                     PdfDocument().use { doc ->
-                        writePageToPdfDocument(doc, target.pageId, pageNumber = 1)
+                        writePageToPdfDocument(doc, target.pageId, pageNumber = 1, options.includeBackground)
                         doc.writeTo(out)
                     }
                 }
@@ -201,7 +225,7 @@ class ExportEngine @Inject constructor(
         when (target) {
             is ExportTarget.Page -> {
                 val pageId = target.pageId
-                val bitmap = pageContentRenderer.renderPageBitmap(pageId, RenderTarget.Full)
+                val bitmap = renderFullPage(pageId, options.includeBackground)
                 bitmap.useAndRecycle { bmp ->
                     val bytes = bmp.toBytes(compressFormat)
                     saveBytes(
@@ -215,18 +239,28 @@ class ExportEngine @Inject constructor(
             is ExportTarget.Book -> {
                 val book = bookRepo.getById(target.bookId) ?: return "Book ID not found"
                 // Export each page separately (same folder = book title)
-                book.pageIds.forEachIndexed { index, pageId ->
-                    val fileName = "$baseFileName-p${index + 1}"
-                    val bitmap = pageContentRenderer.renderPageBitmap(pageId, RenderTarget.Full)
+                val prefix = sanitizeFileName(options.fileName?.trim()?.takeIf { it.isNotBlank() } ?: book.title)
+                val selected = selectPages(book.pageIds, target.pages)
+                selected.forEach { (number, pageId) ->
+                    val fileName = "$prefix-p$number"
+                    val bitmap = renderFullPage(pageId, options.includeBackground)
                     bitmap.useAndRecycle { bmp ->
                         val bytes = bmp.toBytes(compressFormat)
                         saveBytes(folderUri, fileName, ext, mime, options.overwrite, bytes)
                     }
                 }
-                return "Book exported: ${book.title} (${book.pageIds.size} pages)"
+                return "Book exported: ${book.title} (${selected.size} pages)"
             }
         }
     }
+
+    private suspend fun renderFullPage(pageId: String, includeBackground: Boolean): Bitmap {
+        if (includeBackground) return pageContentRenderer.renderPageBitmap(pageId, RenderTarget.Full)
+        val data = pageContentRenderer.loadPageContent(pageId)
+            ?: throw IllegalArgumentException("Page with id $pageId not found")
+        return pageContentRenderer.renderPageBitmap(data.withoutBackground(), RenderTarget.Full, BackgroundType.Native)
+    }
+
     /* -------------------- XOPP export -------------------- */
 
     private suspend fun exportAsXopp(
@@ -267,7 +301,7 @@ class ExportEngine @Inject constructor(
      * - If options.saveToUri is provided, it must point to a directory (tree/document folder Uri or file:// directory).
      */
     suspend fun createFileNameAndFolder(
-        target: ExportTarget, format: ExportFormat, options: ExportOptions
+        target: ExportTarget, options: ExportOptions
     ): Pair<Uri, String> {
         val fileName =
             sanitizeFileName(options.fileName?.trim()?.takeIf { it.isNotBlank() } ?: createFileName(
@@ -285,7 +319,7 @@ class ExportEngine @Inject constructor(
         }
 
         // Default export directory under Documents/notable/<subfolder>
-        val subfolderPath = createSubfolderName(target, format)
+        val subfolderPath = createSubfolderName(target)
         val folderUri = getDefaultExportDirectoryUri(subfolderPath)
         return folderUri to fileName
     }
@@ -294,14 +328,12 @@ class ExportEngine @Inject constructor(
      * Builds a subfolder path relative to the "notable" export root.
      *
      * Rules:
-     * - Book (PDF/XOPP): folder hierarchy of the book.
-     * - Book (PNG/JPEG): folder hierarchy + a folder for the book itself.
-     * - Page (in a book): folder hierarchy + a folder for the book itself.
+     * - Book, and page in a book: folder hierarchy + a folder for the book itself.
      * - Page (Quick Page): folder hierarchy of the page.
      *
      * @return A path without leading/trailing slashes, or an empty string.
      */
-    suspend fun createSubfolderName(target: ExportTarget, format: ExportFormat): String {
+    suspend fun createSubfolderName(target: ExportTarget): String {
         suspend fun buildFolderPath(parentFolderId: String?): String =
             appRepository.folderRepository.getFolderPath(parentFolderId)
                 .joinToString("/") { folder -> sanitizeFileName(folder.title) }
@@ -312,15 +344,8 @@ class ExportEngine @Inject constructor(
                     ?: run { log.e("Book ID not found"); return "" }
 
                 val basePath = buildFolderPath(book.parentFolderId)
-                val bookTitleFolder = sanitizeFileName(book.title)
-
-                // For image formats, create an extra subfolder named after the book.
-                if (format == ExportFormat.PNG || format == ExportFormat.JPEG) {
-                    listOfNotNull(basePath.takeIf { it.isNotEmpty() }, bookTitleFolder)
-                        .joinToString("/")
-                } else {
-                    basePath
-                }
+                listOfNotNull(basePath.takeIf { it.isNotEmpty() }, sanitizeFileName(book.title))
+                    .joinToString("/")
             }
 
             is ExportTarget.Page -> {
@@ -368,7 +393,7 @@ class ExportEngine @Inject constructor(
             is ExportTarget.Book -> {
                 val book =
                     bookRepo.getById(target.bookId) ?: run { log.e("Book ID not found"); return "" }
-                sanitizeFileName(book.title)
+                bookFileName(sanitizeFileName(book.title), target.pages)
             }
 
             is ExportTarget.Page -> {
@@ -391,9 +416,12 @@ class ExportEngine @Inject constructor(
     /* -------------------- Shared Drawing & PDF Helpers -------------------- */
 
     @VisibleForTesting
-    internal suspend fun writePageToPdfDocument(doc: PdfDocument, pageId: String, pageNumber: Int) {
+    internal suspend fun writePageToPdfDocument(
+        doc: PdfDocument, pageId: String, pageNumber: Int, includeBackground: Boolean = true,
+    ) {
         ensureNotMainThread("ExportPdf")
-        val data = pageContentRenderer.loadPageContent(pageId) ?: return
+        val loaded = pageContentRenderer.loadPageContent(pageId) ?: return
+        val data = if (includeBackground) loaded else loaded.withoutBackground()
         val (width, height) = exportSize(data)
         val scale = exportScale(width)
         // A page with a sheet is one PDF page of its sheet; an infinite page is cut into A4 pages if set.
@@ -406,6 +434,7 @@ class ExportEngine @Inject constructor(
                 data = data,
                 scroll = Offset(0f, part.topPx),
                 scaleFactor = scale,
+                resolvedBackground = if (includeBackground) null else BackgroundType.Native,
             )
             doc.finishPage(page)
         }
