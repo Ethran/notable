@@ -111,5 +111,9 @@ On a BOOX Note Air 5C with a real database (53 pages, 101,309 strokes), cold ope
 | 10,182 strokes | 3.1 s, 130 MB | 0.7 s, 15–19 MB |
 | A PDF page at 1.33× zoom | 512 MB app memory | 452 MB; the shown part rendered in 1.55 s |
 
+Switching between the two long pages in one process: without tiles, going back to the first page
+reads it again in 3.2 s while the app grows to 710 MB. Tiled, it comes from the cache, and the app
+stays at 424 MB.
+
 Tiling all 41 untiled pages at startup took 21.6 s on 8 cores. A pass over an unchanged page takes
 about 0.1 s.
