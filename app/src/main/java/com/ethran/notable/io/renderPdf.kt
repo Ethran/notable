@@ -317,13 +317,19 @@ private fun renderClipsMuPdf(
             val scale = targetWidthPx / pageW
             val fullW = (pageW * scale).roundToInt()
             val fullH = (pageH * scale).roundToInt()
-            return clips.map { clip ->
-                if (!keepGoing()) return@map null
-                val part = sanitizeClip(clip, fullW, fullH) ?: return@map null
-                val bitmap = createBitmap(part.width(), part.height()).apply { eraseColor(Color.WHITE) }
-                val matrix = Matrix(scale, scale).apply { translate(-part.left / scale, -part.top / scale) }
-                AndroidDrawDevice(bitmap).useSafely { dev -> page.run(dev, matrix, null) }
-                PdfClip(part, bitmap)
+            val content = page.toDisplayList()
+            try {
+                return clips.map { clip ->
+                    if (!keepGoing()) return@map null
+                    val part = sanitizeClip(clip, fullW, fullH) ?: return@map null
+                    val bitmap = createBitmap(part.width(), part.height()).apply { eraseColor(Color.WHITE) }
+                    val matrix = Matrix(scale, scale).apply { translate(-part.left / scale, -part.top / scale) }
+                    val scissor = com.artifex.mupdf.fitz.Rect(0f, 0f, part.width().toFloat(), part.height().toFloat())
+                    AndroidDrawDevice(bitmap).useSafely { dev -> content.run(dev, matrix, scissor, null) }
+                    PdfClip(part, bitmap)
+                }
+            } finally {
+                closeQuietly(content)
             }
         } finally {
             page.destroy()
