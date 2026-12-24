@@ -319,6 +319,7 @@ private suspend fun AwaitPointerEventScope.handleGestureEnd(
     val event = classifyGesture(recognizer.tracker, ctx.thresholds) ?: return
     log.v("Gesture event: $event")
     if (event is GestureEvent.Tap && event.fingers == 1) {
+        if (ctx.actions.dropSelection()) return
         if (awaitDoubleTap(recognizer.tracker, ctx)) dispatchEvent(GestureEvent.DoubleTap, ctx)
     } else {
         dispatchEvent(event, ctx)
