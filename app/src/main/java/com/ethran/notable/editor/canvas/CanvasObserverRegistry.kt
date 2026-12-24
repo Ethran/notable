@@ -6,6 +6,7 @@ import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
+import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.ImageHandler
 import com.ethran.notable.editor.utils.cleanAllStrokes
 import com.ethran.notable.editor.utils.refreshScreen
@@ -84,6 +85,7 @@ class CanvasObserverRegistry(
 
         observeForceUpdate()
         observePageReadiness()
+        observeFastRefresh()
         observePageCut()
         observeZoom()
         observeClearPage()
@@ -107,10 +109,25 @@ class CanvasObserverRegistry(
         }
     }
 
-    /** The pen is off until the page shown is loaded ([PageView.pageReady]). */
+    /** The pen is off until the page shown is loaded ([PageView.pageReady]), and while it moves. */
     private fun observePageReadiness() {
         observerScope.launch {
-            page.pageReadiness.drop(1).collect { drawCanvas.rawDrawing.drawingWantedChanged() }
+            page.pageReadiness.combine(CanvasEventBus.pageMoving) { ready, moving -> ready && !moving }
+                .distinctUntilChanged()
+                .collect { drawCanvas.rawDrawing.drawingWantedChanged() }
+        }
+    }
+
+    /**
+     * What was shown with fast refresh on is rough, so the page is posted once more when it ends. The
+     * pen waits for that: once it touches the screen, only ink gets through, and the page stays rough.
+     */
+    private fun observeFastRefresh() {
+        observerScope.launch {
+            EpdRefreshArbiter.isFast.drop(1).collect { isFast ->
+                if (isFast) drawCanvas.rawDrawing.drawingWantedChanged()
+                else drawCanvas.rawDrawing.pageChanged(null)
+            }
         }
     }
 
@@ -231,9 +248,6 @@ class CanvasObserverRegistry(
                             "selectionGesture=${state.isSelectionGestureActive})"
                     )
                 }
-        }
-        observerScope.launch(Dispatchers.Main) {
-            CanvasEventBus.pageMoving.collect { moving -> drawCanvas.rawDrawing.pageMoving(moving) }
         }
     }
 

@@ -22,7 +22,7 @@ interface GestureActions {
     /**
      * Starts a two-finger pan and zoom, or a one-finger scroll. Returns its token, for
      * [requestTransform] and [settleTransform]. The pen stays off until it has settled: its last
-     * step drawn, the page posted and that post settled on the panel.
+     * step drawn and on the panel.
      */
     fun beginTransform(): Int
 

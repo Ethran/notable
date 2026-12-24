@@ -31,8 +31,6 @@ private const val RECOVERY_ATTEMPTS = 5
  *   switched off, for a change of the page only: the UI shows by itself.
  * - The pen comes back [pauseMillis] after the last post, and a little after the last change of the
  *   UI: touching the screen while a picture is on its way to the panel loses it.
- * - While the page moves ([pageMoving], a scroll, pan or zoom) the pen is off. It comes back
- *   [pauseMillis] after the page has settled.
  * - While a preview is shown ([showPreview] until [endPreview] by its owner or a later one) the
  *   page is not written and the pen is off; afterwards the whole page is shown.
  * - A failed write keeps its area stale and the pen off. It is retried every [RECOVERY_MS], at most
@@ -41,7 +39,7 @@ private const val RECOVERY_ATTEMPTS = 5
  *   write under the pen.
  * - Without a session nothing is written; a new session shows the whole page.
  *
- * @param drawingWanted whether the user wants the pen to draw now (`ToolbarUiState.isDrawing`).
+ * @param drawingWanted whether the pen may draw now: the user wants to, and the page is ready for it.
  * @param configurePen eraser channel and pen style; run after every [PenDevice.resetPenDefaults].
  * @param postToSurface draws an area (null: all) of the page or a preview and posts it; returns
  *   whether it was posted. Forced: the post reaches the panel while raw drawing owns the screen.
@@ -91,9 +89,6 @@ class RawDrawingController<P : Any>(
 
     /** The pen stays off until this: a post is on its way to the panel. */
     private var penOffUntil = 0L
-
-    /** The page is being panned or zoomed: the pen stays off. */
-    private var pageMoving = false
 
     /** What changed is a small area: the pen comes back sooner. */
     private var quickChange = false
@@ -159,19 +154,6 @@ class RawDrawingController<P : Any>(
         checkThread()
         // A late one: the pen's end has shown everything already.
         touched = enabled
-    }
-
-    /**
-     * The page starts [moving] (a scroll, pan or zoom), or has settled: drawn where it stays, so that
-     * change has been reported by now ([pageChanged]). While it moves the pen is off, and it comes
-     * back only [pauseMillis] after the end: a post the pen comes on under is lost.
-     */
-    fun pageMoving(moving: Boolean) {
-        checkThread()
-        if (moving == pageMoving) return
-        pageMoving = moving
-        if (!moving) holdPen()
-        requestPass(if (moving) "page moving" else "page settled")
     }
 
     /** [area] of the page (null: all of it) changed: it is shown as soon as the page owns the surface. */
@@ -291,7 +273,7 @@ class RawDrawingController<P : Any>(
 
     /** The pen may draw now: wanted, the page owns the surface, nothing is settling. */
     private fun penAllowed() =
-        preview == null && !pageMoving && timer.nowMillis >= penOffUntil && drawingWanted()
+        preview == null && timer.nowMillis >= penOffUntil && drawingWanted()
 
     /**
      * If the pen has touched the screen: blocks its input and forces a post of what changed and of

@@ -17,11 +17,8 @@ object CanvasEventBus {
     val forceUpdate = MutableSharedFlow<Unit>()
     val reinitSignal = MutableSharedFlow<Unit>()
 
-    /**
-     * A scroll, pan or zoom starts moving the page (true) or has settled (false), in order: the
-     * raw drawing controller keeps the pen off meanwhile.
-     */
-    val pageMoving = MutableSharedFlow<Boolean>(extraBufferCapacity = 16)
+    /** A scroll, pan or zoom moves the page: the pen is off. Written only by EditorControlTower. */
+    val pageMoving = MutableStateFlow(false)
     val reloadFromDb = MutableSharedFlow<Unit>()
 
 

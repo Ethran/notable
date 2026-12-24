@@ -161,6 +161,7 @@ class RawDrawingControllerTest {
         private var taskDepth = 0
         private var quickErase = false
         private var uiChange = false
+        private var wantedReported = false
 
         val controller = RawDrawingController<String>(
             pen = device,
@@ -216,8 +217,10 @@ class RawDrawingControllerTest {
                 if (surfaceValid && device.created) assertFalse("a UI change nobody sees", uiUnseen)
                 if (!device.input) settlesAt = maxOf(settlesAt, timer.now + QUICK_PAUSE)
             }
+            if (wantedReported) assertFalse("pen on although not wanted", device.input && !wanted)
             quickErase = false
             uiChange = false
+            wantedReported = false
         }
 
         // The events production sends, each noting the page change it makes. Each is a task of its
@@ -250,17 +253,16 @@ class RawDrawingControllerTest {
         fun uiChanged(wanted: Boolean = this.wanted) = task {
             this.wanted = wanted
             uiChange = true
+            wantedReported = true
             if (frozen) uiUnseen = true
             controller.uiChanged()
         }
 
-        /** A pan or zoom moves the page. */
-        var moving = false
-            private set
-
-        fun pageMoving(moving: Boolean) = task {
-            this.moving = moving
-            controller.pageMoving(moving)
+        /** The page starts to move or has settled, fast refresh starts, the page has loaded. */
+        fun drawingWantedChanged(wanted: Boolean) = task {
+            this.wanted = wanted
+            wantedReported = true
+            controller.drawingWantedChanged()
         }
 
         fun pageChanged(area: ScreenArea?) = task {
@@ -327,7 +329,6 @@ class RawDrawingControllerTest {
             assertEquals("$step: record matches the device", device.input, controller.enabled)
             assertTrue("$step: enabled without the pen style", !device.input || device.armed)
             if (preview != null) assertFalse("$step: pen on over a preview", device.input)
-            if (moving) assertFalse("$step: pen on while the page moves", device.input)
         }
 
         fun assertConverged(step: String) {
@@ -398,9 +399,8 @@ class RawDrawingControllerTest {
                 20 -> { h.endPreview(); "endPreview(${h.scrub})" }
                 21 -> { h.endPreview(h.scrub - 1); "late endPreview(${h.scrub - 1})" }
                 22, 23 -> {
-                    // A pan or zoom starts, or settles (each event is ordered, sent once).
-                    h.pageMoving(!h.moving)
-                    "pageMoving(${h.moving})"
+                    h.drawingWantedChanged(!h.wanted)
+                    "drawingWantedChanged(${h.wanted})"
                 }
                 24 -> { h.touch(); "touch" }
                 else -> {
@@ -427,7 +427,6 @@ class RawDrawingControllerTest {
             }
             // Scrubbing ends (whichever way), the surface works and is there, the collector catches up.
             h.previewOwner?.let { h.endPreview(it) }
-            if (h.moving) h.pageMoving(false)
             h.surfaceValid = true
             if (!h.device.created) h.rebuildSession()
             if (uiChangePending) h.uiChanged()
@@ -517,13 +516,13 @@ class RawDrawingControllerTest {
     fun theEndOfAMovePostsNothingAndThePenComesBackWhenThePageHasSettled() {
         val h = Harness()
         h.open()
-        h.pageMoving(true)
+        h.drawingWantedChanged(false) // a finger moves it
         assertFalse("off while the page moves", h.device.input)
         h.timer.advanceBy(1_000)
         h.pageChanged(null) // the last step of the gesture
         assertFalse(h.device.input)
         val writes = h.writes.size
-        h.pageMoving(false)
+        h.drawingWantedChanged(true)
         h.timer.advanceBy(PAUSE - 1)
         assertFalse("off while the post settles", h.device.input)
         h.timer.advanceBy(1)

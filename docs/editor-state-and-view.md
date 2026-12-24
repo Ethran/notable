@@ -58,10 +58,10 @@ to replace that preview. On release, snap near the fit or 100% and render the
 final viewport. See [ScreenTransformTest](../app/src/test/java/com/ethran/notable/editor/ScreenTransformTest.kt)
 for bounds and snapping.
 
-One-finger scrolling and two-finger gestures hold the pen off through the
-final post. Each gesture has a token so settling one cannot re-enable ink
-during another. Tapping a scroll strip moves the page in one step
-(`requestScroll`) without holding the pen off.
+One-finger scrolling and two-finger gestures hold the pen off until fast
+refresh has ended and the page is posted cleanly. Each gesture has a token so
+settling one cannot re-enable ink during another. Tapping a scroll strip moves
+the page in one step (`requestScroll`).
 
 ## Drawing and closing the editor
 

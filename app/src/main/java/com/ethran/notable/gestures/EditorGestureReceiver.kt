@@ -426,9 +426,8 @@ private fun applyGestureMode(
     val previous = recognizer.mode
     if (previous == new) return
     log.d("Entered ${new.name} gesture mode")
-    // The pen stays off while the selection cues show. A scroll or a transform keeps it off with its
-    // token instead, from its start until its last step is drawn and the page posted and settled
-    // (GestureActions.beginTransform): that one post, not a second one for the flag.
+    // The pen stays off while the selection cues show, and from the start of a scroll or a transform
+    // until its last step is drawn (GestureActions.beginTransform). Fast refresh keeps it off longer.
     if (previous.movesPage) ctx.actions.settleTransform(recognizer.transformToken)
     if (previous == GestureMode.Selection) ctx.actions.setSelectionGestureActive(false)
     if (new == GestureMode.Selection) ctx.actions.setSelectionGestureActive(true)

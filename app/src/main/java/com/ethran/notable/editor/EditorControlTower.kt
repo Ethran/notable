@@ -108,8 +108,8 @@ class EditorControlTower(
         refineJob?.cancel()
         pendingWork.clear()
         // Nothing will settle them now; the pen must not stay off.
-        if (transforms.isNotEmpty()) CanvasEventBus.pageMoving.tryEmit(false)
         transforms.clear()
+        CanvasEventBus.pageMoving.value = false
     }
 
     override fun requestScroll(delta: Offset) {
@@ -130,9 +130,9 @@ class EditorControlTower(
 
     override fun beginTransform(): Int {
         val token = ++lastTransformToken
-        // The pen stays off from now until the last transform has settled (RawDrawingController.pageMoving).
-        if (transforms.isEmpty()) CanvasEventBus.pageMoving.tryEmit(true)
         transforms[token] = PendingTransform(page.currentPageId)
+        // The pen stays off from now until the last transform has settled.
+        CanvasEventBus.pageMoving.value = true
         return token
     }
 
@@ -254,13 +254,10 @@ class EditorControlTower(
     private suspend fun renderSettle(command: ViewportCommand.Settle, samples: List<ScreenTransform>) =
         page.settleTransform(command.pageId, samples, command.snapPivotPx?.takeIf { isZoomAllowed() })
 
-    /**
-     * The transforms [tokens] have settled. Once none is left the page has settled, and the pen may
-     * come back. A one-step scroll's token ([requestScroll]) never held the pen, so it is not counted.
-     */
+    /** The transforms [tokens] have settled. Once none is left the page has, and the pen may come back. */
     private fun releaseTransforms(tokens: List<Int>) {
-        val released = tokens.count { transforms.remove(it) != null }
-        if (released > 0 && transforms.isEmpty()) CanvasEventBus.pageMoving.tryEmit(false)
+        transforms -= tokens.toSet()
+        CanvasEventBus.pageMoving.value = transforms.isNotEmpty()
     }
 
     override fun setSelectionGestureActive(active: Boolean) =

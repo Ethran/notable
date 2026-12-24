@@ -35,9 +35,10 @@ Note Air 4C:
   firmware ignores the update mode of a view, so neither helps. `refreshScreen()` cleans the whole
   screen of what earlier pictures left on it, without a flash.
 - **Fast refresh** (animation mode) is one state for the whole tablet. Hold it with an
-  `EpdRefreshArbiter` handle. Lists need nothing: `autoEInkAnimationOnScroll` is around the
-  whole app and around each dialog. The firmware's own fast refresh, which starts with every
-  vertical swipe and ends with a flash, is kept out (`keepOutFirmwareScrollRefresh`).
+  `EpdRefreshArbiter` handle, or for a moment at each step of a drag (`holdForStep`), which cannot
+  be left on. Lists need nothing: `autoEInkAnimationOnScroll` is around the whole app and around
+  each dialog. The firmware's own fast refresh, which starts with every vertical swipe and ends
+  with a flash, is kept out (`keepOutFirmwareScrollRefresh`).
 
 ## Stroke points
 
@@ -58,8 +59,10 @@ Note Air 4C:
   posted then. Otherwise a menu only turns the pen off. It comes back 150 ms after the menu closed.
 - **New page.** The pen comes on only once the shown page has loaded
   (`PageView.pageReady`) and been posted.
-- **Page moving.** During a scroll, pan or zoom (`pageMoving`) the pen stays off.
-  It comes back one such wait after the page has settled.
+- **Page moving.** During a scroll, pan or zoom (`CanvasEventBus.pageMoving`) the pen stays off, and
+  then until fast refresh ends (`EpdRefreshArbiter.isFast`). The page, rough until then, is posted
+  once more, and the pen comes back one such wait later. With the pen touching the screen earlier
+  the rough picture would stay.
 - **QuickNav.** A preview owns the surface for its scrub. Page redraws wait and
   the pen stays off. The preview shows what the page opens with. When the scrub
   ends on another page, the preview stays until that page is shown (at most

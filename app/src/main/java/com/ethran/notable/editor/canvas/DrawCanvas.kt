@@ -12,6 +12,7 @@ import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.OpenGLRenderer
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
+import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 
@@ -79,7 +80,8 @@ class DrawCanvas(
     val rawDrawing: RawDrawingController<Bitmap> = RawDrawingController(
         pen = inputHandler.pen ?: NoPenDevice,
         drawingWanted = {
-            inputHandler.pen != null && viewModel.toolbarState.value.isDrawing && page.pageReady
+            inputHandler.pen != null && viewModel.toolbarState.value.isDrawing && page.pageReady &&
+                !CanvasEventBus.pageMoving.value && !EpdRefreshArbiter.isFast.value
         },
         configurePen = inputHandler::configurePen,
         postToSurface = { area, preview, force -> surfaceWriter.write(area?.toRect(), preview, force) },
