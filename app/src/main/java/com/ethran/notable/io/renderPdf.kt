@@ -13,6 +13,8 @@ import com.artifex.mupdf.fitz.android.AndroidDrawDevice
 import io.shipbook.shipbooksdk.Log
 import io.shipbook.shipbooksdk.ShipBook
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
 import kotlin.math.roundToInt
 
 /* -----------------------------------------------------------------------
@@ -27,6 +29,8 @@ import kotlin.math.roundToInt
  * ---------------------------------------------------------------------- */
 
 private val log = ShipBook.getLogger("renderPdf")
+
+private val CLIP_THREADS = Runtime.getRuntime().availableProcessors().coerceIn(1, 4)
 
 /* ---------------------- Android native (alpha) ----------------------- */
 
@@ -319,15 +323,28 @@ private fun renderClipsMuPdf(
             val fullH = (pageH * scale).roundToInt()
             val content = page.toDisplayList()
             try {
-                return clips.map { clip ->
-                    if (!keepGoing()) return@map null
-                    val part = sanitizeClip(clip, fullW, fullH) ?: return@map null
-                    val bitmap = createBitmap(part.width(), part.height()).apply { eraseColor(Color.WHITE) }
-                    val matrix = Matrix(scale, scale).apply { translate(-part.left / scale, -part.top / scale) }
-                    val scissor = com.artifex.mupdf.fitz.Rect(0f, 0f, part.width().toFloat(), part.height().toFloat())
-                    AndroidDrawDevice(bitmap).useSafely { dev -> content.run(dev, matrix, scissor, null) }
-                    PdfClip(part, bitmap)
+                val parts = arrayOfNulls<PdfClip>(clips.size)
+                val next = AtomicInteger()
+                val workers = List(CLIP_THREADS.coerceAtMost(clips.size)) {
+                    thread(name = "pdf-clips-$it") {
+                        while (true) {
+                            val index = next.getAndIncrement()
+                            if (index >= clips.size || !keepGoing()) break
+                            val part = sanitizeClip(clips[index], fullW, fullH) ?: continue
+                            try {
+                                val bitmap = createBitmap(part.width(), part.height()).apply { eraseColor(Color.WHITE) }
+                                val matrix = Matrix(scale, scale).apply { translate(-part.left / scale, -part.top / scale) }
+                                val scissor = com.artifex.mupdf.fitz.Rect(0f, 0f, part.width().toFloat(), part.height().toFloat())
+                                AndroidDrawDevice(bitmap).useSafely { dev -> content.run(dev, matrix, scissor, null) }
+                                parts[index] = PdfClip(part, bitmap)
+                            } catch (t: Throwable) {
+                                log.e("PDF part $part of page $pageIndex failed: ${t.message}")
+                            }
+                        }
+                    }
                 }
+                workers.forEach { it.join() }
+                return parts.toList()
             } finally {
                 closeQuietly(content)
             }
