@@ -12,7 +12,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.IntRect
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
-import com.ethran.notable.gestures.GESTURE_REFRESH_SETTLE_MS
 import com.onyx.android.sdk.api.device.epd.EpdController
 import com.onyx.android.sdk.api.device.epd.UpdateMode
 import com.onyx.android.sdk.api.device.epd.UpdateOption
@@ -90,8 +89,7 @@ fun Modifier.autoEInkAnimationOnScroll(): Modifier = nestedScroll(ScrollRefresh)
  */
 private object ScrollRefresh : NestedScrollConnection {
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        if (consumed != Offset.Zero)
-            EpdRefreshArbiter.acquire("scroll-ui").releaseAfterMillis(GESTURE_REFRESH_SETTLE_MS)
+        if (consumed != Offset.Zero) EpdRefreshArbiter.holdForStep("scroll-ui")
         return Offset.Zero
     }
 }

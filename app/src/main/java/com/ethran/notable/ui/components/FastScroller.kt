@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import kotlinx.coroutines.launch
 
 /**
@@ -40,8 +41,6 @@ fun BoxScope.FastScroller(
     state: LazyGridState,
     itemCount: Int,
     getVisibleIndex: () -> Int,
-    onDragStart: () -> Unit,
-    onDragEnd: () -> Unit,
     trackWidth: Dp = 36.dp,
     thumbHeight: Dp = 56.dp,
     quantization: Int = 2
@@ -68,11 +67,9 @@ fun BoxScope.FastScroller(
                 containerHeightPx = coords.size.height
             }
             .pointerInput(itemCount) {
-                detectVerticalDragGestures(
-                    onDragStart = { onDragStart() },
-                    onDragEnd = { onDragEnd() },
-                    onDragCancel = { onDragEnd() }) { change, _ ->
+                detectVerticalDragGestures { change, _ ->
                     change.consume()
+                    EpdRefreshArbiter.holdForStep("fast-scroller")
                     val localY = change.position.y.coerceIn(0f, containerHeightPx.toFloat())
                     val frac =
                         if (containerHeightPx == 0) 0f else (localY / containerHeightPx.toFloat())

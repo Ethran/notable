@@ -1,6 +1,7 @@
 package com.ethran.notable.editor.utils
 
 
+import com.ethran.notable.gestures.GESTURE_REFRESH_SETTLE_MS
 import com.onyx.android.sdk.api.device.epd.EpdController
 import com.onyx.android.sdk.api.device.epd.UpdateMode
 import io.shipbook.shipbooksdk.ShipBook
@@ -67,6 +68,12 @@ object EpdRefreshArbiter {
         }
         return Handle(owner)
     }
+
+    /**
+     * Holds fast refresh for one step of something that moves: a moment longer than until the next
+     * step, so it ends by itself however the movement ends.
+     */
+    fun holdForStep(owner: String) = acquire(owner).releaseAfterMillis(GESTURE_REFRESH_SETTLE_MS)
 
     private fun decrement(owner: String) {
         synchronized(this) {
