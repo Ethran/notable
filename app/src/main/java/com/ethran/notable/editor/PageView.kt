@@ -29,6 +29,7 @@ import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
 import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
+import com.ethran.notable.editor.drawing.backgroundWidth
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.drawing.stripsAround
 import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
@@ -484,6 +485,7 @@ class PageView(
             lease = null
         }
         cleanJob()
+        pageDataManager.dropPdfClips(currentPageId)
     }
 
 
@@ -698,6 +700,7 @@ class PageView(
         checkMainThread("PageView.drawAreaScreenCoordinates")
         // A disposed view has put its bitmap on the shelf.
         val activeCanvas = synchronized(pageLock) { if (disposed) return; windowedCanvas }
+        showPdfClips()
         val omitsInk = ignoredStrokeIds.isNotEmpty() || ignoredImageIds.isNotEmpty()
         val fullDraw = screenArea.contains(0, 0, viewWidth, viewHeight)
         val frame = if (fullDraw && !omitsInk) {
@@ -1189,6 +1192,13 @@ class PageView(
     }
 
     private fun shownArea(viewport: PageViewport): Rect = viewport.toPage(Rect(0, 0, viewWidth, viewHeight))
+
+    private fun showPdfClips() {
+        val page = openPage
+        val shown = viewport.value
+        val pageId = page.pageId.takeIf { page.backgroundFilePage != null }
+        pageDataManager.showPdfClips(pageId, shown.zoom, shownArea(shown), backgroundWidth(page.sheet))
+    }
 
     /**
      * Draws [area] of [pageId], in page pixels, whose tiles just loaded, if the page is shown and

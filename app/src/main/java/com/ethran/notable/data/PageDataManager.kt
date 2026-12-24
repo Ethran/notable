@@ -4,15 +4,18 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Rect
 import android.os.Debug
 import android.os.SystemClock
 import androidx.annotation.VisibleForTesting
 import androidx.annotation.WorkerThread
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import com.ethran.notable.BuildConfig
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.CountedTile
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Page
@@ -859,6 +862,37 @@ class PageDataManager @Inject constructor(
 
     /** Parts of pages whose tiles loaded, to be drawn again. */
     val tilesLoaded: SharedFlow<TilesLoaded> = tilesLoadedFlow.asSharedFlow()
+
+    private val pdfClipTiles = PdfClipTiles(
+        dataLoadingScope,
+        muPdf = { GlobalAppSettings.current.muPdfRendering },
+        onReady = { pageId, area -> tilesLoadedFlow.tryEmit(TilesLoaded(pageId, area)) },
+    )
+
+    /**
+     * Tells which part of [pageId] its view shows at [zoom], in page pixels, so its PDF background,
+     * drawn [pageWidth] wide, gets full-quality tiles there once the view settles. [tilesLoaded]
+     * tells when they are in. A null [pageId] drops them.
+     */
+    fun showPdfClips(pageId: String?, zoom: Float, shown: Rect, pageWidth: Int) {
+        val source = pageId?.let { synchronized(lock) { pdfClipSourceLocked(it, pageWidth) } }
+        pdfClipTiles.show(source, zoom, shown)
+    }
+
+    /** Drops the PDF background tiles held for [pageId], if they are its. */
+    fun dropPdfClips(pageId: String) = pdfClipTiles.drop(pageId)
+
+    /** Draws [pageId]'s PDF background tiles in [area] (page pixels) on [canvas], scaled to the page and moved by [scroll]. */
+    internal fun drawPdfClips(canvas: Canvas, pageId: String, pageWidth: Int, scroll: Offset, area: Rect) {
+        val source = synchronized(lock) { pdfClipSourceLocked(pageId, pageWidth) } ?: return
+        pdfClipTiles.draw(canvas, source, scroll, area)
+    }
+
+    private fun pdfClipSourceLocked(pageId: String, pageWidth: Int): PdfClipSource? {
+        val source = entries[pageId]?.backgroundSource ?: return null
+        if (!source.path.endsWith(".pdf", ignoreCase = true)) return null
+        return PdfClipSource(pageId, source.path, source.pageNumber, pageWidth, versionOfLocked(source.path).number)
+    }
 
     /**
      * Tells which part of [pageId] a view shows, in page pixels: the tiles around it load, and those

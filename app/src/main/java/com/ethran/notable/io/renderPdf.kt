@@ -1,6 +1,7 @@
 package com.ethran.notable.io
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
@@ -264,5 +265,97 @@ private inline fun <T : Any> T.useSafely(block: (T) -> Unit) {
         block(this)
     } finally {
         closeQuietly(this)
+    }
+}
+/* ------------------------- Parts of a page -------------------------- */
+
+/** A part of a rendered PDF page: [bitmap] shows [rect] of the page laid out at the asked width. */
+class PdfClip(val rect: Rect, val bitmap: Bitmap)
+
+/**
+ * Renders the parts [clips] of page [pageIndex] of the PDF at [path], laid out [targetWidthPx] wide,
+ * opening the file once, with MuPDF if [muPdf] or else Android's renderer. Each part is clamped to
+ * the page and drawn on white, so it covers whatever is under it. A part comes back null when it
+ * misses the page or fails; the list is empty when the page can't be opened. Stops early, leaving
+ * the rest null, once [keepGoing] returns false.
+ */
+@WorkerThread
+fun renderPdfClips(
+    path: String,
+    pageIndex: Int,
+    targetWidthPx: Int,
+    clips: List<Rect>,
+    muPdf: Boolean,
+    keepGoing: () -> Boolean = { true },
+): List<PdfClip?> {
+    val file = File(path)
+    if (!file.exists() || targetWidthPx <= 0 || clips.isEmpty()) return emptyList()
+    return try {
+        if (muPdf) renderClipsMuPdf(file, pageIndex, targetWidthPx, clips, keepGoing)
+        else renderClipsAndroid(file, pageIndex, targetWidthPx, clips, keepGoing)
+    } catch (oom: OutOfMemoryError) {
+        log.e("PDF parts of page $pageIndex: out of memory: ${oom.message}")
+        emptyList()
+    } catch (e: Exception) {
+        log.e("PDF parts of page $pageIndex failed: ${e.message}", e)
+        emptyList()
+    }
+}
+
+private fun renderClipsMuPdf(
+    file: File, pageIndex: Int, targetWidthPx: Int, clips: List<Rect>, keepGoing: () -> Boolean,
+): List<PdfClip?> {
+    val doc = Document.openDocument(file.absolutePath)
+    try {
+        if (pageIndex !in 0 until doc.countPages()) return emptyList()
+        val page = doc.loadPage(pageIndex)
+        try {
+            val bounds = page.bounds
+            val pageW = bounds.x1 - bounds.x0
+            val pageH = bounds.y1 - bounds.y0
+            if (pageW <= 0f || pageH <= 0f) return emptyList()
+            val scale = targetWidthPx / pageW
+            val fullW = (pageW * scale).roundToInt()
+            val fullH = (pageH * scale).roundToInt()
+            return clips.map { clip ->
+                if (!keepGoing()) return@map null
+                val part = sanitizeClip(clip, fullW, fullH) ?: return@map null
+                val bitmap = createBitmap(part.width(), part.height()).apply { eraseColor(Color.WHITE) }
+                val matrix = Matrix(scale, scale).apply { translate(-part.left / scale, -part.top / scale) }
+                AndroidDrawDevice(bitmap).useSafely { dev -> page.run(dev, matrix, null) }
+                PdfClip(part, bitmap)
+            }
+        } finally {
+            page.destroy()
+        }
+    } finally {
+        doc.destroy()
+    }
+}
+
+private fun renderClipsAndroid(
+    file: File, pageIndex: Int, targetWidthPx: Int, clips: List<Rect>, keepGoing: () -> Boolean,
+): List<PdfClip?> {
+    ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+        PdfRenderer(pfd).use { renderer ->
+            if (pageIndex !in 0 until renderer.pageCount) return emptyList()
+            renderer.openPage(pageIndex).use { page ->
+                if (page.width <= 0 || page.height <= 0) return emptyList()
+                val scale = targetWidthPx.toFloat() / page.width
+                val fullW = (page.width * scale).roundToInt()
+                val fullH = (page.height * scale).roundToInt()
+                return clips.map { clip ->
+                    if (!keepGoing()) return@map null
+                    val part = sanitizeClip(clip, fullW, fullH) ?: return@map null
+                    val bitmap = createBitmap(part.width(), part.height()).apply { eraseColor(Color.WHITE) }
+                    val transform = android.graphics.Matrix().apply {
+                        setScale(scale, scale)
+                        postTranslate(-part.left.toFloat(), -part.top.toFloat())
+                    }
+                    page.render(bitmap, null, transform, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                    PdfClip(part, bitmap)
+                }
+            }
+        }
     }
 }

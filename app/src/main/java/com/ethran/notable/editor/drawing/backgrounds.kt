@@ -16,6 +16,7 @@ import androidx.compose.ui.unit.IntRect
 import androidx.core.graphics.withClip
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
+import com.ethran.notable.data.PDF_BASE_SCALE
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.SheetSize
@@ -278,8 +279,8 @@ fun drawBitmapToCanvas(
 /** How wide a background image is drawn on a page with [sheet], in page pixels. */
 fun backgroundWidth(sheet: SheetSize?): Int = sheet?.width ?: screenShortSide
 
-// Sharper is not worth the memory.
-private const val MAX_BACKGROUND_SCALE = 2f
+// Sharper is drawn in clip tiles of the part shown (PdfClipTiles).
+private const val MAX_BACKGROUND_SCALE = PDF_BASE_SCALE
 
 /**
  * How many pixels wide to render the background of a page with [sheet], drawn at [scale]: at least
@@ -351,6 +352,7 @@ fun drawBg(
     scale: Float = 1f,
     repeat: Boolean = false,    // for repeating image
     clipRect: Rect? = null,     // before the scaling
+    overTemplate: ((Canvas) -> Unit)? = null,
 ) {
     log.v("Loading the background")
     clipRect?.let {
@@ -358,6 +360,7 @@ fun drawBg(
         canvas.clipRect(scaleRect(it, scale))
     }
     drawTemplate(canvas, backgroundType, background, sheet, scroll, resourceBitmap, scale, repeat)
+    overTemplate?.invoke(canvas)
     if (sheet == null) {
         drawMargin(canvas, scroll, scale)
         if (GlobalAppSettings.current.visualizePdfPagination) {
