@@ -44,6 +44,7 @@ class StrokeRecordings(
 
     override fun recordedSize(stroke: Stroke): Int? = renderer.recordedSize(stroke)
 
+    @IgnorableReturnValue
     override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): Boolean {
         val recording = recordings[stroke] ?: newRecording(stroke)
             ?: return renderer.drawStroke(canvas, stroke, offset)
@@ -57,6 +58,7 @@ class StrokeRecordings(
      * Records those of [strokes] that aren't yet, in that order and as far as there is room, so that drawing
      * them is quick. [onScreen]: they are about to be drawn. Returns how many it recorded.
      */
+    @IgnorableReturnValue
     suspend fun record(strokes: List<Stroke>, onScreen: Boolean): Int {
         val recorded = AtomicInteger()
         val time = measureTime {

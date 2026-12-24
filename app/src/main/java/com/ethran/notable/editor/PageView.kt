@@ -859,7 +859,8 @@ class PageView(
         return made
     }
 
-    /** Draws the screen anew where [edit] took ink away and where it put some. Returns that area. */
+    /** Draws the screen anew where [edit] took ink away and where it put some. Returns that area, to post it. */
+    @IgnorableReturnValue
     @MainThread
     fun drawEdited(edit: InkEdit): Rect {
         checkMainThread("PageView.drawEdited")

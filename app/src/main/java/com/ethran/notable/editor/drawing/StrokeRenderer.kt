@@ -11,7 +11,8 @@ import com.ethran.notable.editor.drawing.onyx.OnyxStrokeRenderer
  * the implementation.
  */
 interface StrokeRenderer {
-    /** Returns whether [stroke] was drawn. If not, it may be another time. */
+    /** Returns whether [stroke] was drawn. If not, that is logged here, and it may be another time. */
+    @IgnorableReturnValue
     fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): Boolean
 
     /**

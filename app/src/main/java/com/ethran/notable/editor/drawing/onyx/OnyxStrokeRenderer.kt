@@ -84,6 +84,7 @@ object OnyxStrokeRenderer : StrokeRenderer {
         else -> null
     }
 
+    @IgnorableReturnValue
     override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): Boolean {
         val style = StrokeStyleRegistry.forPen(stroke.pen)
         if (style == null) {

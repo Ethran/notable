@@ -202,7 +202,8 @@ internal class VerticalNotebook(
         )
         val picture = createBitmap(view.width, view.height)
         val canvas = Canvas(picture).apply { scale(view.viewport.zoom, view.viewport.zoom) }
-        renderer.draw(canvas, strip, view, Rect(0, 0, view.width, view.height))
+        // What fails to draw is logged there. The strip itself tells the user, once it comes up.
+        val _ = renderer.draw(canvas, strip, view, Rect(0, 0, view.width, view.height))
         read.values.forEach { it.recycle() }
         return picture
     }

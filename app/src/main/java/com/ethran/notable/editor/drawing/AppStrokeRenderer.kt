@@ -14,6 +14,7 @@ import com.ethran.notable.editor.utils.Pen
  */
 object AppStrokeRenderer : StrokeRenderer {
 
+    @IgnorableReturnValue
     override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): Boolean {
         val paint = Paint().apply {
             color = stroke.color

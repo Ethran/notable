@@ -33,8 +33,9 @@ class History @AssistedInject constructor(
 
     /**
      * Makes [edit] as one step, with what it adds on the pages that belongs to ([ShownPages.placed]): any page
-     * of the strip shown may be named for it. Returns the area of the screen it changed.
+     * of the strip shown may be named for it. Returns the area of the screen it changed, for whoever posts only that.
      */
+    @IgnorableReturnValue
     fun commit(edit: InkEdit): Rect {
         val made = make(edit.placed(pageView.shownPages::placed))
         steps.add(pageView.undoScope, made)
@@ -42,10 +43,10 @@ class History @AssistedInject constructor(
     }
 
     /** As [commit], for a [stroke] just drawn: a word written quickly is undone at once. */
-    fun commitDrawn(stroke: Stroke): Rect {
+    fun commitDrawn(stroke: Stroke) {
         val made = make(InkEdit(added = pageView.shownPages.placed(Ink(listOf(stroke)))))
         steps.addDrawn(pageView.undoScope, made, clock())
-        return pageView.drawEdited(made)
+        pageView.drawEdited(made)
     }
 
     /** Takes [edit] as a step of its own, without making or drawing it. */
