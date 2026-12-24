@@ -44,7 +44,9 @@ fun FolderConfigDialog(
     onClose: () -> Unit,
     viewModel: FolderConfigViewModel = hiltViewModel(),
 ) {
-    var folderTitle by remember(folder.title) { mutableStateOf(folder.title) }
+    // Null until something is typed: a name that sync brings meanwhile then shows, and the old one
+    // isn't written back.
+    var typedTitle by remember { mutableStateOf<String?>(null) }
 
     ScaledDialog(onDismissRequest = onClose) {
         val focusManager = LocalFocusManager.current
@@ -78,7 +80,7 @@ fun FolderConfigDialog(
                     )
                     Spacer(Modifier.width(10.dp))
                     BasicTextField(
-                        value = folderTitle,
+                        value = typedTitle ?: folder.title,
                         textStyle = TextStyle(
                             fontFamily = FontFamily.Monospace,
                             fontWeight = FontWeight.Light,
@@ -89,7 +91,7 @@ fun FolderConfigDialog(
                             keyboardType = KeyboardType.Text,
                             imeAction = ImeAction.Done
                         ),
-                        onValueChange = { folderTitle = it },
+                        onValueChange = { typedTitle = it },
                         keyboardActions = KeyboardActions(onDone = {
                             focusManager.clearFocus()
                         }),
@@ -97,7 +99,7 @@ fun FolderConfigDialog(
                             .background(Color(230, 230, 230, 255))
                             .padding(10.dp, 0.dp)
                             .onFocusChanged { focusState ->
-                                if (!focusState.isFocused) viewModel.setTitle(folder, folderTitle)
+                                if (!focusState.isFocused) typedTitle?.let { viewModel.setTitle(folder, it) }
                             }
                     )
 
