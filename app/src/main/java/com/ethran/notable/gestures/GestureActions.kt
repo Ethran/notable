@@ -47,6 +47,9 @@ interface GestureActions {
     /** Select the page content inside [rect] (screen coordinates). */
     fun selectRectangle(rect: Rect)
 
+    /** Puts the open selection down where it is. Returns whether there was one. */
+    fun dropSelection(): Boolean
+
     /**
      * Ends transform [token], after the samples requested before: if it zoomed, a zoom close to the
      * fit's or to 100% snaps to it; the page is drawn afresh at its final viewport, and the pen may
