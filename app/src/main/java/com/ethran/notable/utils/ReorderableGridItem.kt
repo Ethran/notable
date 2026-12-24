@@ -102,7 +102,7 @@ fun ReorderableGridItem(
                     state.dragDelta = IntOffset.Zero
                     state.hoverInsertionIndex = index
                     if (refreshHandle == null)
-                        refreshHandle = EpdRefreshArbiter.acquire("grid-reorder")
+                        refreshHandle = EpdRefreshArbiter.acquire("grid-reorder", wholeScreen = false)
                 },
                 onDragCancel = {
                     state.reset()

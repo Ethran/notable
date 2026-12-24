@@ -84,7 +84,7 @@ fun SelectedBitmap(
                 .pointerInput(Unit) {
                     detectDragGestures { change, dragAmount ->
                         change.consume()
-                        EpdRefreshArbiter.holdForStep("selection")
+                        EpdRefreshArbiter.holdForStep("selection", wholeScreen = false)
                         selectionState.selectionDisplaceOffset =
                             controlTower.page.removeZoom(
                                 selectionDisplaceOffset + dragAmount.round()

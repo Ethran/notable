@@ -53,7 +53,7 @@ private const val RECOVERY_ATTEMPTS = 5
  *   as soon as it comes near the screen ([penNear]).
  * - What nobody waits for ([canWait]: a sharper background, a message) is shown once the pen has
  *   rested for [PEN_REST_MS], or with whatever is shown first. So is a picture that a touch has
- *   lost, by coming within [PICTURE_SAFE_MS].
+ *   lost, by coming within [PICTURE_SAFE_MS]. A full refresh ([refreshDue]) waits for the same.
  * - While a preview is shown ([showPreview] until [endPreview] by its owner or a later one) the
  *   page is not written and the pen is off; afterwards the whole page is shown.
  * - A failed write keeps its area stale and the pen off. It is retried every [RECOVERY_MS], at most
@@ -66,6 +66,8 @@ private const val RECOVERY_ATTEMPTS = 5
  * @param penSetup how the pen should draw now, and where.
  * @param postToSurface draws an area (null: all) of the page or a preview and posts it; returns
  *   whether it was posted. Forced: the post reaches the panel while raw drawing owns the screen.
+ * @param onHold the pen begins or ends to hold the screen, so that the panel takes nothing but ink.
+ * @param refreshDue whether a full refresh of the screen waits for that end.
  */
 @MainThread
 class RawDrawingController<P : Any>(
@@ -74,6 +76,8 @@ class RawDrawingController<P : Any>(
     private val penSetup: () -> PenSetup,
     private val postToSurface: (area: ScreenArea?, preview: P?, force: Boolean) -> Boolean,
     private val timer: MainTimer,
+    private val onHold: (Boolean) -> Unit = {},
+    private val refreshDue: () -> Boolean = { false },
     private val checkThread: () -> Unit = { checkMainThread("RawDrawingController") },
     private val log: (String) -> Unit = { rawDrawingLog.d(it) },
 ) {
@@ -93,6 +97,10 @@ class RawDrawingController<P : Any>(
 
     /** The pen has touched the screen since the last forced post: the panel takes nothing but ink. */
     private var touched = false
+        set(value) {
+            if (value != field) onHold(value)
+            field = value
+        }
 
     /** The pen is on the screen. */
     private var down = false
@@ -210,6 +218,7 @@ class RawDrawingController<P : Any>(
         down = true
         if (erasing) colorTaken = true
         if (timer.nowMillis < pictureSafeFrom) pageLate = Stale.Whole
+        if (refreshDue()) uiLate = true
     }
 
     /** The pen left the screen, and what it did is in the page. */

@@ -40,7 +40,10 @@ Note Air 4C:
   `EpdRefreshArbiter` handle, or for a moment at each step of a drag (`holdForStep`), which cannot
   be left on, as while a selection moves. Lists need nothing: `autoEInkAnimationOnScroll` is around
   the whole app and around each dialog. The firmware's own fast refresh, which starts with every
-  vertical swipe and ends with a flash, is kept out (`keepOutFirmwareScrollRefresh`).
+  vertical swipe and ends with a flash, is kept out (`keepOutFirmwareScrollRefresh`). The ghosts it
+  leaves of everything black that moved are cleared by one full refresh, with a flash, once nothing
+  has moved for a second and the pen rests. A selection moves only a part of the screen
+  (`wholeScreen = false`), which is not worth a flash.
 
 ## Stroke points
 

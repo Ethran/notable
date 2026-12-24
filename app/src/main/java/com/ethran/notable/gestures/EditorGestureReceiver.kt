@@ -435,7 +435,7 @@ private fun applyGestureMode(
     when (new) {
         GestureMode.Transform, GestureMode.Scroll, GestureMode.Selection -> {
             if (ctx.refreshHandle == null)
-                ctx.refreshHandle = EpdRefreshArbiter.acquire("gesture")
+                ctx.refreshHandle = EpdRefreshArbiter.acquire("gesture", wholeScreen = new.movesPage)
             // Here, so a transform's start is tied to entering the mode: its deltas measured
             // from where both fingers were down.
             if (new == GestureMode.Transform) {

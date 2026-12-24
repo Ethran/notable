@@ -143,8 +143,11 @@ class RawDrawingControllerTest {
         val wholePage get() = preview == null && area == null
     }
 
-    /** The controller, with a panel that behaves as measured on a BOOX. */
-    private class Harness {
+    /**
+     * The controller, with a panel that behaves as measured on a BOOX. [refreshDue]: fast refresh has
+     * left ghosts, and the full refresh that clears them needs the screen.
+     */
+    private class Harness(private val refreshDue: Boolean = false) {
         val timer = FakeTimer()
         val device = FakePenDevice()
         var wanted = true
@@ -198,6 +201,9 @@ class RawDrawingControllerTest {
         /** The same for the page alone: a pen that comes near waits for that. */
         private var pageArrivesAt = 0L
 
+        /** The controller has said that the pen holds the screen. */
+        var holdsScreen = false
+
         // What the current task did.
         private var taskDepth = 0
         private var wantedReported = false
@@ -225,6 +231,8 @@ class RawDrawingControllerTest {
                 surfaceValid
             },
             timer = timer,
+            onHold = { holdsScreen = it },
+            refreshDue = { refreshDue },
             checkThread = {},
             log = {},
         )
@@ -450,6 +458,7 @@ class RawDrawingControllerTest {
             assertEquals("$step: record matches the device", device.input, controller.enabled)
             if (device.input && !penDown) assertEquals("$step: the pen draws as another tool", setup, device.setup)
             if (preview != null) assertFalse("$step: pen on over a preview", device.input)
+            assertEquals("$step: the pen holds the screen", frozen, holdsScreen)
         }
 
         fun assertConverged(step: String) {
@@ -458,6 +467,7 @@ class RawDrawingControllerTest {
             assertEquals("$step: pen converges", expected, device.input)
             assertTrue("$step: page changes never shown: $pending", pending.isEmpty() || !device.created)
             assertFalse("$step: a UI change never shown", uiUnseen && device.created)
+            assertFalse("$step: no full refresh gets through", refreshDue && holdsScreen)
         }
 
         private fun covers(written: ScreenArea?, change: ScreenArea?) = when {
@@ -481,7 +491,7 @@ class RawDrawingControllerTest {
     fun randomSchedulesKeepTheRulesAndShowEveryChange() {
         repeat(1000) { seed ->
             val random = Random(seed)
-            val h = Harness()
+            val h = Harness(refreshDue = seed % 3 == 0)
             h.openSession()
             // The collector reports a change one dispatch later; other work can run in between.
             var uiChangePending = false
@@ -834,6 +844,19 @@ class RawDrawingControllerTest {
     }
 
     // --- What can wait ---
+
+    /** Written on right after a scroll, whose ghosts are still there. */
+    @Test
+    fun thePenLetsGoOfTheScreenForAFullRefreshOnceItRests() {
+        val h = Harness(refreshDue = true)
+        h.open()
+        h.stroke(box)
+        h.timer.advanceBy(PEN_REST_MS - 1)
+        assertTrue("in the middle of a word", h.holdsScreen)
+        h.timer.advanceBy(1)
+        assertFalse(h.holdsScreen)
+        assertTrue("without a break", h.device.input)
+    }
 
     /** A sharper background or a message in the middle of a word: the pen stays on. */
     @Test

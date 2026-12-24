@@ -98,6 +98,8 @@ class DrawCanvas(
         penSetup = inputHandler::penSetup,
         postToSurface = { area, preview, force -> surfaceWriter.write(area?.toRect(), preview, force) },
         timer = ScopeMainTimer(coroutineScope),
+        onHold = { EpdRefreshArbiter.penHolds.value = it },
+        refreshDue = { EpdRefreshArbiter.cleaningDue },
     )
 
     private val observers = CanvasObserverRegistry(coroutineScope, this, page, viewModel, history)
