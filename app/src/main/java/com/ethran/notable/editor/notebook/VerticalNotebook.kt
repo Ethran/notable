@@ -168,8 +168,7 @@ internal class VerticalNotebook(
 
     /**
      * Holds and loads the pages [view] shows and those next to them, whose ink may run over onto
-     * them, and lets the others go. The page in focus is held wherever the view goes: a selection
-     * keeps the focus on its page, and is put down there.
+     * them, and lets the others go. The page in focus is held too: page commands need its data.
      */
     @MainThread
     fun follow(view: StripView) {

@@ -18,6 +18,7 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.drawImage
+import com.ethran.notable.editor.notebook.ShownPage
 import com.ethran.notable.editor.utils.imageBoundsInt
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.offsetImage
@@ -43,15 +44,17 @@ private val log = ShipBook.getLogger("SelectionState")
  * the selection, including translation (moving), resizing, duplication, and
  * integration with the undo/redo history system.
  *
- * All coordinate-based properties within this class are intended to be in page coordinates
- * unless otherwise specified.
+ * All coordinate-based properties within this class are intended to be in the coordinates of page
+ * [pageId], unless otherwise specified.
  *
  * @param onActiveChanged called synchronously, in the setter, whenever [isNonEmpty] changes. This
  * is the only writer of the editor's "selection active" flag, so the flag is never behind the
  * selection.
  */
 class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
-    // all coordinates should be in page coordinates
+    /** The page whose coordinates the selection or the open page cut is in. In a strip it may lie over others. */
+    var pageId by mutableStateOf<String?>(null)
+
     var firstPageCut by mutableStateOf<List<SimplePointF>?>(null)
     var secondPageCut by mutableStateOf<List<SimplePointF>?>(null)
 
@@ -90,7 +93,6 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     // TODO: Bitmap should be change, if scale changes.
     var selectedBitmap by mutableStateOf<Bitmap?>(null)
 
-    var selectionStartOffset by mutableStateOf<IntOffset?>(null)
     var selectionDisplaceOffset by mutableStateOf<IntOffset?>(null)
     var selectionRect by mutableStateOf<Rect?>(null)
 
@@ -116,11 +118,11 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         selectedImages = null
         lifted = Ink()
         altered = false
+        pageId = null
         secondPageCut = null
         firstPageCut = null
         selectedBitmap = null
         selectionRect = null
-        selectionStartOffset = null
         selectionDisplaceOffset = null
         releaseRefresh()
     }
@@ -129,12 +131,12 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         return !selectedStrokes.isNullOrEmpty() || !selectedImages.isNullOrEmpty()
     }
 
-    /**
-     * Whether something is selected or a page cut is open. Either belongs to the page it began on, so
-     * in a strip that page keeps the focus.
-     */
+    /** Whether something is selected or a page cut is open. */
     val isSelecting: Boolean
         get() = isNonEmpty() || firstPageCut != null
+
+    /** The page [pageId] as [view] shows it now, or null if nothing is selected and no page cut is open. */
+    fun shownIn(view: PageView): ShownPage? = pageId?.let { view.shownPages[it] }
 
     fun isResizable(): Boolean {
         return selectedImages?.count() == 1 && selectedStrokes.isNullOrEmpty()
@@ -164,11 +166,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         } ?: IntOffset.Zero
 
         val pageBounds = imageBoundsInt(selectedImagesCopy)
-        // selectionRect must be in PAGE coordinates (as set by selectImagesAndStrokes and expected
-        // by SelectorBitmap + applySelectionDisplace's drawAreaPageCoordinates). Storing screen
-        // coords here mis-transformed the commit redraw zone, so after a resize the image's bounds
-        // no longer intersected the redraw area and it wasn't repainted — it vanished until
-        // re-selected.
+        // In page coordinates, as selectImagesAndStrokes sets it and SelectorBitmap expects it.
         selectionRect = pageBounds
 
         selectionDisplaceOffset = selectionDisplaceOffset?.let { it - sizeChange } ?: IntOffset.Zero
@@ -212,7 +210,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         //TODO: implement this
     }
 
-    /** The selection where it floats now, in the coordinates of the page in focus. */
+    /** The selection where it floats now. */
     private fun floating(): Ink {
         val offset = (selectionDisplaceOffset ?: IntOffset.Zero).toOffset()
         return Ink(
@@ -274,7 +272,8 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         history.commit(InkEdit(removed = lifted, added = floating()))
     }
 
-    fun selectionToClipboard(scrollPos: Offset, context: Context): ClipboardContent {
+    fun selectionToClipboard(page: PageView, context: Context): ClipboardContent {
+        val scrollPos = shownIn(page)?.viewport?.scroll ?: page.scroll
         log.v("selectionToClipboard: scrollPos=$scrollPos, images=${selectedImages?.size}, strokes=${selectedStrokes?.size}")
 
         val strokes = selectedStrokes?.map {

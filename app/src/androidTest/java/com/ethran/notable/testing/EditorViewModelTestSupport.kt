@@ -121,7 +121,7 @@ internal fun SelectionState.snapshotDelegateStatesForTest(): Set<Any> {
         delegate("strokes\$delegate"),
         delegate("images\$delegate"),
         delegate("selectedBitmap\$delegate"),
-        delegate("selectionStartOffset\$delegate"),
+        delegate("pageId\$delegate"),
         delegate("selectionDisplaceOffset\$delegate"),
         delegate("selectionRect\$delegate"),
     ).filterNotNull().toSet()

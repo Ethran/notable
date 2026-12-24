@@ -8,7 +8,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * A [layout] as a view [width] x [height] shows it: [focus], the page edits go to, at [viewport],
+ * A [layout] as a view [width] x [height] shows it: [focus], the page the toolbar shows, at [viewport],
  * and the other pages around it. A scroll or another focus makes another one.
  *
  * Pages lie on whole screen pixels. Where they lie along the strip is rounded for the zoom alone,

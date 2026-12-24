@@ -111,8 +111,9 @@ class SurfaceWriter(
     private fun drawPageCut(canvas: Canvas) {
         if (viewModel.toolbarState.value.mode != Mode.Select) return
         val cutPoints = viewModel.selectionState.firstPageCut ?: return
+        val (scroll, zoom) = viewModel.selectionState.shownIn(page)?.viewport ?: return
         log.i("render cut")
-        val path = pointsToPath(cutPoints.map { SimplePointF(it.x - page.scroll.x, it.y - page.scroll.y) })
+        val path = pointsToPath(cutPoints.map { SimplePointF((it.x - scroll.x) * zoom, (it.y - scroll.y) * zoom) })
         canvas.drawPath(path, selectPaint)
     }
 }

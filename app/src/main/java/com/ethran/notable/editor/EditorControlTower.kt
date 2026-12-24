@@ -24,9 +24,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -49,7 +46,6 @@ class EditorControlTower(
     private val viewportMutex = Mutex()
     private val logEditorControlTower = ShipBook.getLogger("EditorControlTower")
     private var changePageObserverJob: Job? = null
-    private var selectionJob: Job? = null
 
     /** Viewport work, kept in the order it was asked for. Each is for the page it was made on. */
     private sealed interface ViewportCommand {
@@ -87,7 +83,6 @@ class EditorControlTower(
 
     fun registerObservers() {
         startViewportWork()
-        if (selectionJob?.isActive != true) selectionJob = scope.launch { focusAfterSelections() }
         if (changePageObserverJob?.isActive == true) return
 
         changePageObserverJob = scope.launch {
@@ -110,8 +105,6 @@ class EditorControlTower(
     fun unregisterObservers() {
         changePageObserverJob?.cancel()
         changePageObserverJob = null
-        selectionJob?.cancel()
-        selectionJob = null
         viewportWorkJob?.cancel()
         viewportWorkJob = null
         refineJob?.cancel()
@@ -188,7 +181,7 @@ class EditorControlTower(
                 // New input: the fingers are not resting, a pending render would only slow them.
                 refineJob?.cancel()
                 val settled = viewportMutex.withLock {
-                    render(commands).also { if (pendingWork.isEmpty() && it.containsAll(transforms.keys)) atRest() }
+                    render(commands).also { if (pendingWork.isEmpty() && it.containsAll(transforms.keys)) page.focusAtCentre() }
                 }
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
@@ -196,16 +189,6 @@ class EditorControlTower(
             }
         }
     }
-
-    /** The view has come to rest: in a strip, the page at its middle gets the focus. */
-    private fun atRest() {
-        if (!isSelecting) page.focusAtCentre()
-    }
-
-    /** A selection holds the focus wherever the view goes, so its page may be off the screen when it ends. */
-    private suspend fun focusAfterSelections() =
-        viewModel.toolbarState.map { it.isSelectionActive }.distinctUntilChanged().filter { !it }
-            .collect { page.keepFocusOnScreen() }
 
     /**
      * Renders the preview of [sample]'s transform once no input has come for
@@ -330,9 +313,10 @@ class EditorControlTower(
     private fun moveHistory(what: String, move: () -> Boolean) {
         scope.launch {
             logEditorControlTower.i("$what called")
-            // In a strip the step may show another page: a selection would end with the focus, unplaced.
-            if (page.showsStrip && isSelecting) applySelectionDisplace()
-            if (move()) CanvasEventBus.refreshUi.emit(Unit)
+            // Its move is the last step then, and the step may change the ink it was lifted from.
+            val putDown = isSelecting
+            if (putDown) viewModel.selectionState.applySelectionDisplace(page, history)
+            if (move() || putDown) CanvasEventBus.refreshUi.emit(Unit)
         }
     }
 
@@ -341,7 +325,7 @@ class EditorControlTower(
         scope.launch {
             viewportMutex.withLock {
                 page.resetView(pageId)
-                atRest()
+                page.focusAtCentre()
             }
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
@@ -355,7 +339,7 @@ class EditorControlTower(
         scope.launch {
             viewportMutex.withLock {
                 page.refit(pageId)
-                atRest()
+                page.focusAtCentre()
             }
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
@@ -365,8 +349,9 @@ class EditorControlTower(
     /** Moves what is below the open cut by [offset], down or to the right, and closes the cut. */
     private fun onOpenPageCut(offset: Offset) {
         val cutLine = viewModel.selectionState.firstPageCut ?: return
+        val pageId = viewModel.selectionState.pageId ?: return
         if (offset.x < 0 || offset.y < 0) return
-        val (_, below) = divideStrokesFromCut(page.strokes, cutLine)
+        val (_, below) = divideStrokesFromCut(page.pageDataManager.getStrokes(pageId), cutLine)
         if (below.isEmpty()) return
         history.commit(InkEdit(removed = Ink(below), added = Ink(below.map { offsetStroke(it, offset) })))
         viewModel.selectionState.reset()
@@ -407,13 +392,13 @@ class EditorControlTower(
     }
 
     fun cutSelectionToClipboard(context: Context) {
-        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page.scroll, context))
+        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page, context))
         deleteSelection()
         showHint("Content cut to clipboard")
     }
 
     fun copySelectionToClipboard(context: Context) {
-        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page.scroll, context))
+        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page, context))
     }
 
 
@@ -423,8 +408,8 @@ class EditorControlTower(
             return
         }
         val (strokes, images) = clipboardStore.get() ?: return
-        // finish ongoing movement
-        applySelectionDisplace()
+        // finish ongoing movement; the paste posts it
+        viewModel.selectionState.applySelectionDisplace(page, history)
 
         val now = Date()
         val scrollPos = page.scroll

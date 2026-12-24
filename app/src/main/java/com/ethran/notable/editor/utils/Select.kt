@@ -92,8 +92,9 @@ fun selectImagesAndStrokes(
     ink: Ink,
     lifted: Ink = ink,
 ) {
-    // It floats in the coordinates of the page in focus, and goes to the pages it is put down on.
-    val (strokesToSelect, imagesToSelect) = page.shownPages.onto(page.currentPageId, ink)
+    // It floats in the coordinates of one page, and goes to the pages it is put down on.
+    val pageId = page.currentPageId
+    val (strokesToSelect, imagesToSelect) = page.shownPages.onto(pageId, ink)
     log.v("selectImagesAndStrokes: images=${imagesToSelect.size}, strokes=${strokesToSelect.size}")
     //handle selection:
     val pageBounds = Rect()
@@ -133,14 +134,16 @@ fun selectImagesAndStrokes(
             -pageBounds.takeTopLeftCornel().toOffset()
         )
     }
-    val startOffset = IntOffset(pageBounds.left, pageBounds.top) - viewport.scroll.toIntOffset()
 
+    // An open page cut is over: its line is in the coordinates of the page it was made on.
+    viewModel.selectionState.firstPageCut = null
+    viewModel.selectionState.secondPageCut = null
+    viewModel.selectionState.pageId = pageId
     viewModel.selectionState.selectedImages = imagesToSelect
     viewModel.selectionState.selectedStrokes = strokesToSelect
     viewModel.selectionState.lifted = lifted
     viewModel.selectionState.selectedBitmap = selectedBitmap
     viewModel.selectionState.selectionRect = pageBounds
-    viewModel.selectionState.selectionStartOffset = startOffset
     viewModel.selectionState.selectionDisplaceOffset = IntOffset(0, 0)
     viewModel.selectionState.holdRefresh()
     page.drawAreaPageCoordinates(
@@ -194,7 +197,6 @@ fun selectNewImage(
  *      - The selected strokes.
  *      - The created bitmap and its position on the canvas.
  *      - The selection rectangle and displacement offset.
- *      - Enabling the "Move" placement mode for manipulation.
  *    - Optionally, redraws the affected area without the selected strokes.
  *
  * 3. **UI Refresh**:
@@ -213,8 +215,8 @@ fun handleSelect(
 ) {
     val state = viewModel.selectionState
     val pages = page.shownPages
-    // A page cut is one of the page under it; the second is on the page of the first, which keeps the focus.
-    val cutPage = if (state.firstPageCut == null) pages.at(trackBounds(track).center.y.toFloat()) else pages.focus
+    // A page cut is one of the page under it, and the second goes with the first.
+    val cutPage = state.shownIn(page) ?: pages.at(trackBounds(track).center.y.toFloat())
     val points = cutPage.toPage(track)
 
     val firstPointPosition =
@@ -224,7 +226,6 @@ fun handleSelect(
 
     if (firstPointPosition != SelectPointPosition.CENTER && lastPointPosition != SelectPointPosition.CENTER && firstPointPosition != lastPointPosition) {
         // Page cut situation
-        page.focusOn(cutPage.pageId)
         val correctedPoints =
             if (firstPointPosition === SelectPointPosition.LEFT) points else points.reversed()
         // lets make this end to end
@@ -234,6 +235,7 @@ fun handleSelect(
             )
         if (state.firstPageCut == null) {
             // this is the first page cut
+            state.pageId = cutPage.pageId
             state.firstPageCut = completePoints
             log.i("Registered first cut")
         } else {
@@ -246,7 +248,7 @@ fun handleSelect(
                 state.firstPageCut = completePoints
             }
             // let's get stroke selection from that
-            val (_, after) = divideStrokesFromCut(page.strokes, state.firstPageCut!!)
+            val (_, after) = divideStrokesFromCut(page.pageDataManager.getStrokes(cutPage.pageId), state.firstPageCut!!)
             val (middle, _) = divideStrokesFromCut(after, state.secondPageCut!!)
             state.selectedStrokes = middle
         }

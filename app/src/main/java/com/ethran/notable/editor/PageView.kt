@@ -108,8 +108,8 @@ class PageView(
      */
     private val onPageLeft: (pageId: String) -> Unit = {},
     /**
-     * Called when the view moves the focus along a notebook's strip itself ([focusOn]), not for a
-     * [changePage]: the rest of the editor has to follow. On the main thread, after [onPageShown].
+     * Called when the view moves the focus along a notebook's strip itself ([focusAtCentre]), not for a
+     * [changePage]: the rest of the editor has to follow. On the main thread; [onPageShown] isn't called then.
      */
     private val onFocusMoved: (PageRequest) -> Unit = {},
 ) {
@@ -271,7 +271,7 @@ class PageView(
     private val firstPaint = FirstPaint(context, pageDataManager, pageBackground)
 
     // The notebook this view shows as one vertical strip, if it does. The shown page is then the one
-    // of its pages in focus, which edits and page commands go to, and the viewport is that page's.
+    // of its pages in focus, which page commands go to, and the viewport is that page's.
     private val vertical = VerticalNotebook(
         context, coroutineScope, pageDataManager, pageLeases, appRepository, pageBackground, firstPaint,
         zoom = { viewportFlow.value.zoom }, partInView = ::partInView, onPageRead = ::showReadInStrip,
@@ -638,18 +638,13 @@ class PageView(
     val undoScope: String get() = vertical.strip?.notebookId ?: currentPageId
 
     /**
-     * Moves the focus to [pageId], another page of the strip shown: from now on edits and page
-     * commands go to it, and the viewport is that page's. Nothing on the screen moves. A selection
-     * ends with it, as when its page is left. Returns whether the page has the focus.
+     * Moves the focus to [pageId], another page of [strip], which is shown: from now on page commands go to
+     * it, and the viewport is that page's. Nothing on the screen moves.
      */
-    @MainThread
-    fun focusOn(pageId: String): Boolean {
-        checkMainThread("PageView.focusOn")
-        if (pageId == currentPageId) return true
-        val strip = vertical.strip?.takeIf { pageId in it } ?: return false
+    private fun focusOn(strip: NotebookStrip, pageId: String) {
         synchronized(pageLock) {
             val view = stripView()
-            if (disposed || view == null) return false
+            if (disposed || view == null) return
             val placed = strip.placed(pageId)
             transformPreview = transformPreview?.let {
                 TransformPreview(it.bitmap, checkNotNull(stripView(it.viewport)).viewportOf(placed), it.background)
@@ -659,12 +654,9 @@ class PageView(
             extentFlow.value = extentIn(strip, openPage)
             viewportFlow.value = view.viewportOf(placed)
             followStrip()
-            onPageShown(pageId)
         }
         updateContentHeight()
-        recordPosition(pageId, viewportFlow.value)
         onFocusMoved(PageRequest(shownRequests.value, pageId, PageMove.FOCUS))
-        return true
     }
 
     /**
@@ -673,18 +665,11 @@ class PageView(
      */
     @MainThread
     fun focusAtCentre() {
+        checkMainThread("PageView.focusAtCentre")
+        val strip = vertical.strip ?: return
         val centre = stripView()?.centrePage?.pageId ?: return
-        if (centre == currentPageId) recordPosition(centre, viewportFlow.value) else focusOn(centre)
-    }
-
-    /**
-     * Moves the focus to the page at the middle of the view if its page has left the screen: a page
-     * command is for a page the user sees. Not for while a selection holds the focus.
-     */
-    @MainThread
-    fun keepFocusOnScreen() {
-        val view = stripView() ?: return
-        if (view.focus !in view.pagesBetween()) focusAtCentre()
+        if (centre != currentPageId) focusOn(strip, centre)
+        recordPosition(currentPageId, viewportFlow.value)
     }
 
     /**

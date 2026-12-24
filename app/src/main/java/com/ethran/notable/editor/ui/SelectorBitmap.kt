@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -27,6 +28,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ethran.notable.R
 import com.ethran.notable.data.datastore.BUTTON_SIZE
 import com.ethran.notable.editor.EditorControlTower
@@ -52,12 +54,15 @@ fun SelectedBitmap(
     val selectionState = controlTower.getSnapshotOfSelectionState()
     if (selectionState.selectedBitmap == null) return
 
+    // Read again whenever the view moves: the selection lies on its page, and goes with it.
+    val view by controlTower.page.viewport.collectAsStateWithLifecycle()
+    val viewport = remember(view, selectionState.pageId) { selectionState.shownIn(controlTower.page)?.viewport }
+        ?: return
+
     var selectionDisplaceOffset =
         controlTower.page.applyZoom(selectionState.selectionDisplaceOffset ?: return)
-    val selectionRect =
-        controlTower.page.toScreenCoordinates(selectionState.selectionRect ?: return)
-    val selectionStartOffset =
-        controlTower.page.applyZoom(selectionState.selectionStartOffset ?: IntOffset(0, 0))
+    val selectionRect = viewport.toScreen(selectionState.selectionRect ?: return)
+    val selectionStartOffset = IntOffset(selectionRect.left, selectionRect.top)
 
 
     Box(

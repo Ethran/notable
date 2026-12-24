@@ -831,6 +831,11 @@ class EditorViewModel @Inject constructor(
         checkMainThread("EditorViewModel.onPageShown")
         // A selection belongs to the page it was made on, which was just left.
         selectionState.reset()
+        followPage(pageId, notebookId)
+    }
+
+    /** Has the loads around it, and the notebook's stored open page, follow [pageId], shown or in focus now. */
+    private fun followPage(pageId: String, notebookId: String?) {
         shownPageId.value = pageId
         if (notebookId == null) return
         val logFailure = CoroutineExceptionHandler { _, error -> log.e("Failed to save open page $pageId", error) }
@@ -942,12 +947,13 @@ class EditorViewModel @Inject constructor(
 
     /**
      * Called by the [PageView] once it has moved the focus to [request]'s page of the notebook it
-     * shows as a strip: the page becomes the current one. Dropped if the user has asked for another
-     * page since, which the view is about to show.
+     * shows as a strip: the page becomes the current one, unless the user has asked for another page
+     * since, which the view is about to show. A selection stays: it is still on the screen, or near it.
      */
     @MainThread
-    fun onFocusMoved(request: PageRequest) {
+    fun onFocusMoved(request: PageRequest, notebookId: String?) {
         checkMainThread("EditorViewModel.onFocusMoved")
+        followPage(request.pageId, notebookId)
         if ((_pageRequest.value?.number ?: 0L) > request.number) return
         _pageRequest.value = request
         showPageInToolbar(request.pageId)

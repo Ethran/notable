@@ -21,8 +21,6 @@ fun Rect.takeTopLeftCornel(): IntOffset {
     return IntOffset(left, top)
 }
 
-fun Offset.toIntOffset(): IntOffset = IntOffset(x.toInt(), y.toInt())
-
 fun Offset.floorToIntOffset(): IntOffset = IntOffset(floor(x).toInt(), floor(y).toInt())
 fun Offset.ceilToIntOffset(): IntOffset = IntOffset(ceil(x).toInt(), ceil(y).toInt())
 

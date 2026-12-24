@@ -13,7 +13,7 @@ enum class PageMove {
     /** Back to the page QuickNav was opened on: as it was when another one was picked. */
     RETURN,
 
-    /** The view moved the focus there itself ([PageView.focusOn]), and the rest of the editor follows. */
+    /** The view moved the focus there itself ([PageView.focusAtCentre]), and the rest of the editor follows. */
     FOCUS,
 }
 
