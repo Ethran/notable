@@ -54,8 +54,8 @@ class Converters {
 
 
 @Database(
-    entities = [Folder::class, Notebook::class, Page::class, Stroke::class, Image::class, Kv::class, NotebookSyncState::class, PageSyncState::class],
-    version = 38,
+    entities = [Folder::class, Notebook::class, Page::class, Stroke::class, Image::class, Kv::class, NotebookSyncState::class, PageSyncState::class, Tile::class, StrokeTile::class],
+    version = 39,
     autoMigrations = [
         AutoMigration(19, 20),
         AutoMigration(20, 21),
@@ -78,6 +78,8 @@ class Converters {
         AutoMigration(36, 37),
         // Renames `Page.scroll` to `positionY`; adds `positionX` and the page / notebook sheet size.
         AutoMigration(37, 38, spec = AutoMigration37to38::class),
+        // Adds the `Tile` and `StrokeTile` tables.
+        AutoMigration(38, 39),
     ], exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -91,6 +93,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun ImageDao(): ImageDao
     abstract fun notebookSyncStateDao(): NotebookSyncStateDao
     abstract fun pageSyncStateDao(): PageSyncStateDao
+    abstract fun tileDao(): TileDao
 
 //    companion object {
 //        private var INSTANCE: AppDatabase? = null
@@ -184,6 +187,10 @@ object DatabaseModule {
     @Provides
     fun providePageSyncStateDao(db: AppDatabase): PageSyncStateDao =
         db.pageSyncStateDao()
+
+    @Provides
+    fun provideTileDao(db: AppDatabase): TileDao =
+        db.tileDao()
 
 
 

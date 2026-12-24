@@ -5,6 +5,7 @@ import androidx.room.withTransaction
 import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
+import com.ethran.notable.data.tiles.TileOptimizer
 import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
@@ -54,6 +55,7 @@ class PageSaver @Inject constructor(
     private val appRepository: AppRepository,
     private val db: AppDatabase,
     private val appEventBus: AppEventBus,
+    private val tileOptimizer: TileOptimizer,
 ) {
     private val log = ShipBook.getLogger("PageSaver")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -95,6 +97,7 @@ class PageSaver @Inject constructor(
         val failed = written.failed
         pageDataManager.finishSaving(failed.keys, written.saveTimestamps, wakeSaverOnFailure)
         if (failed.size < changes.size) committed.tryEmit(Unit)
+        tileOptimizer.pagesSaved(changes.filter { (pageId, pageChanges) -> pageChanges.hasEdits && pageId !in failed }.keys)
 
         val cause = failed.values.firstOrNull()
         if (cause == null) {
