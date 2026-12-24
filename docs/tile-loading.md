@@ -72,7 +72,7 @@ As the view moves, `PageView` reports what it shows to `PageDataManager.showArea
   it stays loaded and shows no preview. Saves that land while tiles are read are merged as during a
   [page load](editor-data-flow.md#editing-and-saving). If the page was re-tiled while open, the next
   read notices and loads from the new tiles.
-- **Edits that move ink the view doesn't show**, such as the page cut, run in
+- **Edits that touch ink the view doesn't show**, such as clearing the page or a page cut, run in
   `PageDataManager.withWholePage`, which loads every tile and keeps them until the edit ends. If the
   page can't be loaded whole, the edit doesn't run.
 

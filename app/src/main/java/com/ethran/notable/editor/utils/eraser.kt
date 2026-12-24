@@ -267,17 +267,21 @@ private fun strokePiece(stroke: Stroke, points: List<StrokePoint>): Stroke {
 
 
 // points is in page coordinates, returns effected area.
-fun cleanAllStrokes(
+suspend fun cleanAllStrokes(
     page: PageView, history: History
 ): Rect? {
-    val deletedStrokes = page.strokes
-    val deletedStrokeIds = deletedStrokes.map { it.id }
-    if (deletedStrokes.isEmpty()) return null
+    val pageId = page.currentPageId
+    return page.pageDataManager.withWholePage(pageId) {
+        if (page.currentPageId != pageId) return@withWholePage null
+        val deletedStrokes = page.strokes
+        val deletedStrokeIds = deletedStrokes.map { it.id }
+        if (deletedStrokes.isEmpty()) return@withWholePage null
 
-    page.removeStrokes(deletedStrokeIds)
-    history.addOperationsToHistory(page.currentPageId, listOf(Operation.AddStroke(deletedStrokes)))
+        page.removeStrokes(deletedStrokeIds)
+        history.addOperationsToHistory(pageId, listOf(Operation.AddStroke(deletedStrokes)))
 
-    val effectedArea = page.toScreenCoordinates(strokeBounds(deletedStrokes))
-    page.drawAreaScreenCoordinates(screenArea = effectedArea)
-    return effectedArea
+        val effectedArea = page.toScreenCoordinates(strokeBounds(deletedStrokes))
+        page.drawAreaScreenCoordinates(screenArea = effectedArea)
+        effectedArea
+    }
 }

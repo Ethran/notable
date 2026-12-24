@@ -17,10 +17,13 @@ import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.editor.drawing.StrokeRenderers
 import com.ethran.notable.editor.state.PlacementMode
+import com.ethran.notable.editor.state.SelectionState
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 //TODO: clean up this code, there is a lot of duplication
@@ -235,16 +238,16 @@ fun handleSelect(
         } else {
             // this is the second page cut, we can also select the strokes
             // first lets have the cuts in the right order
-            if (completePoints[0].y > state.firstPageCut!![0].y) state.secondPageCut =
-                completePoints
-            else {
-                state.secondPageCut = state.firstPageCut
-                state.firstPageCut = completePoints
+            val firstCut: List<SimplePointF>
+            val secondCut: List<SimplePointF>
+            if (completePoints[0].y > state.firstPageCut!![0].y) {
+                firstCut = state.firstPageCut!!
+                secondCut = completePoints
+            } else {
+                firstCut = completePoints
+                secondCut = state.firstPageCut!!
             }
-            // let's get stroke selection from that
-            val (_, after) = divideStrokesFromCut(page.strokes, state.firstPageCut!!)
-            val (middle, _) = divideStrokesFromCut(after, state.secondPageCut!!)
-            state.selectedStrokes = middle
+            selectBetweenPageCuts(scope, page, state, firstCut, secondCut)
         }
     } else {
         // lasso selection
@@ -268,6 +271,33 @@ fun handleSelect(
         )
 
         // TODO collocate with control tower ?
+    }
+}
+
+/**
+ * Selects every stroke between [firstCut] and [secondCut], loading all tiles first so strokes
+ * between two cuts scrolled far apart are included.
+ */
+internal fun selectBetweenPageCuts(
+    scope: CoroutineScope,
+    page: PageView,
+    state: SelectionState,
+    firstCut: List<SimplePointF>,
+    secondCut: List<SimplePointF>,
+): Job {
+    state.firstPageCut = firstCut
+    state.secondPageCut = secondCut
+    val pageId = page.currentPageId
+    return scope.launch(Dispatchers.Main) {
+        val middle = page.pageDataManager.withWholePage(pageId) {
+            if (page.currentPageId != pageId) return@withWholePage null
+            val (_, after) = divideStrokesFromCut(page.strokes, firstCut)
+            val (between, _) = divideStrokesFromCut(after, secondCut)
+            between
+        } ?: return@launch
+        if (state.firstPageCut === firstCut && state.secondPageCut === secondCut) {
+            state.selectedStrokes = middle
+        }
     }
 }
 

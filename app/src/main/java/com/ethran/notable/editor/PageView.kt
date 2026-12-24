@@ -140,6 +140,11 @@ class PageView(
     // when its size or config no longer matches, and dropped on a page switch.
     private var viewportBackBuffer: Bitmap? = null
 
+    /**
+     * Strokes currently resident for [currentPageId]. On a tiled page this holds only the tiles
+     * around the view plus untiled/edited strokes; operations spanning the whole page must run
+     * inside [PageDataManager.withWholePage].
+     */
     val strokes: List<Stroke>
         get() = pageDataManager.getStrokes(currentPageId)
 
