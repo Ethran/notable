@@ -28,7 +28,6 @@ import java.io.IOException
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
@@ -76,13 +75,10 @@ private val NAME_HASH = Regex("-[0-9a-f]{$NAME_HASH_LENGTH}$")
 fun withoutContentHash(name: String): String = name.replace(NAME_HASH, "")
 
 /**
- * Saves [content] in [outputDir] as [fileName] with a hash of its bytes: `scan-1a2b3c4d5e6f.pdf`.
- * Files that share a name but not their bytes get different names, so their copies never replace
- * each other, here or on another device after sync, which finds images by name. The same file gets
- * the same name, so importing it again makes no second copy.
- *
- * The copy gets its name once it is whole and [edit], which may change it, is done. If something
- * fails before that, a file that has the name already stays as it was.
+ * Saves [content], changed by [edit], in [outputDir] as [fileName] with a hash of the saved bytes:
+ * `scan-1a2b3c4d5e6f.pdf`. Files that share a name but not their bytes get different names, so they
+ * never replace each other, here or on another device after sync, which finds images by name. The
+ * same file gets the same name, so importing it again makes no second copy.
  */
 internal fun saveNamedByContent(
     content: InputStream, fileName: String, outputDir: File, edit: (File) -> Unit = {}
@@ -90,16 +86,15 @@ internal fun saveNamedByContent(
     // Beside [outputDir], not in it: the background pickers list all its files.
     val temp = File.createTempFile("import", null, outputDir.absoluteFile.parentFile)
     try {
-        val digest = MessageDigest.getInstance("SHA-256")
-        temp.outputStream().use { DigestInputStream(content, digest).copyTo(it) }
+        temp.outputStream().use { content.copyTo(it) }
         edit(temp)
+        val digest = MessageDigest.getInstance("SHA-256")
+        temp.forEachBlock { buffer, bytesRead -> digest.update(buffer, 0, bytesRead) }
         val hash = digest.digest().toHexString().take(NAME_HASH_LENGTH)
         val dot = fileName.lastIndexOf('.').takeIf { it > 0 } ?: fileName.length
         val file = File(outputDir, "${fileName.take(dot)}-$hash${fileName.drop(dot)}")
-        Files.move(
-            temp.toPath(), file.toPath(),
-            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE
-        )
+        // With a new date, a copy that is there would make the thumbnails of its pages outdated.
+        if (!file.exists()) Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
         return file
     } finally {
         temp.delete()

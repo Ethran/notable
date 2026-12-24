@@ -25,7 +25,8 @@ class SaveNamedByContentTest {
 
     private fun save(content: String) = save(content.byteInputStream())
 
-    private fun save(content: InputStream) = saveNamedByContent(content, "scan.pdf", pdfs)
+    private fun save(content: InputStream, edit: (File) -> Unit = {}) =
+        saveNamedByContent(content, "scan.pdf", pdfs, edit)
 
     /** Two different files called scan.pdf, as from two folders: neither replaces the other. */
     @Test
@@ -35,8 +36,20 @@ class SaveNamedByContentTest {
 
         assertEquals("first", first.readText())
         assertEquals("second", second.readText())
+        first.setLastModified(1000)
         assertEquals("The same file reuses its copy", first, save("first"))
+        assertEquals("Thumbnails made from the copy stay current", 1000, first.lastModified())
         assertEquals("The picker shows the original name", "scan", withoutContentHash(first.nameWithoutExtension))
+    }
+
+    /** An image is scaled to the screen, so the same one comes out in another size after a rotation. */
+    @Test
+    fun theSameImageInAnotherSize_leavesTheFirstAsItIs() {
+        val large = save("image".byteInputStream()) { it.writeText("large") }
+        val small = save("image".byteInputStream()) { it.writeText("small") }
+
+        assertEquals("large", large.readText())
+        assertEquals("small", small.readText())
     }
 
     /** A file from the cloud can stop coming halfway. */
