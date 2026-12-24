@@ -1,9 +1,13 @@
 package com.ethran.notable.data
 
 import android.app.Application
+import android.graphics.BitmapFactory
 import android.graphics.Rect
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.data.model.SimplePointF
@@ -319,5 +323,33 @@ class TileLoadingTest {
         val total = pageDataManager.withWholePage(pageId) { pageDataManager.getStrokes(pageId).size }
 
         assertEquals(sheets * strokesPerSheet, total)
+    }
+
+    @Test(timeout = 30000)
+    fun concurrentRefreshAndRequestProduceValidPreviews() = runBlocking {
+        val pageId = seedTallPage()
+        val tiles = data.db.tileDao().tilesOf(pageId)
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val dir = File(File(context.cacheDir, "tiles"), pageId)
+        dir.deleteRecursively()
+
+        val previews = com.ethran.notable.io.TilePreviews(context, data.db)
+        val ready = CountDownLatch(tiles.size)
+        // Race refresh against on-demand requests across every tile of the page.
+        previews.refresh(pageId)
+        previews.refresh(pageId)
+        tiles.forEach { tile -> previews.request(pageId, tile.id) { ready.countDown() } }
+
+        assertTrue("all previews should become ready", ready.await(15, TimeUnit.SECONDS))
+        for (tile in tiles) {
+            assertNotNull("preview cached for ${tile.id}", previews.cached(tile.id))
+            val file = File(dir, "${tile.id}.png")
+            assertTrue("preview file exists for ${tile.id}", file.exists())
+            assertNotNull("preview PNG is valid for ${tile.id}", BitmapFactory.decodeFile(file.path))
+        }
+        assertTrue(
+            "no leftover temp files",
+            dir.listFiles().orEmpty().none { it.name.endsWith(".tmp") }
+        )
     }
 }
