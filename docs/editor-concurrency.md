@@ -47,7 +47,7 @@ the page moves or a post settles.
 Consider a redraw followed by a menu opening before the panel settles.
 An unconditional delayed enable would let the pen draw through the menu.
 [RawDrawingController](../app/src/main/java/com/ethran/notable/editor/canvas/RawDrawingController.kt)
-extends `penOffUntil` when needed. The timer calls `applyState` again, so the
+extends `penOffUntil` when needed. The timer runs another `pass()`, so the
 open menu still blocks drawing. Keep deadlines, retries and pen transitions
 in that controller. Cancel screen-specific observers when their owner goes away.
 

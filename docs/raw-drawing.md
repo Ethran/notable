@@ -1,10 +1,15 @@
 # Raw drawing and the canvas surface
 
 On Onyx, the app posts the editor's page bitmap to a `SurfaceView` and the
-firmware draws live pen ink on a separate layer. The order matters. On a BOOX
-Note Air 4C, restarting firmware rendering immediately after a plain post could
-make the update invisible. Leaving input active while firmware rendering was frozen could
-also leave strokes without live ink.
+firmware draws live pen ink on a separate layer. The order matters. Measured on a BOOX
+Note Air 4C:
+
+- From the pen's first touch the panel takes nothing but ink: no page, no menu, no toolbar. That
+  lasts until raw drawing ends. A post forced through before that shows itself and everything else
+  that changed on the screen meanwhile, but blocks the thread for about 165 ms.
+- A pen that is on but has not touched the screen holds nothing up.
+- A picture takes about 165 ms from its post to the panel. A touch in the first 120 ms loses it.
+- Leaving input active while firmware rendering is off leaves strokes without live ink.
 
 ## Ownership
 
@@ -42,14 +47,15 @@ also leave strokes without live ink.
 
 ## What gets shown
 
-- **Page redraw.** If the pen is active, the controller blocks its input, forces through one post
+- **Page change after writing.** The controller blocks the pen's input, forces through one post
   of the area that changed and of the strokes only the firmware shows, then exits raw drawing. That
-  also clears what the page doesn't have, such as an eraser's track. With drawing still wanted, it
-  waits 300 ms on monochrome Onyx or 500 ms on colour Onyx before enabling the pen: the post needs
-  that long to reach the panel, and turning raw drawing on sooner loses it (measured on a BOOX).
-  After an erased stroke 150 ms do. A first-attempt post when the pen is already off, such as after a
-  popup closes, allows immediate enable if there is no active pause. A successful
-  page post during a pause or after a failure holds the pen off for at least another one.
+  also clears what the page doesn't have, such as an eraser's track. If the pen has touched nothing
+  since it came on, it is just switched off and the area is posted plainly.
+- **The pen comes back**, with drawing still wanted, 300 ms after the last post on monochrome Onyx or
+  500 ms on colour Onyx, so the post reaches the panel. After an erased stroke 150 ms do.
+- **Menus and the toolbar.** The canvas has nothing to post for them. After writing, the pen has to
+  end so that they show (`uiChanged`, sent for every change of `ToolbarUiState`); the strokes are
+  posted then. Otherwise a menu only turns the pen off. It comes back 150 ms after the menu closed.
 - **New page.** The pen comes on only once the shown page has loaded
   (`PageView.pageReady`) and been posted.
 - **Page moving.** During a scroll, pan or zoom (`pageMoving`) the pen stays off.

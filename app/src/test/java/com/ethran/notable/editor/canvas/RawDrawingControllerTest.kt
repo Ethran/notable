@@ -12,8 +12,8 @@ private const val QUICK_PAUSE = 150L
 
 /**
  * The controller's rules, checked at every write and every SDK call against fakes of the panel
- * and the SDK. A random test drives the same events production sends (pen intent, page changes,
- * erases, previews and their ends, surface teardown, failed writes, late callbacks) in any order,
+ * and the SDK. A random test drives the same events production sends (strokes, erases, menus, page
+ * changes, previews and their ends, surface teardown, failed writes, late callbacks) in any order,
  * alone or several in one main-thread task; the scenario tests pin the sequences reviews and device
  * tests asked about.
  */
@@ -35,6 +35,9 @@ class RawDrawingControllerTest {
         /** Called before input changes, with the new value. */
         var beforeInputChange: (Boolean) -> Unit = {}
 
+        /** Called when the firmware drops its layer, and with it what only that shows. */
+        var onRenderOff: () -> Unit = {}
+
         override fun setDrawingEnabled(enabled: Boolean) {
             setRenderEnabled(enabled)
             setInputEnabled(enabled)
@@ -45,6 +48,7 @@ class RawDrawingControllerTest {
             if (!created || render == enabled) return
             if (enabled) assertTrue("render on without input (frozen screen)", input)
             render = enabled
+            if (!enabled) onRenderOff()
         }
 
         override fun setInputEnabled(enabled: Boolean) {
@@ -123,6 +127,7 @@ class RawDrawingControllerTest {
         val wholePage get() = preview == null && area == null
     }
 
+    /** The controller, with a panel that behaves as measured on a BOOX. */
     private class Harness {
         val timer = FakeTimer()
         val device = FakePenDevice()
@@ -135,11 +140,27 @@ class RawDrawingControllerTest {
         var preview: String? = null
         val writes = mutableListOf<Write>()
 
+        // --- The panel ---
+
         /** Page changes not yet known to be on the panel (null: the whole page). */
         val pending = mutableListOf<ScreenArea?>()
 
-        /** A page post that ended the pen is on its way to the panel until then. */
-        private var postSettles = 0L
+        /** The pen has touched the screen: only its ink and forced posts get through. */
+        private var frozen = false
+
+        /** Strokes only the firmware shows: gone when it drops its layer, unless posted by then. */
+        private val ink = mutableListOf<ScreenArea>()
+
+        /** The UI around the page changed while the panel was frozen: the next post brings it along. */
+        private var uiUnseen = false
+
+        /** A touch before this loses a picture on its way to the panel. */
+        private var settlesAt = 0L
+
+        // What the current task did.
+        private var taskDepth = 0
+        private var quickErase = false
+        private var uiChange = false
 
         val controller = RawDrawingController<String>(
             pen = device,
@@ -153,10 +174,10 @@ class RawDrawingControllerTest {
                 } else {
                     assertEquals("a preview not asked for", this.preview, preview)
                 }
+                assertEquals("forced only through a frozen panel", frozen, force)
                 if (!force) assertFalse("plain post under the firmware render", device.render)
                 if (force) assertFalse("forced push with input on", device.input)
-                if (force) postSettles = timer.now + if (quick) QUICK_PAUSE else PAUSE
-                if (surfaceValid && preview == null) pending.removeAll { covers(area, it) }
+                if (surfaceValid) posted(area, preview, force)
                 surfaceValid
             },
             timer = timer,
@@ -167,13 +188,23 @@ class RawDrawingControllerTest {
 
         init {
             device.beforeInputChange = { on ->
-                if (on) assertTrue("pen back while a post settles", timer.now >= postSettles)
+                if (on) assertTrue("pen back while a picture is on its way", timer.now >= settlesAt && !uiChange)
+            }
+            device.onRenderOff = {
+                frozen = false
+                pending += ink
+                ink.clear()
             }
         }
 
-        /** A quick change is waiting for its post. */
-        private var quick = false
-        private var taskDepth = 0
+        private fun posted(area: ScreenArea?, preview: String?, force: Boolean) {
+            uiUnseen = false
+            if (preview != null) return
+            pending.removeAll { covers(area, it) }
+            ink.removeAll { covers(area, it) }
+            val quick = force && quickErase && !uiChange
+            settlesAt = maxOf(settlesAt, timer.now + if (quick) QUICK_PAUSE else PAUSE)
+        }
 
         /** Runs [events] as one main-thread task; then what is due runs, such as the pass they asked for. */
         fun task(events: () -> Unit) {
@@ -181,22 +212,46 @@ class RawDrawingControllerTest {
             events()
             if (--taskDepth > 0) return
             timer.runDue()
-            quick = false
+            if (uiChange) {
+                if (surfaceValid && device.created) assertFalse("a UI change nobody sees", uiUnseen)
+                if (!device.input) settlesAt = maxOf(settlesAt, timer.now + QUICK_PAUSE)
+            }
+            quickErase = false
+            uiChange = false
         }
 
         // The events production sends, each noting the page change it makes. Each is a task of its
         // own, unless it is called in [task].
 
         fun rebuildSession() = task {
-            pending += null
+            newLayer()
             controller.rebuildSession()
         }
 
-        fun closeSession() = task { controller.closeSession() }
+        fun closeSession() = task {
+            newLayer()
+            controller.closeSession()
+        }
 
-        fun drawingConditionsChanged() = task {
+        private fun newLayer() {
+            frozen = false
+            ink.clear()
             pending += null
-            controller.drawingConditionsChanged()
+        }
+
+        /** The editor opens: the page is shown, and the pen has come on. */
+        fun open() {
+            rebuildSession()
+            timer.advanceBy(PAUSE)
+            assertTrue(device.input)
+        }
+
+        /** The toolbar or a menu changes, and [wanted] with it. */
+        fun uiChanged(wanted: Boolean = this.wanted) = task {
+            this.wanted = wanted
+            uiChange = true
+            if (frozen) uiUnseen = true
+            controller.uiChanged()
         }
 
         /** A pan or zoom moves the page. */
@@ -213,19 +268,31 @@ class RawDrawingControllerTest {
             controller.pageChanged(area)
         }
 
-        /** An erase, a lasso or a dropped stroke; without the pen its track is gone already. */
-        fun clearTrack(area: ScreenArea, quick: Boolean = false) = task {
-            if (controller.enabled) {
-                pending += area
-                if (quick) this.quick = true
-            }
-            controller.clearTrack(area, quick)
+        /** The pen goes down. */
+        fun touch() = task {
+            if (device.input) frozen = true
+            controller.penTouched()
         }
 
-        /** A stroke handled; the firmware shows it if the pen is still on, else the app does. */
-        fun strokeDrawn(area: ScreenArea) = task {
-            if (!controller.enabled) pending += area
+        /** A stroke's points arrive; the firmware shows it if the pen is still on, else the app does. */
+        fun strokeHandled(area: ScreenArea) = task {
+            if (controller.enabled) ink += area else pending += area
             controller.drawnByPen { controller.pageChanged(area) }
+        }
+
+        fun stroke(area: ScreenArea) {
+            touch()
+            strokeHandled(area)
+        }
+
+        /** An erase, a lasso or a dropped stroke, with its [track]; without the pen that is gone already. */
+        fun erase(track: ScreenArea, quick: Boolean = false) = task {
+            touch()
+            if (controller.enabled) {
+                pending += track
+                if (quick) quickErase = true
+            }
+            controller.clearTrack(track, quick)
         }
 
         /** The QuickNav scrub under way (or the last one). */
@@ -264,9 +331,11 @@ class RawDrawingControllerTest {
         }
 
         fun assertConverged(step: String) {
+            timer.advanceUntilIdle()
             val expected = device.created && wanted && preview == null
             assertEquals("$step: pen converges", expected, device.input)
             assertTrue("$step: page changes never shown: $pending", pending.isEmpty() || !device.created)
+            assertFalse("$step: a UI change never shown", uiUnseen && device.created)
         }
 
         private fun covers(written: ScreenArea?, change: ScreenArea?) = when {
@@ -293,50 +362,52 @@ class RawDrawingControllerTest {
             val h = Harness()
             h.rebuildSession()
             // The collector reports a change one dispatch later; other work can run in between.
-            var conditionsChangePending = false
+            var uiChangePending = false
             val trace = mutableListOf<String>()
-            fun event(id: Int): String = when (random.nextInt(24)) {
-                in 0..5 -> {
+            fun event(id: Int): String = when (random.nextInt(30)) {
+                in 0..4 -> {
                     h.wanted = !h.wanted
-                    conditionsChangePending = true
+                    uiChangePending = true
                     "wanted=${h.wanted}"
                 }
-                in 6..9 -> {
+                5, 6 -> { h.uiChanged(); "uiChanged" }
+                in 7..10 -> {
                     val a = if (random.nextInt(3) == 0) null else area(random)
                     h.pageChanged(a)
                     "pageChanged($a)"
                 }
-                in 10..12 -> {
+                in 11..13 -> {
                     val a = area(random)
                     val quick = random.nextBoolean()
-                    h.clearTrack(a, quick)
-                    "clearTrack($a, $quick)"
+                    h.erase(a, quick)
+                    "erase($a, $quick)"
                 }
-                13, 14 -> { h.rebuildSession(); "rebuildSession" }
-                15 -> { h.closeSession(); "closeSession" }
-                16 -> {
+                14, 15 -> { h.rebuildSession(); "rebuildSession" }
+                16 -> { h.closeSession(); "closeSession" }
+                17 -> {
                     h.surfaceValid = !h.surfaceValid
                     "surfaceValid=${h.surfaceValid}"
                 }
-                17, 18 -> {
+                18, 19 -> {
                     // A new scrub, often before the end of the last one is handled.
                     h.scrub++
                     val token = "preview$id"
                     h.showPreview(token)
                     "showPreview(${h.scrub}, $token)"
                 }
-                19 -> { h.endPreview(); "endPreview(${h.scrub})" }
-                20 -> { h.endPreview(h.scrub - 1); "late endPreview(${h.scrub - 1})" }
-                21 -> {
+                20 -> { h.endPreview(); "endPreview(${h.scrub})" }
+                21 -> { h.endPreview(h.scrub - 1); "late endPreview(${h.scrub - 1})" }
+                22, 23 -> {
                     // A pan or zoom starts, or settles (each event is ordered, sent once).
                     h.pageMoving(!h.moving)
                     "pageMoving(${h.moving})"
                 }
+                24 -> { h.touch(); "touch" }
                 else -> {
                     // Also a late one, handled after the pen went off.
                     val a = area(random)
-                    h.strokeDrawn(a)
-                    "strokeDrawn($a)"
+                    h.stroke(a)
+                    "stroke($a)"
                 }
             }
             repeat(60) { step ->
@@ -347,9 +418,9 @@ class RawDrawingControllerTest {
                 } else h.task {
                     val events = List(if (random.nextInt(3) == 0) 3 else 1) { event(step * 3 + it) }
                     trace += events.joinToString("+")
-                    if (conditionsChangePending && random.nextInt(3) != 0) {
-                        h.drawingConditionsChanged()
-                        conditionsChangePending = false
+                    if (uiChangePending && random.nextInt(3) != 0) {
+                        h.uiChanged()
+                        uiChangePending = false
                     }
                 }
                 h.assertInvariants("seed $seed, after ${trace.joinToString()}")
@@ -359,12 +430,11 @@ class RawDrawingControllerTest {
             if (h.moving) h.pageMoving(false)
             h.surfaceValid = true
             if (!h.device.created) h.rebuildSession()
-            if (conditionsChangePending) h.drawingConditionsChanged()
+            if (uiChangePending) h.uiChanged()
             h.pageChanged(ScreenArea(0, 0, 1, 1)) // any later event writes what failed before
-            h.timer.advanceUntilIdle()
             val step = "seed $seed, at the end of ${trace.joinToString()}"
-            h.assertInvariants(step)
             h.assertConverged(step)
+            h.assertInvariants(step)
         }
     }
 
@@ -375,51 +445,78 @@ class RawDrawingControllerTest {
         val h = Harness()
         h.rebuildSession()
         assertTrue(h.writes.single().wholePage)
+        assertFalse("the page is on its way to the panel", h.device.input)
+        h.timer.advanceBy(PAUSE)
         assertTrue(h.device.input)
         assertTrue(h.device.render)
     }
 
+    /** The commonest case of all: nothing to show, so nothing flickers. */
     @Test
-    fun rebuildingTheSessionWhileDrawingKeepsThePenOn() {
+    fun aMenuOverAPageNotWrittenOnPostsNothing() {
         val h = Harness()
-        h.rebuildSession()
-        h.rebuildSession() // toolbar toggled
+        h.open()
+        val writes = h.writes.size
+        h.uiChanged(wanted = false)
+        assertFalse(h.device.input)
+        h.timer.advanceBy(1_000)
+        h.uiChanged(wanted = true)
+        assertFalse("the menu is still on the panel", h.device.input)
+        h.timer.advanceBy(QUICK_PAUSE)
         assertTrue(h.device.input)
-        h.assertConverged("after a rebuild")
+        assertEquals(writes, h.writes.size)
     }
 
     @Test
-    fun turningThePenOffShowsThePageBeforeTheFirmwareLayerIsDropped() {
+    fun aMenuAfterWritingPostsTheInkBeforeTheFirmwareLayerIsDropped() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
+        h.stroke(box)
         val before = h.writes.size
-        h.wanted = false
-        h.drawingConditionsChanged()
+        h.uiChanged(wanted = false)
         val w = h.writes.drop(before).single()
-        assertTrue("the whole page", w.wholePage)
+        assertEquals("only the ink", box, w.area)
         assertTrue("forced through while the firmware still shows its layer", w.force && w.render)
         assertFalse("without taking more input", w.input)
         assertFalse(h.device.input)
     }
 
+    /** The firmware shows part of a stroke the app knows nothing of yet. */
     @Test
-    fun closingAPopupBringsThePenBackAtOnce() {
+    fun aMenuWhileThePenIsDownPostsTheWholePage() {
         val h = Harness()
-        h.rebuildSession()
-        h.wanted = false // a popup opens
-        h.drawingConditionsChanged()
-        h.timer.advanceBy(1_000)
-        h.wanted = true // and closes
-        h.drawingConditionsChanged()
-        assertTrue("the page is shown first", h.writes.last().wholePage)
-        assertTrue("and the pen is back with no wait", h.device.input)
+        h.open()
+        h.touch()
+        h.uiChanged(wanted = false)
+        assertTrue(h.writes.last().let { it.wholePage && it.force })
+    }
+
+    @Test
+    fun anotherPenPickedAfterWritingShowsInTheToolbarAndThePenComesBack() {
+        val h = Harness()
+        h.open()
+        h.stroke(box)
+        h.uiChanged() // the harness checks that the toolbar gets through
+        assertFalse(h.device.input)
+        h.timer.advanceBy(PAUSE)
+        assertTrue(h.device.input)
+    }
+
+    @Test
+    fun anotherPenPickedBeforeWritingLeavesThePenOn() {
+        val h = Harness()
+        h.open()
+        val writes = h.writes.size
+        h.uiChanged()
+        assertTrue(h.device.input)
+        assertEquals(writes, h.writes.size)
     }
 
     /** The pen is off while a pan or zoom moves the page; the last step reaches the panel before it comes back. */
     @Test
     fun theEndOfAMovePostsNothingAndThePenComesBackWhenThePageHasSettled() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.pageMoving(true)
         assertFalse("off while the page moves", h.device.input)
         h.timer.advanceBy(1_000)
@@ -435,30 +532,13 @@ class RawDrawingControllerTest {
     }
 
     @Test
-    fun aPageMovedUnderAPopupDoesNotDelayThePopupsClose() {
-        val h = Harness()
-        h.rebuildSession()
-        h.pageMoving(true)
-        h.wanted = false // a popup opens
-        h.drawingConditionsChanged()
-        h.pageMoving(false)
-        h.timer.advanceBy(1_000)
-        h.wanted = true // and closes
-        h.drawingConditionsChanged()
-        assertTrue(h.device.input)
-    }
-
-    @Test
     fun thePenIsConfiguredBeforeItsInputComesOn() {
         val h = Harness()
         // The fake fails if input comes on unarmed or the pen is reset with input on.
-        h.rebuildSession()
-        h.wanted = false
-        h.drawingConditionsChanged()
-        h.wanted = true
-        h.drawingConditionsChanged()
-        h.timer.advanceUntilIdle()
-        assertTrue(h.device.input)
+        h.open()
+        h.uiChanged(wanted = false)
+        h.uiChanged(wanted = true)
+        h.assertConverged("after a menu")
         assertTrue(h.device.armed)
     }
 
@@ -467,11 +547,11 @@ class RawDrawingControllerTest {
     @Test
     fun aPageChangeTurnsThePenOffUntilThePostHasSettled() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.pageChanged(box) // an undo, the line tool, a selection
         val w = h.writes.last()
         assertEquals("only what changed", box, w.area)
-        assertTrue(w.force)
+        assertFalse("nothing holds the panel", w.force)
         assertFalse(h.device.input)
         h.timer.advanceBy(PAUSE - 1)
         assertFalse("off while the post settles", h.device.input)
@@ -482,7 +562,7 @@ class RawDrawingControllerTest {
     @Test
     fun pageChangesDuringTheHoldExtendIt() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.pageChanged(null) // a scroll starts
         h.timer.advanceBy(200)
         h.pageChanged(null) // and goes on
@@ -495,66 +575,21 @@ class RawDrawingControllerTest {
     @Test
     fun theEndOfAHoldFollowsTheLatestIntent() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.pageChanged(null) // the pen is held off
         h.wanted = false // a popup opened; its collector has not reported it yet
         h.timer.advanceUntilIdle()
         assertFalse("not back over the popup", h.device.input)
-        h.drawingConditionsChanged()
-        h.wanted = true
-        h.drawingConditionsChanged()
+        h.uiChanged()
+        h.uiChanged(wanted = true)
         h.assertConverged("after the popup closed")
-    }
-
-    @Test
-    fun aWriteThatFailsOnceIsRecoveredOnAnIdleCanvas() {
-        val h = Harness()
-        h.rebuildSession()
-        h.surfaceValid = false
-        h.pageChanged(box)
-        h.timer.advanceBy(PAUSE) // the hold ends; the write fails again
-        assertFalse("the pen waits for the page", h.device.input)
-        h.surfaceValid = true
-        h.timer.advanceBy(500) // no editor event: the recovery wake
-        assertTrue(h.pageWrites().last().let { it.ok && it.area == box })
-        h.timer.advanceUntilIdle()
-        h.assertConverged("after the recovery")
-    }
-
-    @Test
-    fun aFailedPostIsWrittenByTheNextEvent() {
-        val h = Harness()
-        h.rebuildSession()
-        h.surfaceValid = false
-        h.pageChanged(box)
-        h.surfaceValid = true
-        h.pageChanged(otherBox) // before the recovery wake
-        assertTrue(h.pageWrites().last().let { it.ok && it.area == box.union(otherBox) })
-        h.timer.advanceUntilIdle()
-        h.assertConverged("after the next event")
-    }
-
-    @Test
-    fun aPostAfterAFailedOneSettlesBeforeThePenComesBack() {
-        val h = Harness()
-        h.rebuildSession()
-        h.surfaceValid = false
-        h.pageChanged(box) // the pen goes off; the post fails
-        h.surfaceValid = true
-        h.timer.advanceBy(PAUSE) // the hold ends; the retry succeeds
-        assertTrue(h.pageWrites().last().let { it.ok && it.at == PAUSE })
-        assertFalse("not back on the tick of the post", h.device.input)
-        h.timer.advanceBy(PAUSE - 1)
-        assertFalse("off while that post settles", h.device.input)
-        h.timer.advanceBy(1)
-        assertTrue(h.device.input)
     }
 
     @Test
     fun aQuickChangeBringsThePenBackSooner() {
         val h = Harness()
-        h.rebuildSession()
-        h.clearTrack(box, quick = true) // a stroke erased
+        h.open()
+        h.erase(box, quick = true)
         assertEquals(box, h.writes.last().area)
         h.timer.advanceBy(QUICK_PAUSE - 1)
         assertFalse(h.device.input)
@@ -562,47 +597,50 @@ class RawDrawingControllerTest {
         assertTrue(h.device.input)
     }
 
-    @Test
-    fun aPostAfterAFailedQuickOneSettlesBeforeThePenComesBack() {
-        val h = Harness()
-        h.rebuildSession()
-        h.surfaceValid = false
-        h.clearTrack(box, quick = true) // the forced push fails
-        h.surfaceValid = true
-        h.timer.advanceBy(QUICK_PAUSE) // the pause ends; the plain post succeeds
-        assertTrue(h.pageWrites().last().let { it.ok && it.area == box && it.at == QUICK_PAUSE })
-        assertFalse("not back on the tick of the post", h.device.input)
-        h.timer.advanceBy(PAUSE - 1)
-        assertFalse("off while that post settles", h.device.input)
-        h.timer.advanceBy(1)
-        assertTrue(h.device.input)
-    }
-
-    @Test
-    fun aFailedPushIsWrittenByTheNextEventWhileThePenStaysOff() {
-        val h = Harness()
-        h.rebuildSession()
-        h.surfaceValid = false
-        h.pageChanged(box)
-        h.surfaceValid = true
-        h.wanted = false // a popup opens during the pause
-        h.drawingConditionsChanged()
-        h.timer.advanceUntilIdle()
-        assertTrue("shown with the pen off", h.pending.isEmpty())
-        assertFalse(h.device.input)
-    }
-
     /** An erased stroke and the eraser's track, a selection and the lasso's: one post, one pause. */
     @Test
     fun changesOfOneTaskAreShownInOnePost() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         val writes = h.writes.size
         h.task {
             h.pageChanged(box)
-            h.clearTrack(otherBox)
+            h.erase(otherBox)
         }
         assertEquals(box.union(otherBox), h.writes.drop(writes).single().area)
+    }
+
+    // --- Writes that fail ---
+
+    @Test
+    fun aWriteThatFailsOnceIsRecoveredOnAnIdleCanvas() {
+        val h = Harness()
+        h.open()
+        h.surfaceValid = false
+        h.pageChanged(box)
+        h.timer.advanceBy(PAUSE)
+        assertFalse("the pen waits for the page", h.device.input)
+        h.surfaceValid = true
+        h.timer.advanceBy(500) // no editor event: the recovery wake
+        assertTrue(h.pageWrites().last().let { it.ok && it.area == box })
+        h.assertConverged("after the recovery")
+    }
+
+    /** The forced post of a stroke and an erase fails: both are written later, and settle then. */
+    @Test
+    fun aFailedForcedPostIsWrittenByTheNextEvent() {
+        val h = Harness()
+        h.open()
+        h.stroke(otherBox)
+        h.surfaceValid = false
+        h.erase(box, quick = true)
+        h.surfaceValid = true
+        h.uiChanged(wanted = false) // a popup opens during the pause
+        assertTrue(h.pageWrites().last().let { it.ok && it.area == box.union(otherBox) })
+        h.uiChanged(wanted = true)
+        h.timer.advanceBy(PAUSE - 1)
+        assertFalse("off while that post settles", h.device.input)
+        h.assertConverged("after the popup")
     }
 
     // --- Strokes only the firmware shows ---
@@ -610,30 +648,22 @@ class RawDrawingControllerTest {
     @Test
     fun theEndOfThePenAlsoPostsTheStrokesOnlyTheFirmwareShows() {
         val h = Harness()
-        h.rebuildSession()
-        h.strokeDrawn(otherBox)
+        h.open()
+        h.stroke(otherBox)
         h.pageChanged(box)
         assertEquals(box.union(otherBox), h.writes.last().area)
-    }
-
-    @Test
-    fun theEndOfThePenForgetsTheFirmwaresStrokes() {
-        val h = Harness()
-        h.rebuildSession()
-        h.strokeDrawn(otherBox)
-        h.pageChanged(null) // the pen goes off: the page is posted with the stroke, the layer dropped
         h.timer.advanceUntilIdle()
         h.pageChanged(box)
-        assertEquals("only what changed", box, h.writes.last().area)
+        assertEquals("the stroke is on the panel now", box, h.writes.last().area)
     }
 
     @Test
     fun aStrokeHandledAfterThePenWentOffIsPostedByTheApp() {
         val h = Harness()
-        h.rebuildSession()
-        h.wanted = false // a popup opened right after the stroke, before its points were handled
-        h.drawingConditionsChanged()
-        h.strokeDrawn(box)
+        h.open()
+        h.touch()
+        h.uiChanged(wanted = false) // a popup opened right after the stroke, before its points were handled
+        h.strokeHandled(box)
         assertEquals(box, h.writes.last().area)
         assertTrue(h.pending.isEmpty())
     }
@@ -643,7 +673,7 @@ class RawDrawingControllerTest {
     @Test
     fun nothingWritesThePageWhileAPreviewOwnsTheSurface() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.showPreview("p1")
         assertFalse("pen off for the preview", h.device.input)
         val writes = h.writes.size
@@ -662,7 +692,7 @@ class RawDrawingControllerTest {
     @Test
     fun scrubbingToAnotherPageShowsThatPageWhenTheScrubEnds() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.showPreview("p1")
         h.pageChanged(null) // the chosen page is switched in and redrawn before the scrub's end lands
         assertEquals("withheld while the preview owns the surface", "p1", h.writes.last().preview)
@@ -674,7 +704,7 @@ class RawDrawingControllerTest {
     @Test
     fun aLateEndOfAnEarlierScrubDoesNotEndTheNextOne() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.showPreview("p1", scrub = 1)
         h.showPreview("p2", scrub = 2) // the next scrub starts before the first one's end lands
         val writes = h.writes.size
@@ -691,7 +721,7 @@ class RawDrawingControllerTest {
     @Test
     fun anEarlierScrubCannotEndAPreviewReusedByTheNextOne() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.showPreview("p1", scrub = 1)
         val writes = h.writes.size
 
@@ -711,7 +741,7 @@ class RawDrawingControllerTest {
     @Test
     fun aNextScrubEndingBeforeItsPreviewEndsTheOneKeptUp() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.showPreview("p1", scrub = 1) // kept up while its chosen page opens
         h.endPreview(scrub = 2) // the next scrub ends, choosing nothing, before it showed a preview
         assertTrue(h.pageWrites().last().wholePage)
@@ -721,7 +751,7 @@ class RawDrawingControllerTest {
     @Test
     fun aFailedEndOfPreviewKeepsThePenOffUntilThePageIsShown() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.showPreview("p1")
         h.surfaceValid = false
         h.endPreview()
@@ -739,7 +769,7 @@ class RawDrawingControllerTest {
     @Test
     fun aPreviewCanBeRetainedOnlyAfterItIsPosted() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.surfaceValid = false
         h.showPreview("p1") // fails: a release now must not keep it up for the page to open
         assertFalse(h.controller.retainPreview(owner = 1, target = "page-p1"))
@@ -751,7 +781,7 @@ class RawDrawingControllerTest {
     @Test
     fun theEndOfAPreviewStartsAFreshRunOfRecovery() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.surfaceValid = false
         h.showPreview("p1") // fails, and so do all its recovery wakes
         h.timer.advanceUntilIdle()
@@ -764,7 +794,7 @@ class RawDrawingControllerTest {
     @Test
     fun aNewPreviewOwnerStartsAFreshRunOfRecovery() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.surfaceValid = false
         h.pageChanged(box) // fails, and so do all its recovery wakes
         h.timer.advanceUntilIdle()
@@ -779,7 +809,7 @@ class RawDrawingControllerTest {
     @Test
     fun aNewSurfaceStartsAFreshRunOfRecovery() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.surfaceValid = false
         h.pageChanged(box) // fails, and so do all its recovery wakes
         h.timer.advanceUntilIdle()
@@ -793,7 +823,7 @@ class RawDrawingControllerTest {
     @Test
     fun aFailedPreviewIsReplacedByTheNextOne() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.surfaceValid = false
         h.showPreview("p1")
         h.surfaceValid = true
@@ -805,7 +835,7 @@ class RawDrawingControllerTest {
     @Test
     fun aRebuiltSurfaceShowsThePreviewAgain() {
         val h = Harness()
-        h.rebuildSession()
+        h.open()
         h.showPreview("p1")
         h.closeSession()
         h.rebuildSession()

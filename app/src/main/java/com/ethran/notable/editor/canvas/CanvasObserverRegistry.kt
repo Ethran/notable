@@ -90,7 +90,7 @@ class CanvasObserverRegistry(
         observeRestartAfterConfChange()
         observeReloadFromDb()
         observePenChanges()
-        observeIsDrawing()
+        observeToolbarState()
         observeToolbar()
         observeMode()
         observeQuickNav()
@@ -110,7 +110,7 @@ class CanvasObserverRegistry(
     /** The pen is off until the page shown is loaded ([PageView.pageReady]). */
     private fun observePageReadiness() {
         observerScope.launch {
-            page.pageReadiness.drop(1).collect { drawCanvas.rawDrawing.drawingConditionsChanged() }
+            page.pageReadiness.drop(1).collect { drawCanvas.rawDrawing.drawingWantedChanged() }
         }
     }
 
@@ -184,7 +184,6 @@ class CanvasObserverRegistry(
                 .collect { pen ->
                     log.v("pen change: $pen")
                     inputHandler.updatePenAndStroke()
-                    drawCanvas.rawDrawing.drawingConditionsChanged()
                 }
         }
         observerScope.launch {
@@ -195,7 +194,6 @@ class CanvasObserverRegistry(
                 .collect { penSettings ->
                     log.v("pen settings change: $penSettings")
                     inputHandler.updatePenAndStroke()
-                    drawCanvas.rawDrawing.drawingConditionsChanged()
                 }
         }
         observerScope.launch {
@@ -207,17 +205,19 @@ class CanvasObserverRegistry(
                     log.v("eraser change: $eraser")
                     // The side-button eraser's track and the hand eraser's style both follow it.
                     inputHandler.configurePen()
-                    drawCanvas.rawDrawing.drawingConditionsChanged()
                 }
         }
     }
 
-    private fun observeIsDrawing() {
+    private fun observeToolbarState() {
+        // Whatever changes in it shows in the toolbar or in a menu, and may turn the pen on or off.
+        observerScope.launch {
+            viewModel.toolbarState.collect { drawCanvas.rawDrawing.uiChanged() }
+        }
         observerScope.launch {
             viewModel.toolbarState
                 .map { it.isDrawing }
                 .distinctUntilChanged()
-                // Applied at registration too (one whole-page write).
                 .collect {
                     val state = viewModel.toolbarState.value
                     log.d(
@@ -230,7 +230,6 @@ class CanvasObserverRegistry(
                             "quickNav=${state.isQuickNavOpen}, selection=${state.isSelectionActive}, " +
                             "selectionGesture=${state.isSelectionGestureActive})"
                     )
-                    drawCanvas.rawDrawing.drawingConditionsChanged()
                 }
         }
         observerScope.launch(Dispatchers.Main) {
@@ -261,7 +260,6 @@ class CanvasObserverRegistry(
                 .collect { mode ->
                     log.v("mode change: $mode")
                     inputHandler.updatePenAndStroke()
-                    drawCanvas.rawDrawing.drawingConditionsChanged()
                 }
         }
     }
