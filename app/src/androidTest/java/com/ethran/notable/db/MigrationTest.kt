@@ -9,6 +9,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.data.tiles.TileOptimizer
+import com.ethran.notable.io.TilePreviews
 import junit.framework.TestCase.assertEquals
 import junit.framework.TestCase.assertNull
 import junit.framework.TestCase.assertTrue
@@ -312,6 +314,52 @@ class MigrationTest {
             assertEquals(SheetSize(1860, 2632), roomDb.pageDao().getById("page1")!!.sheet)
         }
 
+        roomDb.close()
+    }
+
+    /**
+     * 38 -> 39 adds the `Tile` and `StrokeTile` tables, empty: every page loads whole until it is
+     * tiled, and the one-time tiling at startup finds them all. Tiles go with their page.
+     */
+    @Test(timeout = 60000)
+    @Throws(IOException::class)
+    fun migrate38To39_addsEmptyTileTables() {
+        val dbName = "migration-test-39"
+
+        val oldDb = helper.createDatabase(dbName, 38)
+        oldDb.execSQL(
+            """
+            INSERT INTO Page (id, positionY, positionX, sheetWidth, sheetHeight, background, backgroundType,
+                              createdAt, updatedAt)
+            VALUES ('page1', 0, 0, 1000, 1400, 'blank', 'native', 1620000000000, 1620000000000)
+            """.trimIndent()
+        )
+        oldDb.execSQL(
+            """
+            INSERT INTO Stroke (id, size, pen, top, bottom, `left`, `right`, points, pageId,
+                                createdAt, updatedAt)
+            VALUES ('stroke1', 3.0, 'BALLPEN', 10.0, 20.0, 10.0, 20.0, x'00', 'page1',
+                    1620000000000, 1620000000000)
+            """.trimIndent()
+        )
+        oldDb.close()
+
+        val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName).build()
+        runBlocking {
+            val tiles = roomDb.tileDao()
+            assertEquals(listOf("page1"), tiles.untiledPages())
+            assertTrue(tiles.hasUntiledStrokes("page1"))
+
+            assertEquals(1, TileOptimizer(roomDb, TilePreviews(context, roomDb)).tileUntiledPages())
+            assertTrue(tiles.untiledPages().isEmpty())
+            assertEquals(1, tiles.countedTilesOf("page1").sumOf { it.tiledCount })
+
+            roomDb.openHelper.writableDatabase.execSQL("DELETE FROM Page WHERE id = 'page1'")
+            assertTrue(tiles.countedTilesOf("page1").isEmpty())
+        }
+        roomDb.openHelper.writableDatabase.query("PRAGMA foreign_key_check").use {
+            assertEquals("no dangling foreign keys", 0, it.count)
+        }
         roomDb.close()
     }
 }
