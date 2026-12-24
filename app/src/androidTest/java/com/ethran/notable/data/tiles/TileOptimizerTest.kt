@@ -89,6 +89,25 @@ class TileOptimizerTest {
     }
 
     @Test(timeout = 30000)
+    fun aSingleSheetPageWhoseSheetGrowsIsTiledAgain() = runBlocking {
+        val page = Page(sheet = sheet)
+        data.db.pageDao().create(page)
+        data.db.strokeDao().create(listOf(testStroke(page.id, x = 100f, y = 100f)))
+        optimize(page.id)
+
+        val bigger = SheetSize(1500, 2000)
+        data.db.pageDao().update(page.copy(sheet = bigger))
+
+        val plan = optimize(page.id)
+
+        assertFalse("growing a single-sheet page must not be skipped as fitted", plan.isEmpty)
+        val tile = data.db.tileDao().tilesOf(page.id).single()
+        assertEquals(bigger.width, tile.right - tile.left)
+        assertEquals(bigger.height, tile.bottom - tile.top)
+        assertTrue(optimize(page.id).isEmpty)
+    }
+
+    @Test(timeout = 30000)
     fun everyPageWithoutTilesIsTiledOnce() = runBlocking {
         val pages = List(5) { untiledPage() }
         data.db.pageDao().create(Page(sheet = sheet))

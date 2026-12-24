@@ -159,19 +159,25 @@ class TileOptimizer @Inject constructor(
 
     /**
      * The page [pageId] if it is as the last pass left it, so planning it again would change
-     * nothing: every stroke is in a tile, no tile lost strokes, and each tile still fits its cell.
+     * nothing: every stroke is in a tile, no tile lost strokes, and each occupied cell is still
+     * covered exactly by its tiles.
      */
     private suspend fun fittedPage(pageId: String): Page? {
         val dao = db.tileDao()
         if (dao.hasUntiledStrokes(pageId)) return null
         val page = db.pageDao().getById(pageId) ?: return null
         val limits = tileLimitsFor(page.sheet)
-        val fitted = dao.countedTilesOf(pageId).all { counted ->
+        val cellAreas = HashMap<TileRect, Long>()
+        for (counted in dao.countedTilesOf(pageId)) {
+            if (counted.dirty) return null
             val tile = counted.tile
-            !counted.dirty && cellOf(tile.left.toFloat(), tile.top.toFloat(), limits)
-                .contains(TileRect(tile.left, tile.top, tile.right, tile.bottom))
+            val rect = TileRect(tile.left, tile.top, tile.right, tile.bottom)
+            val cell = cellOf(tile.left.toFloat(), tile.top.toFloat(), limits)
+            if (!cell.contains(rect)) return null
+            cellAreas[cell] = (cellAreas[cell] ?: 0L) + rect.width.toLong() * rect.height
         }
-        return page.takeIf { fitted }
+        val fullCellArea = limits.cellWidth.toLong() * limits.cellHeight
+        return page.takeIf { cellAreas.values.all { it == fullCellArea } }
     }
 
     private class Planned(val page: Page, val plan: TilePlan)
