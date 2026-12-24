@@ -87,6 +87,12 @@ class TilePreviews @Inject constructor(
     /** The decoded preview of [tileId], if in memory. Doesn't block. */
     fun cached(tileId: String): Bitmap? = cache.get(tileId)
 
+    /** Clears all decoded previews from memory; files on disk remain. */
+    fun clearCache() = cache.evictAll()
+
+    /** Shrinks the in-memory preview cache to half its normal size under memory pressure. */
+    fun trimCache() = cache.trimToSize(CACHE_BYTES / 2)
+
     /**
      * Brings the preview of [pageId]'s [tileId] into memory in the background, rendering it first
      * if it has none, then calls [onReady]. Does nothing for one in memory or on its way.

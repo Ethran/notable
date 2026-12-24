@@ -1,6 +1,7 @@
 package com.ethran.notable.data
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.graphics.BitmapFactory
 import android.graphics.Rect
 import androidx.test.core.app.ApplicationProvider
@@ -351,5 +352,44 @@ class TileLoadingTest {
             "no leftover temp files",
             dir.listFiles().orEmpty().none { it.name.endsWith(".tmp") }
         )
+    }
+
+    @Test(timeout = 30000)
+    fun loadingMoreTilesEvictsOlderUnpinnedPagesWhenOverBudget() = runBlocking {
+        val olderPage = seedTallPage()
+        val activePage = seedTallPage()
+        pageDataManager.requestPageLoadJoin(olderPage, sheetArea(0), zoom = 1f)
+        pageDataManager.requestPageLoadJoin(activePage, sheetArea(0), zoom = 1f)
+        assertTrue(pageDataManager.validatePageDataLoaded(olderPage))
+
+        // Tighten the budget below both pages' combined resident size, then load another tile on activePage.
+        pageDataManager.budget = CacheBudget({ 1024L }, fraction = 1.0, reserveBytes = 0L)
+        showAndWait(activePage, 5)
+
+        assertTrue("active page stays resident", pageDataManager.validatePageDataLoaded(activePage))
+        assertTrue("older unpinned page is evicted to honor budget", !pageDataManager.validatePageDataLoaded(olderPage))
+    }
+
+    @Test(timeout = 30000)
+    fun memoryTrimClearsTilePreviewCache() = runBlocking {
+        val pageId = seedTallPage()
+        pageDataManager.requestPageLoadJoin(pageId, sheetArea(0), zoom = 1f)
+        val previewTileId = data.db.tileDao().tilesOf(pageId).first { it.top >= 3 * 1400 }.id
+        withTimeout(10.seconds) {
+            while (data.tilePreviews.cached(previewTileId) == null) {
+                pageDataManager.tilePreviews(pageId, sheetArea(3))
+                delay(20)
+            }
+        }
+        assertNotNull(data.tilePreviews.cached(previewTileId))
+
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val callbacks = pageDataManager.registerComponentCallbacks(context)
+        try {
+            callbacks.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+            assertNull("preview cache should clear on UI hidden", data.tilePreviews.cached(previewTileId))
+        } finally {
+            context.unregisterComponentCallbacks(callbacks)
+        }
     }
 }
