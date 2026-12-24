@@ -50,22 +50,22 @@ internal class PagesInView(
 
     /**
      * [visible] are the pages on the screen now. Holds and loads the pages [hold], and lets the others
-     * go. The view [scrolled] there, or else opened or jumped there, and is going to stay.
+     * go. One in memory needs no load, unless it is [unfinished]: on the screen, but still to be drawn
+     * from its data. The view [scrolled] there, or else opened or jumped there, and is going to stay.
      */
-    fun show(visible: List<String>, hold: List<String>, scrolled: Boolean) {
+    fun show(visible: List<String>, hold: List<String>, unfinished: Set<String>, scrolled: Boolean) {
         checkMainThread("PagesInView.show")
         this.visible = visible
-        for (pageId in hold) if (pageId !in held) hold(pageId, scrolled)
+        for (pageId in hold) if (pageId !in held) hold(pageId, isLoaded(pageId) && pageId !in unfinished, scrolled)
         held.keys.filter { it !in hold }.forEach { letGo(it) }
     }
 
     /** Lets every page go. */
-    fun clear() = show(emptyList(), emptyList(), scrolled = false)
+    fun clear() = show(emptyList(), emptyList(), emptySet(), scrolled = false)
 
-    private fun hold(pageId: String, scrolled: Boolean) {
+    private fun hold(pageId: String, loaded: Boolean, scrolled: Boolean) {
         val page = Held(pageLeases.acquire(pageId))
         held[pageId] = page
-        val loaded = isLoaded(pageId)
         page.ready = loaded
         page.work = scope.launch(Dispatchers.IO) {
             if (scrolled) delay(PASSING_BY)

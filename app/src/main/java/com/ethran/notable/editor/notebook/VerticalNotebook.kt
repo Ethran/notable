@@ -33,6 +33,9 @@ import kotlin.coroutines.cancellation.CancellationException
 // their previews, and the pen stays off.
 private const val MAX_HELD = 8
 
+/** What [VerticalNotebook.follow] last found: the pages on the screen, the one in focus, and the zoom. */
+private class Followed(val onScreen: List<PlacedPage>, val focus: PlacedPage, val zoom: Float)
+
 /**
  * The notebook a view shows as one vertical strip, or none while it shows a page by itself ([strip]
  * is null): which of its pages are held, their loads, and what is drawn of them.
@@ -60,7 +63,8 @@ internal class VerticalNotebook(
     private val ink = StrokeRecordings()
 
     private val previews = PagePreviews(
-        scope, read = firstPaint::preview, onRead = { if (previewOf(it) != null) onPageRead(it) },
+        scope, read = firstPaint::preview,
+        onRead = { if (previewOf(it) != null && it !in stillDrawn) onPageRead(it) },
     )
 
     private val inView = PagesInView(
@@ -83,8 +87,12 @@ internal class VerticalNotebook(
     var strip: NotebookStrip? = null
         private set
 
-    // The pages [follow] last found on the screen, and the one in focus; null after a [show].
-    private var followed: Pair<List<PlacedPage>, PlacedPage>? = null
+    // Null after a [show].
+    private var followed: Followed? = null
+
+    // The pages let go that the screen still shows as drawn from their data. Their previews are for the
+    // next time they are drawn: shown at once, they would only cost a refresh.
+    private val stillDrawn = HashSet<String>()
 
     // The view a page was first picked from since QuickNav was opened, to return to, if it can.
     private var pickedFrom: StripView? = null
@@ -146,6 +154,7 @@ internal class VerticalNotebook(
         strip = null
         followed = null
         pickedFrom = null
+        stillDrawn.clear()
         inView.clear()
         previews.show(emptyList(), scrolled = false)
         ink.clear()
@@ -166,20 +175,37 @@ internal class VerticalNotebook(
     fun follow(view: StripView) {
         val strip = strip ?: return
         val onScreen = view.pagesBetween()
-        val now = onScreen to view.focus
-        if (now == followed) return
-        val scrolled = followed != null
-        followed = now
-        val near = view.pagesReaching()
+        val last = followed
+        followed = Followed(onScreen, view.focus, view.viewport.zoom)
+        if (last != null && last.onScreen == onScreen && last.focus == view.focus) return
         val hold = (view.pagesToHold(MAX_HELD) + view.focus).map { it.pageId }.distinct()
         ink.keep(hold.toSet())
-        inView.show(visible = onScreen.map { it.pageId }, hold = hold, scrolled = scrolled)
-        // Those on the screen first.
-        val unread = (onScreen + near).distinct()
-            .filter { if (inView.isHeld(it.pageId)) inView.isLoading(it.pageId) else it in onScreen }
+        val unfinished = last?.takeIf { it.zoom == view.viewport.zoom }?.let { standIns(strip, it.onScreen) }.orEmpty()
+        val scrolled = last != null
+        val visible = onScreen.map { it.pageId }
+        val drawn = visible.filter { isReady(it) || it in stillDrawn }
+        inView.show(visible, hold, unfinished, scrolled)
+        stillDrawn.clear()
+        drawn.filterNotTo(stillDrawn, inView::isHeld)
+        // Those on the screen first, and those next to it before they scroll into view.
+        val unread = (onScreen + view.pagesReaching()).distinct()
+            .filter { !inView.isHeld(it.pageId) || inView.isLoading(it.pageId) }
             .map { UnreadPage(strip.page(it.pageId), view.onScreen(it).width, alone = !inView.isHeld(it.pageId)) }
         previews.show(unread, scrolled)
     }
+
+    /**
+     * Those of [pages] on the screen that weren't drawn from their data, or without the file of their
+     * background. They stay so while the view is only panned; at another zoom everything is drawn anew.
+     */
+    private fun standIns(strip: NotebookStrip, pages: List<PlacedPage>): Set<String> =
+        pages.map { it.pageId }.filterTo(HashSet()) {
+            !inView.isHeld(it) && it !in stillDrawn &&
+                (previews[it] != null || strip.page(it).backgroundFilePage != null)
+        }
+
+    /** Whether [pageId] is held and loaded: then it is drawn from its data. */
+    private fun isReady(pageId: String) = inView.isHeld(pageId) && !inView.isLoading(pageId)
 
     /** Whether every page on the screen takes edits: it is held, and its load has ended, even failed. */
     val allReady: Boolean get() = inView.allReady
@@ -188,7 +214,10 @@ internal class VerticalNotebook(
     @MainThread
     fun draw(
         canvas: Canvas, view: StripView, area: Rect, ignoredStrokeIds: List<String>, ignoredImageIds: List<String>,
-    ): DomainError? = renderer.draw(canvas, checkNotNull(strip), view, area, ignoredStrokeIds, ignoredImageIds)
+    ): DomainError? {
+        for (page in view.pagesBetween(area.top, area.bottom)) stillDrawn -= page.pageId
+        return renderer.draw(canvas, checkNotNull(strip), view, area, ignoredStrokeIds, ignoredImageIds)
+    }
 
     /**
      * What the screen shows first when [strip] comes up as [view], for a preview of that. Its pages are
@@ -213,8 +242,7 @@ internal class VerticalNotebook(
      * What stands in for [pageId]: its preview, unless it is held and ready. One that isn't held may be in
      * memory, but without its background file ([drawPaper]), which the preview shows.
      */
-    private fun previewOf(pageId: String): Bitmap? =
-        if (inView.isHeld(pageId) && !inView.isLoading(pageId)) null else previews[pageId]
+    private fun previewOf(pageId: String): Bitmap? = if (isReady(pageId)) null else previews[pageId]
 
     private fun drawPaper(canvas: Canvas, page: OpenPage, viewport: PageViewport) {
         // One that isn't held is only passing by, or far from the middle: no background is rendered for it.
