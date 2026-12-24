@@ -25,6 +25,9 @@ import kotlinx.coroutines.delay
 import java.io.File
 import java.io.FileNotFoundException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
@@ -65,43 +68,49 @@ fun isReceivedFile(path: String): Boolean {
 /** Hex digits of the content hash in a copied file's name. */
 private const val NAME_HASH_LENGTH = 12
 
-/** The hash [nameByContent] puts at the end of a name, before the extension. */
+/** The hash [saveNamedByContent] puts at the end of a name, before the extension. */
 private val NAME_HASH = Regex("-[0-9a-f]{$NAME_HASH_LENGTH}$")
 
-/**
- * [fileName] with a hash of [content] before its extension: `scan-1a2b3c4d5e6f.pdf`. Files that
- * share a name but not their bytes get different names, so their copies never replace each other,
- * here or on another device after sync, which finds images by name. The same file gets the same
- * name, so importing it again makes no second copy.
- */
-internal fun nameByContent(fileName: String, content: InputStream): String {
-    val digest = MessageDigest.getInstance("SHA-256")
-    val buffer = ByteArray(64 * 1024)
-    while (true) {
-        val read = content.read(buffer)
-        if (read < 0) break
-        digest.update(buffer, 0, read)
-    }
-    val hash = digest.digest().toHexString().take(NAME_HASH_LENGTH)
-    val dot = fileName.lastIndexOf('.')
-    return if (dot > 0) "${fileName.substring(0, dot)}-$hash${fileName.substring(dot)}"
-    else "$fileName-$hash"
-}
-
-/** [name] without the hash [nameByContent] adds, for showing it: `scan-1a2b3c4d5e6f` → `scan`. */
+/** [name] without the hash [saveNamedByContent] adds, for showing it: `scan-1a2b3c4d5e6f` → `scan`. */
 fun withoutContentHash(name: String): String = name.replace(NAME_HASH, "")
 
-private fun openUri(context: Context, uri: Uri): InputStream =
-    context.contentResolver.openInputStream(uri) ?: throw FileNotFoundException("Could not open $uri")
+/**
+ * Saves [content] in [outputDir] as [fileName] with a hash of its bytes: `scan-1a2b3c4d5e6f.pdf`.
+ * Files that share a name but not their bytes get different names, so their copies never replace
+ * each other, here or on another device after sync, which finds images by name. The same file gets
+ * the same name, so importing it again makes no second copy.
+ */
+internal fun saveNamedByContent(content: InputStream, fileName: String, outputDir: File): File =
+    saveWhole(outputDir) { temp ->
+        val digest = MessageDigest.getInstance("SHA-256")
+        temp.outputStream().use { DigestInputStream(content, digest).copyTo(it) }
+        val hash = digest.digest().toHexString().take(NAME_HASH_LENGTH)
+        val dot = fileName.lastIndexOf('.').takeIf { it > 0 } ?: fileName.length
+        "${fileName.take(dot)}-$hash${fileName.drop(dot)}"
+    }
 
-/** The file in [outputDir] that a copy of [fileUri] goes to, named by [nameByContent]. */
-private fun copyTarget(context: Context, fileUri: Uri, outputDir: File): File {
-    val fileName = getFileNameFromUri(context, fileUri)
-    return File(outputDir, openUri(context, fileUri).use { nameByContent(fileName, it) })
+/**
+ * Has [write] write a temporary file, and moves that into [dir] under the name [write] returns. If
+ * it fails, a file that has the name already stays as it was.
+ */
+private fun saveWhole(dir: File, write: (File) -> String): File {
+    // Beside [dir], not in it: the background pickers list all its files.
+    val temp = File.createTempFile("import", null, dir.absoluteFile.parentFile)
+    try {
+        val file = File(dir, write(temp))
+        Files.move(
+            temp.toPath(), file.toPath(),
+            StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE
+        )
+        return file
+    } finally {
+        temp.delete()
+    }
 }
 
+/** Copies the image [fileUri] into [outputDir] like [createFileFromContentUri], a large one scaled down. */
 fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): File {
-    val destFile = copyTarget(context, fileUri, outputDir)
+    val destFile = createFileFromContentUri(context, fileUri, outputDir)
 
     // Decide max allowed pixel dimensions
     val minDimension = 2048
@@ -110,7 +119,7 @@ fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): Fi
 
     try {
         // Use ImageDecoder so we can set target size during decoding (avoids decoding huge bitmap)
-        val source = ImageDecoder.createSource(context.contentResolver, fileUri)
+        val source = ImageDecoder.createSource(destFile)
         val resizedBitmap: Bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
             val origW = info.size.width
             val origH = info.size.height
@@ -148,25 +157,19 @@ fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): Fi
             else -> Bitmap.CompressFormat.JPEG
         }
 
-        // Save resized bitmap to destFile
-        destFile.outputStream().use { out ->
+        // Save resized bitmap over destFile
+        return saveWhole(outputDir) { temp ->
             val quality = if (outputFormat == Bitmap.CompressFormat.PNG) 100 else 90
-            check(resizedBitmap.compress(outputFormat, quality, out)) { "Could not compress $fileUri" }
-            out.flush()
+            val saved = temp.outputStream().use { resizedBitmap.compress(outputFormat, quality, it) }
+            check(saved) { "Could not compress $destFile" }
+
+            // Recycle to free memory
+            if (!resizedBitmap.isRecycled) resizedBitmap.recycle()
+            destFile.name
         }
-
-        // Recycle to free memory
-        if (!resizedBitmap.isRecycled) resizedBitmap.recycle()
-
-        return destFile
     } catch (e: Throwable) {
-        // If anything goes wrong, fallback to copying the original
-        try {
-            return createFileFromContentUri(context, fileUri, outputDir)
-        } catch (_: Throwable) {
-            // as last resort, rethrow the original detailed error
-            throw e
-        }
+        fileUtilsLog.e("Could not scale an image down, keeping it as it is: ${e.message}", e)
+        return destFile
     }
 }
 
@@ -176,11 +179,11 @@ fun isImageUri(context: Context, uri: Uri): Boolean {
 }
 
 
-/** Copies [fileUri] into [outputDir], named by [nameByContent]. */
+/** Copies [fileUri] into [outputDir] with [saveNamedByContent]. */
 fun createFileFromContentUri(context: Context, fileUri: Uri, outputDir: File): File {
-    val outputFile = copyTarget(context, fileUri, outputDir)
-    openUri(context, fileUri).use { input -> outputFile.outputStream().use { input.copyTo(it) } }
-    return outputFile
+    val content = context.contentResolver.openInputStream(fileUri)
+        ?: throw FileNotFoundException("Could not open $fileUri")
+    return content.use { saveNamedByContent(it, getFileNameFromUri(context, fileUri), outputDir) }
 }
 
 fun getFileNameFromUri(
@@ -213,7 +216,7 @@ fun getFileNameFromUri(
             "image/jpeg" -> ".jpg"
             else -> ""
         }
-        fileName = "file_${System.currentTimeMillis()}${ext}"
+        fileName = "file$ext"
     }
 
     // Sanitize filename
