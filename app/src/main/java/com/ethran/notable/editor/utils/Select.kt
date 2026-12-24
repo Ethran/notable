@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toOffset
 import androidx.core.graphics.createBitmap
+import com.ethran.notable.data.Ink
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.EditorViewModel
@@ -16,7 +17,6 @@ import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.editor.drawing.StrokeRenderers
-import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
 import io.shipbook.shipbooksdk.ShipBook
@@ -80,13 +80,17 @@ fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
 }
 
 
-// allows selection of all images and strokes in given rectangle
+/**
+ * Selects the images and strokes given, taking them off [page]: it is drawn without what is [lifted].
+ * That is nothing for ink no page has yet, which is put down as a paste.
+ */
 fun selectImagesAndStrokes(
     scope: CoroutineScope,
     page: PageView,
     viewModel: EditorViewModel,
     imagesToSelect: List<Image>,
-    strokesToSelect: List<Stroke>
+    strokesToSelect: List<Stroke>,
+    lifted: Ink = Ink(strokesToSelect, imagesToSelect),
 ) {
     log.v("selectImagesAndStrokes: images=${imagesToSelect.size}, strokes=${strokesToSelect.size}")
     //handle selection:
@@ -131,16 +135,11 @@ fun selectImagesAndStrokes(
 
     viewModel.selectionState.selectedImages = imagesToSelect
     viewModel.selectionState.selectedStrokes = strokesToSelect
-    // Pre-edit originals for the undo baseline (see SelectionState.initialSelected*). Captured
-    // before any resize mutates selectedImages/Strokes, so undo of a resize restores the size.
-    viewModel.selectionState.initialSelectedImages = imagesToSelect
-    viewModel.selectionState.initialSelectedStrokes = strokesToSelect
+    viewModel.selectionState.lifted = lifted
     viewModel.selectionState.selectedBitmap = selectedBitmap
     viewModel.selectionState.selectionRect = pageBounds
-    viewModel.selectionState.liftedZone = Rect(pageBounds)
     viewModel.selectionState.selectionStartOffset = startOffset
     viewModel.selectionState.selectionDisplaceOffset = IntOffset(0, 0)
-    viewModel.selectionState.placementMode = PlacementMode.Move
     viewModel.selectionState.holdRefresh()
     page.drawAreaPageCoordinates(
         pageBounds,
@@ -153,10 +152,8 @@ fun selectImagesAndStrokes(
 }
 
 
-/**
- * Selects a single image (and deselects all strokes) on the page.
- */
-fun selectImage(
+/** Has a new image float as the selection, to be put down as a paste. */
+fun selectNewImage(
     scope: CoroutineScope,
     page: PageView,
     viewModel: EditorViewModel,
@@ -167,7 +164,8 @@ fun selectImage(
         page = page,
         viewModel = viewModel,
         imagesToSelect = listOf(imageToSelect),
-        strokesToSelect = emptyList()
+        strokesToSelect = emptyList(),
+        lifted = Ink(),
     )
 }
 

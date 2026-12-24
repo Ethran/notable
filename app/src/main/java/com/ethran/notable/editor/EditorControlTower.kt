@@ -4,14 +4,15 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
+import com.ethran.notable.data.Ink
+import com.ethran.notable.data.InkEdit
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
-import com.ethran.notable.editor.state.Operation
-import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.state.SelectionState
+import com.ethran.notable.editor.utils.divideStrokesFromCut
 import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.editor.utils.refreshScreen
 import com.ethran.notable.editor.utils.selectImagesAndStrokes
@@ -322,21 +323,19 @@ class EditorControlTower(
         viewModel.goToPreviousPage()
     }
 
-    override fun undo() = moveHistory("Undo") { history.undo() }
+    override fun undo() = moveHistory("Undo", history::undo)
 
-    override fun redo() = moveHistory("Redo") { history.redo() }
+    override fun redo() = moveHistory("Redo", history::redo)
 
-    private fun moveHistory(what: String, move: suspend () -> Unit) {
+    private fun moveHistory(what: String, move: () -> Boolean) {
         scope.launch {
             logEditorControlTower.i("$what called")
-            // In a strip the step may be another page's: a selection would end with the focus, unplaced.
+            // In a strip the step may show another page: a selection would end with the focus, unplaced.
             if (page.showsStrip && isSelecting) {
                 applySelectionDisplace()
                 viewModel.selectionState.reset()
             }
-            move()
-            // What the step changed is on the screen, but its page need not be: ink runs over its edge.
-            if (!isSelecting) page.keepFocusOnScreen()
+            if (move()) CanvasEventBus.refreshUi.emit(Unit)
         }
     }
 
@@ -366,33 +365,27 @@ class EditorControlTower(
         }
     }
 
+    /** Moves what is below the open cut by [offset], down or to the right, and closes the cut. */
     private fun onOpenPageCut(offset: Offset) {
         val cutLine = viewModel.selectionState.firstPageCut ?: return
-        val result = page.applyPageCutOffset(cutLine, offset) ?: return
-
-        // commit to history
-        history.addOperationsToHistory(
-            page.currentPageId,
-            listOf(
-                Operation.DeleteStroke(result.movedStrokes.map { it.id }),
-                Operation.AddStroke(result.previousStrokes)
-            )
-        )
-
+        if (offset.x < 0 || offset.y < 0) return
+        val (_, below) = divideStrokesFromCut(page.strokes, cutLine)
+        if (below.isEmpty()) return
+        history.commit(InkEdit.move(Ink(below), Ink(below.map { offsetStroke(it, offset) })))
         viewModel.selectionState.reset()
     }
 
 
     // when selection is moved, we need to redraw canvas
     fun applySelectionDisplace() {
-        viewModel.selectionState.applySelectionDisplaceAndCommit(page, history)
+        viewModel.selectionState.applySelectionDisplace(page, history)
         scope.launch {
             CanvasEventBus.refreshUi.emit(Unit)
         }
     }
 
     fun deleteSelection() {
-        viewModel.selectionState.deleteSelectionAndCommit(page, history)
+        viewModel.selectionState.deleteSelection(history)
         scope.launch {
             CanvasEventBus.refreshUi.emit(Unit)
         }
@@ -471,9 +464,9 @@ class EditorControlTower(
             page = page,
             viewModel = viewModel,
             imagesToSelect = pastedImages,
-            strokesToSelect = pastedStrokes
+            strokesToSelect = pastedStrokes,
+            lifted = Ink(),
         )
-        viewModel.selectionState.placementMode = PlacementMode.Paste
 
         showHint("Pasted content from clipboard")
     }

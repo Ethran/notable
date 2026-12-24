@@ -251,7 +251,7 @@ class PageChangeTest {
                 withContext(Dispatchers.Main) {
                     viewModel.onPageShown(next, notebook.notebookId)
                     viewModel.onPageShown(last, notebook.notebookId)
-                    viewModel.onDispose(view)
+                    viewModel.onDispose(view, viewModel.createHistory(view))
                     viewModel.viewModelScope.cancel()
                 }
             }

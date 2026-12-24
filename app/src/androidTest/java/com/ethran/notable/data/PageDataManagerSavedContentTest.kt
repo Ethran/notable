@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
+import com.ethran.notable.testing.add
 import com.ethran.notable.testing.rows
 import com.ethran.notable.testing.testStroke
 import kotlinx.coroutines.runBlocking
@@ -45,7 +46,7 @@ class PageDataManagerSavedContentTest {
         pageDataManager.requestPageLoadJoin(pageId)
         assertNotNull("loaded", pageDataManager.savedContent(record(pageId)))
 
-        pageDataManager.addStrokes(pageId, listOf(testStroke(pageId)))
+        pageDataManager.add(testStroke(pageId))
         assertNull("an edit not saved", pageDataManager.savedContent(record(pageId)))
 
         data.pageSaver.saveAll()
@@ -58,7 +59,7 @@ class PageDataManagerSavedContentTest {
         data.appRepository.pageRepository.touchUpdatedAt(pageId, System.currentTimeMillis() + 60_000)
         assertNull("written elsewhere", pageDataManager.savedContent(record(pageId)))
 
-        pageDataManager.addStrokes(pageId, listOf(testStroke(pageId, y = 400f)))
+        pageDataManager.add(testStroke(pageId, y = 400f))
         data.pageSaver.saveAll()
         assertNull("saved over a write from elsewhere", pageDataManager.savedContent(record(pageId)))
 

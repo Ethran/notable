@@ -4,6 +4,8 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import com.ethran.notable.data.Ink
+import com.ethran.notable.data.InkEdit
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.MAX_PRESSURE_NORMALIZED
 import com.ethran.notable.data.db.Stroke
@@ -11,7 +13,6 @@ import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.state.History
-import com.ethran.notable.editor.state.Operation
 import io.shipbook.shipbooksdk.Log
 import java.util.Date
 import java.util.UUID
@@ -142,14 +143,8 @@ fun handleScribbleToErase(
 
     // If strokes were found, remove them and update history
     if (deletedStrokes.isNotEmpty()) {
-        val deletedStrokeIds = deletedStrokes.map { it.id }
-        page.removeStrokes(deletedStrokeIds)
-
-        // Build the scribble as a real stroke (not added to the page — the net visible result is
-        // still "everything gone") so undo can bring it back. Two history blocks make undo staged:
-        //   undo #1 (top block)    → re-add the erased strokes AND the scribble
-        //   undo #2 (older block)  → remove the scribble again (leaving just the erased strokes)
-        // Pushed older-first because undo pops the most-recent block first.
+        // The scribble is a stroke like any other, erased together with what it crosses. Two steps, so
+        // the first undo brings back both, and the second takes the scribble away again.
         val scribbleBox = calculateBoundingBox(touchPoints) { Pair(it.x, it.y) }
         scribbleBox.inset(-strokeSize, -strokeSize)
         val scribbleStroke = Stroke(
@@ -165,16 +160,10 @@ fun handleScribbleToErase(
             // Pressure is normalized to [0,1] at capture (TouchPoint.toStrokePoint).
             maxPressure = MAX_PRESSURE_NORMALIZED
         )
-        history.addOperationsToHistory(page.currentPageId, listOf(Operation.DeleteStroke(listOf(scribbleStroke.id))))
-        history.addOperationsToHistory(page.currentPageId, listOf(Operation.AddStroke(deletedStrokes + scribbleStroke)))
-        // Return the erased region in SCREEN coordinates (mirrors handleErase). The caller
-        // pushes this rect to the SurfaceView/EPD via commitErase, and the surface bitmap
-        // (windowedBitmap) is in screen space — returning page coords here pushed the wrong
-        // region whenever scrolled/zoomed. The caller unions this with the scribble track so
-        // the firmware ink is cleared in the same post.
-        val effectedArea = page.toScreenCoordinates(strokeBounds(deletedStrokes))
-        page.drawAreaScreenCoordinates(screenArea = effectedArea)
-        return effectedArea
+        history.record(page.edit(InkEdit(added = Ink(listOf(scribbleStroke)))))
+        // On the screen, as in handleErase. The caller adds the scribble's own track, so the firmware's
+        // ink is cleared in the same post.
+        return history.commit(InkEdit(removed = Ink(deletedStrokes + scribbleStroke)))
     }
     return null
 }
@@ -201,14 +190,7 @@ fun handleErase(
         Eraser.PEN -> selectStrokesFromPath(page.strokes, eraserSwath(points))
     }
     if (deletedStrokes.isEmpty()) return null
-    val deletedStrokeIds = deletedStrokes.map { it.id }
-    page.removeStrokes(deletedStrokeIds)
-
-    history.addOperationsToHistory(page.currentPageId, listOf(Operation.AddStroke(deletedStrokes)))
-
-    val effectedArea = page.toScreenCoordinates(strokeBounds(deletedStrokes))
-    page.drawAreaScreenCoordinates(screenArea = effectedArea)
-    return effectedArea
+    return history.commit(InkEdit(removed = Ink(deletedStrokes)))
 }
 
 
@@ -241,14 +223,7 @@ private fun handleTrim(page: PageView, history: History, lasso: List<SimplePoint
     }
     if (trimmed.isEmpty()) return null
 
-    page.replaceStrokes(trimmed.map { it.id }, pieces)
-    history.addOperationsToHistory(
-        page.currentPageId, listOf(Operation.ReplaceStrokes(pieces.map { it.id }, trimmed))
-    )
-
-    val effectedArea = page.toScreenCoordinates(strokeBounds(trimmed))
-    page.drawAreaScreenCoordinates(screenArea = effectedArea)
-    return effectedArea
+    return history.commit(InkEdit(removed = Ink(trimmed), added = Ink(pieces)))
 }
 
 private fun strokePiece(stroke: Stroke, points: List<StrokePoint>): Stroke {
@@ -266,18 +241,11 @@ private fun strokePiece(stroke: Stroke, points: List<StrokePoint>): Stroke {
 }
 
 
-// points is in page coordinates, returns effected area.
+/** Erases every stroke of the page in focus. Returns the affected area of the screen. */
 fun cleanAllStrokes(
     page: PageView, history: History
 ): Rect? {
     val deletedStrokes = page.strokes
-    val deletedStrokeIds = deletedStrokes.map { it.id }
     if (deletedStrokes.isEmpty()) return null
-
-    page.removeStrokes(deletedStrokeIds)
-    history.addOperationsToHistory(page.currentPageId, listOf(Operation.AddStroke(deletedStrokes)))
-
-    val effectedArea = page.toScreenCoordinates(strokeBounds(deletedStrokes))
-    page.drawAreaScreenCoordinates(screenArea = effectedArea)
-    return effectedArea
+    return history.commit(InkEdit(removed = Ink(deletedStrokes)))
 }

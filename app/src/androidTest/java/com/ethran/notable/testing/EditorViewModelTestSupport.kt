@@ -124,7 +124,6 @@ internal fun SelectionState.snapshotDelegateStatesForTest(): Set<Any> {
         delegate("selectionStartOffset\$delegate"),
         delegate("selectionDisplaceOffset\$delegate"),
         delegate("selectionRect\$delegate"),
-        delegate("placementMode\$delegate"),
     ).filterNotNull().toSet()
 }
 

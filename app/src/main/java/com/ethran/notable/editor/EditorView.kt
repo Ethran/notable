@@ -196,7 +196,7 @@ fun EditorView(
 
         DisposableEffect(Unit) {
             onDispose {
-                viewModel.onDispose(page)
+                viewModel.onDispose(page, history)
             }
         }
 

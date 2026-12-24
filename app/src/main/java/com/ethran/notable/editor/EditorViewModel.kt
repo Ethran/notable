@@ -352,10 +352,10 @@ class EditorViewModel @Inject constructor(
      * Called when the EditorView is being disposed.
      * Performs cleanup, exports linked files, and triggers auto-sync.
      */
-    fun onDispose(page: PageView) {
+    fun onDispose(page: PageView, history: History) {
         // 1. Finish selection operation, and release its EPD refresh handle: nothing else would,
         // and a held handle keeps the next screen on fast refresh.
-        selectionState.applySelectionDisplace(page)
+        selectionState.applySelectionDisplace(page, history)
         selectionState.reset()
         bookId?.let { bookId ->
             exportEngine.exportToLinkedFileAsync(bookId)

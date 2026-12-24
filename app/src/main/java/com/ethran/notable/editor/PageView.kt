@@ -18,13 +18,13 @@ import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.BackgroundFrame
+import com.ethran.notable.data.InkEdit
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.model.FitMode
-import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
 import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
@@ -34,12 +34,11 @@ import com.ethran.notable.editor.drawing.stripsAround
 import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
 import com.ethran.notable.editor.notebook.NotebookStrip
 import com.ethran.notable.editor.notebook.PlacedPage
+import com.ethran.notable.editor.notebook.ShownPages
 import com.ethran.notable.editor.notebook.StripView
 import com.ethran.notable.editor.notebook.UnreadPage
 import com.ethran.notable.editor.notebook.VerticalNotebook
-import com.ethran.notable.editor.utils.divideStrokesFromCut
 import com.ethran.notable.editor.utils.minus
-import com.ethran.notable.editor.utils.strokeBounds
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.AppResult
@@ -78,11 +77,6 @@ private const val FRAMED_SLACK_PX = 0.5f
 
 /** What the toolbar shows of a [PageView]: the shown page's [sheet], the [fit] in force, and whether the view [isOffFit]. */
 data class ViewFit(val sheet: SheetSize?, val fit: FitMode, val isOffFit: Boolean)
-
-data class PageCutMoveResult(
-    val previousStrokes: List<Stroke>,
-    val movedStrokes: List<Stroke>,
-)
 
 /**
  * Manages the state and rendering of a single page within the editor.
@@ -241,6 +235,9 @@ class PageView(
 
     // Pages this view has shown and left, with the viewport they had. Guarded by pageLock.
     private val leftPages = HashMap<String, LeftViewport>()
+
+    // Pages of the strip changed without having the focus, not yet reported to [onPageLeft].
+    private val editedBeside = HashSet<String>()
 
     /** Scroll and zoom are allowed only once [pageReady]; a strip scrolls on past pages still loading. */
     val isTransformationAllowed: Boolean
@@ -506,7 +503,14 @@ class PageView(
             val (bitmap, drawnAt) = renderedScreen()
             pageDataManager.onExit(shown.pageId, bitmap, drawnAt, renderedBackground())
             onPageLeft(shown.pageId)
-        } else if (vertical.strip != null) onPageLeft(currentPageId)
+        } else if (vertical.strip != null) leaveFocus()
+    }
+
+    /** Reports the strip's page in focus as left, and with it the others edited meanwhile. */
+    private fun leaveFocus() {
+        onPageLeft(currentPageId)
+        editedBeside.forEach(onPageLeft)
+        editedBeside.clear()
     }
 
     /** [switchToPage] for a page of [strip]: shows the strip with the page in focus. */
@@ -647,6 +651,13 @@ class PageView(
     /** Whether the view shows a notebook's pages as one strip, not a page by itself. */
     val showsStrip: Boolean get() = vertical.strip != null
 
+    /** Which pages the view shows now, and where. */
+    val shownPages: ShownPages
+        get() = stripView()?.let(::ShownPages) ?: ShownPages(currentPageId, viewport.value)
+
+    /** What undo goes through in one line of steps: the edits of the page shown, or of all pages of the strip shown. */
+    val undoScope: String get() = vertical.strip?.notebookId ?: currentPageId
+
     /**
      * How far down content of the page in focus put at [zone] of it has to move to show. In a strip
      * a page's ink shows on its sheet, or, written beside too, over the pages next to it.
@@ -674,7 +685,7 @@ class PageView(
             transformPreview = transformPreview?.let {
                 TransformPreview(it.bitmap, checkNotNull(stripView(it.viewport)).viewportOf(placed), it.background)
             }
-            onPageLeft(currentPageId)
+            leaveFocus()
             openPageFlow.value = strip.page(pageId)
             extentFlow.value = extentIn(strip, openPage)
             viewportFlow.value = view.viewportOf(placed)
@@ -708,36 +719,25 @@ class PageView(
     }
 
     /**
-     * Runs [edit] with the focus on [pageId] once that page is loaded: an edit that isn't made on the
-     * screen, and so may be off it ([reveal]). Without a load, or once another notebook is shown, it
-     * doesn't run.
+     * If nothing of what [edit] changed is on the screen, scrolls the strip to where ink came, or else went,
+     * drawn anew, and returns true. Does nothing for a page by itself.
      */
     @MainThread
-    suspend fun withFocusOn(pageId: String, edit: suspend () -> Unit) {
-        checkMainThread("PageView.withFocusOn")
-        if (!shows(pageId)) return
-        // Held meanwhile: else a scroll elsewhere would stop the load.
-        pageLeases.acquire(pageId).use {
-            // The focus stays where it is during the wait, on a page the user sees.
-            pageDataManager.awaitPageLoad(pageId)
-            if (focusOn(pageId) && isPageDataLoaded) edit()
-        }
-    }
-
-    /**
-     * If none of [zone], in the coordinates of the page in focus, is on the screen, scrolls the strip
-     * to have it in the middle, drawn anew, and returns true. Does nothing for a page by itself.
-     */
-    @MainThread
-    fun reveal(zone: Rect): Boolean {
+    fun reveal(edit: InkEdit): Boolean {
         checkMainThread("PageView.reveal")
-        val shown = toScreenCoordinates(zone)
-        if (vertical.strip == null || zone.isEmpty || shown.intersects(0, 0, viewWidth, viewHeight)) return false
-        val middle = Offset(zone.exactCenterX() - viewWidth / zoom / 2, zone.exactCenterY() - viewHeight / zoom / 2)
-        val isBeside = shown.right <= 0 || shown.left >= viewWidth
+        if (vertical.strip == null) return false
+        // Each by itself: one box around both would lie over a screen between them.
+        val areas = listOf(edit.added, edit.removed).map(shownPages::areaOf).filterNot { it.isEmpty }
+        if (areas.isEmpty() || areas.any { it.overlaps(IntRect(0, 0, viewWidth, viewHeight)) }) return false
+        val area = areas.first()
+        val isBeside = area.right <= 0 || area.left >= viewWidth
+        val by = Offset(
+            if (isBeside) area.center.x - viewWidth / 2f else 0f,
+            area.center.y - viewHeight / 2f,
+        )
         transformPreview = null
-        redrawAt(currentPageId, PageViewport(Offset(if (isBeside) middle.x else scroll.x, middle.y), zoom))
-        recordPosition(currentPageId, viewportFlow.value)
+        redrawAt(currentPageId, PageViewport(scroll + by / zoom, zoom))
+        focusAtCentre()
         return true
     }
 
@@ -862,78 +862,31 @@ class PageView(
     }
 
 
-    fun addStrokes(strokesToAdd: List<Stroke>) {
-        pageDataManager.addStrokes(currentPageId, strokesToAdd)
+    /** Makes [edit] on its pages, on the screen or not, without drawing it. Returns it as made ([PageDataManager.edit]). */
+    @MainThread
+    fun edit(edit: InkEdit): InkEdit {
+        checkMainThread("PageView.edit")
+        val made = pageDataManager.edit(edit)
+        editedBeside += made.pageIds - currentPageId
         updateContentHeight()
+        return made
     }
 
-    fun applyPageCutOffset(cutLine: List<SimplePointF>, offset: Offset): PageCutMoveResult? {
-        if (offset.x < 0 || offset.y < 0) return null
-
-        val (_, previousStrokes) = divideStrokesFromCut(strokes, cutLine)
-        if (previousStrokes.isEmpty()) return null
-
-        val movedStrokes = previousStrokes.map { stroke ->
-            stroke.copy(
-                points = stroke.points.map { point ->
-                    point.copy(x = point.x + offset.x, y = point.y + offset.y)
-                },
-                top = stroke.top + offset.y,
-                bottom = stroke.bottom + offset.y,
-                left = stroke.left + offset.x,
-                right = stroke.right + offset.x
-            )
+    /** Draws the screen anew where [edit] took ink away and where it put some. Returns that area. */
+    @MainThread
+    fun drawEdited(edit: InkEdit): Rect {
+        checkMainThread("PageView.drawEdited")
+        val pages = shownPages
+        val from = pages.areaOf(edit.removed).toAndroidRect()
+        val to = pages.areaOf(edit.added).toAndroidRect()
+        val both = Rect(from).apply { union(to) }
+        // A page whose load failed is open to the pen without its data, and shows what is written.
+        if (pageReady || isDrawable()) {
+            // At once if the two overlap, so a moved image is not decoded twice.
+            val areas = if (Rect.intersects(from, to)) listOf(both) else listOf(from, to)
+            areas.filterNot { it.isEmpty }.forEach { drawAreaScreenCoordinates(it) }
         }
-
-        removeStrokes(strokeIds = previousStrokes.map { it.id })
-        addStrokes(movedStrokes)
-        drawAreaScreenCoordinates(strokeBounds(previousStrokes + movedStrokes))
-
-        return PageCutMoveResult(
-            previousStrokes = previousStrokes,
-            movedStrokes = movedStrokes,
-        )
-    }
-
-    // Completely updates strokes
-    fun updateStrokes(strokesToUpdate: List<Stroke>) {
-        pageDataManager.updateStrokes(currentPageId, strokesToUpdate)
-        updateContentHeight()
-    }
-
-    fun removeStrokes(strokeIds: List<String>) {
-        pageDataManager.removeStrokes(currentPageId, strokeIds)
-        updateContentHeight()
-    }
-
-    fun replaceStrokes(removedIds: List<String>, added: List<Stroke>) {
-        pageDataManager.replaceStrokes(currentPageId, removedIds, added)
-        updateContentHeight()
-    }
-
-    fun getStrokes(strokeIds: List<String>): List<Stroke?> {
-        return pageDataManager.getStrokes(strokeIds, currentPageId)
-    }
-
-    fun addImage(imageToAdd: Image) {
-        addImage(listOf(imageToAdd))
-    }
-
-    fun addImage(imageToAdd: List<Image>) {
-        pageDataManager.addImages(currentPageId, imageToAdd)
-        updateContentHeight()
-    }
-
-    fun removeImages(imageIds: List<String>) {
-        pageDataManager.removeImages(currentPageId, imageIds)
-        updateContentHeight()
-    }
-
-    // Moves/updates existing images in place (same ids). Mirrors updateStrokes — used for a Move
-    // displacement.
-    fun updateImages(imagesToUpdate: List<Image>) {
-        pageDataManager.updateImages(currentPageId, imagesToUpdate)
-        updateContentHeight()
+        return both
     }
 
     // Measured and published in one step, so a measurement never overwrites a newer one.
@@ -942,10 +895,6 @@ class PageView(
             contentHeightFlow.value = pageDataManager.contentHeight(currentPageId)
         }
     }
-
-    fun getImages(imageIds: List<String>): List<Image?> =
-        pageDataManager.getImages(imageIds, currentPageId)
-
 
     private fun cleanJob() {
         pageDataManager.cancelLoadingPage(pageId = currentPageId)
@@ -1078,14 +1027,14 @@ class PageView(
     @MainThread
     fun redrawIfLoaded(): Boolean {
         checkMainThread("PageView.redrawIfLoaded")
-        if (vertical.strip == null && !isPageDataLoaded) {
-            redrawOnLoad = true
-            return false
-        }
+        if (!isDrawable()) return false
         redrawOnLoad = false
         drawAreaScreenCoordinates(Rect(0, 0, viewWidth, viewHeight))
         return true
     }
+
+    /** Whether what is shown can be drawn from its data yet. If not, its load draws all of it. */
+    private fun isDrawable(): Boolean = (vertical.strip != null || isPageDataLoaded).also { if (!it) redrawOnLoad = true }
 
     /** Draws the page in [screenArea], its background only in [backgroundArea] (none if null). */
     private fun drawPageArea(

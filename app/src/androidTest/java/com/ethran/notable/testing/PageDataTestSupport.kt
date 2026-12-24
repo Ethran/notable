@@ -3,6 +3,8 @@ package com.ethran.notable.testing
 import android.content.Context
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.BackgroundFileWatcher
+import com.ethran.notable.data.Ink
+import com.ethran.notable.data.InkEdit
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.db.AppDatabase
@@ -76,9 +78,9 @@ internal class PageDataTestHarness(context: Context) {
     @Volatile
     var beforePageRecordRead: suspend (pageId: String) -> Unit = {}
 
-    /** Runs before strokes are written to the database. */
+    /** Runs before strokes are written to the database. The write fails if it throws. */
     @Volatile
-    var beforeStrokeWrite: suspend () -> Unit = {}
+    var beforeStrokeWrite: suspend (strokes: List<Stroke>) -> Unit = {}
 
     private val pageDao = object : PageDao by db.pageDao() {
         override suspend fun getPageWithDataById(pageId: String): PageWithData? {
@@ -93,7 +95,7 @@ internal class PageDataTestHarness(context: Context) {
     }
     private val strokeDao = object : StrokeDao by db.strokeDao() {
         override suspend fun upsert(strokes: List<Stroke>) {
-            beforeStrokeWrite()
+            beforeStrokeWrite(strokes)
             db.strokeDao().upsert(strokes)
         }
     }
@@ -116,6 +118,14 @@ internal class PageDataTestHarness(context: Context) {
 
     fun close() = db.close()
 }
+
+/** Edits as the editor makes them, each stroke on the page it names. */
+internal fun PageDataManager.add(vararg strokes: Stroke) = edit(InkEdit(added = Ink(strokes.asList())))
+
+internal fun PageDataManager.remove(vararg strokes: Stroke) = edit(InkEdit(removed = Ink(strokes.asList())))
+
+internal fun PageDataManager.move(from: Stroke, to: Stroke) =
+    edit(InkEdit.move(Ink(listOf(from)), Ink(listOf(to))))
 
 /** What identifies a stroke's stored state: its id, page and geometry. */
 internal data class StrokeRow(

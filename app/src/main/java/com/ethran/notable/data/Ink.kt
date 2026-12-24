@@ -1,0 +1,93 @@
+package com.ethran.notable.data
+
+import com.ethran.notable.data.db.Image
+import com.ethran.notable.data.db.Stroke
+import java.util.UUID
+
+/** Strokes and images of one page or of several, each in the coordinates of the page it names. */
+data class Ink(val strokes: List<Stroke> = emptyList(), val images: List<Image> = emptyList()) {
+    val isEmpty: Boolean get() = strokes.isEmpty() && images.isEmpty()
+
+    val pageIds: Set<String>
+        get() = strokes.mapTo(LinkedHashSet()) { it.pageId }.also { ids -> images.mapTo(ids) { it.pageId } }
+
+    operator fun plus(other: Ink) = Ink(strokes + other.strokes, images + other.images)
+
+    /** The part of it on the pages that are [among] those meant. */
+    fun onPages(among: (pageId: String) -> Boolean) =
+        Ink(strokes.filter { among(it.pageId) }, images.filter { among(it.pageId) })
+}
+
+/**
+ * A change of ink, on any number of pages: [removed] goes and [added] comes. What is in both, by its id
+ * and page, changes in its place.
+ */
+data class InkEdit(val removed: Ink = Ink(), val added: Ink = Ink()) {
+    val isEmpty: Boolean get() = removed.isEmpty && added.isEmpty
+
+    val pageIds: Set<String> get() = removed.pageIds + added.pageIds
+
+    /** The edit that takes this one back. */
+    val inverse: InkEdit get() = InkEdit(removed = added, added = removed)
+
+    /** This edit and [other], of other ink, as one. */
+    operator fun plus(other: InkEdit) = InkEdit(removed + other.removed, added + other.added)
+
+    /** The part of it on the pages that are [among] those meant. */
+    fun onPages(among: (pageId: String) -> Boolean) = InkEdit(removed.onPages(among), added.onPages(among))
+
+    companion object {
+        /**
+         * [from] moved to where it is in [to], the same items by their ids. One that comes to another page
+         * gets a new id there: rows are deleted by id alone, and a downloaded page inserts its own, so no
+         * id may be on two pages.
+         */
+        fun move(from: Ink, to: Ink): InkEdit {
+            val strokePages = from.strokes.associate { it.id to it.pageId }
+            val imagePages = from.images.associate { it.id to it.pageId }
+            return InkEdit(
+                removed = from,
+                added = Ink(
+                    to.strokes.map { if (it.pageId == strokePages[it.id]) it else it.copy(id = newId()) },
+                    to.images.map { if (it.pageId == imagePages[it.id]) it else it.copy(id = newId()) },
+                ),
+            )
+        }
+
+        private fun newId() = UUID.randomUUID().toString()
+    }
+}
+
+/** What an edit did to one page's strokes, or to its images: [items] after it, and those that went and came. */
+internal class Edited<T>(val items: List<T>, val removed: List<T>, val added: List<T>)
+
+/**
+ * One page's items with [removed] out and [added] in. What is in both, by its [id], changes in its place;
+ * once the page has lost it, it stays away: moving ink doesn't bring back what was erased meanwhile.
+ */
+internal fun <T> List<T>.edited(removed: List<T>, added: List<T>, id: (T) -> String): Edited<T> {
+    if (removed.isEmpty() && added.isEmpty()) return Edited(this, removed, added)
+    val leaving = removed.mapTo(HashSet(), id)
+    val coming = added.associateByTo(LinkedHashMap(), id)
+    val items = ArrayList<T>(size + added.size)
+    val gone = ArrayList<T>()
+    val new = ArrayList<T>()
+    for (item in this) {
+        val key = id(item)
+        val changed = coming.remove(key)
+        when {
+            changed != null -> {
+                gone += item
+                new += changed
+                items += changed
+            }
+            key in leaving -> gone += item
+            else -> items += item
+        }
+    }
+    for ((key, item) in coming) if (key !in leaving) {
+        new += item
+        items += item
+    }
+    return Edited(items, gone, new)
+}

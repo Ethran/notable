@@ -1,6 +1,5 @@
 package com.ethran.notable.editor.utils
 
-import androidx.core.graphics.toRect
 import com.ethran.notable.data.db.MAX_PRESSURE_NORMALIZED
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
@@ -12,8 +11,8 @@ import io.shipbook.shipbooksdk.ShipBook
 private val log = ShipBook.getLogger("draw")
 
 /**
- * Adds a stroke through [touchPoints] to [pageId], the page the pen went down on, draws it and
- * records it in [history].
+ * Adds a stroke through [touchPoints] to [pageId], the page the pen went down on, through [history],
+ * which draws it.
  * [touchPoints] are in page coordinates. Returns false if another page is shown by now, which
  * adds nothing, or if drawing failed.
  */
@@ -49,10 +48,8 @@ fun handleDraw(
             // Pressure is normalized to [0,1] at capture (TouchPoint.toStrokePoint).
             maxPressure = MAX_PRESSURE_NORMALIZED
         )
-        page.addStrokes(listOf(stroke))
         // this is causing lagging and crushing, neo pens are not good
-        page.drawAreaPageCoordinates(strokeBounds(stroke).toRect())
-        history.addDrawnStroke(stroke)
+        history.commitDrawn(stroke)
     } catch (e: Exception) {
         log.e("Handle Draw: An error occurred while handling the drawing: ${e.message}")
         return false
