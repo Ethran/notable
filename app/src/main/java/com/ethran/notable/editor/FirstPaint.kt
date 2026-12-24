@@ -126,8 +126,9 @@ internal class FirstPaint(
     }
 
     private suspend fun currentPreview(page: OpenPage, width: Int): Bitmap? {
-        // Checked before the record is read: a page clean by then has its edits in the record.
-        val edited = pageDataManager.hasUnsavedEdits(page.pageId)
+        // Checked before the record is read: a page clean by then has its edits in the record. Only its
+        // content: a page with a sheet has the same thumbnail wherever it was left.
+        val edited = pageDataManager.hasUnsavedContent(page.pageId)
         val record = pageDataManager.getPageRecord(page.pageId) ?: return null
         val choice = thumbnailChoice(page.copy(record = record), edited)
         val file = choice.file?.takeIf { choice.usable } ?: return null

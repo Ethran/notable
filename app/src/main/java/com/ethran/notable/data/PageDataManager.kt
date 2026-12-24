@@ -992,7 +992,7 @@ class PageDataManager @Inject constructor(
     internal fun savedContent(page: Page): PageWithData? = synchronized(lock) {
         val entry = entries[page.id] ?: return null
         if (!entry.loaded || entry.cachedContentUpdatedAt != page.updatedAt.time) return null
-        if (unsaved[page.id]?.hasEdits == true || saving[page.id]?.hasEdits == true) return null
+        if (hasUnsavedContent(page.id)) return null
         PageWithData(page, entry.strokes ?: return null, entry.images ?: return null)
     }
 
@@ -1097,6 +1097,11 @@ class PageDataManager @Inject constructor(
     /** [pageId] has edits not in the database yet: unsaved, or being saved. */
     internal fun hasUnsavedEdits(pageId: String): Boolean = synchronized(lock) {
         pageId in unsaved || pageId in saving
+    }
+
+    /** As [hasUnsavedEdits], for strokes and images only: a position doesn't count. */
+    internal fun hasUnsavedContent(pageId: String): Boolean = synchronized(lock) {
+        unsaved[pageId]?.hasEdits == true || saving[pageId]?.hasEdits == true
     }
 
     /**
