@@ -19,6 +19,10 @@ data class Ink(val strokes: List<Stroke> = emptyList(), val images: List<Image> 
     /** The part of it on the pages that are [among] those meant. */
     fun onPages(among: (pageId: String) -> Boolean) =
         Ink(strokes.filter { among(it.pageId) }, images.filter { among(it.pageId) })
+
+    /** This ink but for the strokes and images [ids]. */
+    fun without(ids: Set<String>): Ink =
+        if (ids.isEmpty()) this else Ink(strokes.filterNot { it.id in ids }, images.filterNot { it.id in ids })
 }
 
 /**

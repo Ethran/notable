@@ -13,9 +13,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.toRect
 import androidx.core.graphics.withClip
 import androidx.core.net.toUri
+import com.ethran.notable.data.Ink
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Image
-import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.utils.imageBounds
@@ -153,7 +153,7 @@ fun drawOnCanvasFromPage(
     val backgroundType = shown.backgroundType ?: BackgroundType.Native
     val background = shown.backgroundName
     pageDrawingLog.d("drawOnCanvasFromPage, zoom: $zoomLevel, background: $background, type: $backgroundType")
-    val content = page.contentOf(shown.pageId)
+    val ink = page.inkToDraw(shown.pageId)
 
     var persistentError: DomainError? = null
 
@@ -168,7 +168,7 @@ fun drawOnCanvasFromPage(
         if (GlobalAppSettings.current.debugMode) {
             drawDebugRectWithLabels(canvas, RectF(canvasClipBounds), Color.BLACK)
         }
-        persistentError = drawPageContent(page.context, this, content, page.scroll, pageArea)
+        persistentError = drawInk(page.context, this, ink, page.scroll, pageArea)
     }
     pageDrawingLog.d(
         "drawOnCanvasFromPage, finished drawing to canvas: ${canvas.hashCode()}"
@@ -176,26 +176,18 @@ fun drawOnCanvasFromPage(
     return persistentError?.let { AppResult.Error(it) } ?: AppResult.Success(Unit)
 }
 
-/** A page's [images] and [strokes], the strokes drawn over the images. */
-class PageContent(val images: List<Image>, val strokes: List<Stroke>) {
-    /** This content without the images and strokes [ids]. */
-    fun without(ids: Set<String>): PageContent =
-        if (ids.isEmpty()) this
-        else PageContent(images.filterNot { it.id in ids }, strokes.filterNot { it.id in ids })
-}
-
 /**
- * Draws what of [content] lies in [pageArea] into [canvas], which is scaled to page pixels and has
- * the page point [scroll] at its top left corner, its strokes with [strokeRenderer]. Returns what
- * went wrong, or null; the rest is drawn all the same.
+ * Draws what of a page's [ink] lies in [pageArea] into [canvas], which is scaled to page pixels and has
+ * the page point [scroll] at its top left corner: the images, and over them the strokes, with
+ * [strokeRenderer]. Returns what went wrong, or null; the rest is drawn all the same.
  */
-fun drawPageContent(
-    context: Context, canvas: Canvas, content: PageContent, scroll: Offset, pageArea: Rect,
+fun drawInk(
+    context: Context, canvas: Canvas, ink: Ink, scroll: Offset, pageArea: Rect,
     strokeRenderer: StrokeRenderer = StrokeRenderers.current,
 ): DomainError? {
     var persistentError: DomainError? = null
     try {
-        content.images.forEach { image ->
+        ink.images.forEach { image ->
             // Skip an image outside the area.
             if (!imageBounds(image).toRect().intersect(pageArea)) return@forEach
             drawImage(context, canvas, image, -scroll).onError { error ->
@@ -213,7 +205,7 @@ fun drawPageContent(
         persistentError = persistentError?.let { it + error } ?: error
     }
     try {
-        content.strokes.forEach { stroke ->
+        ink.strokes.forEach { stroke ->
             if (!strokeBounds(stroke).toRect().intersect(pageArea)) return@forEach
             strokeRenderer.drawStroke(canvas, stroke, -scroll)
         }

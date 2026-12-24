@@ -30,7 +30,6 @@ import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
 import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
-import com.ethran.notable.editor.drawing.PageContent
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.drawing.stripsAround
 import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
@@ -282,7 +281,7 @@ class PageView(
     // of its pages in focus, which page commands go to, and the viewport is that page's.
     private val vertical = VerticalNotebook(
         context, coroutineScope, pageDataManager, pageLeases, appRepository, pageBackground, firstPaint,
-        contentOf = ::contentOf, zoom = { viewportFlow.value.zoom }, viewOn = ::viewOn,
+        inkOf = ::inkToDraw, zoom = { viewportFlow.value.zoom }, viewOn = ::viewOn,
         onPageRead = ::showReadInStrip,
     )
 
@@ -665,7 +664,7 @@ class PageView(
         // A zoom's preview is no rendered screen; the settle draws the page.
         if (transformPreview != null) return
         // Its sheet, and its ink where that runs over the pages next to it.
-        val ink = shownPages.areaOf(Ink(pageDataManager.getStrokes(pageId), pageDataManager.getImages(pageId)))
+        val ink = shownPages.areaOf(pageDataManager.inkOf(pageId))
         val shown = Rect().apply {
             union(view.onScreen(page).intersect(IntRect(0, 0, viewWidth, viewHeight)).toAndroidRect())
             union(ink.intersect(view.inkInView(page)).toAndroidRect())
@@ -919,10 +918,9 @@ class PageView(
     }
 
 
-    /** What to draw of page [pageId]: its images and strokes, without those a selection has lifted off it. */
+    /** What to draw of page [pageId]: its strokes and images, without those a selection has lifted off it. */
     @MainThread
-    fun contentOf(pageId: String): PageContent =
-        PageContent(pageDataManager.getImages(pageId), pageDataManager.getStrokes(pageId)).without(liftedIds())
+    fun inkToDraw(pageId: String): Ink = pageDataManager.inkOf(pageId).without(liftedIds())
 
     fun drawAreaPageCoordinates(pageArea: Rect) = drawAreaScreenCoordinates(toScreenCoordinates(pageArea))
 

@@ -36,11 +36,11 @@ class History @AssistedInject constructor(
      * of the strip shown may be named for it. Returns the area of the screen it changed, for whoever posts only that.
      */
     @IgnorableReturnValue
-    fun commit(edit: InkEdit): Rect {
-        val made = make(edit.placed(pageView.shownPages::placed))
-        steps.add(pageView.undoScope, made)
-        return pageView.drawEdited(made)
-    }
+    fun commit(edit: InkEdit): Rect = pageView.drawEdited(commitUndrawn(edit))
+
+    /** As [commit], but for the drawing: the next edit is about the same ink. Returns the edit as made. */
+    fun commitUndrawn(edit: InkEdit): InkEdit =
+        make(edit.placed(pageView.shownPages::placed)).also { steps.add(pageView.undoScope, it) }
 
     /** As [commit], for a [stroke] just drawn: a word written quickly is undone at once. */
     fun commitDrawn(stroke: Stroke) {

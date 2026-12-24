@@ -8,6 +8,7 @@ import androidx.annotation.MainThread
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
 import com.ethran.notable.data.AppRepository
+import com.ethran.notable.data.Ink
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.FitMode
@@ -18,7 +19,6 @@ import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageMove
 import com.ethran.notable.editor.PageRequest
 import com.ethran.notable.editor.PageViewport
-import com.ethran.notable.editor.drawing.PageContent
 import com.ethran.notable.editor.drawing.StrokeRecordings
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.fitZoomFor
@@ -52,7 +52,7 @@ private val ASKED_FOR = 300.milliseconds
  * The notebook a view shows as one vertical strip, or none while it shows a page by itself ([strip]
  * is null): what is read of its pages ([NearbyPages]), and how they are drawn ([StripRenderer]).
  *
- * @param contentOf a page's images and strokes, those of them to draw. Main thread.
+ * @param inkOf a page's ink, what of it is to be drawn. Main thread.
  * @param zoom the view's zoom, for the width a page's background is rendered at.
  * @param viewOn what the view shows, in the coordinates of a page of the strip, or null if it isn't of it.
  * Main thread.
@@ -67,7 +67,7 @@ internal class VerticalNotebook(
     private val appRepository: AppRepository,
     private val background: PageBackground,
     private val firstPaint: FirstPaint,
-    contentOf: (pageId: String) -> PageContent,
+    inkOf: (pageId: String) -> Ink,
     private val zoom: () -> Float,
     private val viewOn: (pageId: String) -> Rect?,
     onPageRead: (pageId: String) -> Unit,
@@ -75,7 +75,7 @@ internal class VerticalNotebook(
     private val log = ShipBook.getLogger("VerticalNotebook")
 
     // Draws the strip's strokes. Those of the pages held are recorded before they scroll into view.
-    private val ink = StrokeRecordings()
+    private val recordings = StrokeRecordings()
 
     private val nearby = NearbyPages(
         scope, pageLeases,
@@ -88,7 +88,7 @@ internal class VerticalNotebook(
     )
 
     private val renderer = StripRenderer(
-        context, contentOf, ink, paper = ::drawPaper, previewOf = nearby::previewOf, isReady = nearby::isReady,
+        context, inkOf, recordings, paper = ::drawPaper, previewOf = nearby::previewOf, isReady = nearby::isReady,
     )
 
     private val shown = MutableStateFlow<NotebookStrip?>(null)
@@ -166,7 +166,7 @@ internal class VerticalNotebook(
         if (strip == null) return
         shown.value = null
         nearby.clear()
-        ink.clear()
+        recordings.clear()
     }
 
     /** QuickNav was opened on [view] (null: a page by itself): its return button goes back there. */
@@ -179,7 +179,7 @@ internal class VerticalNotebook(
     @MainThread
     fun follow(view: StripViewport, scrolled: Boolean) {
         nearby.show(view, scrolled)
-        ink.keep(nearby.pageIds)
+        recordings.keep(nearby.pageIds)
     }
 
     /** Whether every page on the screen takes edits ([NearbyPages.allReady]). */
@@ -198,8 +198,7 @@ internal class VerticalNotebook(
         ensureNotMainThread("VerticalNotebook.firstPicture")
         val read = readPreviews(strip, view, view.pagesBetween())
         val renderer = StripRenderer(
-            context, contentOf = { PageContent(pageDataManager.getImages(it), pageDataManager.getStrokes(it)) },
-            ink, paper = background::drawReady, previewOf = read::get,
+            context, inkOf = pageDataManager::inkOf, recordings, paper = background::drawReady, previewOf = read::get,
             isReady = pageDataManager::isInMemory,
         )
         val picture = createBitmap(view.width, view.height)
@@ -256,7 +255,7 @@ internal class VerticalNotebook(
             do {
                 val shown = withContext(Dispatchers.Main) { viewOn(pageId) } ?: return
                 val strokes = pageDataManager.getStrokesInRectangle(shown, pageId, byBounds = true).orEmpty()
-            } while (ink.record(strokes, onScreen = true) > 0)
+            } while (recordings.record(strokes, onScreen = true) > 0)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -269,7 +268,8 @@ internal class VerticalNotebook(
     private suspend fun recordRest(pageId: String) {
         val shown = withContext(Dispatchers.Main) { viewOn(pageId) } ?: return
         val middle = shown.top + shown.bottom
-        ink.record(pageDataManager.getStrokes(pageId).sortedBy { abs(it.top + it.bottom - middle) }, onScreen = false)
+        val strokes = pageDataManager.getStrokes(pageId).sortedBy { abs(it.top + it.bottom - middle) }
+        recordings.record(strokes, onScreen = false)
     }
 
     private fun renderWidth(page: OpenPage) = backgroundRenderWidth(page.sheet, zoom())
