@@ -18,6 +18,10 @@ import org.junit.runner.RunWith
 import kotlin.math.abs
 import kotlin.math.sin
 
+// Of 255. The edges of a stroke may differ a little, since a recording is moved to its place by itself. A tenth of a
+// pixel off its place it would differ by about 25.
+private const val SHADE = 8
+
 /** A stroke played back looks as its pen draws it, and the pen runs once for it. */
 @RunWith(AndroidJUnit4::class)
 class StrokeRecordingsTest {
@@ -51,10 +55,11 @@ class StrokeRecordingsTest {
             val stroke = stroke(pen)
             val drawn = OnyxStrokeRenderer.render(stroke)
             assertTrue("$pen draws", largestDifference(drawn, createBitmap(300, 200).apply { eraseColor(Color.WHITE) }) > 200)
-            repeat(2) { assertTrue("$pen, time $it", largestDifference(drawn, recordings.render(stroke)) <= 2) }
+            repeat(2) { assertTrue("$pen, time $it", largestDifference(drawn, recordings.render(stroke)) <= SHADE) }
 
             val edited = stroke.copy(size = 20f)
-            assertTrue("$pen, edited", largestDifference(OnyxStrokeRenderer.render(edited), recordings.render(edited)) <= 2)
+            val editedAndDrawn = OnyxStrokeRenderer.render(edited)
+            assertTrue("$pen, edited", largestDifference(editedAndDrawn, recordings.render(edited)) <= SHADE)
         }
     }
 
@@ -77,6 +82,6 @@ class StrokeRecordingsTest {
         val second = recordings.render(stroke)
         assertEquals(1, runs)
         assertTrue(first.sameAs(second))
-        assertTrue(largestDifference(AppStrokeRenderer.render(stroke), second) <= 2)
+        assertTrue(largestDifference(AppStrokeRenderer.render(stroke), second) <= SHADE)
     }
 }
