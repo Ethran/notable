@@ -1427,14 +1427,6 @@ class PageDataManager @Inject constructor(
         max(maxOf(strokesBottom, imagesBottom, tilesBottom) + 50, SCREEN_HEIGHT)
     }
 
-    fun computeWidth(pageId: String): Int {
-        synchronized(lock) {
-            val list = entries[pageId]?.strokes
-            if (list.isNullOrEmpty()) return SCREEN_WIDTH
-            return max(list.maxOf { it.right }.plus(50).toInt(), SCREEN_WIDTH)
-        }
-    }
-
     /**
      * Strokes currently resident for [pageId]. On a tiled page this excludes unloaded tiles;
      * callers that need every stroke must run inside [withWholePage].
