@@ -59,7 +59,9 @@ interface FolderDao {
     @Update
     suspend fun update(folder: Folder)
 
-    @Query("UPDATE folder SET title=:title, updatedAt=:updatedAt WHERE id=:id")
+    // The date only moves forward, as in [PageDao.touchUpdatedAt]: sync keeps the newer title, and
+    // the old one may have come from a device whose clock is ahead.
+    @Query("UPDATE folder SET title=:title, updatedAt=MAX(:updatedAt, updatedAt + 1) WHERE id=:id")
     suspend fun setTitle(id: String, title: String, updatedAt: Date)
 
     @Query("DELETE FROM folder WHERE id=:id")

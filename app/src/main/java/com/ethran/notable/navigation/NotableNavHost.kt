@@ -129,6 +129,7 @@ fun NotableNavHost(
                     goToEditor = { pageId, bId -> appNavigator.goToEditor(pageId, bId) },
                     bookId = it.arguments?.getString(PagesDestination.BOOK_ID_ARG)!!,
                 )
+                appNavigator.cleanCurrentPageId()
             }
             composable(
                 route = SettingsDestination.route,

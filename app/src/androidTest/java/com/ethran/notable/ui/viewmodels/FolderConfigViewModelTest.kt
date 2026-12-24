@@ -25,10 +25,14 @@ class FolderConfigViewModelTest {
     @After
     fun tearDown() = db.close()
 
-    /** The sync keeps the newer of the two folders, so without a new date the old name comes back. */
+    /**
+     * The sync keeps the newer of the two folders, or else the old name comes back. That one may
+     * have been given on a device whose clock is ahead.
+     */
     @Test(timeout = 30000)
     fun renamedFolder_isNewerThanBefore() = runBlocking {
-        val folder = Folder(title = "Old name", createdAt = Date(1000), updatedAt = Date(1000))
+        val ahead = Date(System.currentTimeMillis() + 60_000)
+        val folder = Folder(title = "Old name", createdAt = ahead, updatedAt = ahead)
         folders.create(folder)
         val viewModel = FolderConfigViewModel(folders)
 

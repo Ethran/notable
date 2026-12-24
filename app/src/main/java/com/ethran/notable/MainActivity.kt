@@ -179,7 +179,7 @@ class MainActivity : ComponentActivity() {
                         NotableApp(
                             snackState = snackState,
                             snackDispatcher = snackDispatcher,
-                            navRequests = navRequests.requests,
+                            navRequests = navRequests,
                             // Call .get() here so it is only instantiated AFTER the permission check runs
                             deepLinkResolver = deepLinkResolver.get(),
                         )

@@ -7,7 +7,8 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Where to go next: links from intents, the PDF receiver's pages, the last page at launch.
+ * Where to go next: links from intents, the PDF receiver's pages, the page QuickNav was opened on,
+ * the last page at launch.
  * Only the latest one waits for the UI.
  */
 @Singleton

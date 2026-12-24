@@ -45,7 +45,6 @@ class NotableNavigator(
     /** The page QuickNav was opened on, to return to. */
     var quickNavSourcePageId by mutableStateOf<String?>(null)
         private set
-    private var quickNavSourceBookId: String? = null
 
     val startDestination: String
         get() = if (GlobalAppSettings.current.showWelcome || !hasUsableStorage) WelcomeDestination.route
@@ -53,17 +52,12 @@ class NotableNavigator(
 
     fun openQuickNav() {
         quickNavSourcePageId = currentPageId
-        quickNavSourceBookId = navController.currentBackStackEntry?.arguments?.getString(EditorDestination.BOOK_ID_ARG)
         isQuickNavOpen = true
     }
 
     fun closeQuickNav() {
         isQuickNavOpen = false
         refreshScreen()
-    }
-
-    fun goToAnchor() {
-        quickNavSourcePageId?.let { goToEditor(it, quickNavSourceBookId) }
     }
 
     fun shouldAnchorBeVisible(): Boolean {

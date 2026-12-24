@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.ethran.notable.gestures.quickNavGesture
+import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkHandler
 import com.ethran.notable.navigation.DeepLinkResolver
 import com.ethran.notable.navigation.NavRequests
@@ -18,18 +19,17 @@ import com.ethran.notable.navigation.rememberNotableAppState
 import com.ethran.notable.ui.SnackBar
 import com.ethran.notable.ui.SnackDispatcher
 import com.ethran.notable.ui.SnackState
-import kotlinx.coroutines.flow.Flow
 
 
 @Composable
 fun NotableApp(
     snackState: SnackState,
     snackDispatcher: SnackDispatcher,
-    navRequests: Flow<NavRequests.Request>,
+    navRequests: NavRequests,
     deepLinkResolver: DeepLinkResolver,
 ) {
     val appNavState = rememberNotableAppState()
-    DeepLinkHandler(navRequests, deepLinkResolver, appNavState, snackDispatcher)
+    DeepLinkHandler(navRequests.requests, deepLinkResolver, appNavState, snackDispatcher)
     Box(
         Modifier
             .background(Color.White)
@@ -53,7 +53,8 @@ fun NotableApp(
         if (appNavState.shouldAnchorBeVisible()) {
             Anchor(
                 onClose = {
-                    appNavState.goToAnchor()
+                    // Like a link: with the notebook the page is in, and not if it was deleted.
+                    appNavState.quickNavSourcePageId?.let { navRequests.open(DeepLink.Page(it)) }
                     appNavState.closeQuickNav()
                 }
             )
