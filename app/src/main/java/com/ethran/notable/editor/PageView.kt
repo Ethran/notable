@@ -35,6 +35,7 @@ import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
 import com.ethran.notable.editor.notebook.NotebookStrip
 import com.ethran.notable.editor.notebook.PlacedPage
 import com.ethran.notable.editor.notebook.StripView
+import com.ethran.notable.editor.notebook.UnreadPage
 import com.ethran.notable.editor.notebook.VerticalNotebook
 import com.ethran.notable.editor.utils.divideStrokesFromCut
 import com.ethran.notable.editor.utils.minus
@@ -531,7 +532,7 @@ class PageView(
      * Returns false once the view is disposed.
      */
     @MainThread
-    private fun showInStrip(strip: NotebookStrip, request: PageRequest, previews: Map<String, Bitmap>): Boolean {
+    private fun showInStrip(strip: NotebookStrip, request: PageRequest, previews: Map<UnreadPage, Bitmap>): Boolean {
         checkMainThread("PageView.showInStrip")
         val page = strip.page(request.pageId)
         loadingJob?.cancel()

@@ -39,8 +39,14 @@ internal class PagePreviews(
 ) {
     private val log = ShipBook.getLogger("PagePreviews")
 
-    private class Preview(val waits: Boolean, var bitmap: Bitmap? = null) {
+    /** Asked for at least [width] pixels wide. It may be stored narrower, or have been read wider. */
+    private class Preview(private val width: Int, private val waits: Boolean, var bitmap: Bitmap? = null) {
         var work: Job? = null
+
+        fun isWideEnough(page: UnreadPage) = maxOf(width, bitmap?.width ?: 0) >= page.width
+
+        /** Whether nothing better is to be read for [page]. One begun while it was loading didn't wait. */
+        fun isEnough(page: UnreadPage) = isWideEnough(page) && (bitmap != null || waits || !page.alone)
     }
 
     // Main thread only.
@@ -49,33 +55,36 @@ internal class PagePreviews(
     @MainThread
     operator fun get(pageId: String): Bitmap? = previews[pageId]?.bitmap
 
+    /** Whether [page] can be drawn as its preview now, as wide as it shows. */
+    @MainThread
+    operator fun contains(page: UnreadPage): Boolean =
+        previews[page.page.pageId]?.let { it.bitmap != null && it.isWideEnough(page) } ?: false
+
     /**
-     * Reads the previews of [pages] that aren't there yet, and lets those of other pages go. The view
-     * [scrolled] to them, or else went there and is going to stay.
+     * Reads the previews of [pages] that aren't there yet, or not wide enough, and lets those of other
+     * pages go. The view [scrolled] to them, or else went there and is going to stay.
      */
     @MainThread
     fun show(pages: List<UnreadPage>, scrolled: Boolean) {
         checkMainThread("PagePreviews.show")
         val shown = pages.mapTo(HashSet()) { it.page.pageId }
         previews.keys.filter { it !in shown }.forEach(::drop)
-        for (page in pages) {
-            val there = previews[page.page.pageId]
-            // One begun while its page was loading didn't wait for a preview to be made.
-            val isEnough = there != null && (there.bitmap != null || there.waits || !page.alone)
-            if (!isEnough) start(page, scrolled)
-        }
+        for (page in pages) if (previews[page.page.pageId]?.isEnough(page) != true) start(page, scrolled)
     }
 
     private fun start(page: UnreadPage, scrolled: Boolean) {
         val pageId = page.page.pageId
-        drop(pageId)
-        val preview = Preview(waits = page.alone)
+        val narrower = previews[pageId]
+        narrower?.work?.cancel()
+        // Drawn until the new one is read.
+        val preview = Preview(page.width, waits = page.alone, narrower?.bitmap)
         previews[pageId] = preview
         preview.work = scope.launch(reading) {
             if (scrolled) delay(PASSING_BY)
             val bitmap = tryRead(page, page.alone) ?: return@launch
             withContext(Dispatchers.Main) {
                 if (previews[pageId] !== preview) return@withContext
+                preview.bitmap?.recycle()
                 preview.bitmap = bitmap
                 onRead(pageId)
             }
@@ -92,17 +101,17 @@ internal class PagePreviews(
     }
 
     /** The previews of [pages] there are, to [put] or to draw by themselves. For any thread. */
-    suspend fun readNow(pages: List<UnreadPage>): Map<String, Bitmap> = coroutineScope {
-        val read = pages.map { async(reading) { it.page.pageId to tryRead(it, wait = false) } }.awaitAll()
-        buildMap { for ((pageId, bitmap) in read) if (bitmap != null) put(pageId, bitmap) }
+    suspend fun readNow(pages: List<UnreadPage>): Map<UnreadPage, Bitmap> = coroutineScope {
+        val read = pages.map { async(reading) { it to tryRead(it, wait = false) } }.awaitAll()
+        buildMap { for ((page, bitmap) in read) if (bitmap != null) put(page, bitmap) }
     }
 
     /** Takes in previews from [readNow], for pages about to [show]. */
     @MainThread
-    fun put(read: Map<String, Bitmap>) {
-        for ((pageId, bitmap) in read) {
-            drop(pageId)
-            previews[pageId] = Preview(waits = false, bitmap)
+    fun put(read: Map<UnreadPage, Bitmap>) {
+        for ((page, bitmap) in read) {
+            drop(page.page.pageId)
+            previews[page.page.pageId] = Preview(page.width, waits = false, bitmap)
         }
     }
 

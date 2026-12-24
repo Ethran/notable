@@ -117,11 +117,12 @@ internal class VerticalNotebook(
      * The previews without which [strip] would show blank pages once it is shown as [view], which is
      * called on the main thread. To be read before it is.
      */
-    suspend fun previewsFor(strip: NotebookStrip, view: () -> StripView): Map<String, Bitmap> {
+    suspend fun previewsFor(strip: NotebookStrip, view: () -> StripView): Map<UnreadPage, Bitmap> {
         val unread = withContext(Dispatchers.Main) {
             val shown = view()
-            shown.pagesBetween().filter { !pageDataManager.isInMemory(it.pageId) && previews[it.pageId] == null }
+            shown.pagesBetween().filterNot { pageDataManager.isInMemory(it.pageId) }
                 .map { UnreadPage(strip.page(it.pageId), shown.onScreen(it).width, alone = false) }
+                .filterNot { it in previews }
         }
         return previews.readNow(unread)
     }
@@ -131,7 +132,7 @@ internal class VerticalNotebook(
      * none, with [read] from [previewsFor].
      */
     @MainThread
-    fun show(strip: NotebookStrip, move: PageMove, from: StripView?, read: Map<String, Bitmap>) {
+    fun show(strip: NotebookStrip, move: PageMove, from: StripView?, read: Map<UnreadPage, Bitmap>) {
         this.strip = strip
         followed = null
         previews.put(read)
@@ -196,7 +197,7 @@ internal class VerticalNotebook(
     suspend fun firstPicture(strip: NotebookStrip, view: StripView): Bitmap {
         ensureNotMainThread("VerticalNotebook.firstPicture")
         val pages = view.pagesBetween().map { UnreadPage(strip.page(it.pageId), view.onScreen(it).width, alone = false) }
-        val read = previews.readNow(pages)
+        val read = previews.readNow(pages).mapKeys { it.key.page.pageId }
         val renderer = StripRenderer(
             context, pageDataManager, ink, paper = background::drawReady, previewOf = read::get,
             isLoading = { !pageDataManager.isInMemory(it) },
