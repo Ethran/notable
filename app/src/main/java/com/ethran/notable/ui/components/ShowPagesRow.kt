@@ -24,13 +24,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavController
-import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.editor.ui.PageMenu
 import com.ethran.notable.editor.utils.autoEInkAnimationOnScroll
 import com.ethran.notable.ui.noRippleClickable
-import com.onyx.android.sdk.extension.isNullOrEmpty
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.FilePlus
 import io.shipbook.shipbooksdk.ShipBook
@@ -38,11 +35,10 @@ import io.shipbook.shipbooksdk.ShipBook
 
 @Composable
 fun ShowPagesRow(
-    appRepository: AppRepository,
-    pages: List<Page>?,
+    pages: List<Page>,
     currentPageId: String? = null,
     title: String? = "Quick Pages",
-    onSelectPage: (String) -> Unit,
+    onSelectPage: (Page) -> Unit,
     showAddQuickPage: Boolean = false,
     onCreateNewQuickPage: () -> Unit = {},
 ) {
@@ -81,33 +77,32 @@ fun ShowPagesRow(
             }
         }
         // Render existing pages
-        if (!pages.isNullOrEmpty()) {
+        if (pages.isNotEmpty()) {
             items(pages.reversed(), key = { it.id }) { page ->
                 val pageId = page.id
                 var isPageSelected by remember { mutableStateOf(false) }
                 Box {
                     PageThumbnail(
                         modifier = Modifier
-                            .combinedClickable(
-                                onClick = {
-                                    onSelectPage(pageId)
-                                },
-                                onLongClick = {
-                                    isPageSelected = true
-                                },
-                            )
                             .width(100.dp)
                             .aspectRatio(3f / 4f)
                             .border(
                                 if (currentPageId == pageId) 4.dp else 1.dp,
                                 Color.Black,
                                 RectangleShape
+                            )
+                            .combinedClickable(
+                                onClick = {
+                                    onSelectPage(page)
+                                },
+                                onLongClick = {
+                                    isPageSelected = true
+                                },
                             ),
                         pageId = pageId,
                     )
                     if (isPageSelected) PageMenu(
-                        appRepository = appRepository,
-                        pageId = pageId, canDelete = true, onClose = { isPageSelected = false })
+                        pageId = pageId, onClose = { isPageSelected = false })
                 }
             }
         }

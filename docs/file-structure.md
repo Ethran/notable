@@ -69,7 +69,7 @@ com.ethran.notable/
 
 - ui/ — General application UI (Compose-based)
     - views/ — Main screen destinations (Home/library, Pages, Settings with SyncSettingsTab, Welcome, NewNotebook, bug report (LogView), SystemInformation).
-    - viewmodels/ — Logic for the main screens.
+    - viewmodels/ — Logic for the screens and the pop-ups that change data.
     - components/ — Reusable UI widgets (NotableApp root, QuickNav, NotebookCard, PageCard, settings tabs, EInkButton, scaled dialogs/popups).
     - dialogs/ — Modals for configuration and confirmation.
     - theme/ — App styling (Colors, Type, Shape, Theme).

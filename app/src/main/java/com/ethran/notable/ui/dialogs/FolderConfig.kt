@@ -15,11 +15,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
@@ -34,42 +32,21 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import com.ethran.notable.data.db.Folder
-import com.ethran.notable.data.db.FolderRepository
 import com.ethran.notable.ui.components.ScaledDialog
 import com.ethran.notable.ui.noRippleClickable
-import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.launch
-
-private val log = ShipBook.getLogger("FolderConfig")
+import com.ethran.notable.ui.viewmodels.FolderConfigViewModel
 
 @Composable
-fun FolderConfigDialog(folderRepository: FolderRepository,
-                       folderId: String,
-                       onClose: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var folder by remember { mutableStateOf<Folder?>(null) }
-    var folderTitle by remember { mutableStateOf("") }
+fun FolderConfigDialog(
+    folder: Folder,
+    onClose: () -> Unit,
+    viewModel: FolderConfigViewModel = hiltViewModel(),
+) {
+    var folderTitle by remember(folder.title) { mutableStateOf(folder.title) }
 
-    LaunchedEffect(folderId) {
-        val f = folderRepository.get(folderId)
-        if (f == null) {
-            io.shipbook.shipbooksdk.Log.e("FolderConfigDialog", "Folder not found")
-            onClose()
-        } else {
-            folder = f
-            folderTitle = f.title
-        }
-    }
-
-    if (folder == null) return
-
-    ScaledDialog(
-        onDismissRequest = {
-            log.i("Closing Directory Dialog - upstream")
-            onClose()
-        }
-    ) {
+    ScaledDialog(onDismissRequest = onClose) {
         val focusManager = LocalFocusManager.current
 
         Column(
@@ -120,17 +97,8 @@ fun FolderConfigDialog(folderRepository: FolderRepository,
                             .background(Color(230, 230, 230, 255))
                             .padding(10.dp, 0.dp)
                             .onFocusChanged { focusState ->
-                                if (!focusState.isFocused) {
-                                    val currentFolder = folder
-                                    if (currentFolder != null && currentFolder.title != folderTitle) {
-                                        scope.launch {
-                                            folderRepository.update(currentFolder.copy(title = folderTitle))
-                                        }
-                                    }
-                                }
+                                if (!focusState.isFocused) viewModel.setTitle(folder, folderTitle)
                             }
-
-
                     )
 
                 }
@@ -151,10 +119,8 @@ fun FolderConfigDialog(folderRepository: FolderRepository,
                     text = "Delete Folder",
                     textAlign = TextAlign.Center,
                     modifier = Modifier.noRippleClickable {
-                        scope.launch {
-                            folderRepository.delete(folderId)
-                            onClose()
-                        }
+                        viewModel.delete(folder.id)
+                        onClose()
                     })
             }
         }

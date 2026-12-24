@@ -59,6 +59,9 @@ interface FolderDao {
     @Update
     suspend fun update(folder: Folder)
 
+    @Query("UPDATE folder SET title=:title, updatedAt=:updatedAt WHERE id=:id")
+    suspend fun setTitle(id: String, title: String, updatedAt: Date)
+
     @Query("DELETE FROM folder WHERE id=:id")
     suspend fun delete(id: String)
 }
@@ -75,6 +78,11 @@ class FolderRepository @Inject constructor(
 
     suspend fun update(folder: Folder) {
         db.update(folder)
+    }
+
+    /** Updates only the title and `updatedAt`, without which the next sync brings the old title back. */
+    suspend fun setTitle(id: String, title: String) {
+        db.setTitle(id, title, Date())
     }
 
     fun getAll(): List<Folder> {

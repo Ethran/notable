@@ -5,13 +5,11 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
-import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorDestination
 import com.ethran.notable.editor.utils.refreshScreen
@@ -23,80 +21,53 @@ import com.ethran.notable.ui.views.SystemInformationDestination
 import com.ethran.notable.ui.views.WelcomeDestination
 import com.ethran.notable.utils.hasUsableStorage
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private val log = ShipBook.getLogger("NotableAppState")
 
 @Composable
 fun rememberNotableAppState(
-    navController: NavHostController = rememberNavController(),
-    coroutineScope: CoroutineScope = rememberCoroutineScope()
+    navController: NavHostController = rememberNavController()
 ): NotableNavigator {
     val context = LocalContext.current
-    return remember(navController, context, coroutineScope) {
-        NotableNavigator(navController, hasUsableStorage(context), coroutineScope)
+    return remember(navController, context) {
+        NotableNavigator(navController, hasUsableStorage(context))
     }
 }
 
 @Stable
 class NotableNavigator(
     val navController: NavHostController,
-    private val hasUsableStorage: Boolean,
-    private val coroutineScope: CoroutineScope
+    private val hasUsableStorage: Boolean
 ) {
     var isQuickNavOpen by mutableStateOf(false)
     var currentPageId by mutableStateOf<String?>(null)
 
+    /** The page QuickNav was opened on, to return to. */
+    var quickNavSourcePageId by mutableStateOf<String?>(null)
+        private set
+    private var quickNavSourceBookId: String? = null
 
     val startDestination: String
         get() = if (GlobalAppSettings.current.showWelcome || !hasUsableStorage) WelcomeDestination.route
         else LibraryDestination.route
 
-    val quickNavSourcePageId: String?
-        get() = navController.currentBackStackEntry?.savedStateHandle?.get<String>("quickNavSourcePageId")
-
     fun openQuickNav() {
-        navController.currentBackStackEntry?.savedStateHandle?.set(
-            "quickNavSourcePageId", currentPageId
-        )
+        quickNavSourcePageId = currentPageId
+        quickNavSourceBookId = navController.currentBackStackEntry?.arguments?.getString(EditorDestination.BOOK_ID_ARG)
         isQuickNavOpen = true
     }
 
     fun closeQuickNav() {
         isQuickNavOpen = false
-        if (quickNavSourcePageId == currentPageId) {
-            // User didn't use the QuickNav, so remove the savedStateHandle
-            navController.currentBackStackEntry?.savedStateHandle?.remove<String>("quickNavSourcePageId")
-        } else {
-            // user did change page with QuickNav, start counting page changes
-            navController.currentBackStackEntry?.savedStateHandle?.set("pageChangesSinceJump", 2)
-        }
         refreshScreen()
     }
 
-    fun goToAnchor(appRepository: AppRepository){
-        val targetPageId = quickNavSourcePageId
-        if (targetPageId == null) {
-            log.e("QuickNav source pageId is null")
-            return
-        }
-        coroutineScope.launch {
-            val notebookId = runCatching {
-                withContext(Dispatchers.IO) {
-                    appRepository.pageRepository.getById(quickNavSourcePageId ?: return@withContext null)?.notebookId
-                }
-            }.onFailure {
-                log.w("Failed to load page $quickNavSourcePageId", it)
-            }.getOrNull()
-            navController.navigate(EditorDestination.createRoute(targetPageId, notebookId))
-        }
+    fun goToAnchor() {
+        quickNavSourcePageId?.let { goToEditor(it, quickNavSourceBookId) }
     }
 
     fun shouldAnchorBeVisible(): Boolean {
-        return isQuickNavOpen && quickNavSourcePageId != currentPageId
+        return isQuickNavOpen && quickNavSourcePageId != null && quickNavSourcePageId != currentPageId
     }
 
     fun goToLibrary(folderId: String?) {
@@ -154,40 +125,9 @@ class NotableNavigator(
         navController.navigate(PagesDestination.createRoute(bookId))
     }
 
-    fun goToPage(appRepository: AppRepository, pageId: String) {
-        coroutineScope.launch {
-            val bookId = runCatching {
-                withContext(Dispatchers.IO) {
-                    appRepository.pageRepository.getById(pageId)?.notebookId
-                }
-            }.onFailure {
-                log.d("failed to resolve bookId for $pageId", it)
-            }.getOrNull()
-            val url = EditorDestination.createRoute(pageId, bookId)
-            log.d("navigate -> $url")
-            navController.navigate(url)
-        }
-    }
-
-    fun onCreateNewQuickPage(appRepository: AppRepository, folderId: String?) {
-        coroutineScope.launch {
-            val pageId = withContext(Dispatchers.IO) {
-                appRepository.createNewQuickPage(parentFolderId = folderId)
-            } ?: return@launch
-            navController.navigate(EditorDestination.createRoute(pageId, null))
-        }
-    }
-
-
     fun onPageChange(backStackEntry: NavBackStackEntry, newPageId: String) {
         // SAVE new pageId in savedStateHandle - do not call navigate
         backStackEntry.savedStateHandle["pageId"] = newPageId
-        if (backStackEntry.savedStateHandle.get<Int>("pageChangesSinceJump") == 2) {
-            backStackEntry.savedStateHandle["pageChangesSinceJump"] = 1
-        } else if (backStackEntry.savedStateHandle.get<Int>("pageChangesSinceJump") == 1) {
-            backStackEntry.savedStateHandle.remove<Int>("pageChangesSinceJump")
-            backStackEntry.savedStateHandle.remove<String>("quickNavSourcePageId")
-        }
         currentPageId = newPageId
         log.d("Editor changed page -> saved pageId=$newPageId (no navigate, no recreate)")
     }

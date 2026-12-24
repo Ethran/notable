@@ -12,6 +12,7 @@ import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
+import dagger.hilt.android.lifecycle.HiltViewModel
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -21,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import javax.inject.Inject
 
 
 /** Scrubber data for a notebook with 2+ pages; null in [QuickNavUiState] means no scrubber. */
@@ -44,7 +46,8 @@ data class QuickNavUiState(
 )
 
 
-class QuickNavViewModel(
+@HiltViewModel
+class QuickNavViewModel @Inject constructor(
     private val appRepository: AppRepository,
     private val thumbnailQueue: ThumbnailQueue,
     private val snackDispatcher: SnackDispatcher,
@@ -62,11 +65,9 @@ class QuickNavViewModel(
     private var scrub: Int? = null
 
     private var loadJob: Job? = null
-    private var requestedPageId: String? = null
 
     // Publish the whole state in one write; cancelling the previous job guarantees a stale load never lands.
     fun loadPageData(pageId: String?) {
-        requestedPageId = pageId
         loadJob?.cancel()
         loadJob = viewModelScope.launch {
             _uiState.value = withContext(Dispatchers.IO) {
@@ -124,8 +125,6 @@ class QuickNavViewModel(
                 }
             )
         }
-        // Reload, to show the changed favorite.
-        loadPageData(requestedPageId)
     }
 
     // --- Scrubber Actions ---
@@ -164,9 +163,10 @@ class QuickNavViewModel(
     }
 
     fun onReturnClick(quickNavSourcePageId: String?) {
-        if (quickNavSourcePageId == null) {
+        // A page of another notebook can't be shown in this one; the anchor goes back to it.
+        if (quickNavSourcePageId == null || quickNavSourcePageId !in _uiState.value.scrubber?.pageIds.orEmpty()) {
             snackDispatcher.showOrUpdateSnack(
-                SnackConf(text = "Can't go back, no QuickNav source page", duration = 4000)
+                SnackConf(text = "Can't go back, QuickNav wasn't opened in this notebook", duration = 4000)
             )
         } else {
             CanvasEventBus.changePage.tryEmit(PageRequest.to(quickNavSourcePageId))
