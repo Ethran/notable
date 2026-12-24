@@ -94,6 +94,15 @@ class NotebookLayoutTest {
         assertEquals(listOf(IntRect(0, 0, 750, 100), IntRect(50, 140, 650, 640), IntRect(0, 680, 750, 800)), view.sheets)
         assertEquals(IntRect(0, -900, 1000, 640), view.inkArea(a))
         assertEquals(IntRect(0, -900, 1000, 1680), view.inkArea(b))
+        assertEquals("drawn on its sheet", IntRect(50, 140, 650, 640), view.partOf(b, ink = IntRect.Zero))
+        assertEquals("and over the next", IntRect(50, 140, 650, 720), view.partOf(b, ink = IntRect(100, 600, 200, 720)))
+    }
+
+    @Test
+    fun `to ink off the screen it is up or down, and sideways only if that lies beside`() {
+        val view = StripViewport(layout, a, PageViewport(Offset.Zero, 1f), 1000, 800)
+        assertEquals(Offset(0f, 950f), view.wayTo(IntRect(700, 1300, 800, 1400)))
+        assertEquals(Offset(650f, 0f), view.wayTo(IntRect(1100, 300, 1200, 500)))
     }
 
     @Test
