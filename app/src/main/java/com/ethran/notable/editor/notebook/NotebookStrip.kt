@@ -6,7 +6,7 @@ import com.ethran.notable.data.AppRepository
 import com.ethran.notable.editor.OpenPage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.mapNotNull
+import kotlinx.coroutines.flow.map
 import java.util.concurrent.ConcurrentHashMap
 
 // How many ids one query takes: SQLite before 3.32 (Android 11 and older) stops at 999.
@@ -43,15 +43,19 @@ internal class NotebookStrip private constructor(
     /** What fitting a view to [pageId] frames, in its coordinates ([NotebookLayout.frameFrom]). */
     fun frameFrom(pageId: String): IntRect = layout.frameFrom(placed(pageId))
 
-    /** The pages this strip should have by now, each time they aren't its [pageIds] any more. */
-    fun newPageIds(appRepository: AppRepository): Flow<List<String>> =
-        appRepository.bookRepository.getByIdLive(notebookId).asFlow().mapNotNull { it?.pageIds }.filter { it != pageIds }
+    /** The pages this strip should have by now, each time those aren't its [pageIds]; none if its notebook is gone. */
+    fun newPageIds(appRepository: AppRepository): Flow<List<String>> = appRepository.bookRepository
+        .getByIdLive(notebookId).asFlow().map { it?.pageIds.orEmpty() }.filter { it != pageIds }
 
     /** [pageId] if it is one of those [left] of this strip's pages, or else the one after it, or before it. */
     fun nearest(pageId: String, left: List<String>): String? {
         val at = pageIds.indexOf(pageId)
-        return (pageIds.drop(at) + pageIds.take(at).asReversed()).firstOrNull { it in left }
+        return (pageIds.drop(at) + pageIds.take(at).asReversed()).firstOrNull { it in left && it in this }
     }
+
+    /** Whether this is [other] with pages added at its end: all of its pages keep their numbers and places. */
+    fun goesOnFrom(other: NotebookStrip): Boolean = pageIds.take(other.pageIds.size) == other.pageIds &&
+        layout.pages.take(other.layout.pages.size) == other.layout.pages
 
     companion object {
         /**

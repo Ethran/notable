@@ -947,8 +947,9 @@ class EditorViewModel @Inject constructor(
 
     /**
      * Called by the [PageView] once it has moved the focus to [request]'s page of the notebook it
-     * shows as a strip: the page becomes the current one, unless the user has asked for another page
-     * since, which the view is about to show. A selection stays: it is still on the screen, or near it.
+     * shows as a strip, or the pages around that one changed: the page becomes the current one, unless the
+     * user has asked for another page since, which the view is about to show. A selection stays: it is
+     * still on the screen, or near it.
      */
     @MainThread
     fun onFocusMoved(request: PageRequest, notebookId: String?) {
@@ -956,7 +957,9 @@ class EditorViewModel @Inject constructor(
         followPage(request.pageId, notebookId)
         if ((_pageRequest.value?.number ?: 0L) > request.number) return
         _pageRequest.value = request
-        showPageInToolbar(request.pageId)
+        // The toolbar reads about another page once the navigation has it.
+        if (request.pageId == currentPageId) viewModelScope.launch { loadToolbarState(notebookId, request.pageId) }
+        else showPageInToolbar(request.pageId)
     }
 
     // --------------------------------------------------------

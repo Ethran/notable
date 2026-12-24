@@ -110,9 +110,9 @@ class PageView(
      */
     private val onPageLeft: (pageId: String) -> Unit = {},
     /**
-     * Called when the view moves the focus along a notebook's strip itself, not for a [changePage]: the rest
-     * of the editor has to follow. On the main thread. A scroll calls it alone ([focusAtCentre]), and if the
-     * page in focus was deleted it follows [onPageShown] ([followNotebook]).
+     * Called when the view moves the focus along a notebook's strip itself, not for a [changePage], or the
+     * notebook's pages changed around it ([followNotebook]): the rest of the editor has to follow. On the
+     * main thread.
      */
     private val onFocusMoved: (PageRequest) -> Unit = {},
     /**
@@ -543,20 +543,46 @@ class PageView(
 
     /**
      * The strip's notebook has [pageIds] now: shows the strip they make, where the view is, or, if the page in
-     * focus is gone, on the nearest one, which the rest of the editor hears of.
+     * focus is gone, on the nearest one. The rest of the editor hears of it.
      */
     private suspend fun followNotebook(pageIds: List<String>) {
-        val strip = vertical.strip ?: return
+        val shown = vertical.strip ?: return
         // A page change may have shown them meanwhile.
-        if (strip.pageIds == pageIds) return
-        val focus = currentPageId
-        val page = strip.nearest(focus, pageIds) ?: return
-        log.d("Pages ${strip.pageIds - pageIds} are gone, ${pageIds - strip.pageIds} new, on $focus")
-        // Not skipped for a page asked for meanwhile: one that has the focus already would leave the old strip up.
-        switchToPage(PageRequest(shownRequests.value, page, PageMove.STAY), skipIfReplaced = false)
-        withContext(Dispatchers.Main) {
-            if (currentPageId != focus) onFocusMoved(PageRequest(shownRequests.value, currentPageId, PageMove.FOCUS))
+        if (shown.pageIds == pageIds) return
+        log.d("Pages ${shown.pageIds - pageIds} are gone, ${pageIds - shown.pageIds} new, on $currentPageId")
+        // Without any page left the one in focus is looked for, and not found.
+        val page = shown.nearest(currentPageId, pageIds) ?: pageIds.firstOrNull() ?: currentPageId
+        val strip = vertical.stripFor(page)
+        if (strip == null || !withContext(Dispatchers.Main) { extendStrip(strip) }) {
+            // Not skipped for a page asked for meanwhile: one that has the focus already would leave the old strip up.
+            if (!switchToPage(PageRequest(shownRequests.value, page, PageMove.STAY), skipIfReplaced = false)) return
         }
+        withContext(Dispatchers.Main) { onFocusMoved(PageRequest(shownRequests.value, currentPageId, PageMove.FOCUS)) }
+    }
+
+    /**
+     * Puts [strip] in place of the one shown if it is that with pages added at its end. A stroke or a selection
+     * under way goes on then, as no page moves. Returns whether it did.
+     */
+    @MainThread
+    private fun extendStrip(strip: NotebookStrip): Boolean {
+        checkMainThread("PageView.extendStrip")
+        val shown = vertical.strip ?: return false
+        if (!strip.goesOnFrom(shown)) return false
+        synchronized(pageLock) {
+            if (disposed) return false
+            vertical.show(strip, read = emptyMap())
+            openPageFlow.value = strip.page(currentPageId)
+            extentFlow.value = extentIn(strip, openPage)
+            followStrip(scrolled = false)
+        }
+        // The new pages show below where the strip ended. A zoom's preview is drawn as it settles.
+        val end = stripView()?.onScreen(shown.layout.pages.last())?.bottom ?: return true
+        if (end < viewHeight && transformPreview == null) {
+            drawAreaScreenCoordinates(Rect(0, max(0, end), viewWidth, viewHeight))
+            coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
+        }
+        return true
     }
 
     /** The view [request] shows [strip] in, from where this one is now. */
@@ -836,12 +862,13 @@ class PageView(
         return openToInput(page.pageId)
     }
 
-    /** Opens [pageId] to canvas input, if it is still shown. Returns whether it did. */
+    /** Opens [pageId] to canvas input, if it is still shown and there is such a page. Returns whether it did. */
     @MainThread
     private fun openToInput(pageId: String): Boolean {
         checkMainThread("PageView.openToInput")
         return synchronized(pageLock) {
-            if (disposed || currentPageId != pageId) return false
+            // What is written on a page that isn't in the database any more would be lost.
+            if (disposed || currentPageId != pageId || openPage.record == null) return false
             pageReady = true
             true
         }
