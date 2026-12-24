@@ -64,7 +64,8 @@ Note Air 4C:
   as well.
 - **The pen comes back**, with drawing still wanted, 300 ms after the last post and the last change
   of the toolbar or a menu. By then the picture is on the panel, and the pen that closed a menu is
-  off the screen.
+  off the screen. A pen that comes near the screen comes back at once, or as soon as a page
+  just posted is safe (`penNear`), so that a stroke keeps its beginning.
 - **What nobody waits for** (a sharper background, a message, the scroll indicators going away) is
   shown once the pen has been off the screen for a second (`canWait`), or with whatever is shown
   first. So is a picture that was lost because the pen touched the screen too soon after its post.

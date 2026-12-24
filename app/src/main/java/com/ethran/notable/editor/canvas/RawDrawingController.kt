@@ -49,7 +49,8 @@ private const val RECOVERY_ATTEMPTS = 5
  *   ([showUnderPen]).
  * - It goes off when it is not wanted (a menu, a moving page), when it is to work on another area
  *   (the toolbar opens), and when the whole page changes: nobody should write on a page that is not
- *   there yet. It comes back [PEN_PAUSE_MS] after the last post and the last change of the UI.
+ *   there yet. It comes back [PEN_PAUSE_MS] after the last post and the last change of the UI, or
+ *   as soon as it comes near the screen ([penNear]).
  * - What nobody waits for ([canWait]: a sharper background, a message) is shown once the pen has
  *   rested for [PEN_REST_MS], or with whatever is shown first. So is a picture that a touch has
  *   lost, by coming within [PICTURE_SAFE_MS].
@@ -185,6 +186,19 @@ class RawDrawingController<P : Any>(
             !canWait -> holdPen()
         }
         requestPass(if (canWait) "UI changed, can wait" else "UI changed")
+    }
+
+    /**
+     * The pen, off now, comes near the page: it is turned on without waiting for the end of the
+     * pause, so that a stroke loses nothing of its beginning. Only a page still on its way to the
+     * panel is waited for: the pen would lose it, and write on the one before.
+     */
+    fun penNear() {
+        checkThread()
+        val soonest = maxOf(timer.nowMillis, pictureSafeFrom)
+        if (soonest >= penOffUntil) return
+        penOffUntil = soonest
+        requestPass("pen near")
     }
 
     /** The pen went down on the page, to draw or, [erasing], with its side button or its other end. */

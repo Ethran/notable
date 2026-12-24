@@ -45,6 +45,7 @@ class DrawCanvas(
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
 
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) penNear(event)
 
             // With an Onyx pen the firmware renders pen and eraser strokes; without one (another
             // device, or TouchHelper failed to start) the OpenGL front-buffer renderer does.
@@ -57,6 +58,19 @@ class DrawCanvas(
             return true
         }
         return super.dispatchTouchEvent(event)
+    }
+
+    /** A pen above the screen. While the firmware draws, it keeps the pen's events to itself. */
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        if (!hasAnyStylusPointer(event)) return super.dispatchHoverEvent(event)
+        if (event.actionMasked != MotionEvent.ACTION_HOVER_EXIT) penNear(event)
+        return true
+    }
+
+    // Turned on while its side button is held, the firmware can go on erasing after the button is
+    // released, so that waits.
+    private fun penNear(event: MotionEvent) {
+        if (event.buttonState == 0) rawDrawing.penNear()
     }
 
     @Suppress("RedundantOverride")

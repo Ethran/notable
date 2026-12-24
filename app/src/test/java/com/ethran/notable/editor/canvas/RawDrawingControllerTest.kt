@@ -195,6 +195,9 @@ class RawDrawingControllerTest {
         private val onTheWay = mutableListOf<ScreenArea?>()
         private var arrivesAt = 0L
 
+        /** The same for the page alone: a pen that comes near waits for that. */
+        private var pageArrivesAt = 0L
+
         // What the current task did.
         private var taskDepth = 0
         private var wantedReported = false
@@ -247,6 +250,7 @@ class RawDrawingControllerTest {
             if (preview != null) return
             if (timer.now >= arrivesAt) onTheWay.clear()
             arrivesAt = timer.now + PICTURE_MS
+            pageArrivesAt = arrivesAt
             onTheWay += (pending + ink).filter { covers(area, it) }
             pending.removeAll { covers(area, it) }
             ink.removeAll { covers(area, it) }
@@ -349,6 +353,12 @@ class RawDrawingControllerTest {
         fun uiChangedLate() = task {
             uiDrawn()
             controller.uiChanged(canWait = true)
+        }
+
+        /** The pen comes near the screen: nothing is worth a stroke without its beginning. */
+        fun near() = task {
+            settlesAt = minOf(settlesAt, pageArrivesAt)
+            controller.penNear()
         }
 
         /** The pen goes down, to draw or with its eraser. */
@@ -476,7 +486,7 @@ class RawDrawingControllerTest {
             // The collector reports a change one dispatch later; other work can run in between.
             var uiChangePending = false
             val trace = mutableListOf<String>()
-            fun event(id: Int): String = when (random.nextInt(36)) {
+            fun event(id: Int): String = when (random.nextInt(38)) {
                 in 0..4 -> {
                     h.wanted = !h.wanted
                     uiChangePending = true
@@ -523,6 +533,7 @@ class RawDrawingControllerTest {
                 28 -> { h.uiChangedLate(); "uiChangedLate" }
                 29 -> { h.toolbarMoved(); "toolbarMoved" }
                 30 -> { h.touch(erasing = true); "touch(erasing)" }
+                31, 32 -> { h.near(); "near" }
                 else -> {
                     // Also a late one, handled after the pen went off.
                     val a = area(random)
@@ -759,6 +770,26 @@ class RawDrawingControllerTest {
         h.lift()
         assertEquals(box.union(otherBox), h.writes.drop(writes).single().area)
         h.assertInvariants("after the stroke")
+    }
+
+    /** After a scroll, a page turn or a menu. */
+    @Test
+    fun thePenComesBackAsSoonAsItIsNear() {
+        val h = Harness()
+        h.open()
+        h.uiChanged(wanted = false)
+        h.near()
+        assertFalse("not over a menu", h.device.input)
+        h.timer.advanceBy(1_000)
+        h.uiChanged(wanted = true)
+        assertFalse("the tap that closed it is no writing", h.device.input)
+        h.near()
+        assertTrue(h.device.input)
+        h.pageChanged(null)
+        h.near()
+        assertFalse("the new page is on its way", h.device.input)
+        h.timer.advanceBy(PICTURE_SAFE_MS)
+        assertTrue("before the pause ends", h.device.input)
     }
 
     @Test
