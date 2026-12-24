@@ -1,20 +1,38 @@
 package com.ethran.notable.data
 
+import android.app.Application
 import android.graphics.Rect
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.data.tiles.TileOptimizer
+import com.ethran.notable.editor.PageLeases
+import com.ethran.notable.editor.PageRequest
+import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.SelectionController
+import com.ethran.notable.editor.state.ClipboardStore
+import com.ethran.notable.editor.state.History
+import com.ethran.notable.editor.utils.cleanAllStrokes
+import com.ethran.notable.editor.utils.selectBetweenPageCuts
 import com.ethran.notable.testing.PageDataTestHarness
+import com.ethran.notable.testing.createEditorViewModelForTest
 import com.ethran.notable.testing.movedDown
 import com.ethran.notable.testing.testStroke
+import com.ethran.notable.testing.waitForCondition
+import com.ethran.notable.ui.SnackState
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -171,5 +189,70 @@ class TileLoadingTest {
 
         assertEquals(setOf(0, 1, 3), loadedSheets(pageId))
         assertTrue(pageDataManager.tilePreviews(pageId, sheetArea(3)).isEmpty())
+    }
+
+    private suspend fun withShownPageView(pageId: String, block: suspend (CoroutineScope, PageView) -> Unit) {
+        val viewScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val view = PageView(
+            context = ApplicationProvider.getApplicationContext<Application>(),
+            coroutineScope = viewScope,
+            pageDataManager = pageDataManager,
+            pageLeases = PageLeases(pageDataManager),
+            appRepository = data.appRepository,
+            initialPageId = pageId,
+            viewWidth = sheet.width,
+            viewHeight = sheet.height,
+            snackManager = SnackState(),
+            onPageShown = {},
+        )
+        try {
+            view.changePage(PageRequest.to(pageId))
+            assertTrue(waitForCondition(5000) {
+                view.currentPageId == pageId && view.isTransformationAllowed &&
+                    pageDataManager.validatePageDataLoaded(pageId)
+            })
+            block(viewScope, view)
+        } finally {
+            withContext(Dispatchers.Main) { view.disposeOldPage() }
+            viewScope.cancel()
+        }
+    }
+
+    @Test(timeout = 30000)
+    fun clearingATiledPageRemovesStrokesInUnloadedTiles() = runBlocking {
+        val pageId = seedTallPage()
+        withShownPageView(pageId) { _, view ->
+            assertEquals(setOf(0, 1), loadedSheets(pageId))
+            val history = History(view, data.appEventBus)
+
+            val cleared = withContext(Dispatchers.Main) { cleanAllStrokes(view, history) }
+
+            assertNotNull(cleared)
+            assertTrue(pageDataManager.getStrokes(pageId).isEmpty())
+            data.pageSaver.saveAll()
+            assertTrue(data.db.tileDao().strokeFootprints(pageId).isEmpty())
+        }
+    }
+
+    @Test(timeout = 30000)
+    fun twoPageCutsAcrossUnloadedTilesSelectEveryStrokeBetweenThem() = runBlocking {
+        val pageId = seedTallPage()
+        withShownPageView(pageId) { viewScope, view ->
+            assertEquals(setOf(0, 1), loadedSheets(pageId))
+            val viewModel = createEditorViewModelForTest(view.context, data.db, pageDataManager)
+            val selection = SelectionController(viewScope, view, History(view, data.appEventBus), viewModel, ClipboardStore)
+            val firstCut = listOf(SimplePointF(0f, 50f), SimplePointF(sheet.width.toFloat(), 50f))
+            val secondCut = listOf(SimplePointF(0f, 9f * sheet.height - 50f), SimplePointF(sheet.width.toFloat(), 9f * sheet.height - 50f))
+
+            try {
+                selectBetweenPageCuts(viewScope, view, selection, firstCut, secondCut).join()
+
+                val selected = selection.state.selection?.strokes.orEmpty()
+                assertEquals(9 * strokesPerSheet, selected.size)
+                assertEquals((0..8).toSet(), selected.mapTo(sortedSetOf()) { (it.top / sheet.height).toInt() })
+            } finally {
+                withContext(Dispatchers.Main) { selection.state.reset() }
+            }
+        }
     }
 }

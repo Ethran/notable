@@ -1329,6 +1329,10 @@ class PageDataManager @Inject constructor(
         }
     }
 
+    /**
+     * Strokes currently resident for [pageId]. On a tiled page this excludes unloaded tiles;
+     * callers that need every stroke must run inside [withWholePage].
+     */
     fun getStrokes(pageId: String): List<Stroke> = synchronized(lock) {
         entries[pageId]?.strokes ?: emptyList()
     }
