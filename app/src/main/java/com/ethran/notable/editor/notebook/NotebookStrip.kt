@@ -1,5 +1,6 @@
 package com.ethran.notable.editor.notebook
 
+import androidx.annotation.VisibleForTesting
 import androidx.lifecycle.asFlow
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.editor.Extent
@@ -16,7 +17,7 @@ private const val IDS_PER_QUERY = 900
  * A notebook shown as one vertical strip: its pages, and where each of them lies ([layout]). Which pages
  * those are is decided here alone: by [of], and by [newPageIds] once they change.
  */
-internal class NotebookStrip(
+internal class NotebookStrip @VisibleForTesting constructor(
     val notebookId: String,
     val pageIds: List<String>,
     pages: List<OpenPage>,

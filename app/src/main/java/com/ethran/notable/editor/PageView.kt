@@ -634,7 +634,10 @@ class PageView(
         StripViewport(it.layout, it.placed(currentPageId), viewport, viewWidth, viewHeight)
     }
 
-    /** Reads the strip's pages that show now, where the view was [scrolled] to or has jumped. */
+    /**
+     * Tells [vertical] where the view is, [scrolled] there or jumped, and has it read the pages that show now. It
+     * has to follow every change of the viewport, the focus, the size and the strip: a page turn starts from there.
+     */
     @MainThread
     private fun followStrip(scrolled: Boolean = true) {
         vertical.follow(stripViewport() ?: return, scrolled)
