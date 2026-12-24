@@ -50,8 +50,8 @@ internal class PagesInView(
 
     /**
      * [visible] are the pages on the screen now. Holds and loads the pages [hold], and lets the others
-     * go. One in memory needs no load, unless it is [unfinished]: on the screen, but still to be drawn
-     * from its data. The view [scrolled] there, or else opened or jumped there, and is going to stay.
+     * go. One in memory needs no load, unless it is [unfinished]: on the screen, but not as drawn from
+     * its data. The view [scrolled] there, or else opened or jumped there, and is going to stay.
      */
     fun show(visible: List<String>, hold: List<String>, unfinished: Set<String>, scrolled: Boolean) {
         checkMainThread("PagesInView.show")

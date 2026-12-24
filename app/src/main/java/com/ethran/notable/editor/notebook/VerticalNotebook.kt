@@ -180,7 +180,9 @@ internal class VerticalNotebook(
         if (last != null && last.onScreen == onScreen && last.focus == view.focus) return
         val hold = (view.pagesToHold(MAX_HELD) + view.focus).map { it.pageId }.distinct()
         ink.keep(hold.toSet())
-        val unfinished = last?.takeIf { it.zoom == view.viewport.zoom }?.let { standIns(strip, it.onScreen) }.orEmpty()
+        // While the view is only panned, the screen goes on showing a page as it was drawn.
+        val shown = last?.takeIf { it.zoom == view.viewport.zoom }?.onScreen.orEmpty().map { it.pageId }
+        val unfinished = shown.filterNotTo(HashSet()) { inView.isHeld(it) || it in stillDrawn }
         val scrolled = last != null
         val visible = onScreen.map { it.pageId }
         val drawn = visible.filter { isReady(it) || it in stillDrawn }
@@ -193,16 +195,6 @@ internal class VerticalNotebook(
             .map { UnreadPage(strip.page(it.pageId), view.onScreen(it).width, alone = !inView.isHeld(it.pageId)) }
         previews.show(unread, scrolled)
     }
-
-    /**
-     * Those of [pages] on the screen that weren't drawn from their data, or without the file of their
-     * background. They stay so while the view is only panned; at another zoom everything is drawn anew.
-     */
-    private fun standIns(strip: NotebookStrip, pages: List<PlacedPage>): Set<String> =
-        pages.map { it.pageId }.filterTo(HashSet()) {
-            !inView.isHeld(it) && it !in stillDrawn &&
-                (previews[it] != null || strip.page(it).backgroundFilePage != null)
-        }
 
     /** Whether [pageId] is held and loaded: then it is drawn from its data. */
     private fun isReady(pageId: String) = inView.isHeld(pageId) && !inView.isLoading(pageId)
