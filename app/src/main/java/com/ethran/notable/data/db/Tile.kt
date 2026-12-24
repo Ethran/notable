@@ -1,0 +1,115 @@
+package com.ethran.notable.data.db
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Upsert
+import com.ethran.notable.data.PageMemoryModel
+import com.ethran.notable.data.tiles.InkBounds
+import com.ethran.notable.data.tiles.PlacedTile
+import com.ethran.notable.data.tiles.TileRect
+import com.ethran.notable.data.tiles.TileStroke
+
+/**
+ * A region of a page whose strokes load together, in page pixels. Derived from the page's strokes
+ * by [com.ethran.notable.data.tiles.TileOptimizer] and never synced: a page without tiles loads
+ * whole.
+ */
+@Entity(
+    foreignKeys = [ForeignKey(
+        entity = Page::class,
+        parentColumns = ["id"],
+        childColumns = ["pageId"],
+        onDelete = ForeignKey.CASCADE
+    )],
+    indices = [Index("pageId")]
+)
+data class Tile(
+    @PrimaryKey val id: String,
+    val pageId: String,
+    val left: Int,
+    val top: Int,
+    val right: Int,
+    val bottom: Int,
+    val inkLeft: Float?,
+    val inkTop: Float?,
+    val inkRight: Float?,
+    val inkBottom: Float?,
+    val strokeCount: Int,
+    val costBytes: Long,
+)
+
+/** The tile a stroke belongs to. A stroke without a row isn't tiled yet. */
+@Entity(
+    foreignKeys = [
+        ForeignKey(entity = Stroke::class, parentColumns = ["id"], childColumns = ["strokeId"], onDelete = ForeignKey.CASCADE),
+        ForeignKey(entity = Tile::class, parentColumns = ["id"], childColumns = ["tileId"], onDelete = ForeignKey.CASCADE),
+    ],
+    indices = [Index("tileId")]
+)
+data class StrokeTile(
+    @PrimaryKey val strokeId: String,
+    val tileId: String,
+)
+
+/** A stroke's bounding box, the size of its stored points and its tile, read without its points. */
+data class StrokeFootprint(
+    val id: String,
+    val left: Float,
+    val top: Float,
+    val right: Float,
+    val bottom: Float,
+    val blobBytes: Long,
+    val tileId: String?,
+) {
+    fun toTileStroke() = TileStroke(id, left, top, right, bottom, PageMemoryModel.estimateResidentBytes(blobBytes))
+}
+
+@Dao
+interface TileDao {
+    @Query(
+        "SELECT s.id AS id, s.`left` AS `left`, s.top AS top, s.`right` AS `right`, s.bottom AS bottom, " +
+            "LENGTH(s.points) AS blobBytes, st.tileId AS tileId " +
+            "FROM Stroke s LEFT JOIN StrokeTile st ON st.strokeId = s.id WHERE s.pageId = :pageId"
+    )
+    suspend fun strokeFootprints(pageId: String): List<StrokeFootprint>
+
+    @Query("SELECT * FROM Tile WHERE pageId = :pageId")
+    suspend fun tilesOf(pageId: String): List<Tile>
+
+    @Upsert
+    suspend fun upsertTiles(tiles: List<Tile>)
+
+    @Query("DELETE FROM Tile WHERE id IN (:ids)")
+    suspend fun deleteTiles(ids: List<String>)
+
+    @Upsert
+    suspend fun upsertAssignments(rows: List<StrokeTile>)
+}
+
+fun Tile.toPlacedTile() = PlacedTile(
+    id = id,
+    rect = TileRect(left, top, right, bottom),
+    costBytes = costBytes,
+    strokeCount = strokeCount,
+    inkBounds = if (inkLeft != null && inkTop != null && inkRight != null && inkBottom != null)
+        InkBounds(inkLeft, inkTop, inkRight, inkBottom) else null,
+)
+
+fun PlacedTile.toTile(pageId: String) = Tile(
+    id = id,
+    pageId = pageId,
+    left = rect.left,
+    top = rect.top,
+    right = rect.right,
+    bottom = rect.bottom,
+    inkLeft = inkBounds?.left,
+    inkTop = inkBounds?.top,
+    inkRight = inkBounds?.right,
+    inkBottom = inkBounds?.bottom,
+    strokeCount = strokeCount,
+    costBytes = costBytes,
+)
