@@ -14,15 +14,19 @@ import kotlin.time.Duration.Companion.milliseconds
 private val rawDrawingLog = ShipBook.getLogger("RawDrawing")
 
 /**
- * How long the pen stays off after a post. Measured on a BOOX: a picture takes about 165 ms from the
- * post to the panel, and a touch in the first 120 ms loses it.
+ * How long the pen stays off after a post, or after the UI changed while it was off. Measured on a
+ * BOOX: a picture takes about 165 ms from the post to the panel. The tap of a pen that closes a menu
+ * takes up to 300 ms, and must not leave a mark.
  */
 internal const val PEN_PAUSE_MS = 300L
 
-/** The same after an erased stroke, and after a change of the UI with the pen off. */
-internal const val QUICK_PEN_PAUSE_MS = 150L
+/**
+ * After this long a picture is safe. A touch in the first 120 ms after its post loses it, and what
+ * the UI changes is posted a frame later.
+ */
+internal const val PICTURE_SAFE_MS = 200L
 
-/** A pen lifted for this long rests: ending it now cuts no word short. */
+/** A pen lifted for this long rests: nobody is in the middle of a word. */
 internal const val PEN_REST_MS = 1_000L
 
 /** An idle canvas retries a failed write this often, this many times in a row. */
@@ -35,18 +39,20 @@ private const val RECOVERY_ATTEMPTS = 5
  * task they came in. Apart from closing the session, only a pass writes the surface or switches the
  * pen, so these rules hold whatever the order of events, and changes that come together are shown
  * in one post:
- * - The pen is on or off as a whole (input and firmware render together) and no page write runs
- *   under it.
- * - From its first touch ([penTouched]) the panel takes nothing but ink, until the pen ends
- *   ([endPen]). So a change of the page or of the UI around it ([uiChanged]) ends the pen, and the
- *   strokes only the firmware shows are posted with it. A pen that has touched nothing is just
- *   switched off, for a change of the page only: the UI shows by itself.
- * - What nobody waits for ([canWait]: a sharper background, a message) doesn't cut the writing
- *   short. It is shown once the pen has rested for [PEN_REST_MS], or with whatever ends it first.
- * - The pen keeps the [penSetup] it came on with. When another one is wanted (a new colour, a zoom,
- *   the toolbar), it goes off and comes back with that.
- * - The pen comes back [PEN_PAUSE_MS] after the last post, and [QUICK_PEN_PAUSE_MS] after the last
- *   change of the UI: touching the screen while a picture is on its way to the panel loses it.
+ * - The pen is on or off as a whole (input and firmware render together).
+ * - From its first touch ([penTouched]) the panel takes nothing but ink, until a post is forced
+ *   through or the pen goes off. The strokes only the firmware shows are part of that post, or they
+ *   would be gone. A pen that has touched nothing holds nothing up.
+ * - The pen stays on when part of the page changes (an erased stroke, an undo), when the UI does
+ *   ([uiChanged]) and when it gets another tool ([penSetup]), or the next stroke would lose its
+ *   beginning. All this is shown, and the tool changed, as soon as the pen is off the screen
+ *   ([showUnderPen]).
+ * - It goes off when it is not wanted (a menu, a moving page), when it is to work on another area
+ *   (the toolbar opens), and when the whole page changes: nobody should write on a page that is not
+ *   there yet. It comes back [PEN_PAUSE_MS] after the last post and the last change of the UI.
+ * - What nobody waits for ([canWait]: a sharper background, a message) is shown once the pen has
+ *   rested for [PEN_REST_MS], or with whatever is shown first. So is a picture that a touch has
+ *   lost, by coming within [PICTURE_SAFE_MS].
  * - While a preview is shown ([showPreview] until [endPreview] by its owner or a later one) the
  *   page is not written and the pen is off; afterwards the whole page is shown.
  * - A failed write keeps its area stale and the pen off. It is retried every [RECOVERY_MS], at most
@@ -74,18 +80,24 @@ class RawDrawingController<P : Any>(
 
     private var sessionOpen = false
 
-    /** What the pen came on with last. */
+    /** What the pen was given last. */
     private var setup: PenSetup? = null
+
+    /** An erase has changed the pen's colour, for the track: the pen needs its [setup] again. */
+    private var colorTaken = false
 
     /** The pen draws: input and render on (what the SDK was last told). */
     var enabled = false
         private set
 
-    /** The pen has touched the screen since it came on: the panel takes nothing but ink. */
+    /** The pen has touched the screen since the last forced post: the panel takes nothing but ink. */
     private var touched = false
 
-    /** From when on the pen rests; null while it is down. */
-    private var restsFrom: Long? = null
+    /** The pen is on the screen. */
+    private var down = false
+
+    /** From when on the pen rests, once it is lifted. */
+    private var restsFrom = 0L
 
     // --- What the surface should show, and what is still to write ---
 
@@ -98,16 +110,16 @@ class RawDrawingController<P : Any>(
     /** Page area not known to be on the panel. null: none. */
     private var pageStale: Stale? = null
 
-    /**
-     * Strokes drawn since the pen came on: only the firmware shows them, so the end of the pen posts
-     * them too. null: none.
-     */
+    /** Strokes only the firmware shows, to be part of the next post. null: none. */
     private var firmwareInk: Stale? = null
 
-    /** Page area that changed while the pen held the screen, and can wait. null: none. */
+    /** The UI around the page changed while the pen held the screen. */
+    private var uiStale = false
+
+    /** Page area that changed with the pen on, and can wait. null: none. */
     private var pageLate: Stale? = null
 
-    /** The same for the UI around the page. */
+    /** The same for the UI. */
     private var uiLate = false
 
     /** What the page changes reported now are. */
@@ -118,11 +130,8 @@ class RawDrawingController<P : Any>(
     /** The pen stays off until this: a post is on its way to the panel. */
     private var penOffUntil = 0L
 
-    /** What changed is a small area: the pen comes back sooner. */
-    private var quickChange = false
-
-    /** The UI around the page changed: its next frame has to reach the panel. */
-    private var uiPending = false
+    /** The last picture is safe from then on: a touch before that loses it. */
+    private var pictureSafeFrom = 0L
 
     /** Failed writes in a row since the last successful one, one per [pass] at most. */
     private var failures = 0
@@ -170,27 +179,32 @@ class RawDrawingController<P : Any>(
     fun uiChanged(canWait: Boolean = false) {
         checkThread()
         when {
-            !canWait -> uiPending = true
-            touched -> uiLate = true
-            // Nothing holds the screen: it shows by itself.
-            else -> return
+            touched -> if (canWait) uiLate = true else uiStale = true
+            // Nothing holds the screen: it shows by itself, unless the pen touches the screen too soon.
+            enabled -> pictureSafeFrom = timer.nowMillis + PICTURE_SAFE_MS
+            !canWait -> holdPen()
         }
         requestPass(if (canWait) "UI changed, can wait" else "UI changed")
     }
 
-    /** The pen went down on the page, to draw or to erase. */
-    fun penTouched() {
+    /** The pen went down on the page, to draw or, [erasing], with its side button or its other end. */
+    fun penTouched(erasing: Boolean = false) {
         checkThread()
         // A late one: the pen's end has shown everything already.
-        touched = enabled
-        restsFrom = null
+        if (!enabled) return
+        touched = true
+        down = true
+        if (erasing) colorTaken = true
+        if (timer.nowMillis < pictureSafeFrom) pageLate = Stale.Whole
     }
 
-    /** The pen left the screen. */
+    /** The pen left the screen, and what it did is in the page. */
     fun penLifted() {
         checkThread()
+        down = false
         restsFrom = timer.nowMillis + PEN_REST_MS
-        if (lateDue() != null) requestPass("pen lifted")
+        // What came while it was down.
+        requestPass("pen lifted")
     }
 
     /** [area] of the page (null: all of it) changed: it is shown as soon as the page owns the surface. */
@@ -198,14 +212,14 @@ class RawDrawingController<P : Any>(
         checkThread()
         val stale = Stale.of(area)
         when {
-            // The firmware shows the pen's strokes until it ends. If the pen went off before a stroke
-            // was handled, the page was posted without it: shown like any other change.
+            // The firmware shows the pen's strokes. If the pen went off before a stroke was handled,
+            // the page was posted without it: shown like any other change.
             reporting == Change.DRAWN_BY_PEN && enabled -> {
                 firmwareInk = firmwareInk with stale
                 return
             }
 
-            reporting == Change.CAN_WAIT && touched -> pageLate = pageLate with stale
+            reporting == Change.CAN_WAIT && enabled -> pageLate = pageLate with stale
             else -> markPage(stale)
         }
         requestPass(if (reporting == Change.CAN_WAIT) "page changed, can wait" else "page changed")
@@ -230,13 +244,12 @@ class RawDrawingController<P : Any>(
     /**
      * The pen's own track over [area] has done its work: an eraser's, a lasso's, that of a stroke
      * dropped. The page doesn't have it, so showing the page there clears it. With the pen off it is
-     * gone already. [quick]: a small change comes with it, the pen comes back sooner.
+     * gone already.
      */
-    fun clearTrack(area: ScreenArea, quick: Boolean = false) {
+    fun clearTrack(area: ScreenArea) {
         checkThread()
         if (!enabled) return
         markPage(Stale.Part(area))
-        if (quick) quickChange = true
         requestPass("clear track")
     }
 
@@ -291,8 +304,8 @@ class RawDrawingController<P : Any>(
 
     /**
      * Brings the surface and the pen to what the events noted, in this order: opens a session over a
-     * new surface, ends the pen if it must, writes what the surface still lacks, turns the pen back
-     * on if allowed. Then sets a timer for the next deadline (a pause ending, a retry).
+     * new surface, ends the pen if it must, shows what the surface still lacks, turns the pen back on
+     * if allowed. Then sets a timer for the next deadline (a pause ending, a retry).
      */
     private fun pass() {
         passRequested = false
@@ -300,77 +313,103 @@ class RawDrawingController<P : Any>(
         cancelWake = null
         failedThisPass = false
         var wake: Long? = null
-        if (newSurface) startSession()
+        val wanted = penSetup()
+        if (newSurface) startSession(wanted.area)
         if (sessionOpen) {
-            if (enabled && mustEndPen()) endPen()
-            if (!enabled) {
-                writeContent()
-                if (uiPending) holdPen(quick = true)
-            }
+            if (enabled && mustEndPen(wanted)) endPen()
+            if (enabled) showUnderPen(wanted)
+            if (!enabled) writeContent()
             // The page is on the panel, or recovery gave up on it (the pen should not stay off).
             val pageReadyOrRetriesExhausted = pageStale == null || failures > RECOVERY_ATTEMPTS
-            if (!enabled && penAllowed() && pageReadyOrRetriesExhausted) turnPenOn()
+            if (!enabled && penAllowed() && pageReadyOrRetriesExhausted) turnPenOn(wanted)
             wake = scheduleWake()
         }
-        quickChange = false
-        uiPending = false
         if (steps.isNotEmpty()) log("${triggers.joinToString()}: ${steps.joinToString("; ")} -> ${state(wake)}")
         triggers.clear()
         steps.clear()
     }
 
-    /** The pen, on now, is not wanted, stands in the way of something to show, or draws wrong. */
-    private fun mustEndPen() =
-        !penAllowed() || pageStale != null || (uiPending && touched) || penSetup() != setup ||
-            lateDue()?.let { it <= timer.nowMillis } == true
-
-    /** When what can wait is to be shown; null: there is nothing, or the pen is down. */
-    private fun lateDue(): Long? = restsFrom.takeIf { pageLate != null || uiLate }
+    /** The pen, on now, is not wanted, works on the wrong area, or writes on a page not shown yet. */
+    private fun mustEndPen(wanted: PenSetup) =
+        !penAllowed() || wanted.area != setup?.area || pageStale == Stale.Whole
 
     /** The pen may draw now: wanted, the page owns the surface, nothing is settling. */
     private fun penAllowed() =
         preview == null && timer.nowMillis >= penOffUntil && drawingWanted()
 
-    /**
-     * If the pen has touched the screen: blocks its input and forces a post of what changed and of
-     * the strokes only the firmware shows through the screen it holds. The rest of the screen, such
-     * as the toolbar, shows with it. Then exits raw drawing, which clears the firmware's layer.
-     */
+    /** Exits raw drawing, after a forced post of what is to show if the pen has touched the screen. */
     private fun endPen() {
-        pageLate?.let { markPage(it) }
         // Under a preview the page is not written; the end of the preview shows all of it.
         if (touched && preview == null) {
-            // Nothing known to show (the pen is down now): its track is somewhere on the page.
-            val lacking = firmwareInk?.let { pageStale with it } ?: pageStale ?: Stale.Whole
             pen.setInputEnabled(false)
-            val pushed = write(lacking.area, null, force = true)
-            pageStale = if (pushed) null else lacking
-            steps += "page ${if (pushed) "forced through" else "push FAILED"} ${lacking.area ?: "whole"}"
-            holdPen(quick = quickChange && !uiPending)
+            val _ = push() // if it fails, it is tried again with the pen off
+            holdPen()
         }
         turnPenOff()
-        steps += "pen off"
+    }
+
+    /**
+     * What has to happen with the pen on waits only for the end of a stroke: gives the pen the tool
+     * [wanted], and shows what changed.
+     */
+    private fun showUnderPen(wanted: PenSetup) {
+        if (down) return
+        if (wanted != setup || colorTaken) setUpPen(wanted)
+        val lateDue = (pageLate != null || uiLate) && timer.nowMillis >= restsFrom
+        if (pageStale == null && !uiStale && !lateDue) return
+        // A surface that takes no posts is retried with the pen off.
+        if (!push()) turnPenOff()
+    }
+
+    /**
+     * Posts all that changed and the strokes only the firmware shows. If the pen has touched the
+     * screen, the post is forced through; what changed around the page shows with it, and the screen
+     * takes posts again until the next touch. Returns whether it was posted.
+     */
+    private fun push(): Boolean {
+        pageLate?.let { markPage(it) }
+        // Nothing known to show (the pen is down now): its track is somewhere on the page.
+        val lacking = firmwareInk?.let { pageStale with it } ?: pageStale ?: Stale.Whole
+        val pushed = write(lacking.area, null, force = touched)
+        steps += "page ${if (!pushed) "push FAILED" else if (touched) "forced through" else "posted"} ${lacking.area ?: "whole"}"
+        pageStale = lacking.takeUnless { pushed }
+        if (pushed) nothingHidden()
+        return pushed
     }
 
     /** Drops the firmware's layer, and what only that shows; the screen takes posts again. */
     private fun turnPenOff() {
+        pageLate?.let { markPage(it) }
+        if (enabled) steps += "pen off"
         pen.setDrawingEnabled(false)
         enabled = false
+        down = false
+        nothingHidden()
+    }
+
+    /** Whatever the pen kept off the panel is on it, or is to be shown like any other change. */
+    private fun nothingHidden() {
         touched = false
         firmwareInk = null
+        uiStale = false
         pageLate = null
         uiLate = false
     }
 
-    private fun turnPenOn() {
-        val wanted = penSetup()
+    private fun turnPenOn(wanted: PenSetup) {
         pen.resetPenDefaults()
-        pen.configure(wanted)
+        setUpPen(wanted)
         pen.setInputEnabled(true)
         pen.setRenderEnabled(true)
         enabled = true
-        setup = wanted
         steps += "pen on"
+    }
+
+    private fun setUpPen(wanted: PenSetup) {
+        pen.configure(wanted)
+        setup = wanted
+        colorTaken = false
+        steps += "pen set up"
     }
 
     /** Writes what the surface still lacks; the pen is off by now. */
@@ -398,15 +437,15 @@ class RawDrawingController<P : Any>(
     }
 
     /** Keeps the pen off until what was just posted, or is about to be, is on the panel. */
-    private fun holdPen(quick: Boolean = false) {
-        penOffUntil = max(penOffUntil, timer.nowMillis + if (quick) QUICK_PEN_PAUSE_MS else PEN_PAUSE_MS)
+    private fun holdPen() {
+        penOffUntil = timer.nowMillis + PEN_PAUSE_MS
     }
 
     /** Opens a session over a new surface, which shows nothing yet: the page, or the preview, is to write. */
-    private fun startSession() {
+    private fun startSession(area: PenArea) {
         newSurface = false
         dropSession()
-        pen.openSession(penSetup().area)
+        pen.openSession(area)
         sessionOpen = true
         steps += "session opened"
     }
@@ -425,6 +464,7 @@ class RawDrawingController<P : Any>(
         val ok = postToSurface(area, preview, force)
         if (ok) {
             failures = 0
+            pictureSafeFrom = timer.nowMillis + PICTURE_SAFE_MS
         } else if (!failedThisPass) {
             failures++
             failedThisPass = true
@@ -445,7 +485,8 @@ class RawDrawingController<P : Any>(
         val lacking = pageStale != null || preview?.shown == false
         val pauseEnd = penOffUntil.takeIf { it > now }
         val retryAt = (now + RECOVERY_MS).takeIf { lacking && failures in 1..RECOVERY_ATTEMPTS }
-        val next = listOfNotNull(pauseEnd, retryAt, lateDue()).minOrNull() ?: return null
+        val rested = restsFrom.takeIf { enabled && !down && (pageLate != null || uiLate) }
+        val next = listOfNotNull(pauseEnd, retryAt, rested).minOrNull() ?: return null
         cancelWake = timer.schedule(next - now) {
             cancelWake = null
             triggers += "timer"

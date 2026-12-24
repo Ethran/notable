@@ -5,8 +5,9 @@ firmware draws live pen ink on a separate layer. The order matters. Measured on 
 Note Air 4C:
 
 - From the pen's first touch the panel takes nothing but ink: no page, no menu, no toolbar. That
-  lasts until raw drawing ends. A post forced through before that shows itself and everything else
-  that changed on the screen meanwhile, but blocks the thread for about 165 ms.
+  lasts until raw drawing ends or a post is forced through. A forced post shows itself and
+  everything else that changed on the screen meanwhile, but blocks the thread for about 165 ms. Raw
+  drawing can stay on for it.
 - A pen that is on but has not touched the screen holds nothing up.
 - A picture takes about 165 ms from its post to the panel. A touch in the first 120 ms loses it.
 - Leaving input active while firmware rendering is off leaves strokes without live ink.
@@ -49,28 +50,30 @@ Note Air 4C:
 
 ## What gets shown
 
-- **Page change after writing.** The controller blocks the pen's input, forces through one post
-  of the area that changed and of the strokes only the firmware shows, then exits raw drawing. That
-  also clears what the page doesn't have, such as an eraser's track. If the pen has touched nothing
-  since it came on, it is just switched off and the area is posted plainly.
-- **The pen comes back**, with drawing still wanted, 300 ms after the last post, so the post reaches
-  the panel. After an erased stroke 150 ms do.
-- **What nobody waits for** (a sharper background, a message, the scroll indicators going away)
-  leaves the pen on (`canWait`). It is shown once the pen has been off the screen for a second, or
-  with whatever ends the pen first.
-- **Tool, zoom, toolbar.** How the pen draws and where is one value, `PenSetup`. It is made anew
-  for each pass from the tool, the zoom, the sheet and the toolbar. The pen takes it when it comes
-  on; when it changes, the pen goes off and comes back with the new one. A session is opened again
-  only for a new or resized surface: that takes over 50 ms and shows the whole page.
-- **Menus and the toolbar.** The canvas has nothing to post for them. After writing, the pen has to
-  end so that they show (`uiChanged`, sent for every change of `ToolbarUiState`); the strokes are
-  posted then. Otherwise a menu only turns the pen off. It comes back 150 ms after the menu closed.
-- **New page.** The pen comes on only once the shown page has loaded
-  (`PageView.pageReady`) and been posted.
+- **Part of the page changes** (an erased stroke, an undo). The pen stays on. As soon as it is off the
+  screen, the controller forces through one post of the area that changed and of the strokes only the
+  firmware shows. That also clears what the page doesn't have, such as an eraser's track. If the pen
+  has touched nothing since the last forced post, the area is posted plainly.
+- **Another tool or colour.** How the pen draws and where is one value, `PenSetup`. It is made anew
+  for each pass from the tool, the zoom, the sheet and the toolbar. The pen gets another tool while
+  it stays on, so a stroke right after the tap loses nothing. A stroke keeps the tool it began with.
+  For another area the pen goes off and comes back. A session is opened again only for a new or
+  resized surface: that takes over 50 ms and shows the whole page.
+- **Menus and the toolbar.** The canvas has nothing to post for them. After writing, a forced post
+  makes them show (`uiChanged`, sent for every change of `ToolbarUiState`); a menu turns the pen off
+  as well.
+- **The pen comes back**, with drawing still wanted, 300 ms after the last post and the last change
+  of the toolbar or a menu. By then the picture is on the panel, and the pen that closed a menu is
+  off the screen.
+- **What nobody waits for** (a sharper background, a message, the scroll indicators going away) is
+  shown once the pen has been off the screen for a second (`canWait`), or with whatever is shown
+  first. So is a picture that was lost because the pen touched the screen too soon after its post.
+- **New page.** A change of the whole page turns the pen off: nobody should write on a page that is
+  not there yet. It comes on once the page has loaded (`PageView.pageReady`) and been posted.
 - **Page moving.** During a scroll, pan or zoom (`CanvasEventBus.pageMoving`) the pen stays off, and
   then until fast refresh ends (`EpdRefreshArbiter.isFast`). The page, rough until then, is posted
-  once more, and the pen comes back 300 ms later. With the pen touching the screen earlier
-  the rough picture would stay.
+  once more, and the pen comes back 300 ms later. If the pen touches the screen earlier, the
+  rough picture stays until the pen rests.
 - **QuickNav.** A preview owns the surface for its scrub. Page redraws wait and
   the pen stays off. The preview shows what the page opens with. When the scrub
   ends on another page, the preview stays until that page is shown (at most

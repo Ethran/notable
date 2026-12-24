@@ -114,7 +114,8 @@ class CanvasObserverRegistry(
 
     /**
      * What was shown with fast refresh on is rough, so the page is posted once more when it ends. The
-     * pen waits for that: once it touches the screen, only ink gets through, and the page stays rough.
+     * pen waits for that: once it touches the screen, only ink gets through, and the page stays rough
+     * until the pen rests.
      */
     private fun observeFastRefresh() {
         observerScope.launch {

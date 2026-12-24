@@ -47,7 +47,7 @@ private const val CALLIGRAPHY_NIB_DEGREES = 45f
  * - [closeSession] also drops the pen manager's host view (`EpdPenManager.quitDrawing`), and
  *   `openRawDrawing` does not restore it, so [openSession] binds the host view again first.
  * What [configure] sets applies whether input and render are on or not, the area with the pen off
- * at once.
+ * at once. With the pen on, only another tool is set.
  *
  * Only [RawDrawingController] calls these, and only [TouchHelperPenDevice] calls the SDK.
  */
@@ -157,12 +157,13 @@ class TouchHelperPenDevice(
     }
 
     /** See [enableNativeEraser]. */
-    fun enableEraserTrack(eraser: Eraser) =
+    private fun enableEraserTrack(eraser: Eraser) =
         timed("enableEraserTrack($eraser)") { enableNativeEraser(helper, eraser) }
 
     /**
      * The eraser track's colour. The eraser channel carries no colour of its own; the firmware
-     * paints the track with the global stroke colour, so this is set when an erase begins.
+     * paints the track with the global stroke colour, so this is set when an erase begins, and the
+     * pen's colour is set again after it ([configure]).
      */
     fun setEraserTrackColor() =
         timed("setStrokeColor(eraser track)") { helper.setStrokeColor(ERASER_INDICATOR_COLOR) }

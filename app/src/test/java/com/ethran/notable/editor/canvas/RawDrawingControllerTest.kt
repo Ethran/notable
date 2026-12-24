@@ -7,6 +7,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
+/** How long a picture is on its way to the panel, and how long the UI takes to draw one. */
+private const val PICTURE_MS = 120L
+private const val FRAME_MS = 30L
+
 /**
  * The controller's rules, checked at every write and every SDK call against fakes of the panel
  * and the SDK. A random test drives the same events production sends (strokes, erases, menus, page
@@ -29,6 +33,12 @@ class RawDrawingControllerTest {
 
         /** Set after the last [resetPenDefaults]. */
         var setup: PenSetup? = null
+
+        /** An erase has changed the pen's colour. */
+        var colorTaken = false
+
+        /** Calls of [configure]: each takes some 8 ms. */
+        var timesConfigured = 0
 
         /** Called before input changes, with the new value. */
         var beforeInputChange: (Boolean) -> Unit = {}
@@ -62,8 +72,10 @@ class RawDrawingControllerTest {
         }
 
         override fun configure(setup: PenSetup) {
-            assertFalse("the area moved with the pen on", input)
+            if (input) assertEquals("the area moved with the pen on", this.setup?.area, setup.area)
             this.setup = setup
+            colorTaken = false
+            timesConfigured++
         }
 
         override fun openSession(area: PenArea) {
@@ -139,8 +151,12 @@ class RawDrawingControllerTest {
 
         /** The tool in use, by its width. */
         var tool = 1
+        private var toolbarHeight = 5
         private val setup
-            get() = PenSetup(LiveStroke(0, tool.toFloat(), 0), Eraser.PEN, PenArea(ScreenArea(0, 5, 100, 100), ScreenArea(0, 0, 100, 5)))
+            get() = PenSetup(
+                LiveStroke(0, tool.toFloat(), 0), Eraser.PEN,
+                PenArea(ScreenArea(0, toolbarHeight, 100, 100), ScreenArea(0, 0, 100, toolbarHeight)),
+            )
 
         /** Between surfaceCreated and surfaceDestroyed. */
         private var surfaceExists = false
@@ -160,20 +176,31 @@ class RawDrawingControllerTest {
         /** The pen has touched the screen: only its ink and forced posts get through. */
         private var frozen = false
 
-        /** Strokes only the firmware shows: gone when it drops its layer, unless posted by then. */
+        /** The pen, on, is on the screen. */
+        private var penDown = false
+
+        /** Strokes only the firmware shows: gone when the panel takes pictures again, unless posted by then. */
         private val ink = mutableListOf<ScreenArea>()
 
-        /** The UI around the page changed while the panel was frozen: the next post brings it along. */
+        /** What changed in the UI around the page is not on the panel: the next post brings it along. */
         private var uiUnseen = false
 
-        /** A touch before this loses a picture on its way to the panel. */
+        /** Somebody waits for what changed: it has to show as soon as the pen is off the screen. */
+        private var urgent = false
+
+        /** The pen, off now, has to stay off until this: a picture is on its way to the panel. */
         private var settlesAt = 0L
+
+        /** What is on its way until [arrivesAt]: a touch before that loses it, and the UI's change too. */
+        private val onTheWay = mutableListOf<ScreenArea?>()
+        private var arrivesAt = 0L
 
         // What the current task did.
         private var taskDepth = 0
-        private var quickErase = false
-        private var uiChange = false
         private var wantedReported = false
+
+        /** The pen may still lack its tool: the pass that gives it comes after the task. */
+        private var toolDue = false
 
         val controller = RawDrawingController<String>(
             pen = device,
@@ -189,9 +216,9 @@ class RawDrawingControllerTest {
                     assertEquals("a preview not asked for", this.preview, preview)
                 }
                 assertEquals("forced only through a frozen panel", frozen, force)
-                if (!force) assertFalse("plain post under the firmware render", device.render)
-                if (force) assertFalse("forced push with input on", device.input)
-                if (surfaceValid) posted(area, preview, force)
+                assertFalse("a post under a stroke", penDown)
+                // A failed one is retried later.
+                if (surfaceValid) posted(area, preview) else urgent = false
                 surfaceValid
             },
             timer = timer,
@@ -201,22 +228,30 @@ class RawDrawingControllerTest {
 
         init {
             device.beforeInputChange = { on ->
-                if (on) assertTrue("pen back while a picture is on its way", timer.now >= settlesAt && !uiChange)
+                if (on) assertTrue("pen back while a picture is on its way", timer.now >= settlesAt)
+                else penDown = false
             }
-            device.onRenderOff = {
-                frozen = false
-                pending += ink
-                ink.clear()
-            }
+            device.onRenderOff = { thaw() }
         }
 
-        private fun posted(area: ScreenArea?, preview: String?, force: Boolean) {
+        /** The panel takes pictures again, without the ink that only the firmware showed. */
+        private fun thaw() {
+            frozen = false
+            pending += ink
+            ink.clear()
+        }
+
+        private fun posted(area: ScreenArea?, preview: String?) {
             uiUnseen = false
+            urgent = false
             if (preview != null) return
+            if (timer.now >= arrivesAt) onTheWay.clear()
+            arrivesAt = timer.now + PICTURE_MS
+            onTheWay += (pending + ink).filter { covers(area, it) }
             pending.removeAll { covers(area, it) }
             ink.removeAll { covers(area, it) }
-            val quick = force && quickErase && !uiChange
-            settlesAt = maxOf(settlesAt, timer.now + if (quick) QUICK_PEN_PAUSE_MS else PEN_PAUSE_MS)
+            thaw()
+            if (!device.input) settlesAt = timer.now + PEN_PAUSE_MS
         }
 
         /** Runs [events] as one main-thread task; then what is due runs, such as the pass they asked for. */
@@ -225,14 +260,10 @@ class RawDrawingControllerTest {
             events()
             if (--taskDepth > 0) return
             timer.runDue()
-            if (uiChange) {
-                if (surfaceValid && device.created) assertFalse("a UI change nobody sees", uiUnseen)
-                if (!device.input) settlesAt = maxOf(settlesAt, timer.now + QUICK_PEN_PAUSE_MS)
-            }
+            if (surfaceValid && device.created && !penDown) assertFalse("a change nobody sees", urgent)
             if (wantedReported) assertFalse("pen on although not wanted", device.input && !wanted)
-            quickErase = false
-            uiChange = false
             wantedReported = false
+            toolDue = false
         }
 
         // The events production sends, each noting the page change it makes. Each is a task of its
@@ -253,6 +284,8 @@ class RawDrawingControllerTest {
 
         private fun newLayer() {
             frozen = false
+            penDown = false
+            toolDue = true
             ink.clear()
             pending += null
         }
@@ -267,15 +300,29 @@ class RawDrawingControllerTest {
         /** The toolbar or a menu changes, and [wanted] with it. */
         fun uiChanged(wanted: Boolean = this.wanted) = task {
             this.wanted = wanted
-            uiChange = true
             wantedReported = true
-            if (frozen) uiUnseen = true
+            if (frozen) urgent = true
+            uiDrawn()
+            if (!device.input) settlesAt = maxOf(settlesAt, timer.now + PEN_PAUSE_MS)
             controller.uiChanged()
         }
 
-        /** Another pen or colour is picked, or the toolbar opens. */
+        /** The UI draws what changed in it. */
+        private fun uiDrawn() {
+            if (frozen) uiUnseen = true else arrivesAt = maxOf(arrivesAt, timer.now + FRAME_MS + PICTURE_MS)
+        }
+
+        /** Another pen or colour is picked. */
         fun toolChanged() = task {
             tool++
+            toolDue = true
+            uiChanged()
+        }
+
+        /** The toolbar opens or closes: the pen gets another area. */
+        fun toolbarMoved() = task {
+            toolbarHeight = 5 - toolbarHeight
+            toolDue = true
             uiChanged()
         }
 
@@ -288,6 +335,7 @@ class RawDrawingControllerTest {
 
         fun pageChanged(area: ScreenArea?) = task {
             pending += area
+            urgent = urgent || preview == null
             controller.pageChanged(area)
         }
 
@@ -299,17 +347,34 @@ class RawDrawingControllerTest {
 
         /** The same for the UI: a message comes or goes. */
         fun uiChangedLate() = task {
-            if (frozen) uiUnseen = true
+            uiDrawn()
             controller.uiChanged(canWait = true)
         }
 
-        /** The pen goes down. */
-        fun touch() = task {
-            if (device.input) frozen = true
-            controller.penTouched()
+        /** The pen goes down, to draw or with its eraser. */
+        fun touch(erasing: Boolean = false) = task {
+            if (device.input) {
+                if (!toolDue && !penDown) {
+                    assertEquals("the pen draws as another tool", setup, device.setup)
+                    assertFalse("the pen draws in the eraser's colour", device.colorTaken)
+                }
+                frozen = true
+                penDown = true
+                if (erasing) device.colorTaken = true
+                if (timer.now < arrivesAt) {
+                    pending += onTheWay
+                    uiUnseen = true
+                    arrivesAt = 0
+                }
+            }
+            controller.penTouched(erasing)
         }
 
-        fun lift() = task { controller.penLifted() }
+        fun lift() = task {
+            penDown = false
+            toolDue = true
+            controller.penLifted()
+        }
 
         /** A stroke's points arrive; the firmware shows it if the pen is still on, else the app does. */
         fun strokeHandled(area: ScreenArea) = task {
@@ -317,21 +382,29 @@ class RawDrawingControllerTest {
             controller.drawnByPen { controller.pageChanged(area) }
         }
 
+        /** The SDK sends the points of a stroke before its end. */
         fun stroke(area: ScreenArea) {
             touch()
-            lift()
             strokeHandled(area)
+            lift()
         }
 
-        /** An erase, a lasso or a dropped stroke, with its [track]; without the pen that is gone already. */
-        fun erase(track: ScreenArea, quick: Boolean = false) = task {
-            touch()
-            lift()
+        /**
+         * The points of an erase, a lasso or a dropped stroke arrive: its [track] is to go. Without
+         * the pen it is gone already.
+         */
+        fun trackHandled(track: ScreenArea) = task {
             if (controller.enabled) {
                 pending += track
-                if (quick) quickErase = true
+                urgent = true
             }
-            controller.clearTrack(track, quick)
+            controller.clearTrack(track)
+        }
+
+        fun erase(track: ScreenArea) {
+            touch(erasing = true)
+            trackHandled(track)
+            lift()
         }
 
         /** The QuickNav scrub under way (or the last one). */
@@ -354,6 +427,7 @@ class RawDrawingControllerTest {
                 preview = null
                 previewOwner = null
                 pending += null
+                urgent = true
             }
             assertEquals("ends its own preview only", ends, controller.endPreview(scrub))
         }
@@ -364,7 +438,7 @@ class RawDrawingControllerTest {
         fun assertInvariants(step: String) {
             assertEquals("$step: input and render together", device.input, device.render)
             assertEquals("$step: record matches the device", device.input, controller.enabled)
-            if (device.input) assertEquals("$step: the pen draws as another tool", setup, device.setup)
+            if (device.input && !penDown) assertEquals("$step: the pen draws as another tool", setup, device.setup)
             if (preview != null) assertFalse("$step: pen on over a preview", device.input)
         }
 
@@ -402,7 +476,7 @@ class RawDrawingControllerTest {
             // The collector reports a change one dispatch later; other work can run in between.
             var uiChangePending = false
             val trace = mutableListOf<String>()
-            fun event(id: Int): String = when (random.nextInt(34)) {
+            fun event(id: Int): String = when (random.nextInt(36)) {
                 in 0..4 -> {
                     h.wanted = !h.wanted
                     uiChangePending = true
@@ -417,9 +491,8 @@ class RawDrawingControllerTest {
                 }
                 in 11..13 -> {
                     val a = area(random)
-                    val quick = random.nextBoolean()
-                    h.erase(a, quick)
-                    "erase($a, $quick)"
+                    h.erase(a)
+                    "erase($a)"
                 }
                 14, 15 -> { h.openSession(); "openSession" }
                 16 -> { h.closeSession(); "closeSession" }
@@ -448,6 +521,8 @@ class RawDrawingControllerTest {
                     "pageChangedLate($a)"
                 }
                 28 -> { h.uiChangedLate(); "uiChangedLate" }
+                29 -> { h.toolbarMoved(); "toolbarMoved" }
+                30 -> { h.touch(erasing = true); "touch(erasing)" }
                 else -> {
                     // Also a late one, handled after the pen went off.
                     val a = area(random)
@@ -508,7 +583,7 @@ class RawDrawingControllerTest {
         h.timer.advanceBy(1_000)
         h.uiChanged(wanted = true)
         assertFalse("the menu is still on the panel", h.device.input)
-        h.timer.advanceBy(QUICK_PEN_PAUSE_MS)
+        h.timer.advanceBy(PEN_PAUSE_MS)
         assertTrue(h.device.input)
         assertEquals(writes, h.writes.size)
     }
@@ -535,27 +610,53 @@ class RawDrawingControllerTest {
         h.touch()
         h.uiChanged(wanted = false)
         assertTrue(h.writes.last().let { it.wholePage && it.force })
+        // The rest of the stroke never came: nothing may wait for its end.
+        h.uiChanged(wanted = true)
+        h.timer.advanceBy(PEN_PAUSE_MS)
+        h.pageChanged(box)
+        assertEquals(box, h.writes.last().area)
     }
 
+    /** Off and on again, it would miss the beginning of a stroke that comes right after the tap. */
     @Test
-    fun anotherPenPickedAfterWritingShowsInTheToolbarAndThePenComesBack() {
+    fun anotherPenPickedAfterWritingShowsInTheToolbarAndThePenStaysOn() {
         val h = Harness()
         h.open()
         h.stroke(box)
-        h.uiChanged() // the harness checks that the toolbar gets through
-        assertFalse(h.device.input)
-        h.timer.advanceBy(PEN_PAUSE_MS)
-        assertTrue(h.device.input)
+        val writes = h.writes.size
+        h.toolChanged() // the harness checks that the pen has it now
+        val w = h.writes.drop(writes).single()
+        assertTrue("the toolbar gets through", w.force)
+        assertEquals("with the ink that only the firmware showed", box, w.area)
+        assertTrue("without a break", w.input && h.device.input)
+        h.timer.advanceBy(1_000)
+        h.stroke(otherBox)
+        assertEquals("no post after each stroke", writes + 1, h.writes.size)
     }
 
     @Test
-    fun anotherPenPickedBeforeWritingLeavesThePenOn() {
+    fun anotherPenPickedBeforeWritingPostsNothing() {
         val h = Harness()
         h.open()
         val writes = h.writes.size
-        h.uiChanged()
+        h.toolChanged()
         assertTrue(h.device.input)
         assertEquals(writes, h.writes.size)
+    }
+
+    /** The firmware takes another area only while it doesn't draw. */
+    @Test
+    fun theToolbarOpensAndThePenComesBackBesideIt() {
+        val h = Harness()
+        h.open()
+        h.toolbarMoved() // the fake device fails if the area changes with the pen on
+        assertTrue("nothing written: at once", h.device.input)
+        h.timer.advanceBy(1_000)
+        h.stroke(box)
+        h.toolbarMoved()
+        assertFalse(h.device.input)
+        h.assertConverged("after the toolbar")
+        h.assertInvariants("after the toolbar")
     }
 
     /** The pen is off while a pan or zoom moves the page; the last step reaches the panel before it comes back. */
@@ -587,19 +688,6 @@ class RawDrawingControllerTest {
         h.assertConverged("after a menu")
     }
 
-    /** A zoom, or the toolbar opening: with nothing written, nothing has to be posted for it. */
-    @Test
-    fun aPenThatHasTouchedNothingTakesANewSetupWithoutAPost() {
-        val h = Harness()
-        h.open()
-        val writes = h.writes.size
-        h.tool++
-        h.drawingWantedChanged(true)
-        assertTrue("at once", h.device.input)
-        h.assertInvariants("after the new setup")
-        assertEquals(writes, h.writes.size)
-    }
-
     /** Android reports a surface created and then its size: opening a session takes over 50 ms. */
     @Test
     fun aSurfaceCreatedAndResizedInOneTaskOpensOneSession() {
@@ -613,19 +701,64 @@ class RawDrawingControllerTest {
 
     // --- Page changes while the pen draws ---
 
+    /** Nobody should write on a page that is not there yet. */
     @Test
-    fun aPageChangeTurnsThePenOffUntilThePostHasSettled() {
+    fun aNewPageTurnsThePenOffUntilItIsOnThePanel() {
         val h = Harness()
         h.open()
-        h.pageChanged(box) // an undo, the line tool, a selection
-        val w = h.writes.last()
-        assertEquals("only what changed", box, w.area)
-        assertFalse("nothing holds the panel", w.force)
+        h.pageChanged(null)
+        assertTrue(h.writes.last().wholePage)
         assertFalse(h.device.input)
         h.timer.advanceBy(PEN_PAUSE_MS - 1)
+        h.uiChangedLate() // a message: no reason to wait longer
         assertFalse("off while the post settles", h.device.input)
         h.timer.advanceBy(1)
         assertTrue(h.device.input)
+    }
+
+    @Test
+    fun anUndoIsShownWithThePenOn() {
+        val h = Harness()
+        h.open()
+        h.pageChanged(box)
+        assertTrue("nothing holds the panel", h.writes.last().let { it.area == box && !it.force })
+        h.timer.advanceBy(1_000)
+        h.stroke(otherBox)
+        h.pageChanged(box)
+        assertTrue("with the stroke", h.writes.last().let { it.area == box.union(otherBox) && it.force })
+        assertTrue("without a break", h.writes.last().input && h.device.input)
+    }
+
+    /** An erase leaves the pen its track's colour. */
+    @Test
+    fun aStrokeRightAfterAnEraseIsDrawnInThePensOwnColour() {
+        val h = Harness()
+        h.open()
+        h.erase(box)
+        assertTrue(h.device.input)
+        val configured = h.device.timesConfigured
+        h.stroke(otherBox) // the harness checks the colour
+        assertEquals("not after each stroke", configured, h.device.timesConfigured)
+        h.assertConverged("after the stroke")
+    }
+
+    /** An undo or another colour tapped with a finger while the pen writes. */
+    @Test
+    fun whatChangesUnderAStrokeIsShownAfterIt() {
+        val h = Harness()
+        h.open()
+        h.touch()
+        val writes = h.writes.size
+        h.pageChanged(box)
+        h.toolChanged()
+        h.timer.advanceBy(1_000)
+        assertTrue("the stroke goes on", h.device.input)
+        assertEquals(writes, h.writes.size)
+        assertEquals("with the tool it began with", h.tool - 1f, h.device.setup?.stroke?.width)
+        h.strokeHandled(otherBox)
+        h.lift()
+        assertEquals(box.union(otherBox), h.writes.drop(writes).single().area)
+        h.assertInvariants("after the stroke")
     }
 
     @Test
@@ -654,27 +787,17 @@ class RawDrawingControllerTest {
         h.assertConverged("after the popup closed")
     }
 
-    @Test
-    fun aQuickChangeBringsThePenBackSooner() {
-        val h = Harness()
-        h.open()
-        h.erase(box, quick = true)
-        assertEquals(box, h.writes.last().area)
-        h.timer.advanceBy(QUICK_PEN_PAUSE_MS - 1)
-        assertFalse(h.device.input)
-        h.timer.advanceBy(1)
-        assertTrue(h.device.input)
-    }
-
     /** An erased stroke and the eraser's track, a selection and the lasso's: one post, one pause. */
     @Test
     fun changesOfOneTaskAreShownInOnePost() {
         val h = Harness()
         h.open()
         val writes = h.writes.size
+        h.touch(erasing = true)
         h.task {
             h.pageChanged(box)
-            h.erase(otherBox)
+            h.trackHandled(otherBox)
+            h.lift()
         }
         assertEquals(box.union(otherBox), h.writes.drop(writes).single().area)
     }
@@ -693,8 +816,8 @@ class RawDrawingControllerTest {
         h.uiChangedLate()
         h.timer.advanceBy(5_000)
         assertEquals("the pen is down", writes, h.writes.size)
-        h.lift()
         h.strokeHandled(otherBox)
+        h.lift()
         h.timer.advanceBy(PEN_REST_MS - 1)
         h.stroke(otherBox)
         h.timer.advanceBy(PEN_REST_MS - 1)
@@ -702,6 +825,7 @@ class RawDrawingControllerTest {
         assertTrue(h.device.input)
         h.timer.advanceBy(1)
         assertEquals("with the ink", box.union(otherBox), h.writes.drop(writes).single().area)
+        assertTrue(h.device.input)
         h.timer.advanceBy(PEN_PAUSE_MS)
         h.stroke(box)
         h.uiChangedLate()
@@ -709,12 +833,12 @@ class RawDrawingControllerTest {
     }
 
     @Test
-    fun whatCanWaitIsShownWithWhateverEndsThePenFirst() {
+    fun whatCanWaitIsShownWithWhateverIsShownFirst() {
         val h = Harness()
         h.open()
         h.stroke(box)
         h.pageChangedLate(null)
-        h.erase(otherBox, quick = true)
+        h.erase(otherBox)
         assertTrue(h.writes.last().let { it.wholePage && it.force })
         val writes = h.writes.size
         h.assertConverged("after the erase")
@@ -722,11 +846,42 @@ class RawDrawingControllerTest {
     }
 
     @Test
-    fun whatCanWaitDoesNotWaitForAPenThatHasTouchedNothing() {
+    fun whatCanWaitDoesNotWaitForAPenThatRests() {
         val h = Harness()
         h.open()
         h.pageChangedLate(box)
         assertEquals(box, h.writes.last().area)
+        assertTrue(h.device.input)
+    }
+
+    /** The pen misses no stroke, but one that comes too soon loses the picture. */
+    @Test
+    fun aPictureLostToAnEarlyTouchIsShownOnceThePenHasRested() {
+        val h = Harness()
+        h.open()
+        h.pageChanged(box)
+        h.timer.advanceBy(PICTURE_MS - 1)
+        val writes = h.writes.size
+        h.stroke(otherBox)
+        assertEquals("not in the middle of a word", writes, h.writes.size)
+        h.timer.advanceBy(PEN_REST_MS)
+        assertTrue(h.writes.drop(writes).single().wholePage)
+        h.timer.advanceBy(PICTURE_SAFE_MS)
+        h.stroke(otherBox)
+        h.timer.advanceBy(PEN_REST_MS)
+        assertEquals("a later touch loses nothing", writes + 1, h.writes.size)
+    }
+
+    /** The toolbar shows by itself on a page not written on, unless the pen comes first. */
+    @Test
+    fun aToolbarLostToAnEarlyTouchIsShownOnceThePenHasRested() {
+        val h = Harness()
+        h.open()
+        h.timer.advanceBy(1_000)
+        h.toolChanged()
+        h.timer.advanceBy(FRAME_MS)
+        h.stroke(box)
+        h.assertConverged("after the stroke")
     }
 
     // --- Writes that fail ---
@@ -752,7 +907,8 @@ class RawDrawingControllerTest {
         h.open()
         h.stroke(otherBox)
         h.surfaceValid = false
-        h.erase(box, quick = true)
+        h.erase(box)
+        assertFalse("the pen waits for the page", h.device.input)
         h.surfaceValid = true
         h.uiChanged(wanted = false) // a popup opens during the pause
         assertTrue(h.pageWrites().last().let { it.ok && it.area == box.union(otherBox) })
@@ -765,7 +921,7 @@ class RawDrawingControllerTest {
     // --- Strokes only the firmware shows ---
 
     @Test
-    fun theEndOfThePenAlsoPostsTheStrokesOnlyTheFirmwareShows() {
+    fun theStrokesOnlyTheFirmwareShowsArePostedOnce() {
         val h = Harness()
         h.open()
         h.stroke(otherBox)

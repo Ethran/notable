@@ -13,9 +13,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * How the pen draws and where: all that the firmware is told before the pen comes on. The pen keeps
- * the setup it came on with; when another one is wanted, it goes off and comes back with that
- * ([RawDrawingController]).
+ * How the pen draws and where: all that the firmware is told before the pen comes on. It takes
+ * another tool while the pen is on, another [area] only with it off ([RawDrawingController]).
  */
 data class PenSetup(
     /** The live ink of the tool in use. */

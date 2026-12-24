@@ -6,6 +6,7 @@ import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.ToolbarUiState
 import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
@@ -34,20 +35,26 @@ class OnyxInputHandler(
 ) {
     private var lastStrokeEndTime: Long = 0
 
-    // The page the pen went down on, for the gesture under way. Pen callbacks arrive on the main
-    // thread, as page swaps do, so a page changed in the middle of a gesture is seen when the
-    // gesture's points arrive, and a stroke, erase or selection is dropped.
-    private var penDownPageId: String? = null
+    /**
+     * The page the pen went down on and the tool it had then. Pen callbacks arrive on the main
+     * thread, as page swaps do, so a page changed in the middle of a gesture is seen when the
+     * gesture's points arrive, and a stroke, erase or selection is dropped. A tool changed meanwhile
+     * is for the next stroke, as for the firmware.
+     */
+    private class Gesture(val pageId: String, val tool: ToolbarUiState)
 
-    // Taken once per gesture, when its points arrive; without a recorded pen-down, the page shown.
-    private fun takeGesturePageId(): String =
-        (penDownPageId ?: page.currentPageId).also { penDownPageId = null }
+    private fun newGesture() = Gesture(page.currentPageId, viewModel.toolbarState.value)
+
+    /** The gesture under way. */
+    private var gesture: Gesture? = null
+
+    // Taken once per gesture, when its points arrive; without a recorded pen-down, a new one.
+    private fun takeGesture(): Gesture = (gesture ?: newGesture()).also { gesture = null }
 
     // The pen is turned off once the page shown is not loaded, but only after the post that a swap
     // makes; a gesture committed in between is dropped here.
     private fun takesInput(pageId: String) = pageId == page.currentPageId && page.pageReady
     private val log = ShipBook.getLogger("DrawCanvas")
-    private val toolbarState get() = viewModel.toolbarState.value
 
     /** The owner of raw drawing on this surface ([DrawCanvas] builds it from [pen]). */
     private val rawDrawing get() = drawCanvas.rawDrawing
@@ -59,7 +66,7 @@ class OnyxInputHandler(
 
         override fun onBeginRawDrawing(p0: Boolean, p1: TouchPoint?) {
             rawDrawing.penTouched()
-            penDownPageId = page.currentPageId
+            gesture = newGesture()
         }
 
         override fun onEndRawDrawing(p0: Boolean, p1: TouchPoint?) = rawDrawing.penLifted()
@@ -73,21 +80,16 @@ class OnyxInputHandler(
 
         // Handle button/eraser tip of the pen:
         override fun onBeginRawErasing(p0: Boolean, p1: TouchPoint?) {
-            rawDrawing.penTouched()
-            penDownPageId = page.currentPageId
-            val pen = this@OnyxInputHandler.pen ?: return
-            // Set again at each erase start. It was set when the pen came on; whether this second
-            // call is needed has not been tested. It costs about 1 ms.
-            pen.enableEraserTrack(toolbarState.eraser)
-            // Width comes from the style's params, so this touches colour only, not thickness. The
-            // erase ends the pen (clearTrack), which comes back with the stroke's own colour.
-            pen.setEraserTrackColor()
+            rawDrawing.penTouched(erasing = true)
+            gesture = newGesture()
+            // Width comes from the style's params, so this touches colour only, not thickness.
+            pen?.setEraserTrackColor()
         }
 
         override fun onEndRawErasing(p0: Boolean, p1: TouchPoint?) = rawDrawing.penLifted()
 
         override fun onRawErasingTouchPointListReceived(plist: TouchPointList?) =
-            onRawErasingList(plist, takeGesturePageId())
+            onRawErasingList(plist, takeGesture())
 
         override fun onRawErasingTouchPointMoveReceived(p0: TouchPoint?) {
         }
@@ -112,7 +114,7 @@ class OnyxInputHandler(
 
     /** How the pen should draw now, and where: read for each pass of the controller. */
     fun penSetup(): PenSetup {
-        val state = toolbarState
+        val state = viewModel.toolbarState.value
         return PenSetup(
             stroke = state.liveStroke(page.zoom),
             eraser = state.eraser,
@@ -127,10 +129,12 @@ class OnyxInputHandler(
     private fun onRawDrawingList(plist: TouchPointList) {
         val currentLastStrokeEndTime = lastStrokeEndTime
         lastStrokeEndTime = System.currentTimeMillis()
-        val pageId = takeGesturePageId()
+        val gesture = takeGesture()
+        val pageId = gesture.pageId
+        val tool = gesture.tool
 
-        when (toolbarState.mode) {
-            Mode.Erase -> onRawErasingList(plist, pageId)
+        when (tool.mode) {
+            Mode.Erase -> onRawErasingList(plist, gesture)
             Mode.Select -> commitGesture("Selection", pageId, plist) {
                 val viewport = page.viewport.value
                 val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
@@ -155,9 +159,9 @@ class OnyxInputHandler(
                     drawCanvas.page,
                     pageId,
                     history,
-                    toolbarState.activePenSetting.strokeSize,
-                    toolbarState.activePenSetting.color,
-                    toolbarState.pen,
+                    tool.activePenSetting.strokeSize,
+                    tool.activePenSetting.color,
+                    tool.pen,
                     linePoints
                 )
 
@@ -174,9 +178,9 @@ class OnyxInputHandler(
                     page,
                     scaledPoints,
                     history,
-                    toolbarState.pen,
-                    toolbarState.activePenSetting.strokeSize,
-                    toolbarState.activePenSetting.color,
+                    tool.pen,
+                    tool.activePenSetting.strokeSize,
+                    tool.activePenSetting.color,
                     currentLastStrokeEndTime,
                     firstPointTime
                 )
@@ -191,9 +195,9 @@ class OnyxInputHandler(
                             drawCanvas.page,
                             pageId,
                             history,
-                            toolbarState.activePenSetting.strokeSize,
-                            toolbarState.activePenSetting.color,
-                            toolbarState.pen,
+                            tool.activePenSetting.strokeSize,
+                            tool.activePenSetting.color,
+                            tool.pen,
                             scaledPoints
                         )
                     }
@@ -224,18 +228,17 @@ class OnyxInputHandler(
         )
     }
 
-    private fun onRawErasingList(plist: TouchPointList?, pageId: String) {
+    private fun onRawErasingList(plist: TouchPointList?, gesture: Gesture) {
         if (plist == null) return
-        if (takesInput(pageId)) {
+        if (takesInput(gesture.pageId)) {
             val viewport = page.viewport.value
             val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
-            handleErase(drawCanvas.page, history, points, eraser = toolbarState.eraser)
+            handleErase(drawCanvas.page, history, points, eraser = gesture.tool.eraser)
         } else {
-            log.i("Erasing made on page $pageId dropped, it is not shown or not loaded")
+            log.i("Erasing made on page ${gesture.pageId} dropped, it is not shown or not loaded")
         }
-        // In one post with what was erased. A lasso erases a large area; after the pen eraser the pen
-        // comes back sooner.
-        rawDrawing.clearTrack(trackArea(plist), quick = !toolbarState.eraser.isLasso)
+        // In one post with what was erased.
+        rawDrawing.clearTrack(trackArea(plist))
     }
 
 }
