@@ -32,10 +32,8 @@ The database schema and the binary format inside each stroke have separate versi
 Rows reference files under `dbDirPath()`. Use relative paths for new managed files.
 Inserted images live in `images/`, copied backgrounds and PDFs in `backgrounds/<type>/`,
 and PDFs from the receiver in `Received/`. Native backgrounds use template names.
-A copied image, background or PDF is named after the original and a hash of its bytes
-(`scan-1a2b3c4d5e6f.pdf`, `saveNamedByContent`): files that share a name never replace each
-other, here or on another device after sync, and the same file imported again reuses its copy.
-Files copied before that keep their names.
+Inserted and copied files have a hash of the original's bytes in their name
+(`scan-1a2b3c4d5e6f.pdf`), so files that share a name never replace each other.
 A linked file can live outside the database directory. Check the
 [media transfer rules](webdav-sync-technical.md#511-media-handling) before changing paths.
 
