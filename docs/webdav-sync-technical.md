@@ -412,8 +412,10 @@ it requires a fresh transfer of that page. An unchanged page can be skipped.
 ## 6. Security
 
 `KvProxy` stores the sync password encrypted with an AndroidKeyStore-backed
-AES-GCM key. A failed decrypt returns a blank password. The settings UI passes
-`null` to `updateSyncSettings` for a blank field to preserve the stored value.
+AES-GCM key. A failed decrypt returns a blank password. The settings ViewModel
+keeps the password draft in memory, outside Android saved state. Save and Test
+Connection read the field directly when pressed. A blank draft uses the stored
+password for testing and passes `null` to `updateSyncSettings` to preserve it.
 Passing an empty string explicitly clears it.
 
 Use HTTPS. The client accepts HTTP and uses system certificate validation

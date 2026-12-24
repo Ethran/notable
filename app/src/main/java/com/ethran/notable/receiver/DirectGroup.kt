@@ -57,7 +57,7 @@ import kotlin.coroutines.resumeWithException
 class DirectGroup @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val secrets: ReceiverSecrets,
-    @param:ApplicationScope scope: CoroutineScope,
+    @ApplicationScope scope: CoroutineScope,
 ) {
     private val logger = ShipBook.getLogger("DirectGroup")
     private val manager: WifiP2pManager? by lazy { context.getSystemService(WifiP2pManager::class.java) }

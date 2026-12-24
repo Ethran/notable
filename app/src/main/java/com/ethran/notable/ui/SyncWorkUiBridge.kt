@@ -55,7 +55,7 @@ class SyncWorkUiBridge @Inject constructor(
         if (handledIds.size <= maxSize) return
         val iterator = handledIds.iterator()
         while (handledIds.size > maxSize && iterator.hasNext()) {
-            iterator.next()
+            val _ = iterator.next()
             iterator.remove()
         }
     }

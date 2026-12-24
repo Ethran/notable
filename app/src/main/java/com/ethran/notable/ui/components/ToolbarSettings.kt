@@ -136,7 +136,7 @@ fun ToolbarSettings(
         } catch (e: Exception) {
             // CreateDocument already created the target — don't leave an empty .json
             // behind to contradict the failure message.
-            runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+            val _ = runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
             snack(String.format(locale, exportFailedMsg, e.message ?: ""))
         }
     }

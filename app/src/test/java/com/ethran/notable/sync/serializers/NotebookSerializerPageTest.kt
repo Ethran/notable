@@ -24,6 +24,8 @@ import org.junit.Test
 import java.util.Date
 import kotlin.math.abs
 
+private val lenientJson = Json { ignoreUnknownKeys = true }
+
 /**
  * Robolectric-driven coverage for the page-level (de)serialization path, which depends on
  * android.util.Base64. The manifest-level tests live in NotebookSerializerTest and run on
@@ -252,7 +254,7 @@ class NotebookSerializerPageTest {
             listOf(sampleImage("i-1"))
         )
 
-        val legacy = Json { ignoreUnknownKeys = true }.decodeFromString<LegacyPageDto>(json)
+        val legacy = lenientJson.decodeFromString<LegacyPageDto>(json)
         assertEquals("page-1", legacy.id)
         assertEquals(300, legacy.scroll)
         assertEquals(1, legacy.strokes.size)
