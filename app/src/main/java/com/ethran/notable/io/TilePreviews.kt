@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.os.SystemClock
 import android.util.LruCache
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.createBitmap
@@ -25,9 +26,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.ceil
@@ -53,6 +56,9 @@ private const val REFRESH_YIELD_MS = 50L
 
 // Leave one core for UI / pen input while scaling preview decode and render with available cores.
 private val PREVIEW_WORKERS = (Runtime.getRuntime().availableProcessors() - 1).coerceAtLeast(1)
+
+// Use half the cores for background missing-PNG generation so pen latency stays low.
+private val REFRESH_WORKERS = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
 
 /** Where the preview of a tile with [ink] lies on its page, in page pixels. */
 fun previewArea(ink: InkBounds): Rect =
@@ -102,7 +108,7 @@ class TilePreviews @Inject constructor(
     private val log = ShipBook.getLogger("TilePreviews")
     private val root = File(context.cacheDir, TILES_DIR)
     private val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(PREVIEW_WORKERS))
-    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(REFRESH_WORKERS))
     private val cache = object : LruCache<String, Bitmap>(CACHE_BYTES) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
@@ -216,9 +222,10 @@ class TilePreviews @Inject constructor(
                 if (enqueueWarmLocked(pageId, target, order, generation)) added++
             }
             if (added > 0) ensureWorkersStartedLocked()
+            val preferredOrder = targets.map { it.tileId }
             warmRefreshJob = refreshScope.launch {
                 try {
-                    refreshPage(pageId, scrubGeneration = generation)
+                    refreshPage(pageId, scrubGeneration = generation, preferredOrder = preferredOrder)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -358,23 +365,67 @@ class TilePreviews @Inject constructor(
         }
     }
 
-    private suspend fun refreshPage(pageId: String, scrubGeneration: Long?) {
+    private suspend fun refreshPage(
+        pageId: String,
+        scrubGeneration: Long?,
+        preferredOrder: List<String> = emptyList(),
+    ) {
         val dir = pageFolder(root, pageId) ?: return
         val tiles = db.tileDao().countedTilesOf(pageId)
         deleteGoneTilePreviews(dir, tiles.mapTo(HashSet()) { it.tile.id })
-        var rendered = 0
-        for (counted in tiles) {
-            if (counted.dirty || counted.tile.strokeCount == 0) continue
-            val tileId = counted.tile.id
+        val work = orderTilesForRefresh(tiles, preferredOrder)
+        if (work.isEmpty()) return
+
+        val startMs = SystemClock.elapsedRealtime()
+        val next = AtomicInteger()
+        val rendered = AtomicInteger()
+        val workers = REFRESH_WORKERS.coerceAtMost(work.size)
+        coroutineScope {
+            repeat(workers) {
+                launch {
+                    refreshWorker(pageId, dir, work, next, rendered, scrubGeneration)
+                }
+            }
+        }
+        val count = rendered.get()
+        if (count > 0) {
+            log.d("Rendered $count tile preview(s) of page $pageId in ${SystemClock.elapsedRealtime() - startMs} ms")
+        }
+    }
+
+    private fun orderTilesForRefresh(
+        tiles: List<com.ethran.notable.data.db.CountedTile>,
+        preferredOrder: List<String>,
+    ): List<String> {
+        val rank = preferredOrder.withIndex().associate { (i, id) -> id to i }
+        return tiles
+            .filter { !it.dirty && it.tile.strokeCount > 0 }
+            .sortedBy { rank[it.tile.id] ?: Int.MAX_VALUE }
+            .map { it.tile.id }
+    }
+
+    private suspend fun refreshWorker(
+        pageId: String,
+        dir: File,
+        work: List<String>,
+        next: AtomicInteger,
+        rendered: AtomicInteger,
+        scrubGeneration: Long?,
+    ) {
+        while (true) {
+            val index = next.getAndIncrement()
+            if (index >= work.size) break
+            val tileId = work[index]
             val file = File(dir, tileId + EXTENSION)
             if (file.exists()) {
                 warmExistingForScrub(pageId, tileId, scrubGeneration)
                 continue
             }
             while (hasForegroundWork()) delay(REFRESH_YIELD_MS)
-            if (renderToDiskIfIdle(pageId, tileId, file, scrubGeneration)) rendered++
+            if (renderToDiskIfIdle(pageId, tileId, file, scrubGeneration)) {
+                rendered.incrementAndGet()
+            }
         }
-        if (rendered > 0) log.d("Rendered $rendered tile preview(s) of page $pageId")
     }
 
     private fun deleteGoneTilePreviews(dir: File, liveIds: Set<String>) {
