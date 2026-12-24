@@ -54,6 +54,9 @@ Note Air 4C:
   since it came on, it is just switched off and the area is posted plainly.
 - **The pen comes back**, with drawing still wanted, 300 ms after the last post, so the post reaches
   the panel. After an erased stroke 150 ms do.
+- **What nobody waits for** (a sharper background, a message, the scroll indicators going away)
+  leaves the pen on (`canWait`). It is shown once the pen has been off the screen for a second, or
+  with whatever ends the pen first.
 - **Tool, zoom, toolbar.** How the pen draws and where is one value, `PenSetup`. It is made anew
   for each pass from the tool, the zoom, the sheet and the toolbar. The pen takes it when it comes
   on; when it changes, the pen goes off and comes back with the new one. A session is opened again

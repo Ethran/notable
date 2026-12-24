@@ -291,11 +291,25 @@ class RawDrawingControllerTest {
             controller.pageChanged(area)
         }
 
+        /** The page changes in a way nobody waits for. */
+        fun pageChangedLate(area: ScreenArea?) = task {
+            pending += area
+            controller.canWait { controller.pageChanged(area) }
+        }
+
+        /** The same for the UI: a message comes or goes. */
+        fun uiChangedLate() = task {
+            if (frozen) uiUnseen = true
+            controller.uiChanged(canWait = true)
+        }
+
         /** The pen goes down. */
         fun touch() = task {
             if (device.input) frozen = true
             controller.penTouched()
         }
+
+        fun lift() = task { controller.penLifted() }
 
         /** A stroke's points arrive; the firmware shows it if the pen is still on, else the app does. */
         fun strokeHandled(area: ScreenArea) = task {
@@ -305,12 +319,14 @@ class RawDrawingControllerTest {
 
         fun stroke(area: ScreenArea) {
             touch()
+            lift()
             strokeHandled(area)
         }
 
         /** An erase, a lasso or a dropped stroke, with its [track]; without the pen that is gone already. */
         fun erase(track: ScreenArea, quick: Boolean = false) = task {
             touch()
+            lift()
             if (controller.enabled) {
                 pending += track
                 if (quick) quickErase = true
@@ -386,7 +402,7 @@ class RawDrawingControllerTest {
             // The collector reports a change one dispatch later; other work can run in between.
             var uiChangePending = false
             val trace = mutableListOf<String>()
-            fun event(id: Int): String = when (random.nextInt(30)) {
+            fun event(id: Int): String = when (random.nextInt(34)) {
                 in 0..4 -> {
                     h.wanted = !h.wanted
                     uiChangePending = true
@@ -425,6 +441,13 @@ class RawDrawingControllerTest {
                     "drawingWantedChanged(${h.wanted})"
                 }
                 24 -> { h.touch(); "touch" }
+                25 -> { h.lift(); "lift" }
+                26, 27 -> {
+                    val a = if (random.nextBoolean()) null else area(random)
+                    h.pageChangedLate(a)
+                    "pageChangedLate($a)"
+                }
+                28 -> { h.uiChangedLate(); "uiChangedLate" }
                 else -> {
                     // Also a late one, handled after the pen went off.
                     val a = area(random)
@@ -452,7 +475,9 @@ class RawDrawingControllerTest {
             h.surfaceValid = true
             if (!h.device.created) h.openSession()
             if (uiChangePending) h.uiChanged()
-            h.pageChanged(ScreenArea(0, 0, 1, 1)) // any later event writes what failed before
+            h.lift()
+            // Recovery gives up on what kept failing; any later event writes it.
+            if (h.writes.any { !it.ok }) h.pageChanged(ScreenArea(0, 0, 1, 1))
             val step = "seed $seed, at the end of ${trace.joinToString()}"
             h.assertConverged(step)
             h.assertInvariants(step)
@@ -652,6 +677,56 @@ class RawDrawingControllerTest {
             h.erase(otherBox)
         }
         assertEquals(box.union(otherBox), h.writes.drop(writes).single().area)
+    }
+
+    // --- What can wait ---
+
+    /** A sharper background or a message in the middle of a word: the pen stays on. */
+    @Test
+    fun whatCanWaitIsShownOnceThePenHasRested() {
+        val h = Harness()
+        h.open()
+        h.stroke(otherBox)
+        h.touch()
+        val writes = h.writes.size
+        h.pageChangedLate(box)
+        h.uiChangedLate()
+        h.timer.advanceBy(5_000)
+        assertEquals("the pen is down", writes, h.writes.size)
+        h.lift()
+        h.strokeHandled(otherBox)
+        h.timer.advanceBy(PEN_REST_MS - 1)
+        h.stroke(otherBox)
+        h.timer.advanceBy(PEN_REST_MS - 1)
+        assertEquals("the pen has not rested", writes, h.writes.size)
+        assertTrue(h.device.input)
+        h.timer.advanceBy(1)
+        assertEquals("with the ink", box.union(otherBox), h.writes.drop(writes).single().area)
+        h.timer.advanceBy(PEN_PAUSE_MS)
+        h.stroke(box)
+        h.uiChangedLate()
+        h.assertConverged("after a message alone")
+    }
+
+    @Test
+    fun whatCanWaitIsShownWithWhateverEndsThePenFirst() {
+        val h = Harness()
+        h.open()
+        h.stroke(box)
+        h.pageChangedLate(null)
+        h.erase(otherBox, quick = true)
+        assertTrue(h.writes.last().let { it.wholePage && it.force })
+        val writes = h.writes.size
+        h.assertConverged("after the erase")
+        assertEquals("nothing left to show", writes, h.writes.size)
+    }
+
+    @Test
+    fun whatCanWaitDoesNotWaitForAPenThatHasTouchedNothing() {
+        val h = Harness()
+        h.open()
+        h.pageChangedLate(box)
+        assertEquals(box, h.writes.last().area)
     }
 
     // --- Writes that fail ---

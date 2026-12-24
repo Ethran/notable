@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -87,6 +88,7 @@ class CanvasObserverRegistry(
         observeRestartAfterConfChange()
         observeReloadFromDb()
         observeToolbarState()
+        observeMessages()
         observeQuickNav()
         observeScrubEnd()
     }
@@ -96,7 +98,7 @@ class CanvasObserverRegistry(
             CanvasEventBus.forceUpdate.collect {
                 // Before the page's data is in, its load draws it.
                 log.v("Force update, strokes to draw: ${page.strokes.size}")
-                page.redrawIfLoaded()
+                drawCanvas.rawDrawing.canWait { page.redrawIfLoaded() }
             }
         }
     }
@@ -184,6 +186,17 @@ class CanvasObserverRegistry(
                             "selectionGesture=${state.isSelectionGestureActive})"
                     )
                 }
+        }
+    }
+
+    /** Messages and scroll indicators come and go by themselves, also while someone writes. */
+    private fun observeMessages() {
+        observerScope.launch {
+            merge(
+                viewModel.snackDispatcher.activeSnacks,
+                page.snackManager.activeSnacks,
+                viewModel.scrollIndicatorsActive,
+            ).collect { drawCanvas.rawDrawing.uiChanged(canWait = true) }
         }
     }
 

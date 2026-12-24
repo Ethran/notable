@@ -62,8 +62,7 @@ class OnyxInputHandler(
             penDownPageId = page.currentPageId
         }
 
-        override fun onEndRawDrawing(p0: Boolean, p1: TouchPoint?) {
-        }
+        override fun onEndRawDrawing(p0: Boolean, p1: TouchPoint?) = rawDrawing.penLifted()
 
         override fun onRawDrawingTouchPointMoveReceived(p0: TouchPoint?) {
         }
@@ -85,8 +84,7 @@ class OnyxInputHandler(
             pen.setEraserTrackColor()
         }
 
-        override fun onEndRawErasing(p0: Boolean, p1: TouchPoint?) {
-        }
+        override fun onEndRawErasing(p0: Boolean, p1: TouchPoint?) = rawDrawing.penLifted()
 
         override fun onRawErasingTouchPointListReceived(plist: TouchPointList?) =
             onRawErasingList(plist, takeGesturePageId())
