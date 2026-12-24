@@ -293,7 +293,8 @@ class PageDataManager @Inject constructor(
 
     // Stroke/image page budget. Governs entry eviction only — backgrounds aren't counted against it,
     // so a pathologically large page may use the whole ceiling, evicting backgrounds first.
-    private val budget = CacheBudget(
+    @VisibleForTesting
+    internal var budget = CacheBudget(
         { Runtime.getRuntime().maxMemory() }, fraction = heapBudgetFraction, reserveBytes = 0L
     )
 
@@ -1130,6 +1131,7 @@ class PageDataManager @Inject constructor(
         entry.loadedTiles += accepted
         recomputeEntrySizeLocked(entry)
         touchLocked(entry)
+        trimToBudgetLocked(protectPageId = pageId)
         return read.tiles.filter { it.id in accepted }.mapNotNull { it.inkBounds }.reduceOrNull { a, b ->
             InkBounds(minOf(a.left, b.left), minOf(a.top, b.top), maxOf(a.right, b.right), maxOf(a.bottom, b.bottom))
         }
@@ -2138,18 +2140,24 @@ class PageDataManager @Inject constructor(
      * heap budget.
      */
     fun trimToBudget() {
-        synchronized(lock) {
-            val cap = budget.capBytes()
-            // Page eviction is gated on stroke/image bytes only; backgrounds are trimmed on their
-            // own budget line below. On a normal notebook strokes are tiny, so this evicts nothing
-            // and the shown pages and their neighbours stay resident (no churn).
-            val victims = selectEvictions(evictCandidatesLocked(), entriesTotalBytes, 0L, cap)
-            if (victims.isNotEmpty())
-                log.d("trimToBudget evicting ${victims.size} page(s): $victims (cap=${cap / 1024 / 1024}MB)")
-            victims.forEach { removePageLocked(it) }
-            trimBackgroundsLocked()
-            assertTotalsLocked()
+        synchronized(lock) { trimToBudgetLocked() }
+    }
+
+    private fun trimToBudgetLocked(protectPageId: String? = null) {
+        val cap = budget.capBytes()
+        // Page eviction is gated on stroke/image bytes only; backgrounds are trimmed on their
+        // own budget line below. On a normal notebook strokes are tiny, so this evicts nothing
+        // and the shown pages and their neighbours stay resident (no churn).
+        val candidates = evictCandidatesLocked().let { list ->
+            if (protectPageId == null) list
+            else list.map { if (it.pageId == protectPageId) it.copy(pinned = true) else it }
         }
+        val victims = selectEvictions(candidates, entriesTotalBytes, 0L, cap)
+        if (victims.isNotEmpty())
+            log.d("trimToBudget evicting ${victims.size} page(s): $victims (cap=${cap / 1024 / 1024}MB)")
+        victims.forEach { removePageLocked(it) }
+        trimBackgroundsLocked()
+        assertTotalsLocked()
     }
 
     /** Drop every unpinned page (used on real device-memory pressure / backgrounding). */
@@ -2159,6 +2167,7 @@ class PageDataManager @Inject constructor(
             log.d("dropAllUnpinned evicting ${victims.size} page(s)")
             victims.forEach { removePageLocked(it) }
         }
+        tilePreviews.clearCache()
     }
 
     /** Trims the cache on [context]'s memory signals; returns the callbacks registered. */
@@ -2173,7 +2182,10 @@ class PageDataManager @Inject constructor(
                     ComponentCallbacks2.TRIM_MEMORY_COMPLETE,
                     ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN -> dropAllUnpinned()
                     // Any other pressure level → shrink back to the heap budget.
-                    else -> trimToBudget()
+                    else -> {
+                        trimToBudget()
+                        tilePreviews.trimCache()
+                    }
                 }
             }
 
