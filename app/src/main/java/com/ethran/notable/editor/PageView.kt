@@ -281,8 +281,7 @@ class PageView(
     // of its pages in focus, which page commands go to, and the viewport is that page's.
     private val vertical = VerticalNotebook(
         context, coroutineScope, pageDataManager, pageLeases, appRepository, pageBackground, firstPaint,
-        inkOf = ::inkToDraw, zoom = { viewportFlow.value.zoom }, viewOn = ::viewOn,
-        onPageRead = ::showReadInStrip,
+        inkOf = ::inkToDraw, onPageRead = ::showReadInStrip,
     )
 
     // Held while another page is put in the view, or its strip again: one change at a time.
@@ -431,7 +430,7 @@ class PageView(
     suspend fun firstBitmap(pageId: String): Bitmap {
         ensureNotMainThread("PageView.firstBitmap")
         vertical.stripFor(pageId)?.let { strip ->
-            val view = withContext(Dispatchers.Main) { viewFor(strip, PageRequest(0, pageId, PageMove.PICK)) }
+            val view = withContext(Dispatchers.Main) { viewportFor(strip, pageId, PageMove.PICK) }
             return vertical.firstPicture(strip, view)
         }
         val edited = pageDataManager.hasUnsavedEdits(pageId)
@@ -528,9 +527,9 @@ class PageView(
         editedBeside.clear()
     }
 
-    /** [switchToPage] for a page of [strip]: shows the strip where [viewFor] says. */
+    /** [switchToPage] for a page of [strip]: shows the strip where [viewportFor] says. */
     private suspend fun switchInStrip(strip: NotebookStrip, request: PageRequest, skipIfReplaced: Boolean): Boolean {
-        val previews = vertical.previewsFor(strip) { viewFor(strip, request) }
+        val previews = vertical.previewsFor(strip) { viewportFor(strip, request.pageId, request.move) }
         val shown = withContext(Dispatchers.Main) {
             // Checked where the page is shown, so no later request comes in between.
             if (skipIfReplaced && requested.value.number != request.number) null
@@ -584,13 +583,13 @@ class PageView(
         return true
     }
 
-    /** The view [request] shows [strip] in, from where this one is now. */
+    /** Where [move] to page [pageId] takes this view on [strip]. */
     @MainThread
-    private fun viewFor(strip: NotebookStrip, request: PageRequest): StripViewport =
-        vertical.viewFor(strip, request, now = stripViewport(), fitFlow.value, viewSizeFlow.value)
+    private fun viewportFor(strip: NotebookStrip, pageId: String, move: PageMove): StripViewport =
+        vertical.viewportFor(strip, pageId, move, fitFlow.value, viewSizeFlow.value)
 
     /**
-     * Shows [strip] where [viewFor] says for [request], drawn from what is in memory.
+     * Shows [strip] where [viewportFor] says for [request], drawn from what is in memory.
      * The pages on the screen that are not are drawn as they load, and until then from their [previews].
      * Returns false once the view is disposed.
      */
@@ -600,7 +599,7 @@ class PageView(
         loadingJob?.cancel()
         synchronized(pageLock) {
             if (disposed) return false
-            val view = viewFor(strip, request)
+            val view = viewportFor(strip, request.pageId, request.move)
             val page = strip.page(view.focus.pageId)
             leaveShown()
             vertical.show(strip, previews)
@@ -634,7 +633,7 @@ class PageView(
 
     /** QuickNav was opened: its return button goes back to how the view is now. */
     @MainThread
-    fun onQuickNavOpened() = vertical.returnTo(stripViewport())
+    fun onQuickNavOpened() = vertical.onQuickNavOpened()
 
     /** The strip as the view shows it at [viewport], or null for a page by itself. */
     private fun stripViewport(viewport: PageViewport = viewportFlow.value): StripViewport? = vertical.strip?.let {
@@ -672,13 +671,6 @@ class PageView(
         if (!shown.isEmpty) drawAreaScreenCoordinates(shown)
         // The post that shows the page also turns the pen on, in that order.
         if (!shown.isEmpty || pageReady && !wasReady) coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
-    }
-
-    /** What the view shows, in the coordinates of the strip's page [pageId], or null if that isn't of the strip. */
-    private fun viewOn(pageId: String): Rect? {
-        val view = stripViewport() ?: return null
-        val page = view.layout[pageId] ?: return null
-        return view.viewportOf(page).toPage(Rect(0, 0, viewWidth, viewHeight))
     }
 
     /** Whether [pageId] is on this view: the page shown, or any page of the strip shown. */

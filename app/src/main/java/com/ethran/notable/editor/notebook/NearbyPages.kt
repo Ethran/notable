@@ -16,30 +16,41 @@ import kotlin.time.Duration.Companion.milliseconds
 // A page scrolled near the view for less than this is not read: a fast scroll passes many of them.
 private val PASSING_BY = 120.milliseconds
 
+/** Reads what there is to draw of a page. The suspending functions are called off the main thread, or leave it. */
+internal interface PageReader {
+    /** Whether the page's strokes and images are in memory. */
+    fun isLoaded(pageId: String): Boolean
+
+    /** Whether it has strokes or images that aren't saved yet. */
+    fun isEdited(pageId: String): Boolean
+
+    /** Gets the page ready to draw. Returns also when that failed. */
+    suspend fun load(pageId: String)
+
+    /** Records those strokes of the loaded page that it can be shown without, so that a scroll to them is quick. */
+    suspend fun recordRest(pageId: String)
+
+    /**
+     * The page's preview, at least [width] pixels wide if it is stored so, or null if it has none that shows it as
+     * it is now. With [wait] it waits for that one.
+     */
+    suspend fun readPreview(pageId: String, width: Int, wait: Boolean): Bitmap?
+}
+
 /**
  * The pages of a strip on the screen and next to it, and what there is to draw of each: its data once it is
  * loaded, and its preview (thumbnail) until then. Of the pages that come near in an overview
  * ([StripViewport.isOverview]) only the preview is read, but for those edited and not saved yet: their previews
  * are out of date. Main thread only.
  *
- * @param isLoaded whether a page's strokes and images are in memory.
- * @param isEdited whether it has strokes or images that aren't saved yet.
- * @param load gets a page ready to draw, off the main thread; returns also when that failed.
- * @param readPreview reads a page's preview, at least so many pixels wide, or null if it has none that shows
- * it as it is now. With `wait` it waits for that one.
  * @param onRead there is more to draw of a page: its preview, or its data.
- * @param ahead makes later drawings of a loaded page quicker, off the main thread.
  */
 @MainThread
 internal class NearbyPages(
     private val scope: CoroutineScope,
     private val pageLeases: PageLeases,
-    private val isLoaded: (pageId: String) -> Boolean,
-    private val isEdited: (pageId: String) -> Boolean,
-    private val load: suspend (pageId: String) -> Unit,
-    private val readPreview: suspend (pageId: String, width: Int, wait: Boolean) -> Bitmap?,
+    private val reader: PageReader,
     private val onRead: (pageId: String) -> Unit,
-    private val ahead: suspend (pageId: String) -> Unit,
 ) {
     /** A page near the view. A preview of it is read [width] pixels wide. */
     private class Near(val width: Int) {
@@ -69,10 +80,6 @@ internal class NearbyPages(
     }
 
     private val near = HashMap<String, Near>()
-    private var view: StripViewport? = null
-
-    /** Whether every page on the screen takes edits. In an overview they are too small to. */
-    val allReady: Boolean get() = view?.run { !isOverview && pagesBetween().all { isReady(it.pageId) } } == true
 
     /** The pages on the screen and next to it. */
     val pageIds: Set<String> get() = near.keys.toSet()
@@ -81,6 +88,9 @@ internal class NearbyPages(
 
     /** Whether [pageId] is held, and its load has ended. */
     fun isReady(pageId: String): Boolean = near[pageId]?.ready == true
+
+    /** Whether every page that [view] shows takes edits. In an overview they are too small to. */
+    fun allReady(view: StripViewport): Boolean = !view.isOverview && view.pagesBetween().all { isReady(it.pageId) }
 
     /** What stands in for [pageId] until it is ready, or null if that isn't read yet. */
     fun previewOf(pageId: String): Bitmap? = near[pageId]?.preview
@@ -91,7 +101,6 @@ internal class NearbyPages(
      */
     fun show(view: StripViewport, scrolled: Boolean) {
         checkMainThread("NearbyPages.show")
-        this.view = view
         // Those on the screen are read first. Page commands need the data of the one in focus, wherever it is.
         val pages = (view.pagesBetween() + view.pagesReaching() + view.focus).distinct()
         (near.keys - pages.mapTo(HashSet()) { it.pageId }).forEach(::letGo)
@@ -101,8 +110,8 @@ internal class NearbyPages(
             val shown = known ?: Near(view.previewWidth(page)).also { near[page.pageId] = it }
             // A new page in memory needs no load: whatever moved the view draws it. One that was here before, as
             // its preview or blank, is only drawn again once it is read.
-            if (!view.isOverview || page == view.focus || isEdited(page.pageId))
-                hold(page.pageId, shown, loaded = known == null && isLoaded(page.pageId), scrolled)
+            if (!view.isOverview || page == view.focus || reader.isEdited(page.pageId))
+                hold(page.pageId, shown, loaded = known == null && reader.isLoaded(page.pageId), scrolled)
             else if (known == null) shown.work = scope.launch {
                 if (scrolled) delay(PASSING_BY)
                 showPreview(page.pageId, shown, wait = true)
@@ -116,10 +125,7 @@ internal class NearbyPages(
     }
 
     /** Lets every page go. */
-    fun clear() {
-        near.keys.toList().forEach(::letGo)
-        view = null
-    }
+    fun clear() = near.keys.toList().forEach(::letGo)
 
     private fun hold(pageId: String, page: Near, loaded: Boolean, scrolled: Boolean) {
         page.work?.cancel()
@@ -130,7 +136,7 @@ internal class NearbyPages(
             if (scrolled) delay(PASSING_BY)
             if (!loaded) {
                 val preview = if (blank) launch { showPreview(pageId, page, wait = false) } else null
-                load(pageId)
+                reader.load(pageId)
                 preview?.cancel()
                 withContext(Dispatchers.Main) {
                     page.ready = true
@@ -138,12 +144,12 @@ internal class NearbyPages(
                     onRead(pageId)
                 }
             }
-            ahead(pageId)
+            reader.recordRest(pageId)
         }
     }
 
     private suspend fun showPreview(pageId: String, page: Near, wait: Boolean) {
-        val preview = readPreview(pageId, page.width, wait) ?: return
+        val preview = reader.readPreview(pageId, page.width, wait) ?: return
         withContext(Dispatchers.Main) {
             page.show(preview)
             onRead(pageId)

@@ -16,7 +16,7 @@ private const val IDS_PER_QUERY = 900
  * A notebook shown as one vertical strip: its pages, and where each of them lies ([layout]). Which pages
  * those are is decided here alone: by [of], and by [newPageIds] once they change.
  */
-internal class NotebookStrip private constructor(
+internal class NotebookStrip(
     val notebookId: String,
     val pageIds: List<String>,
     pages: List<OpenPage>,

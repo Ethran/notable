@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.notebook.NearbyPages
 import com.ethran.notable.editor.notebook.NotebookLayout
+import com.ethran.notable.editor.notebook.PageReader
 import com.ethran.notable.editor.notebook.StripViewport
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.onMain
@@ -34,15 +35,14 @@ class NearbyPagesTest {
     private fun loadOf(pageId: String) = loads.computeIfAbsent(pageId) { CompletableDeferred() }
     private val edited = mutableSetOf<String>()
 
-    private val pages = NearbyPages(
-        scope, PageLeases(data.pageDataManager),
-        isLoaded = { false },
-        isEdited = { it in edited },
-        load = { loadOf(it).await() },
-        readPreview = { _, width, _ -> createBitmap(width, 10) },
-        onRead = {},
-        ahead = {},
-    )
+    private val reader = object : PageReader {
+        override fun isLoaded(pageId: String) = false
+        override fun isEdited(pageId: String) = pageId in edited
+        override suspend fun load(pageId: String) = loadOf(pageId).await()
+        override suspend fun recordRest(pageId: String) = Unit
+        override suspend fun readPreview(pageId: String, width: Int, wait: Boolean) = createBitmap(width, 10)
+    }
+    private val pages = NearbyPages(scope, PageLeases(data.pageDataManager), reader, onRead = {})
 
     @After
     fun tearDown() {
@@ -69,17 +69,17 @@ class NearbyPagesTest {
     fun aPageShowsAsItsPreviewUntilItIsLoaded_andInAnOverviewOnlyAnEditedOneIs() = runBlocking {
         onMain { pages.show(view(page = 5, zoom = 1f), scrolled = false) }
         awaitSeen("5", "preview, loading")
-        assertFalse(pages.allReady)
+        assertFalse(pages.allReady(view(page = 5, zoom = 1f)))
         for (page in listOf("4", "5", "6")) loadOf(page).complete(Unit)
         awaitSeen("5", "data")
-        assertTrue(pages.allReady)
+        assertTrue(pages.allReady(view(page = 5, zoom = 1f)))
 
         // Zoomed out over ten pages. The loaded one stays, and no page takes the pen.
         onMain { pages.show(view(page = 5, zoom = .1f), scrolled = true) }
         awaitSeen("9", "preview")
         awaitSeen("12", "preview")
         assertEquals("data", seen("5"))
-        assertFalse(pages.allReady)
+        assertFalse(pages.allReady(view(page = 5, zoom = .1f)))
         edited += "12"
         onMain { pages.show(view(page = 5, zoom = .1f), scrolled = false) }
         assertEquals("until it is loaded", "preview, loading", seen("12"))
@@ -92,6 +92,6 @@ class NearbyPagesTest {
         assertEquals("let go", "nothing", seen("12"))
         for (page in listOf("8", "9", "10")) loadOf(page).complete(Unit)
         awaitSeen("9", "data")
-        assertTrue(pages.allReady)
+        assertTrue(pages.allReady(view(page = 9, zoom = 1f)))
     }
 }
