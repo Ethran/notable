@@ -4,6 +4,7 @@ import android.graphics.Color
 import androidx.compose.ui.unit.IntRect
 import com.ethran.notable.editor.ToolbarUiState
 import com.ethran.notable.editor.state.Mode
+import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.penToStroke
@@ -35,10 +36,10 @@ fun ToolbarUiState.liveStroke(zoom: Float): LiveStroke = when (mode) {
     Mode.Draw, Mode.Line ->
         LiveStroke(penToStroke(pen), activePenSetting.strokeSize * zoom, activePenSetting.color)
 
-    // The hand eraser's feedback: a grey marker for the pen eraser, a dashed line for the lasso.
+    // The hand eraser leaves the same track as the side button's.
     Mode.Erase ->
         if (eraser.isLasso) LiveStroke(StrokeStyle.DASH, 3f, Color.BLACK)
-        else LiveStroke(penToStroke(Pen.MARKER), 30f, Color.GRAY)
+        else LiveStroke(StrokeStyle.SOFT_ERASER, ERASER_SWATH_WIDTH, Color.BLACK)
 
     Mode.Select -> LiveStroke(penToStroke(Pen.BALLPEN), 3f, Color.GRAY)
 }

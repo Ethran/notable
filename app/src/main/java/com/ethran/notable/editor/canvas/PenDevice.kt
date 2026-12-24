@@ -13,19 +13,14 @@ import io.shipbook.shipbooksdk.ShipBook
 private val log = ShipBook.getLogger("RawDrawing")
 
 /**
- * The width of the side-button eraser's track ([StrokeStyle.SOFT_ERASER]): the diameter
- * `handleErase` deletes, so the track shows what goes. It comes from [Device.setStrokeParameters],
- * not from the pen's stroke width. With [StrokeStyle.MARKER] instead, the eraser channel takes the
- * pen's width, so the first erase after a thin pen draws a thin track.
+ * [StrokeStyle.SOFT_ERASER], the pen eraser's track, made of light dots:
+ * - its width, the diameter `handleErase` deletes, so the track shows what goes. It comes from here,
+ *   not from the pen's stroke width;
+ * - the edge: from 0.01 to 0.8 the track changes only slightly;
+ * - the share of black in it. A solid track (1) leaves a grey band on the screen after it is gone,
+ *   light dots leave next to nothing.
  */
-private const val ERASER_STROKE_WIDTH = ERASER_SWATH_WIDTH
-
-/**
- * That style's 2nd and 3rd parameters: shape (edge, smoothing), not colour. Sweeping the first from
- * 0.01 to 0.8 on a device changed the track only slightly and never its colour.
- */
-private const val ERASER_STROKE_PARAM1 = 0.5f
-private const val ERASER_STROKE_PARAM2 = 1f // effect unknown; the value found to work
+private val SOFT_ERASER_PARAMS = floatArrayOf(ERASER_SWATH_WIDTH, 0.5f, 0.1f)
 
 /**
  * The eraser track's colour. The eraser channel has no colour of its own: the firmware uses the
@@ -198,12 +193,9 @@ private fun enableNativeEraser(touchHelper: TouchHelper, eraser: Eraser) {
                 Device.currentDevice().setStrokeParameters(StrokeStyle.DASH, DASH_PARAMS)
                 touchHelper.setEraserRawDrawingEnabled(true, StrokeStyle.DASH)
             }
-            // Drag/pen erase: the wide marker track, width from its own params.
+            // Drag/pen erase: a wide track of light dots.
             Eraser.PEN -> {
-                Device.currentDevice().setStrokeParameters(
-                    StrokeStyle.SOFT_ERASER,
-                    floatArrayOf(ERASER_STROKE_WIDTH, ERASER_STROKE_PARAM1, ERASER_STROKE_PARAM2)
-                )
+                Device.currentDevice().setStrokeParameters(StrokeStyle.SOFT_ERASER, SOFT_ERASER_PARAMS)
                 touchHelper.setEraserRawDrawingEnabled(true, StrokeStyle.SOFT_ERASER)
             }
         }

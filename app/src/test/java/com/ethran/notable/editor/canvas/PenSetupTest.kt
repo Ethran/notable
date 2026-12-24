@@ -18,7 +18,7 @@ class PenSetupTest {
         assertEquals(pen.color, state.liveStroke(zoom = 2f).color)
         assertEquals(state.liveStroke(zoom = 2f), state.copy(mode = Mode.Line).liveStroke(zoom = 2f))
         assertEquals(
-            listOf(StrokeStyle.MARKER, StrokeStyle.DASH, StrokeStyle.DASH),
+            listOf(StrokeStyle.SOFT_ERASER, StrokeStyle.DASH, StrokeStyle.DASH),
             listOf(Eraser.PEN, Eraser.SELECT, Eraser.TRIM)
                 .map { state.copy(mode = Mode.Erase, eraser = it).liveStroke(zoom = 2f).style }
         )
