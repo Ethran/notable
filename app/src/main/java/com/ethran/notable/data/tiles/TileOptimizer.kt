@@ -8,6 +8,7 @@ import com.ethran.notable.data.db.StrokeTile
 import com.ethran.notable.data.db.toPlacedTile
 import com.ethran.notable.data.db.toTile
 import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.io.TilePreviews
 import com.ethran.notable.screenLongSide
 import com.ethran.notable.screenShortSide
 import io.shipbook.shipbooksdk.ShipBook
@@ -41,13 +42,17 @@ fun tileLimitsFor(sheet: SheetSize?): TileLimits = TileLimits(
  *
  * Pages are read and planned in parallel, outside any transaction. Each page is then written in a
  * short transaction of its own, as plans go, unless it changed since it was read: then it is read
- * and planned again within the transaction.
+ * and planned again within the transaction. Each page fitted then gets the [TilePreviews] it misses.
  */
 @Singleton
-class TileOptimizer @Inject constructor(private val db: AppDatabase) {
+class TileOptimizer @Inject constructor(
+    private val db: AppDatabase,
+    private val previews: TilePreviews,
+) {
     private val log = ShipBook.getLogger("TileOptimizer")
     private val passMutex = Mutex()
     private val edited = HashSet<String>()
+    private var swept = false
 
     /** Marks [pageIds], edited or shown, to be fitted by the next [optimizeEdited]. */
     fun markForFitting(pageIds: Collection<String>) {
@@ -57,6 +62,10 @@ class TileOptimizer @Inject constructor(private val db: AppDatabase) {
 
     /** Fits the tiles of every page edited since the last pass. A page that fails stays marked. */
     suspend fun optimizeEdited() = passMutex.withLock {
+        if (!swept) {
+            swept = true
+            withContext(Dispatchers.IO) { previews.deleteMissingPages(db.pageDao().getAllIds().toHashSet()) }
+        }
         val pageIds = synchronized(edited) { edited.toList().also { edited.clear() } }
         if (pageIds.isEmpty()) return@withLock
         val start = System.currentTimeMillis()
@@ -71,7 +80,7 @@ class TileOptimizer @Inject constructor(private val db: AppDatabase) {
         pageIds.distinct().map { pageId ->
             async {
                 pageId to try {
-                    Result.success(optimizePage(pageId, readers))
+                    Result.success(optimizePage(pageId, readers).also { previews.refresh(pageId) })
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

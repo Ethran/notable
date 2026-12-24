@@ -658,6 +658,10 @@ class PageView(
     fun getImages(imageIds: List<String>): List<Image?> =
         pageDataManager.getImages(imageIds, currentPageId)
 
+    /** The previews to draw in [pageArea] for tiles whose strokes are not loaded. */
+    fun tilePreviews(pageArea: Rect): List<PageDataManager.TilePreview> =
+        pageDataManager.tilePreviews(currentPageId, pageArea)
+
 
     private fun cleanJob() {
         pageDataManager.cancelLoadingPage(pageId = currentPageId)

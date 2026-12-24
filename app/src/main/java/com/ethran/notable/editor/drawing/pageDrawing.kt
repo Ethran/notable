@@ -29,6 +29,8 @@ import io.shipbook.shipbooksdk.ShipBook
 
 private val pageDrawingLog = ShipBook.getLogger("PageDrawingLog")
 
+private val previewPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
 
 /**
  * Draws an image onto the provided [Canvas] at the location and size specified by the [Image] object.
@@ -187,6 +189,11 @@ fun drawOnCanvasFromPage(
                 DomainError.DrawingError("Failed to load images.")
             }
             persistentError = persistentError?.let { it + error } ?: error
+        }
+        val scroll = page.scroll
+        page.tilePreviews(pageArea).forEach { preview ->
+            val area = RectF(preview.area).apply { offset(-scroll.x, -scroll.y) }
+            drawBitmap(preview.bitmap, null, area, previewPaint)
         }
         try {
             page.strokes.forEach { stroke ->
