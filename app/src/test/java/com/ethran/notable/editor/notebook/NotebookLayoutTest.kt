@@ -90,7 +90,7 @@ class NotebookLayoutTest {
     @Test
     fun `kept to the pages, the pen stays off the gaps, but ink over a break shows whole`() {
         // Page a's end, the gap, all of b, the gap, c's start; the strip stands out of the view on the left.
-        val view = StripView(layout, a, PageViewport(Offset(50f, 900f), 1f), 1000, 800)
+        val view = StripViewport(layout, a, PageViewport(Offset(50f, 900f), 1f), 1000, 800)
         assertEquals(listOf(IntRect(0, 0, 750, 100), IntRect(50, 140, 650, 640), IntRect(0, 680, 750, 800)), view.sheets)
         assertEquals(IntRect(0, -900, 1000, 640), view.inkArea(a))
         assertEquals(IntRect(0, -900, 1000, 1680), view.inkArea(b))
@@ -99,7 +99,7 @@ class NotebookLayoutTest {
     @Test
     fun `a tool looks on the pages whose ink shows where it is used`() {
         // Pages a, b and c from 0, 104 and 158 of the screen down.
-        val view = StripView(layout, a, PageViewport(Offset.Zero, .1f), 80, 400)
+        val view = StripViewport(layout, a, PageViewport(Offset.Zero, .1f), 80, 400)
         fun under(area: IntRect) = ShownPages(view).under(area).joinToString("") { it.pageId }
         assertEquals("ab", under(IntRect(20, 40, 60, 60)))
         assertEquals("abc", under(IntRect(20, 90, 60, 170)))
@@ -108,8 +108,8 @@ class NotebookLayoutTest {
 
     @Test
     fun `another focus shows the same view`() {
-        val view = StripView(layout, a, PageViewport(Offset(-50f, 700.5f), 1.5f), 1200, 900)
-        fun StripView.focusedOn(page: PlacedPage) = StripView(layout, page, viewportOf(page), width, height)
+        val view = StripViewport(layout, a, PageViewport(Offset(-50f, 700.5f), 1.5f), 1200, 900)
+        fun StripViewport.focusedOn(page: PlacedPage) = StripViewport(layout, page, viewportOf(page), width, height)
         val onB = view.focusedOn(b)
         assertEquals(PageViewport(Offset(-150f, 700.5f - 1040f), 1.5f), onB.viewport)
         for (page in layout.pages) {
@@ -127,7 +127,7 @@ class NotebookLayoutTest {
     fun `once more than eight pages fit it is an overview, wherever it is scrolled`() {
         val long = NotebookLayout(List(20) { "$it" to SheetSize(800, 1000) }, gap)
         // Eight pages and their gaps are as high as this view at zoom 0.1.
-        fun view(y: Float, zoom: Float) = StripView(long, long.pages[5], PageViewport(Offset(0f, y), zoom), 400, 830)
+        fun view(y: Float, zoom: Float) = StripViewport(long, long.pages[5], PageViewport(Offset(0f, y), zoom), 400, 830)
         for (y in listOf(0f, 300f, 900f)) assertEquals(listOf(false, true), listOf(.11f, .09f).map { view(y, it).isOverview })
         assertEquals("a preview as wide as the page shows", 400, view(0f, .5f).previewWidth(long.pages[5]))
         assertEquals("or as in the largest overview", 80, view(0f, .05f).previewWidth(long.pages[5]))
@@ -136,10 +136,10 @@ class NotebookLayoutTest {
     @Test
     fun `scrolled by whole pixels, every page moves by as many`() {
         val zoom = 1.37f
-        var view = StripView(layout, a, PageViewport(Offset(-50.3f, 700.7f), zoom), 1200, 900)
+        var view = StripViewport(layout, a, PageViewport(Offset(-50.3f, 700.7f), zoom), 1200, 900)
         repeat(100) {
             val from = view.onWholePixels()
-            val next = StripView(layout, a, from.copy(scroll = from.scroll + Offset(3f, -7f) / zoom), 1200, 900)
+            val next = StripViewport(layout, a, from.copy(scroll = from.scroll + Offset(3f, -7f) / zoom), 1200, 900)
             for (page in layout.pages) assertEquals(view.onScreen(page).translate(-3, 7), next.onScreen(page))
             view = next
         }
@@ -149,7 +149,7 @@ class NotebookLayoutTest {
     fun `a page far down a long notebook sits to the pixel where the first one would`() {
         val long = NotebookLayout(List(20_000) { "$it" to SheetSize(1404, 1985) }, gap)
         val viewport = PageViewport(Offset(3.25f, 1000.75f), 2f)
-        fun seen(index: Int) = StripView(long, long.pages[index], viewport, 1404, 1872).run {
+        fun seen(index: Int) = StripViewport(long, long.pages[index], viewport, 1404, 1872).run {
             pagesBetween().map { onScreen(it) } to pageAt(1967f).index - index
         }
         assertEquals(seen(1), seen(19_000))

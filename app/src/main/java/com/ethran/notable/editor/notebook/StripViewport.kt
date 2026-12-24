@@ -19,7 +19,7 @@ private const val MOST_PAGES = 8
  * and the view's own place once for all of them, so scrolling by whole pixels moves every page by
  * just as many, and moving the focus moves none.
  */
-class StripView(
+class StripViewport(
     val layout: NotebookLayout,
     val focus: PlacedPage,
     val viewport: PageViewport,

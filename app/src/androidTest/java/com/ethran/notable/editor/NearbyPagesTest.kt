@@ -5,9 +5,9 @@ import androidx.core.graphics.createBitmap
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.editor.notebook.NearbyPages
 import com.ethran.notable.editor.notebook.NotebookLayout
-import com.ethran.notable.editor.notebook.PagesInView
-import com.ethran.notable.editor.notebook.StripView
+import com.ethran.notable.editor.notebook.StripViewport
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.onMain
 import com.ethran.notable.testing.waitForCondition
@@ -27,14 +27,14 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** What there is to draw of the pages of a strip as the view moves over it. */
 @RunWith(AndroidJUnit4::class)
-class PagesInViewTest {
+class NearbyPagesTest {
     private val data = PageDataTestHarness(ApplicationProvider.getApplicationContext())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val loads = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     private fun loadOf(pageId: String) = loads.computeIfAbsent(pageId) { CompletableDeferred() }
     private val edited = mutableSetOf<String>()
 
-    private val pages = PagesInView(
+    private val pages = NearbyPages(
         scope, PageLeases(data.pageDataManager),
         isLoaded = { false },
         isEdited = { it in edited },
@@ -54,7 +54,7 @@ class PagesInViewTest {
 
     /** A view as large as a page, with [page] at its top. */
     private fun view(page: Int, zoom: Float) =
-        StripView(layout, layout.pages[page], PageViewport(Offset.Zero, zoom), 800, 1000)
+        StripViewport(layout, layout.pages[page], PageViewport(Offset.Zero, zoom), 800, 1000)
 
     private fun seen(pageId: String) = when {
         pages.isReady(pageId) -> "data"

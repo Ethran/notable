@@ -25,11 +25,11 @@ data class ShownPage(val pageId: String, val viewport: PageViewport) {
 class ShownPages private constructor(
     /** The page the view goes by: its only one, or the one of the strip in focus. */
     val focus: ShownPage,
-    private val strip: StripView?,
+    private val strip: StripViewport?,
 ) {
     constructor(pageId: String, viewport: PageViewport) : this(ShownPage(pageId, viewport), strip = null)
 
-    constructor(strip: StripView) : this(ShownPage(strip.focus.pageId, strip.viewport), strip)
+    constructor(strip: StripViewport) : this(ShownPage(strip.focus.pageId, strip.viewport), strip)
 
     /** The page [pageId] of this view, on the screen or not, or null if it isn't of this view. */
     operator fun get(pageId: String): ShownPage? = when {
@@ -51,7 +51,7 @@ class ShownPages private constructor(
     /** [ink] of these pages where it is, but all of it in the coordinates of page [pageId], as its. */
     fun onto(pageId: String, ink: Ink): Ink = strip?.layout?.run { this[pageId]?.let { onto(it, ink) } } ?: ink
 
-    private fun StripView.shown(page: PlacedPage) = ShownPage(page.pageId, viewportOf(page))
+    private fun StripViewport.shown(page: PlacedPage) = ShownPage(page.pageId, viewportOf(page))
 
     /** Where [ink] of these pages lies on the screen, not cut to the view; empty if there is none. */
     fun areaOf(ink: Ink): IntRect {

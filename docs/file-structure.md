@@ -37,12 +37,12 @@ com.ethran.notable/
     - drawing/ — Rendering: page drawing (pageDrawing.kt), backgrounds (backgrounds.kt), dry-stroke renderers (StrokeRenderer.kt, AppStrokeRenderer.kt, onyx/ with the Onyx pen wrappers), strokes recorded once and played back (StrokeRecordings.kt, StrokeCache.kt), pen styles (StrokeStyleRegistry.kt, penStrokes.kt), OpenGLRenderer/LineRenderer (front-buffered drawing on non-Onyx devices).
     - notebook/ — A notebook shown as one vertical strip (see `docs/editor-state-and-view.md`):
         - NotebookLayout.kt — Where the pages lie along the strip.
-        - StripView.kt — The strip as a view shows it: each page's viewport and place on the screen.
-        - StripViews.kt — The view a page is shown in when it is asked for: opened, turned to or picked.
+        - StripViewport.kt — The strip as a view shows it: each page's viewport and place on the screen.
+        - StripMoves.kt — The view a page is shown in when it is asked for: opened, turned to or picked.
         - ShownPages.kt — Which pages a view shows and where, a page by itself or a strip: what tools ask.
         - NotebookStrip.kt — The pages of a notebook that can be shown as a strip.
         - VerticalNotebook.kt — The strip a PageView shows, if any: which of its pages are held, and what is drawn of them.
-        - PagesInView.kt — The pages near the view: their leases and loads, and the thumbnails shown until then.
+        - NearbyPages.kt — The pages near the view: their leases and loads, and the thumbnails shown until then.
         - StripRenderer.kt — Draws a strip: the desk, all paper, then all ink.
     - state/ — Editor-specific state management:
         - History.kt — Makes the edits of strokes and images, and undoes and redoes them.

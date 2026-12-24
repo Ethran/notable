@@ -28,7 +28,7 @@ data class PlacedPage(
  * A notebook's pages in one vertical strip: in their order, [gap] apart, each centred on the widest.
  *
  * It only says how far the pages are from each other, in whole page pixels. What a view shows is
- * still given by the viewport of one of the pages ([StripView]), so ink keeps its page's
+ * still given by the viewport of one of the pages ([StripViewport]), so ink keeps its page's
  * coordinates, and they stay as exact at the end of a long notebook as on its first page.
  */
 class NotebookLayout(sheets: List<Pair<String, SheetSize>>, private val gap: Int = PAGE_GAP) {

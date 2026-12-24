@@ -24,9 +24,9 @@ import kotlin.math.ceil
 import kotlin.math.floor
 
 /**
- * Draws a [NotebookStrip] as a [StripView] shows it: the desk, then every page's paper, then every
+ * Draws a [NotebookStrip] as a [StripViewport] shows it: the desk, then every page's paper, then every
  * page's ink, so that ink running over the edge of its page can show on the page next to it
- * ([StripView.inkArea]). A page with a preview is drawn as that, both at once, and one that isn't ready
+ * ([StripViewport.inkArea]). A page with a preview is drawn as that, both at once, and one that isn't ready
  * and has none as its paper alone.
  *
  * Everything moves with the pages, the desk's dots too. So after a scroll only the part of the
@@ -53,7 +53,7 @@ internal class StripRenderer(
      * Draws [area] of the screen into [canvas], which is scaled by the view's zoom. Returns what went wrong,
      * or null.
      */
-    fun draw(canvas: Canvas, strip: NotebookStrip, view: StripView, area: Rect): DomainError? {
+    fun draw(canvas: Canvas, strip: NotebookStrip, view: StripViewport, area: Rect): DomainError? {
         val zoom = view.viewport.zoom
         val start = System.nanoTime()
         var error: DomainError? = null

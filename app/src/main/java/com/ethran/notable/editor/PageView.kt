@@ -36,7 +36,7 @@ import com.ethran.notable.editor.drawing.stripsAround
 import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
 import com.ethran.notable.editor.notebook.NotebookStrip
 import com.ethran.notable.editor.notebook.ShownPages
-import com.ethran.notable.editor.notebook.StripView
+import com.ethran.notable.editor.notebook.StripViewport
 import com.ethran.notable.editor.notebook.VerticalNotebook
 import com.ethran.notable.editor.utils.minus
 import com.ethran.notable.ui.SnackConf
@@ -577,7 +577,7 @@ class PageView(
             followStrip(scrolled = false)
         }
         // The new pages show below where the strip ended. A zoom's preview is drawn as it settles.
-        val end = stripView()?.onScreen(shown.layout.pages.last())?.bottom ?: return true
+        val end = stripViewport()?.onScreen(shown.layout.pages.last())?.bottom ?: return true
         if (end < viewHeight && transformPreview == null) {
             drawAreaScreenCoordinates(Rect(0, max(0, end), viewWidth, viewHeight))
             coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
@@ -587,8 +587,8 @@ class PageView(
 
     /** The view [request] shows [strip] in, from where this one is now. */
     @MainThread
-    private fun viewFor(strip: NotebookStrip, request: PageRequest): StripView =
-        vertical.viewFor(strip, request, now = stripView(), fitFlow.value, viewSizeFlow.value)
+    private fun viewFor(strip: NotebookStrip, request: PageRequest): StripViewport =
+        vertical.viewFor(strip, request, now = stripViewport(), fitFlow.value, viewSizeFlow.value)
 
     /**
      * Shows [strip] where [viewFor] says for [request], drawn from what is in memory.
@@ -635,17 +635,17 @@ class PageView(
 
     /** QuickNav was opened: its return button goes back to how the view is now. */
     @MainThread
-    fun onQuickNavOpened() = vertical.returnTo(stripView())
+    fun onQuickNavOpened() = vertical.returnTo(stripViewport())
 
     /** The strip as the view shows it at [viewport], or null for a page by itself. */
-    private fun stripView(viewport: PageViewport = viewportFlow.value): StripView? = vertical.strip?.let {
-        StripView(it.layout, it.placed(currentPageId), viewport, viewWidth, viewHeight)
+    private fun stripViewport(viewport: PageViewport = viewportFlow.value): StripViewport? = vertical.strip?.let {
+        StripViewport(it.layout, it.placed(currentPageId), viewport, viewWidth, viewHeight)
     }
 
     /** Reads the strip's pages that show now, where the view was [scrolled] to or has jumped. */
     @MainThread
     private fun followStrip(scrolled: Boolean = true) {
-        vertical.follow(stripView() ?: return, scrolled)
+        vertical.follow(stripViewport() ?: return, scrolled)
         pageReady = vertical.allReady
     }
 
@@ -657,7 +657,7 @@ class PageView(
     @MainThread
     private fun showReadInStrip(pageId: String) {
         checkMainThread("PageView.showReadInStrip")
-        val view = stripView() ?: return
+        val view = stripViewport() ?: return
         val page = view.layout[pageId] ?: return
         val wasReady = pageReady
         pageReady = vertical.allReady
@@ -677,7 +677,7 @@ class PageView(
 
     /** What the view shows, in the coordinates of the strip's page [pageId], or null if that isn't of the strip. */
     private fun viewOn(pageId: String): Rect? {
-        val view = stripView() ?: return null
+        val view = stripViewport() ?: return null
         val page = view.layout[pageId] ?: return null
         return view.viewportOf(page).toPage(Rect(0, 0, viewWidth, viewHeight))
     }
@@ -690,7 +690,7 @@ class PageView(
 
     /** Which pages the view shows now, and where. */
     val shownPages: ShownPages
-        get() = stripView()?.let { ShownPages(it) } ?: ShownPages(currentPageId, viewport.value)
+        get() = stripViewport()?.let { ShownPages(it) } ?: ShownPages(currentPageId, viewport.value)
 
     /** What undo goes through in one line of steps: the edits of the page shown, or of all pages of the strip shown. */
     val undoScope: String get() = vertical.strip?.notebookId ?: currentPageId
@@ -701,11 +701,11 @@ class PageView(
      */
     private fun focusOn(strip: NotebookStrip, pageId: String) {
         synchronized(pageLock) {
-            val view = stripView()
+            val view = stripViewport()
             if (disposed || view == null) return
             val placed = strip.placed(pageId)
             transformPreview = transformPreview?.let {
-                TransformPreview(it.bitmap, checkNotNull(stripView(it.viewport)).viewportOf(placed), it.background)
+                TransformPreview(it.bitmap, checkNotNull(stripViewport(it.viewport)).viewportOf(placed), it.background)
             }
             leaveFocus()
             openPageFlow.value = strip.page(pageId)
@@ -725,7 +725,7 @@ class PageView(
     fun focusAtCentre() {
         checkMainThread("PageView.focusAtCentre")
         val strip = vertical.strip ?: return
-        val centre = stripView()?.centrePage?.pageId ?: return
+        val centre = stripViewport()?.centrePage?.pageId ?: return
         if (centre != currentPageId) focusOn(strip, centre)
         recordPosition(currentPageId, viewportFlow.value)
     }
@@ -946,7 +946,7 @@ class PageView(
     }
 
     private fun drawWindowedArea(canvas: Canvas, screenArea: Rect): Boolean {
-        stripView()?.let { view ->
+        stripViewport()?.let { view ->
             val error = vertical.draw(canvas, view, screenArea)
             error?.let(::showDrawingError)
             return error == null
@@ -974,7 +974,7 @@ class PageView(
 
     /** Where [panArea] lies on the screen now; the whole view for an infinite page. */
     val sheetArea: IntRect
-        get() = stripView()?.area ?: areaOnView(panArea, viewport.value, viewWidth, viewHeight)
+        get() = stripViewport()?.area ?: areaOnView(panArea, viewport.value, viewWidth, viewHeight)
 
     /**
      * Where the pen works on the screen now: the sheet's area, or the whole view ([writeBesideSheet]).
@@ -983,7 +983,7 @@ class PageView(
      */
     fun penArea(writes: Boolean): List<IntRect> = when {
         writeBesideSheet -> listOf(IntRect(0, 0, viewWidth, viewHeight))
-        writes -> stripView()?.sheets ?: listOf(sheetArea)
+        writes -> stripViewport()?.sheets ?: listOf(sheetArea)
         else -> listOf(sheetArea)
     }
 
@@ -1426,7 +1426,7 @@ class PageView(
             if (disposed || !shows(pageId) || openPage.record == null) return null
             val fitted = fittedToArea(target, extentFlow.value.whole, viewWidth, viewHeight)
             // A preview's steps may be under a pixel, and no page is drawn at them.
-            val next = if (transformPreview != null) fitted else stripView(fitted)?.onWholePixels() ?: fitted
+            val next = if (transformPreview != null) fitted else stripViewport(fitted)?.onWholePixels() ?: fitted
             next.also { viewportFlow.value = it }
         }
         if (vertical.strip == null) recordPosition(pageId, next) else followStrip()

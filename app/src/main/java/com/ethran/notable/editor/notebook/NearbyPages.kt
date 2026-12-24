@@ -19,7 +19,7 @@ private val PASSING_BY = 120.milliseconds
 /**
  * The pages of a strip on the screen and next to it, and what there is to draw of each: its data once it is
  * loaded, and its preview (thumbnail) until then. Of the pages that come near in an overview
- * ([StripView.isOverview]) only the preview is read, but for those edited and not saved yet: their previews
+ * ([StripViewport.isOverview]) only the preview is read, but for those edited and not saved yet: their previews
  * are out of date. Main thread only.
  *
  * @param isLoaded whether a page's strokes and images are in memory.
@@ -31,7 +31,7 @@ private val PASSING_BY = 120.milliseconds
  * @param ahead makes later drawings of a loaded page quicker, off the main thread.
  */
 @MainThread
-internal class PagesInView(
+internal class NearbyPages(
     private val scope: CoroutineScope,
     private val pageLeases: PageLeases,
     private val isLoaded: (pageId: String) -> Boolean,
@@ -69,7 +69,7 @@ internal class PagesInView(
     }
 
     private val near = HashMap<String, Near>()
-    private var view: StripView? = null
+    private var view: StripViewport? = null
 
     /** Whether every page on the screen takes edits. In an overview they are too small to. */
     val allReady: Boolean get() = view?.run { !isOverview && pagesBetween().all { isReady(it.pageId) } } == true
@@ -89,8 +89,8 @@ internal class PagesInView(
      * [view] is what is shown from now on: what isn't yet is read of the pages there, and the other pages are
      * let go. The view [scrolled] there, or else opened or jumped there, and is going to stay.
      */
-    fun show(view: StripView, scrolled: Boolean) {
-        checkMainThread("PagesInView.show")
+    fun show(view: StripViewport, scrolled: Boolean) {
+        checkMainThread("NearbyPages.show")
         this.view = view
         // Those on the screen are read first. Page commands need the data of the one in focus, wherever it is.
         val pages = (view.pagesBetween() + view.pagesReaching() + view.focus).distinct()

@@ -76,7 +76,7 @@ page or a cover, and a page outside a notebook, are still shown page by page.
 One page of the strip has the focus: the one at the middle of the view, once a
 pan, zoom or undo rests (`PageView.focusAtCentre`). `openPage`, the viewport and
 page coordinates are that page's, and page commands act on it.
-[StripView](../app/src/main/java/com/ethran/notable/editor/notebook/StripView.kt)
+[StripViewport](../app/src/main/java/com/ethran/notable/editor/notebook/StripViewport.kt)
 places the other pages around it. Nothing on the screen moves with the focus.
 
 Writing, erasing, selecting and undoing don't go by the focus:
@@ -108,13 +108,13 @@ draws the paper of every page first and then the ink. Pages lie on whole screen
 pixels, and the dots around them move with them. So after a pan only the exposed
 part is drawn, and it has to look the same as in a drawing of the whole screen.
 
-[PagesInView](../app/src/main/java/com/ethran/notable/editor/notebook/PagesInView.kt)
+[NearbyPages](../app/src/main/java/com/ethran/notable/editor/notebook/NearbyPages.kt)
 leases and loads the pages on the screen, those next to them and the page in
 focus. Until a page has loaded it shows its thumbnail, if that is current. The pen
 stays off until every page on the screen has loaded. Zoomed out so far that more
-than eight pages fit on the screen (`StripView.isOverview`), pages that come near show
-only as their thumbnails, unless they have edits that aren't saved yet, and the pen
-stays off. That goes by the zoom alone, so a scroll doesn't change it.
+than eight pages fit on the screen (`StripViewport.isOverview`), pages that come near
+show only as their thumbnails, unless they have edits that aren't saved yet, and the
+pen stays off. That goes by the zoom alone, so a scroll doesn't change it.
 
 The strokes of loaded pages are recorded before they scroll into view, the nearest
 first ([StrokeRecordings](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecordings.kt)),
@@ -133,7 +133,7 @@ gone. A page that isn't in the database any more takes no ink, so the pen stays 
 no page is left.
 
 Where a request for a page goes depends on its `PageMove`
-([StripViews](../app/src/main/java/com/ethran/notable/editor/notebook/StripViews.kt)):
+([StripMoves](../app/src/main/java/com/ethran/notable/editor/notebook/StripMoves.kt)):
 
 - a page turn shows the page from its top at the zoom there is;
 - a page picked in QuickNav shows from its top too, fitted to the view. QuickNav

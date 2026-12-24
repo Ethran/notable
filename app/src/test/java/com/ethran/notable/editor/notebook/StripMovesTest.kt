@@ -7,14 +7,14 @@ import com.ethran.notable.editor.PageViewport
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-class StripViewsTest {
+class StripMovesTest {
     // 0..1000, 1040..2040 and so on, the third page narrower. A view as wide as a page, and as high.
     private val layout = NotebookLayout(
         List(6) { "$it" to SheetSize(if (it == 2) 600 else 800, 1000) }, gap = 40,
     )
     private val size = IntSize(800, 1000)
 
-    private fun viewsOf(page: Int) = StripViews(layout, layout.pages[page], size)
+    private fun viewsOf(page: Int) = StripMoves(layout, layout.pages[page], size)
     private fun view(page: Int, x: Float, y: Float, zoom: Float) = viewsOf(page).at(PageViewport(Offset(x, y), zoom))
 
     @Test
