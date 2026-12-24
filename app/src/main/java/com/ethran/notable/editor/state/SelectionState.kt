@@ -82,10 +82,19 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     }
 
     /**
-     * What the selection took off its page to float here, as it is there: a resize changes only
-     * [selectedImages]. Empty for ink that no page has yet, pasted or a copy.
+     * What the selection took off its pages to float here, as it is there: a resize changes only
+     * [selectedImages]. They have it until it is put down, and are drawn without it ([liftedIds]). Empty for
+     * ink that no page has yet, pasted or a copy.
      */
     var lifted = Ink()
+        set(value) {
+            field = value
+            liftedIds = value.ids
+        }
+
+    /** The ids of [lifted]. */
+    var liftedIds: Set<String> = emptySet()
+        private set
 
     // Whether the selection was changed in more than its place.
     private var altered = false
@@ -233,7 +242,6 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         log.v("duplicateSelection")
         putDown(page, history)
         // what was selected stays where it was put; the copy is put down like a paste
-        lifted = Ink()
         altered = false
         if (!selectedStrokes.isNullOrEmpty())
         // change the selected stokes' ids - it's a copy
@@ -264,12 +272,10 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     private fun putDown(page: PageView, history: History) {
         if (selectionRect == null) return
         val offset = selectionDisplaceOffset ?: return
-        if (offset == IntOffset.Zero && !altered && !lifted.isEmpty) {
-            // Only back onto the screen.
-            page.drawEdited(InkEdit(removed = lifted))
-            return
-        }
-        history.commit(InkEdit(removed = lifted, added = floating()))
+        // Before anything is drawn: the pages show it again from now on.
+        val taken = lifted.also { lifted = Ink() }
+        if (offset == IntOffset.Zero && !altered && !taken.isEmpty) page.drawEdited(InkEdit(removed = taken))
+        else history.commit(InkEdit(removed = taken, added = floating()))
     }
 
     fun selectionToClipboard(page: PageView, context: Context): ClipboardContent {

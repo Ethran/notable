@@ -82,8 +82,8 @@ fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
 
 
 /**
- * Selects [ink] of [page], or of several pages of the strip it shows, and draws it without what is [lifted]
- * off them. That is nothing for ink no page has yet, which is put down as a paste.
+ * Selects [ink] of [page], or of several pages of the strip it shows, and draws them without what is [lifted]
+ * off. That is nothing for ink no page has yet, which is put down as a paste.
  */
 fun selectImagesAndStrokes(
     scope: CoroutineScope,
@@ -146,10 +146,7 @@ fun selectImagesAndStrokes(
     viewModel.selectionState.selectionRect = pageBounds
     viewModel.selectionState.selectionDisplaceOffset = IntOffset(0, 0)
     viewModel.selectionState.holdRefresh()
-    page.drawAreaPageCoordinates(
-        pageBounds,
-        ignoredImageIds = imagesToSelect.map { it.id },
-        ignoredStrokeIds = strokesToSelect.map { it.id })
+    page.drawAreaPageCoordinates(pageBounds)
 
     scope.launch {
         CanvasEventBus.refreshUi.emit(Unit)

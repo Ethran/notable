@@ -11,6 +11,9 @@ data class Ink(val strokes: List<Stroke> = emptyList(), val images: List<Image> 
     val pageIds: Set<String>
         get() = strokes.mapTo(LinkedHashSet()) { it.pageId }.also { ids -> images.mapTo(ids) { it.pageId } }
 
+    /** The ids of its strokes and images. */
+    val ids: Set<String> get() = strokes.mapTo(HashSet()) { it.id }.also { ids -> images.mapTo(ids) { it.id } }
+
     operator fun plus(other: Ink) = Ink(strokes + other.strokes, images + other.images)
 
     /** The part of it on the pages that are [among] those meant. */

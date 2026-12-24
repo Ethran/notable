@@ -98,6 +98,7 @@ fun EditorView(
                 onPageShown = { viewModel.onPageShown(it, bookId) },
                 onPageLeft = viewModel::onPageLeft,
                 onFocusMoved = { viewModel.onFocusMoved(it, bookId) },
+                liftedIds = { viewModel.selectionState.liftedIds },
             )
         }
 

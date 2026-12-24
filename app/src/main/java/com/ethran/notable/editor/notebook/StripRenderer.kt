@@ -9,7 +9,6 @@ import android.graphics.Rect
 import androidx.compose.ui.graphics.toAndroidRect
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withScale
-import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.OpenPage
 import com.ethran.notable.editor.PageViewport
@@ -33,6 +32,7 @@ import kotlin.math.floor
  * Everything moves with the pages, the desk's dots too. So after a scroll only the part of the
  * screen it exposed needs drawing, and that part comes out as in a drawing of the whole screen.
  *
+ * @param contentOf a page's images and strokes, those of them to draw.
  * @param ink draws the strokes.
  * @param paper draws a page's background, in page units.
  * @param previewOf what stands in for a page, or null to draw the page itself.
@@ -40,7 +40,7 @@ import kotlin.math.floor
  */
 internal class StripRenderer(
     private val context: Context,
-    private val pageDataManager: PageDataManager,
+    private val contentOf: (pageId: String) -> PageContent,
     private val ink: StrokeRenderer,
     private val paper: (canvas: Canvas, page: OpenPage, viewport: PageViewport) -> Unit,
     private val previewOf: (pageId: String) -> Bitmap?,
@@ -50,17 +50,10 @@ internal class StripRenderer(
     private val previewPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     /**
-     * Draws [area] of the screen into [canvas], which is scaled by the view's zoom, without the ink
-     * [ignoredStrokeIds] and [ignoredImageIds]. Returns what went wrong, or null.
+     * Draws [area] of the screen into [canvas], which is scaled by the view's zoom. Returns what went wrong,
+     * or null.
      */
-    fun draw(
-        canvas: Canvas,
-        strip: NotebookStrip,
-        view: StripView,
-        area: Rect,
-        ignoredStrokeIds: List<String>,
-        ignoredImageIds: List<String>,
-    ): DomainError? {
+    fun draw(canvas: Canvas, strip: NotebookStrip, view: StripView, area: Rect): DomainError? {
         val zoom = view.viewport.zoom
         val beside = GlobalAppSettings.current.writeBesideSheet
         val start = System.nanoTime()
@@ -87,10 +80,7 @@ internal class StripRenderer(
                     if (page.pageId in previewed || isLoading(page.pageId)) continue
                     val shown = view.inkArea(page, beside).toAndroidRect()
                     if (!shown.intersect(area)) continue
-                    val content = PageContent(
-                        pageDataManager.getImages(page.pageId), pageDataManager.getStrokes(page.pageId),
-                    ).without(ignoredStrokeIds, ignoredImageIds)
-                    drawInk(this, content, view.viewportOf(page), shown)
+                    drawInk(this, contentOf(page.pageId), view.viewportOf(page), shown)
                         ?.let { new -> error = error?.let { it + new } ?: new }
                 }
             }

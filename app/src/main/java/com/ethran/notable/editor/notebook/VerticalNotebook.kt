@@ -18,6 +18,7 @@ import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageMove
 import com.ethran.notable.editor.PageRequest
 import com.ethran.notable.editor.PageViewport
+import com.ethran.notable.editor.drawing.PageContent
 import com.ethran.notable.editor.drawing.StrokeRecordings
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.fitZoomFor
@@ -40,6 +41,7 @@ private data class Followed(val onScreen: List<PlacedPage>, val focus: PlacedPag
  * The notebook a view shows as one vertical strip, or none while it shows a page by itself ([strip]
  * is null): which of its pages are held, their loads, and what is drawn of them.
  *
+ * @param contentOf a page's images and strokes, those of them to draw. Main thread.
  * @param zoom the view's zoom, for the width a page's background is rendered at.
  * @param partInView the part of a page in the view, in page coordinates, or null. Main thread.
  * @param onPageRead a page on the screen or next to it has more to show: it was loaded, or its preview
@@ -53,6 +55,7 @@ internal class VerticalNotebook(
     private val appRepository: AppRepository,
     private val background: PageBackground,
     firstPaint: FirstPaint,
+    contentOf: (pageId: String) -> PageContent,
     private val zoom: () -> Float,
     private val partInView: (pageId: String) -> Rect?,
     private val onPageRead: (pageId: String) -> Unit,
@@ -79,7 +82,7 @@ internal class VerticalNotebook(
     )
 
     private val renderer = StripRenderer(
-        context, pageDataManager, ink, paper = ::drawPaper, previewOf = ::previewOf, isLoading = inView::isLoading,
+        context, contentOf, ink, paper = ::drawPaper, previewOf = ::previewOf, isLoading = inView::isLoading,
     )
 
     /** The strip shown, or null. Written on the main thread. */
@@ -204,11 +207,9 @@ internal class VerticalNotebook(
 
     /** Draws [area] of the screen as [view] shows the strip: see [StripRenderer.draw]. */
     @MainThread
-    fun draw(
-        canvas: Canvas, view: StripView, area: Rect, ignoredStrokeIds: List<String>, ignoredImageIds: List<String>,
-    ): DomainError? {
+    fun draw(canvas: Canvas, view: StripView, area: Rect): DomainError? {
         for (page in view.pagesBetween(area.top, area.bottom)) stillDrawn -= page.pageId
-        return renderer.draw(canvas, checkNotNull(strip), view, area, ignoredStrokeIds, ignoredImageIds)
+        return renderer.draw(canvas, checkNotNull(strip), view, area)
     }
 
     /**
@@ -220,12 +221,13 @@ internal class VerticalNotebook(
         val pages = view.pagesBetween().map { UnreadPage(strip.page(it.pageId), view.onScreen(it).width, alone = false) }
         val read = previews.readNow(pages).mapKeys { it.key.page.pageId }
         val renderer = StripRenderer(
-            context, pageDataManager, ink, paper = background::drawReady, previewOf = read::get,
+            context, contentOf = { PageContent(pageDataManager.getImages(it), pageDataManager.getStrokes(it)) },
+            ink, paper = background::drawReady, previewOf = read::get,
             isLoading = { !pageDataManager.isInMemory(it) },
         )
         val picture = createBitmap(view.width, view.height)
         val canvas = Canvas(picture).apply { scale(view.viewport.zoom, view.viewport.zoom) }
-        renderer.draw(canvas, strip, view, Rect(0, 0, view.width, view.height), emptyList(), emptyList())
+        renderer.draw(canvas, strip, view, Rect(0, 0, view.width, view.height))
         read.values.forEach { it.recycle() }
         return picture
     }

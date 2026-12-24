@@ -135,8 +135,8 @@ fun drawDebugRectWithLabels(
 
 
 /**
- * Draws [page]'s content in [pageArea], within [canvasClipBounds] of the scaled [canvas], over its
- * background within [backgroundClipBounds] (none if null).
+ * Draws the content of the page shown in [page] in [pageArea], within [canvasClipBounds] of the scaled
+ * [canvas], over its background within [backgroundClipBounds] (none if null).
  */
 fun drawOnCanvasFromPage(
     page: PageView,
@@ -144,15 +144,13 @@ fun drawOnCanvasFromPage(
     canvasClipBounds: Rect,
     backgroundClipBounds: Rect?,
     pageArea: Rect,
-    ignoredStrokeIds: List<String> = listOf(),
-    ignoredImageIds: List<String> = listOf(),
 ): AppResult<Unit, DomainError> {
     val zoomLevel = page.zoom
     val shown = page.openPage
     val backgroundType = shown.backgroundType ?: BackgroundType.Native
     val background = shown.backgroundName
     pageDrawingLog.d("drawOnCanvasFromPage, zoom: $zoomLevel, background: $background, type: $backgroundType")
-    val content = PageContent(page.images, page.strokes).without(ignoredStrokeIds, ignoredImageIds)
+    val content = page.contentOf(shown.pageId)
 
     var persistentError: DomainError? = null
 
@@ -177,16 +175,10 @@ fun drawOnCanvasFromPage(
 
 /** A page's [images] and [strokes], the strokes drawn over the images. */
 class PageContent(val images: List<Image>, val strokes: List<Stroke>) {
-    /** This content without [strokeIds] and [imageIds]. */
-    fun without(strokeIds: List<String>, imageIds: List<String>): PageContent {
-        if (strokeIds.isEmpty() && imageIds.isEmpty()) return this
-        val leftOutStrokes = strokeIds.toHashSet()
-        val leftOutImages = imageIds.toHashSet()
-        return PageContent(
-            images.filterNot { it.id in leftOutImages },
-            strokes.filterNot { it.id in leftOutStrokes },
-        )
-    }
+    /** This content without the images and strokes [ids]. */
+    fun without(ids: Set<String>): PageContent =
+        if (ids.isEmpty()) this
+        else PageContent(images.filterNot { it.id in ids }, strokes.filterNot { it.id in ids })
 }
 
 /**
