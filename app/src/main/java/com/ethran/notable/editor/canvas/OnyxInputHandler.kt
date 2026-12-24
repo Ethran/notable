@@ -25,17 +25,12 @@ import com.onyx.android.sdk.pen.RawInputCallback
 import com.onyx.android.sdk.pen.TouchHelper
 import com.onyx.android.sdk.pen.data.TouchPointList
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 
 class OnyxInputHandler(
     private val drawCanvas: DrawCanvas,
     private val page: PageView,
     private val viewModel: EditorViewModel,
     private val history: History,
-    private val coroutineScope: CoroutineScope,
 ) {
     private var lastStrokeEndTime: Long = 0
 
@@ -134,13 +129,11 @@ class OnyxInputHandler(
     private fun onRawDrawingList(plist: TouchPointList) {
         val currentLastStrokeEndTime = lastStrokeEndTime
         lastStrokeEndTime = System.currentTimeMillis()
-        val startTime = System.currentTimeMillis()
         val pageId = takeGesturePageId()
 
         when (toolbarState.mode) {
             Mode.Erase -> onRawErasingList(plist, pageId)
-            // On the main thread, as drawing is: selecting draws into the page's screen bitmap.
-            Mode.Select -> commitGesture("Selection", pageId, plist, startTime) {
+            Mode.Select -> commitGesture("Selection", pageId, plist) {
                 val viewport = page.viewport.value
                 val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
                 handleSelect(
@@ -151,7 +144,7 @@ class OnyxInputHandler(
                 rawDrawing.clearTrack(trackArea(plist))
             }
 
-            Mode.Line -> commitGesture("Line", pageId, plist, startTime) {
+            Mode.Line -> commitGesture("Line", pageId, plist) {
                 val viewport = page.viewport.value
                 val (startPoint, endPoint) = getModifiedStrokeEndpoints(
                     plist.points,
@@ -174,7 +167,7 @@ class OnyxInputHandler(
                 rawDrawing.clearTrack(trackArea(plist))
             }
 
-            Mode.Draw -> commitGesture("Stroke", pageId, plist, startTime) {
+            Mode.Draw -> commitGesture("Stroke", pageId, plist) {
                 val viewport = page.viewport.value
                 val scaledPoints =
                     copyInput(plist.points, viewport.scroll, viewport.zoom)
@@ -212,26 +205,13 @@ class OnyxInputHandler(
     }
 
     /**
-     * Runs [commit] on the main thread under the drawing lock, if [pageId] is still shown and
-     * loaded by then. Otherwise the gesture is dropped and only the firmware's ink is cleared.
+     * Runs [commit] if [pageId] is still shown and loaded. Otherwise the gesture is dropped and only
+     * the firmware's ink is cleared.
      */
-    private fun commitGesture(
-        what: String,
-        pageId: String,
-        plist: TouchPointList,
-        startTime: Long,
-        commit: () -> Unit,
-    ) {
-        coroutineScope.launch(Dispatchers.Main.immediate) {
-            val admitted = CanvasEventBus.drawingInProgress.withLock {
-                log.d("lock obtained in ${System.currentTimeMillis() - startTime} ms")
-                takesInput(pageId).also { if (it) commit() }
-            }
-            if (!admitted) {
-                log.i("$what made on page $pageId dropped, it is not shown or not loaded")
-                rawDrawing.clearTrack(trackArea(plist))
-            }
-        }
+    private fun commitGesture(what: String, pageId: String, plist: TouchPointList, commit: () -> Unit) {
+        if (takesInput(pageId)) return commit()
+        log.i("$what made on page $pageId dropped, it is not shown or not loaded")
+        rawDrawing.clearTrack(trackArea(plist))
     }
 
     // The screen area the firmware drew [plist]'s track over.

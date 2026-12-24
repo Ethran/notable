@@ -2,15 +2,10 @@ package com.ethran.notable.editor.canvas
 
 import android.net.Uri
 import com.ethran.notable.editor.PageRequest
-import io.shipbook.shipbooksdk.Log
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.system.measureTimeMillis
 
 object CanvasEventBus {
     /** The background of the page shown changed, or a sharper one is ready: draw the page again. */
@@ -47,8 +42,6 @@ object CanvasEventBus {
     // There is probably better way
     val addImageByUri = MutableStateFlow<Uri?>(null)
 
-    val drawingInProgress = Mutex()
-
     // For cleaning whole page, activated from toolbar menu
     val clearPageSignal = MutableSharedFlow<Unit>()
 
@@ -57,35 +50,5 @@ object CanvasEventBus {
 
     /** Page changes asked for outside the editor's view model (QuickNav). */
     val changePage = MutableSharedFlow<PageRequest>(extraBufferCapacity = 1)
-
-
-    suspend fun waitForDrawing() {
-        Log.d(
-            "DrawCanvas.waitForDrawing", "waiting"
-        )
-        val elapsed = measureTimeMillis {
-            withTimeoutOrNull(3000) {
-                // Just to make sure wait 1ms before checking lock.
-                delay(1)
-                // Wait until drawingInProgress is unlocked before proceeding
-                while (drawingInProgress.isLocked) {
-                    delay(5)
-                }
-            } ?: Log.e(
-                "DrawCanvas.waitForDrawing",
-                "Timeout while waiting for drawing lock. Potential deadlock."
-            )
-
-        }
-        when {
-            elapsed > 3000 -> Log.e(
-                "DrawCanvas.waitForDrawing", "Exceeded timeout ($elapsed ms)"
-            )
-
-            elapsed > 100 -> Log.w("DrawCanvas.waitForDrawing", "Took too long: $elapsed ms")
-            else -> Log.d("DrawCanvas.waitForDrawing", "Finished waiting in $elapsed ms")
-        }
-
-    }
 
 }

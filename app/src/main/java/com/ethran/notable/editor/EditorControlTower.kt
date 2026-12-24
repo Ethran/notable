@@ -25,8 +25,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Date
 import java.util.UUID
@@ -41,8 +39,6 @@ class EditorControlTower(
     private val viewModel: EditorViewModel,
     private val clipboardStore: ClipboardStore,
 ) : GestureActions {
-    // Held by every change of the viewport: scrolls, transforms, fit and reset.
-    private val viewportMutex = Mutex()
     private val logEditorControlTower = ShipBook.getLogger("EditorControlTower")
     private var changePageObserverJob: Job? = null
 
@@ -163,9 +159,8 @@ class EditorControlTower(
         !viewModel.selectionState.isNonEmpty() && viewModel.selectionState.firstPageCut == null
 
     /**
-     * Single consumer that drains [pendingWork] and renders it, in order. Draining atomically
-     * empties the queue, so input that arrives while a render is in flight is picked up on the next
-     * pass. Work for a page no longer shown changes nothing.
+     * Single consumer that drains [pendingWork] and renders it, in order: input that came while the
+     * main thread was busy is one render. Work for a page no longer shown changes nothing.
      */
     private fun startViewportWork() {
         if (viewportWorkJob?.isActive == true) return
@@ -175,7 +170,7 @@ class EditorControlTower(
                 if (commands.isEmpty()) continue
                 // New input: the fingers are not resting, a pending render would only slow them.
                 refineJob?.cancel()
-                releaseTransforms(viewportMutex.withLock { render(commands) })
+                releaseTransforms(render(commands))
                 (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
             }
         }
@@ -190,7 +185,7 @@ class EditorControlTower(
         refineJob = scope.launch(Dispatchers.Main.immediate) {
             delay(PREVIEW_REFINE_DELAY_MS)
             // Only a zoom has a preview; a scroll or a drag was drawn as it went.
-            viewportMutex.withLock { page.refinePreview(sample.pageId) }
+            page.refinePreview(sample.pageId)
         }
     }
 
@@ -198,10 +193,7 @@ class EditorControlTower(
      * Renders [commands] in order: adjacent samples of a transform as one step, a transform's last
      * samples together with its settle. Returns the tokens of the transforms settled.
      */
-    private suspend fun render(commands: List<ViewportCommand>): List<Int> {
-        // First, so whether zooming is allowed is read after it: a stroke finished meanwhile (a
-        // lasso) may select. No stroke starts while the page moves, the pen is off.
-        page.waitForDrawingWithSnack()
+    private fun render(commands: List<ViewportCommand>): List<Int> {
         val settled = mutableListOf<Int>()
         var i = 0
         while (i < commands.size) {
@@ -211,7 +203,7 @@ class EditorControlTower(
                     while (i < commands.size) {
                         val next = commands[i] as? ViewportCommand.Sample ?: break
                         if (next.token != command.token) break
-                        // Rechecked now, after the drawing wait: a selection may have come while it waited.
+                        // Rechecked now: a selection may have come since the sample.
                         samples += next.transform.let { if (isZoomAllowed()) it else it.copy(scaleFactor = 1f) }
                         i++
                     }
@@ -251,7 +243,7 @@ class EditorControlTower(
     }
 
     // Snapped only if it zoomed, and only while zooming is allowed.
-    private suspend fun renderSettle(command: ViewportCommand.Settle, samples: List<ScreenTransform>) =
+    private fun renderSettle(command: ViewportCommand.Settle, samples: List<ScreenTransform>) =
         page.settleTransform(command.pageId, samples, command.snapPivotPx?.takeIf { isZoomAllowed() })
 
     /** The transforms [tokens] have settled. Once none is left the page has, and the pen may come back. */
@@ -306,14 +298,14 @@ class EditorControlTower(
 
     fun resetZoomAndScroll() {
         val pageId = page.currentPageId
-        scope.launch { viewportMutex.withLock { page.resetView(pageId) } }
+        scope.launch { page.resetView(pageId) }
     }
 
     /** Saves [fit] as this device's fit for the view's orientation, and takes the shown page to it. */
     fun setFit(fit: FitMode) {
         val pageId = page.currentPageId
         viewModel.saveFit(page.isLandscape, fit)
-        scope.launch { viewportMutex.withLock { page.refit(pageId) } }
+        scope.launch { page.refit(pageId) }
     }
 
     private fun onOpenPageCut(offset: Offset) {

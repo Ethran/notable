@@ -68,8 +68,7 @@ class DrawCanvas(
     var glRenderer = OpenGLRenderer(this)
         private set
 
-    val inputHandler =
-        OnyxInputHandler(this, page, viewModel, history, coroutineScope)
+    val inputHandler = OnyxInputHandler(this, page, viewModel, history)
 
     private val surfaceWriter = SurfaceWriter(this, page, viewModel)
 

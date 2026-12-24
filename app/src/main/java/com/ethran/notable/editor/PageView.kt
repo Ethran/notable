@@ -25,8 +25,6 @@ import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SimplePointF
-import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
-import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.drawing.stripsAround
@@ -896,9 +894,8 @@ class PageView(
      * draw; [settleTransform] renders the page.
      */
     @MainThread
-    suspend fun previewTransform(pageId: String, samples: List<ScreenTransform>) {
+    fun previewTransform(pageId: String, samples: List<ScreenTransform>) {
         checkMainThread("PageView.previewTransform")
-        waitForDrawingWithSnack()
         val start = viewportStart(pageId) ?: return
         val target = afterSamples(start, samples)
         if (transformPreview == null && samples.all { it.scaleFactor == 1f }) return shiftTo(pageId, start, target)
@@ -930,9 +927,8 @@ class PageView(
      * Does nothing without a preview.
      */
     @MainThread
-    suspend fun refinePreview(pageId: String) {
+    fun refinePreview(pageId: String) {
         checkMainThread("PageView.refinePreview")
-        waitForDrawingWithSnack()
         val preview = transformPreview ?: return
         val viewport = viewportStart(pageId) ?: return
         // Rendered into the old source, which then is the screen.
@@ -955,9 +951,8 @@ class PageView(
      * went.
      */
     @MainThread
-    suspend fun settleTransform(pageId: String, samples: List<ScreenTransform>, snapPivotPx: Offset?) {
+    fun settleTransform(pageId: String, samples: List<ScreenTransform>, snapPivotPx: Offset?) {
         checkMainThread("PageView.settleTransform")
-        waitForDrawingWithSnack()
         val start = viewportStart(pageId) ?: return
         val preview = transformPreview
         // A transform that only panned was drawn as it went; its last pans are drawn the same way.
@@ -991,9 +986,8 @@ class PageView(
         // Drawn before its data is in, the page would lose its first paint: the reset waits for
         // the load.
         synchronized(pageLock) { loadingJob }?.join()
-        waitForDrawingWithSnack()
-        // After the last wait, in the main-thread task that redraws: whichever showing of the page
-        // is up now has its data, or the reset is dropped (a failed load, another page shown).
+        // After the wait, in the main-thread task that redraws: whichever showing of the page is up
+        // now has its data, or the reset is dropped (a failed load, another page shown).
         if (!pageReady) return
         val start = viewportStart(pageId) ?: return
         redrawAt(pageId, framed(PageViewport(Offset(0f, start.scroll.y), fitZoom)))
@@ -1196,13 +1190,4 @@ class PageView(
     fun toScreenCoordinates(rect: Rect): Rect = viewport.value.toScreen(rect)
 
     private fun toPageCoordinates(rect: Rect): Rect = viewport.value.toPage(rect)
-
-    suspend fun waitForDrawingWithSnack() {
-        if (drawingInProgress.isLocked) {
-            val _ = snackManager.runWithSnack("Waiting for drawing to finish…", resultDurationMs = 0) {
-                waitForDrawing()
-                "Drawing finished"
-            }
-        }
-    }
 }

@@ -9,7 +9,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
-import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.moveViewBy
@@ -25,10 +24,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,7 +73,7 @@ class PageViewportTest {
     // Shared by every view of a test, as the app shares one.
     private val pageLeases by lazy { PageLeases(data.pageDataManager) }
 
-    private fun createPageView(pageId: String, snack: SnackState = SnackState()) = PageView(
+    private fun createPageView(pageId: String) = PageView(
         context = app,
         coroutineScope = viewScope,
         pageDataManager = data.pageDataManager,
@@ -85,7 +82,7 @@ class PageViewportTest {
         initialPageId = pageId,
         viewWidth = 400,
         viewHeight = 600,
-        snackManager = snack,
+        snackManager = SnackState(),
         onPageShown = {},
     )
 
@@ -203,61 +200,36 @@ class PageViewportTest {
         reopened.disposeOldPage()
     }
 
+    /** A step waits in the queue for the main thread; the page can change before it runs. */
     @Test(timeout = 30000)
-    fun stepRunningWhileThePageChanges_changesNoPage() = runBlocking {
+    fun stepForAPageNoLongerShown_changesNoPage() = runBlocking {
         // Both pages start at the top, unzoomed, so their viewports are equal.
         val (first, second) = seedPages(2)
-        val snack = SnackState()
-        val view = createPageView(first, snack)
+        val view = createPageView(first)
         view.showAndWait(first)
+        view.showAndWait(second)
 
-        // Holding the drawing lock keeps the zoom step waiting until the page has changed.
-        val step = try {
-            CanvasEventBus.drawingInProgress.lock()
-            val step = viewScope.launch(Dispatchers.Main) { view.pinchAndSettle(first, 0.75f) }
-            assertTrue("the step waits for drawing", waitForCondition(5000) {
-                snack.activeSnacks.value.any { it.text?.startsWith("Waiting for drawing") == true }
-            })
-            view.showAndWait(second)
-            step
-        } finally {
-            if (CanvasEventBus.drawingInProgress.isLocked) CanvasEventBus.drawingInProgress.unlock()
-        }
-        withTimeout(5000) { step.join() }
-
-        assertEquals(PageViewport(), view.viewport.value)
-        view.showAndWait(first)
-        assertEquals(PageViewport(), view.viewport.value)
-
-        // A step for a page that is not shown changes nothing.
         val bitmap = view.windowedBitmap
-        onMain { view.moveViewBy(second, Offset(0f, 100f)) }
+        onMain {
+            view.pinchAndSettle(first, 0.75f)
+            view.moveViewBy(first, Offset(0f, 100f))
+        }
         assertEquals(PageViewport(), view.viewport.value)
         assertSame(bitmap, view.windowedBitmap)
+        view.showAndWait(first)
+        assertEquals(PageViewport(), view.viewport.value)
         view.disposeOldPage()
     }
 
     @Test(timeout = 30000)
-    fun stepRunningWhileTheViewIsDisposed_changesNothing() = runBlocking {
+    fun stepAfterTheViewIsDisposed_changesNothing() = runBlocking {
         val (pageId) = seedPages(1)
-        val snack = SnackState()
-        val view = createPageView(pageId, snack)
+        val view = createPageView(pageId)
         view.showAndWait(pageId)
         val bitmap = view.windowedBitmap
 
-        // Holding the drawing lock keeps the scroll step waiting until the view is disposed.
-        val step = try {
-            CanvasEventBus.drawingInProgress.lock()
-            val step = viewScope.launch(Dispatchers.Main) { view.moveViewBy(pageId, Offset(0f, 100f)) }
-            assertTrue("the step waits for drawing", waitForCondition(5000) {
-                snack.activeSnacks.value.any { it.text?.startsWith("Waiting for drawing") == true }
-            })
-            view.disposeOldPage()
-            step
-        } finally {
-            if (CanvasEventBus.drawingInProgress.isLocked) CanvasEventBus.drawingInProgress.unlock()
-        }
-        withTimeout(5000) { step.join() }
+        view.disposeOldPage()
+        onMain { view.moveViewBy(pageId, Offset(0f, 100f)) }
 
         assertEquals(PageViewport(), view.viewport.value)
         assertSame(bitmap, view.windowedBitmap)
