@@ -287,4 +287,37 @@ class TileLoadingTest {
 
         assertEquals(setOf(7, 8, 9), loadedSheets(pageId))
     }
+
+    @Test(timeout = 30000)
+    fun immediateShowAreaJumpDoesNotResurrectDroppedTiles() = runBlocking {
+        val pageId = seedTallPage()
+        pageDataManager.requestPageLoadJoin(pageId, sheetArea(0), zoom = 1f)
+
+        val settled = async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeout(5.seconds) { pageDataManager.tilesLoaded.first { it.pageId == pageId && 8 in loadedSheets(pageId) } }
+        }
+        // Start an immediate read at sheet 2, then immediately jump far away to sheet 8.
+        pageDataManager.showArea(pageId, sheetArea(2), zoom = 1f, immediate = true)
+        pageDataManager.showArea(pageId, sheetArea(8), zoom = 1f, immediate = true)
+        settled.await()
+        delay(200)
+
+        assertEquals(setOf(7, 8, 9), loadedSheets(pageId))
+    }
+
+    @Test(timeout = 30000)
+    fun withWholePageAndConcurrentShowAreaAfterRetileLoadsEveryStroke() = runBlocking {
+        val pageId = seedTallPage()
+        pageDataManager.requestPageLoadJoin(pageId, sheetArea(0), zoom = 1f)
+
+        // Retile the page in Room while it is open in PageDataManager.
+        val lastStroke = data.db.tileDao().strokeFootprints(pageId).last()
+        data.db.strokeDao().untile(listOf(lastStroke.id))
+        TileOptimizer(data.db, data.tilePreviews).optimize(listOf(pageId))
+
+        pageDataManager.showArea(pageId, sheetArea(4), zoom = 1f, immediate = true)
+        val total = pageDataManager.withWholePage(pageId) { pageDataManager.getStrokes(pageId).size }
+
+        assertEquals(sheets * strokesPerSheet, total)
+    }
 }
