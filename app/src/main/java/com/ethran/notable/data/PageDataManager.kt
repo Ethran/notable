@@ -30,7 +30,14 @@ import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.BackgroundType.AutoPdf.getPage
 import com.ethran.notable.data.tiles.InkBounds
+import com.ethran.notable.data.tiles.OVERVIEW_ZOOM
 import com.ethran.notable.data.tiles.PlacedTile
+import com.ethran.notable.data.tiles.TileRect
+import com.ethran.notable.data.tiles.intersects
+import com.ethran.notable.data.tiles.keptBounds
+import com.ethran.notable.data.tiles.pickViewTiles
+import com.ethran.notable.data.tiles.tilesToDrop
+import com.ethran.notable.data.tiles.wantedBounds
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
@@ -53,6 +60,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -114,6 +122,8 @@ private class PageCacheEntry(val pageId: String) {
     val dirtyTiles = HashSet<String>()
     val tileReads = ArrayList<PageChanges>()
     var shownArea: Rect? = null
+    var shownZoom: Float = 1f
+    var tileLoadDelayJob: Job? = null
     var wholePageUsers = 0
 
     val complete: Boolean get() = tiles?.all { it.inkBounds == null || it.id in loadedTiles } ?: true
@@ -497,7 +507,12 @@ class PageDataManager @Inject constructor(
      * ([isPrefetch] = false) is never refused: it evicts unpinned pages to fit, and loads anyway
      * (emitting an over-budget telemetry event) if it still doesn't fit.
      */
-    private suspend fun getOrStartLoadingJob(pageId: String, isPrefetch: Boolean, shownArea: Rect? = null): Job? {
+    private suspend fun getOrStartLoadingJob(
+        pageId: String,
+        isPrefetch: Boolean,
+        shownArea: Rect? = null,
+        zoom: Float = 1f,
+    ): Job? {
         if (pageId.isEmpty()) {
             log.e("Page id is empty")
             logCallStack("PageRepository.getById")
@@ -516,7 +531,7 @@ class PageDataManager @Inject constructor(
         // null means the estimate failed: a shown page then fails open (loads anyway) while a
         // prefetch fails closed (is skipped) — see [decideAdmission].
         val estimate: Long? = try {
-            estimatePageCostBytes(pageId, shownArea)
+            estimatePageCostBytes(pageId, shownArea, zoom)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -564,7 +579,10 @@ class PageDataManager @Inject constructor(
                             if (decision.overBudget) overBudgetCap = cap
                             val entry = getOrCreateEntryLocked(pageId)
                             entry.estimateBytes = estimate ?: 0L
-                            if (shownArea != null) entry.shownArea = Rect(shownArea)
+                            if (shownArea != null) {
+                                entry.shownArea = Rect(shownArea)
+                                entry.shownZoom = zoom
+                            }
                             // Started under the lock on purpose: creating the job and publishing it
                             // to the entry must be atomic, or a concurrent caller sees no active job
                             // and starts a second load. (A lazily-started job would report
@@ -596,16 +614,18 @@ class PageDataManager @Inject constructor(
 
     /**
      * Pre-load resident estimate for [pageId]: its strokes not tiled yet and those of the tiles
-     * around [shownArea], or all its strokes if it has no tiles.
+     * around [shownArea] at [zoom], or all its strokes if it has no tiles.
      */
-    private suspend fun estimatePageCostBytes(pageId: String, shownArea: Rect?): Long {
+    private suspend fun estimatePageCostBytes(pageId: String, shownArea: Rect?, zoom: Float = 1f): Long {
         val tileRepository = appRepository.tileRepository
         if (tileRepository.hasTiles(pageId)) {
             val area = shownArea ?: appRepository.pageRepository.getById(pageId)?.let(::openingArea)
             if (area != null) {
-                val wanted = wantedAround(area)
-                return tileRepository.untiledCostBytes(pageId) + tileRepository.tilesOf(pageId)
-                    .filter { it.inkBounds?.intersects(wanted) == true }.sumOf { it.costBytes }
+                val shownRect = area.toTileRect()
+                val tiles = tileRepository.tilesOf(pageId)
+                val picked = pickViewTiles(tiles, shownRect, wantedBounds(shownRect, screenShortSide, screenLongSide), zoom)
+                return tileRepository.untiledCostBytes(pageId) + tiles
+                    .filter { it.id in picked }.sumOf { it.costBytes }
             }
         }
         val blobBytes = appRepository.strokeRepository.sumPointsLength(pageId)
@@ -613,10 +633,10 @@ class PageDataManager @Inject constructor(
     }
 
     /** Ensures that [pageId] is loaded as a shown page; suspends until load is finished. */
-    suspend fun requestPageLoadJoin(pageId: String, shownArea: Rect? = null) {
+    suspend fun requestPageLoadJoin(pageId: String, shownArea: Rect? = null, zoom: Float = 1f) {
         log.d("requestPageLoadJoin($pageId)")
-        awaitPageLoad(pageId, shownArea)
-        shownArea?.let { showArea(pageId, it) }
+        awaitPageLoad(pageId, shownArea, zoom)
+        shownArea?.let { showArea(pageId, it, zoom, immediate = true) }
         // Strokes may be cached from a prior visit while the background pool evicted its bitmap;
         // reload it so a shown page never draws blank.
         ensureBackgroundLoaded(pageId)
@@ -627,8 +647,8 @@ class PageDataManager @Inject constructor(
      * [requestPageLoadJoin], doesn't reload its background, so a caller that only waits for the
      * page doesn't decode the background a second time alongside the view that draws it.
      */
-    suspend fun awaitPageLoad(pageId: String, shownArea: Rect? = null) {
-        getOrStartLoadingJob(pageId, isPrefetch = false, shownArea)?.join()
+    suspend fun awaitPageLoad(pageId: String, shownArea: Rect? = null, zoom: Float = 1f) {
+        getOrStartLoadingJob(pageId, isPrefetch = false, shownArea, zoom)?.join()
     }
 
     /**
@@ -718,18 +738,18 @@ class PageDataManager @Inject constructor(
             // Opened before the read: a change saved after it leaves pending before the merge, while
             // the rows read may not have it. Only the load that owns the entry opens it, so a stale
             // load can't replace the log of the current one.
-            val shownArea = synchronized(lock) {
+            val readTarget = synchronized(lock) {
                 val entry = entries[pageId]
                 if (entry == null || entry.loadJob !== myJob) {
                     log.d("Discarding stale/cancelled load of $pageId")
                     return
                 }
                 entry.savedWhileLoading = PageChanges()
-                entry.shownArea?.let(::Rect) to editedStrokeIdsLocked(pageId)
+                Triple(entry.shownArea?.let(::Rect), entry.shownZoom, editedStrokeIdsLocked(pageId))
             }
 
             // Suspend I/O happens OUTSIDE the lock.
-            val pageWithData = readPage(pageId, shownArea.first, shownArea.second)
+            val pageWithData = readPage(pageId, readTarget.first, readTarget.second, readTarget.third)
             if (pageWithData == null) {
                 synchronized(lock) {
                     entries[pageId]?.takeIf { it.loadJob === myJob }?.savedWhileLoading = null
@@ -776,8 +796,11 @@ class PageDataManager @Inject constructor(
                 touchLocked(entry)
                 logEstimateVsActualLocked(entry)
             }
-            synchronized(lock) { entries[pageId]?.takeIf { it.tiles != null }?.shownArea?.let(::Rect) }
-                ?.let { showArea(pageId, it) }
+            synchronized(lock) {
+                entries[pageId]?.takeIf { it.tiles != null }?.let { entry ->
+                    entry.shownArea?.let { Rect(it) to entry.shownZoom }
+                }
+            }?.let { (area, zoom) -> showArea(pageId, area, zoom, immediate = true) }
         } catch (e: CancellationException) {
             log.w("Loading of page $pageId was cancelled.")
             dropUnfinishedLoad(pageId, myJob)
@@ -811,21 +834,27 @@ class PageDataManager @Inject constructor(
 
     /**
      * Reads [pageId]: a tiled page its strokes not tiled yet and those of the tiles around
-     * [shownArea] (or its opening area) and of its dirty tiles, any other page all of them. A tile
-     * is dirty if strokes left it, or holds one of [editedIds]. Null if the page is missing.
+     * [shownArea] at [zoom] (or its opening area) and of its dirty tiles, any other page all of
+     * them. A tile is dirty if strokes left it, or holds one of [editedIds]. Null if the page is
+     * missing.
      */
-    private suspend fun readPage(pageId: String, shownArea: Rect?, editedIds: Set<String>): PageRead? {
+    private suspend fun readPage(pageId: String, shownArea: Rect?, zoom: Float, editedIds: Set<String>): PageRead? {
         val tileRepository = appRepository.tileRepository
         if (tileRepository.hasTiles(pageId)) {
             val read = tileRepository.read {
                 val page = pageOf(pageId) ?: return@read null
                 val counted = countedTilesOf(pageId)
                 val tiles = counted.map { it.tile.toPlacedTile() }
+                if (tiles.isEmpty()) return@read null
                 val dirty = dirtyTilesOf(counted, editedIds)
-                val wanted = wantedAround(shownArea ?: openingArea(page))
-                val picked = tiles.filter { it.inkBounds?.intersects(wanted) == true || it.id in dirty }.map { it.id }
-                if (tiles.isEmpty() || picked.size > MAX_SQL_ARGS) return@read null
-                val rows = untiledStrokesAnd(pageId, picked)
+                val shown = (shownArea ?: openingArea(page)).toTileRect()
+                val wanted = wantedBounds(shown, screenShortSide, screenLongSide)
+                val picked = pickViewTiles(tiles, shown, wanted, zoom, dirty).toList()
+                val rows = if (picked.size <= MAX_SQL_ARGS) {
+                    untiledStrokesAnd(pageId, picked)
+                } else {
+                    untiledStrokesOf(pageId) + picked.chunked(MAX_SQL_ARGS).flatMap { strokesOf(it) }
+                }
                 PageRead(
                     page = page,
                     strokes = rows.map { it.stroke.withNormalizedPressure() },
@@ -895,26 +924,54 @@ class PageDataManager @Inject constructor(
     }
 
     /**
-     * Tells which part of [pageId] a view shows, in page pixels: the tiles around it load, and those
-     * far from it drop their strokes. A page loaded whole, or still loading, only records it.
+     * Tells which part of [pageId] a view shows at [zoom], in page pixels: tiles far from it (or
+     * all non-dirty tiles when zoomed out to overview) drop their strokes, previews are requested
+     * right away, and missing stroke tiles load once the view settles (or right away with
+     * [immediate]). A page loaded whole, or still loading, only records it.
      */
-    fun showArea(pageId: String, shown: Rect) {
-        val (request, previewed) = synchronized(lock) {
+    fun showArea(pageId: String, shown: Rect, zoom: Float = 1f, immediate: Boolean = false) {
+        val (previewed, startNow) = synchronized(lock) {
             val entry = entries[pageId] ?: return
             entry.shownArea = Rect(shown)
+            entry.shownZoom = zoom
             val tiles = entry.tiles
             if (!entry.loaded || tiles == null) return
-            val kept = keptAround(shown)
-            if (entry.wholePageUsers == 0) dropTilesOutsideLocked(entry, kept)
-            val wanted = wantedAround(shown)
-            val missing = tiles.filter {
-                it.id !in entry.loadedTiles && it.id !in entry.loadingTiles && it.inkBounds?.intersects(wanted) == true
+            val shownRect = shown.toTileRect()
+            val kept = keptBounds(shownRect, screenShortSide, screenLongSide)
+            if (entry.wholePageUsers == 0) dropTilesForViewLocked(entry, shownRect, kept, zoom)
+            val previewRect = if (zoom <= OVERVIEW_ZOOM) shownRect else wantedBounds(shownRect, screenShortSide, screenLongSide)
+            val previewed = entry.previewableTiles().filter { it.inkBounds?.intersects(previewRect) == true }
+            entry.tileLoadDelayJob?.cancel()
+            entry.tileLoadDelayJob = null
+            val request = if (immediate) {
+                prepareViewTileReadLocked(entry)
+            } else {
+                if (zoom > OVERVIEW_ZOOM) {
+                    entry.tileLoadDelayJob = dataLoadingScope.launch {
+                        delay(TILE_LOAD_SETTLE_MS)
+                        val settled = synchronized(lock) {
+                            if (entries[pageId] !== entry) return@synchronized null
+                            prepareViewTileReadLocked(entry)
+                        }
+                        settled?.let { loadTiles(it) }
+                    }
+                }
+                null
             }
-            val request = missing.takeIf { it.isNotEmpty() }?.let { startTileReadLocked(entry, it.map { tile -> tile.id }, wanted) }
-            request to entry.previewableTiles().filter { it.inkBounds?.intersects(kept) == true }
+            previewed to request
         }
         previewed.forEach { requestPreview(pageId, it) }
-        request?.let { dataLoadingScope.launch { loadTiles(it) } }
+        startNow?.let { dataLoadingScope.launch { loadTiles(it) } }
+    }
+
+    private fun prepareViewTileReadLocked(entry: PageCacheEntry): TileRead? {
+        val tiles = entry.tiles ?: return null
+        val shown = entry.shownArea?.toTileRect() ?: return null
+        if (!entry.loaded) return null
+        val wanted = wantedBounds(shown, screenShortSide, screenLongSide)
+        val picked = pickViewTiles(tiles, shown, wanted, entry.shownZoom, entry.dirtyTiles)
+        val missing = picked.filter { it !in entry.loadedTiles && it !in entry.loadingTiles }
+        return missing.takeIf { it.isNotEmpty() }?.let { startTileReadLocked(entry, it, shown, entry.shownZoom) }
     }
 
     /** A tile's preview to draw where its strokes are not loaded: [bitmap] stretched over [area], in page pixels. */
@@ -950,7 +1007,7 @@ class PageDataManager @Inject constructor(
             val entry = entries[pageId] ?: return null
             entry.wholePageUsers++
             val missing = entry.tiles.orEmpty().filter { it.inkBounds != null && it.id !in entry.loadedTiles }
-            entry to missing.takeIf { it.isNotEmpty() }?.let { startTileReadLocked(entry, it.map { tile -> tile.id }, null) }
+            entry to missing.takeIf { it.isNotEmpty() }?.let { startTileReadLocked(entry, it.map { tile -> tile.id }, null, 1f) }
         }
         try {
             request?.let { withContext(Dispatchers.IO) { loadTiles(it) } }
@@ -967,7 +1024,8 @@ class PageDataManager @Inject constructor(
     private class TileRead(
         val entry: PageCacheEntry,
         val tileIds: List<String>,
-        val area: Rect?,
+        val shown: TileRect?,
+        val zoom: Float,
         val savedMeanwhile: PageChanges,
     )
 
@@ -979,17 +1037,17 @@ class PageDataManager @Inject constructor(
         val dirty: Set<String>,
     )
 
-    private fun startTileReadLocked(entry: PageCacheEntry, tileIds: List<String>, area: Rect?): TileRead {
+    private fun startTileReadLocked(entry: PageCacheEntry, tileIds: List<String>, shown: TileRect?, zoom: Float): TileRead {
         entry.loadingTiles += tileIds
         val savedMeanwhile = PageChanges()
         entry.tileReads += savedMeanwhile
-        return TileRead(entry, tileIds, area, savedMeanwhile)
+        return TileRead(entry, tileIds, shown, zoom, savedMeanwhile)
     }
 
     /**
      * Loads the strokes of [request]'s tiles into its entry. If the page was tiled again since its
-     * tiles were read, it loads the new tiles in [TileRead.area] (all with null) instead, and drops
-     * the strokes of the old ones it doesn't load again.
+     * tiles were read, it loads the new tiles for [TileRead.shown] (all with null) instead, and
+     * drops the strokes of the old ones it doesn't load again.
      */
     private suspend fun loadTiles(request: TileRead) {
         val entry = request.entry
@@ -1003,10 +1061,14 @@ class PageDataManager @Inject constructor(
                 val current = counted.map { it.tile.toPlacedTile() }
                 val retiled = known != current.mapTo(HashSet()) { it.id }
                 val dirty = if (retiled) dirtyTilesOf(counted, edited) else emptySet()
-                val tileIds = if (!retiled) request.tileIds else current.filter { tile ->
-                    val ink = tile.inkBounds
-                    ink != null && (request.area == null || ink.intersects(request.area) || tile.id in dirty)
-                }.map { it.id }
+                val tileIds = if (!retiled) {
+                    request.tileIds
+                } else if (request.shown == null) {
+                    current.filter { it.inkBounds != null }.map { it.id }
+                } else {
+                    val wanted = wantedBounds(request.shown, screenShortSide, screenLongSide)
+                    pickViewTiles(current, request.shown, wanted, request.zoom, dirty).toList()
+                }
                 TilesRead(current, retiled, tileIds, tileIds.chunked(MAX_SQL_ARGS).flatMap { strokesOf(it) }, dirty)
             }
             val area = synchronized(lock) {
@@ -1066,11 +1128,10 @@ class PageDataManager @Inject constructor(
         }
     }
 
-    /** Drops the strokes of [entry]'s loaded tiles whose ink is outside [kept]. Must hold [lock]. */
-    private fun dropTilesOutsideLocked(entry: PageCacheEntry, kept: Rect) {
+    /** Drops the strokes of [entry]'s loaded tiles that [tilesToDrop] selects. Must hold [lock]. */
+    private fun dropTilesForViewLocked(entry: PageCacheEntry, shown: TileRect, kept: TileRect, zoom: Float) {
         val tiles = entry.tiles ?: return
-        val far = tiles.filter { it.id in entry.loadedTiles && it.id !in entry.dirtyTiles && it.inkBounds?.intersects(kept) != true }
-            .mapTo(HashSet()) { it.id }
+        val far = tilesToDrop(tiles, entry.loadedTiles, entry.dirtyTiles, shown, kept, zoom)
         if (far.isEmpty()) return
         val dropped = entry.strokeTile.filterValues { it in far }.keys.toHashSet()
         entry.strokes = entry.strokes?.filter { it.id !in dropped }
@@ -1955,6 +2016,7 @@ class PageDataManager @Inject constructor(
         if (entry != null) {
             entriesTotalBytes -= entry.sizeBytes
             entry.backgroundJob?.cancel()
+            entry.tileLoadDelayJob?.cancel()
             // Unlink and possibly drop the pooled background.
             val key = entry.backgroundSource
             if (key != null && entries.values.none { it.backgroundSource == key }) {
@@ -2073,20 +2135,11 @@ class PageDataManager @Inject constructor(
 }
 
 private const val MAX_SQL_ARGS = 900
+private const val TILE_LOAD_SETTLE_MS = 100L
 
 private fun InkBounds.intersects(r: Rect): Boolean = left < r.right && right > r.left && top < r.bottom && bottom > r.top
 
-/** The area around [shown] whose tiles load. */
-private fun wantedAround(shown: Rect) = Rect(
-    shown.left - shown.width() / 2, shown.top - shown.height(),
-    shown.right + shown.width() / 2, shown.bottom + shown.height(),
-)
-
-/** The area around [shown] whose tiles stay loaded. */
-private fun keptAround(shown: Rect) = Rect(
-    shown.left - shown.width(), shown.top - 3 * shown.height(),
-    shown.right + shown.width(), shown.bottom + 3 * shown.height(),
-)
+private fun Rect.toTileRect(): TileRect = TileRect(left, top, right, bottom)
 
 /** About what [page] shows when it opens, before a view tells. */
 private fun openingArea(page: Page) =

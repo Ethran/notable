@@ -248,4 +248,43 @@ class TileLoadingTest {
             assertEquals((0..8).toSet(), selected.mapTo(sortedSetOf()) { (it.top / sheet.height).toInt() })
         }
     }
+
+    @Test(timeout = 30000)
+    fun zoomingOutToOverviewDropsStrokeTilesAndUsesPreviews() = runBlocking {
+        val pageId = seedTallPage()
+        pageDataManager.requestPageLoadJoin(pageId, sheetArea(0), zoom = 1f)
+        assertEquals(setOf(0, 1), loadedSheets(pageId))
+
+        // Zooming out to overview (0.25x) drops non-dirty stroke tiles and does not load more.
+        val overviewArea = Rect(0, 0, sheet.width * 4, sheet.height * 4)
+        pageDataManager.showArea(pageId, overviewArea, zoom = 0.25f)
+        delay(200)
+
+        assertTrue("overview mode should hold no non-dirty stroke tiles", loadedSheets(pageId).isEmpty())
+        val previews = withTimeout(10.seconds) {
+            var shown = pageDataManager.tilePreviews(pageId, sheetArea(0))
+            while (shown.isEmpty()) {
+                delay(20)
+                shown = pageDataManager.tilePreviews(pageId, sheetArea(0))
+            }
+            shown
+        }
+        assertEquals(1, previews.size)
+    }
+
+    @Test(timeout = 30000)
+    fun rapidShowAreaCallsCoalesceToTheSettledPosition() = runBlocking {
+        val pageId = seedTallPage()
+        pageDataManager.requestPageLoadJoin(pageId, sheetArea(0), zoom = 1f)
+
+        // Rapid jumps skip sheet 3 and settle on sheet 8.
+        val settled = async(start = CoroutineStart.UNDISPATCHED) {
+            withTimeout(5.seconds) { pageDataManager.tilesLoaded.first { it.pageId == pageId && 8 in loadedSheets(pageId) } }
+        }
+        pageDataManager.showArea(pageId, sheetArea(3), zoom = 1f)
+        pageDataManager.showArea(pageId, sheetArea(8), zoom = 1f)
+        settled.await()
+
+        assertEquals(setOf(7, 8, 9), loadedSheets(pageId))
+    }
 }

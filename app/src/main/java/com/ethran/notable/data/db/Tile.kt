@@ -128,6 +128,12 @@ interface TileDao {
     suspend fun untiledStrokesAnd(pageId: String, tileIds: List<String>): List<TiledStroke>
 
     @Query(
+        "SELECT s.*, st.tileId AS tileId FROM Stroke s LEFT JOIN StrokeTile st ON st.strokeId = s.id " +
+            "WHERE s.pageId = :pageId AND st.strokeId IS NULL"
+    )
+    suspend fun untiledStrokesOf(pageId: String): List<TiledStroke>
+
+    @Query(
         "SELECT s.*, st.tileId AS tileId FROM Stroke s JOIN StrokeTile st ON st.strokeId = s.id " +
             "WHERE st.tileId IN (:tileIds)"
     )
