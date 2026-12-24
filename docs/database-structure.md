@@ -21,6 +21,10 @@ The database schema and the binary format inside each stroke have separate versi
 - **View state.** `openPageId` and the page point at the top left of the view
   (`positionX`, `positionY`) belong to this device. Older clients still need
   [`scroll` in page JSON](webdav-sync-technical.md#43-page-json-pagesuuidjson).
+- **Tiles.** `Tile` rows divide a page into regions whose strokes load together, and
+  `StrokeTile` assigns each stroke to one. Both are derived from the strokes, cascade
+  with their page and strokes, and are never synced. A stroke without a `StrokeTile`
+  row, or a page without tiles, loads with the page. See [tile loading](tile-loading.md).
 - **Time.** Room stores dates as epoch milliseconds. For stroke and image edits,
   `PageSaver` sets `Page.updatedAt` to `MAX(editedAtMs, updatedAt + 1)` and
   `Notebook.updatedAt` to the save time. Even two edits in the same millisecond
@@ -56,6 +60,9 @@ Two upgrades have consequences beyond the schema itself.
   converts them in resumable batches, normalizes pressure and drops the table once empty.
 - **37 → 38** renames `Page.scroll` to `positionY`. Existing pages stay infinite.
   Preserve this distinction when reading files produced before sheets existed.
+- **38 → 39** adds the empty `Tile` and `StrokeTile` tables. Pages load whole until
+  tiled. At the next start the app tiles every page once, behind the init screen
+  ([TileOptimizer.tileUntiledPages](../app/src/main/java/com/ethran/notable/data/tiles/TileOptimizer.kt)).
 
 ## 3. Stroke binary format
 

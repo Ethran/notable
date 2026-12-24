@@ -6,17 +6,19 @@ app/src/main/AndroidManifest.xml
 - Component declarations.
 
 com.ethran.notable/
-- MainActivity.kt — The single activity: storage check, deep links received, snack and sync bridges, Compose root.
+- MainActivity.kt — The single activity: storage check, startup migrations and one-time tiling behind the init screen, deep links received, snack and sync bridges, Compose root.
 - NotableApp.kt — The `Application` (Hilt entry point, crash handler, Onyx SDK setup, PDF receiver lifecycle).
 
 - data/ — Data and persistence
-    - db/ — Room database (Db.kt), entities (Notebook, Page, Stroke, Image, Folder, Kv, sync state), DAOs/repositories, migrations (Migrations.kt), stroke point encoding (EncodePolyline.kt, StrokePointConverter.kt, StrokeReencoding.kt), settings storage (`KvProxy` in Kv.kt; CryptoHelper.kt encrypts the sync password).
+    - db/ — Room database (Db.kt), entities (Notebook, Page, Stroke, Image, Folder, Kv, sync state, Tile and StrokeTile in Tile.kt), DAOs/repositories, migrations (Migrations.kt), stroke point encoding (EncodePolyline.kt, StrokePointConverter.kt, StrokeReencoding.kt), settings storage (`KvProxy` in Kv.kt; CryptoHelper.kt encrypts the sync password).
     - datastore/ — App settings (AppSettings.kt, `GlobalAppSettings`) and the editor settings cache (EditorSettingCacheManager.kt).
     - events/ — `AppEvent` and `AppEventBus`: domain events turned into snacks by the UI (see `docs/snacks.md`).
     - model/ — Common data types (BackgroundType, SimplePointF, SheetSize, PageFormat, FitMode).
+    - tiles/ — Content-aware tiles (see `docs/tile-loading.md`): planning from stroke footprints (TileLayout.kt, TilePlanner.kt) and the pass that writes them (TileOptimizer.kt).
     - AppRepository.kt — Main entry point for data operations, coordinating multiple repositories.
     - CachedBackground.kt — A background bitmap shared by pages that use the same file and PDF page.
-    - PageDataManager.kt — In-memory page content (strokes, images, backgrounds) by page id: loading, held pages, unsaved edits.
+    - PdfClipTiles.kt — Full-quality tiles of the part of a PDF background on screen, rendered once the view settles.
+    - PageDataManager.kt — In-memory page content (strokes, images, backgrounds) by page id: loading, by tile when a page has tiles, held pages, unsaved edits.
     - PageCache.kt — Cache sizing and eviction policy for PageDataManager.
     - PageMemoryReport.kt — Memory snapshot types for PageDataManager, shown in the debug memory view.
     - PageSaver.kt — Writes unsaved page edits to the database.
@@ -61,6 +63,7 @@ com.ethran.notable/
     - XoppFile.kt, importPdf.kt, renderPdf.kt, renderFromFile.kt — Format-specific reading, writing and rendering.
     - PageContentRenderer.kt / ThumbnailGenerator.kt / ThumbnailQueue.kt — Generating visuals from page data.
     - ThumbnailKey.kt / ThumbnailFiles.kt — Thumbnail file names and their cache folder.
+    - TilePreviews.kt — Low-resolution previews of tiles, drawn where their strokes aren't loaded.
     - FileUtils.kt, share.kt — Generic file and sharing helpers.
 
 - navigation/ — App-wide routing: NotableNavHost, NotableNavigator, NavigationDestination; `notable://` links (DeepLink.kt format, DeepLinkResolver finds or imports the target, DeepLinkHandler opens it); NavRequests (where to go next).

@@ -11,6 +11,7 @@ the page and the cache has evicted its contents.
 | Strokes, images and background references | [PageDataManager](../app/src/main/java/com/ethran/notable/data/PageDataManager.kt) | While cached, keyed by page ID |
 | Pending edits | `PageChanges` in `PageDataManager` | Until saved or the page is deleted |
 | Room writes for pending edits | [PageSaver](../app/src/main/java/com/ethran/notable/data/PageSaver.kt) | Process lifetime |
+| Which tiles of a page are loaded | `PageDataManager`, see [tile loading](tile-loading.md) | While cached |
 
 ## Showing a page
 
@@ -34,8 +35,10 @@ gates pen, pan and zoom input until the load ends. Failure must also release
 the input gate if the page is still shown. The [drawing controller](raw-drawing.md)
 additionally waits for a full surface post before enabling live ink.
 
-Concurrent requests for the same page share one load. Cancelling a view's wait
-does not cancel that load for another view. Once the shown page loads, prefetch
+A page with tiles loads only the tiles around the view, and more as the view
+moves; see [tile loading](tile-loading.md#loading-by-tile). A page without tiles
+loads whole. Concurrent requests for the same page share one load. Cancelling a
+view's wait does not cancel that load for another view. Once the shown page loads, prefetch
 neighbors within the spare cache budget. On disposal, release the lease, stop
 prefetching and reject late results.
 
@@ -70,6 +73,10 @@ save succeeds. Discard edits to pages deleted in the meantime.
 | Editor closes or app goes into the background | `saveSoon()` starts a save without waiting. Process death can still interrupt it. |
 | Export, sync or page duplication reads from Room | Await `saveAll()`. Stop and report the error if it fails. |
 | Only the viewport changes | Save both scroll axes without advancing the [edit timestamp](database-structure.md#1-what-the-rows-mean). |
+| Editor closes, or a sync starts | After the save, fit the tiles of the pages shown or edited ([the pass](tile-loading.md#when-tiles-are-written)). |
+
+A saved stroke leaves its tile, so it loads with its page until the next pass
+tiles it again. Saving never re-tiles.
 
 ## Caching and memory
 
@@ -81,8 +88,12 @@ save succeeds. Discard edits to pages deleted in the meantime.
   can lend a completed frame to the next view through a soft reference.
   Never cache a first paint as a finished page. A second view needs its own
   bitmap if the first is still using one.
+- **Strokes of tiled pages.** Tiles far from the view drop their strokes, and a
+  [preview](tile-loading.md#previews-of-tiles-not-loaded) stands in for them.
+  Strokes edited this session stay.
 - **Backgrounds.** Pages sharing a file and PDF page share a separate bitmap
-  budget. A replacement from the PDF receiver or file watcher invalidates older
+  budget. A PDF page's bitmap is rendered at most at 1× zoom. Above that, the
+  part on screen gets [full-quality tiles](tile-loading.md#pdf-backgrounds). A replacement from the PDF receiver or file watcher invalidates older
   renders and repaints held pages. After a failed render, a change in file size
   or modification time allows a retry.
 - **Thumbnails.** `ThumbnailQueue` works from committed revisions, one page at
