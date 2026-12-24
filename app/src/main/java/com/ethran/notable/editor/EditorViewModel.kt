@@ -18,6 +18,7 @@ import com.ethran.notable.data.db.getPageIndex
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.data.tiles.TileOptimizer
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.editor.EditorViewModel.Companion.DEFAULT_PEN_SETTINGS
 import com.ethran.notable.editor.canvas.CanvasEventBus
@@ -240,6 +241,7 @@ class EditorViewModel @Inject constructor(
     private val pageSaver: PageSaver,
     private val thumbnailQueue: ThumbnailQueue,
     private val syncOrchestrator: SyncOrchestrator,
+    private val tileOptimizer: TileOptimizer,
     val snackDispatcher: SnackDispatcher,
     private val historyFactory: History.Factory,
     @param:ApplicationScope private val appScope: CoroutineScope
@@ -365,14 +367,15 @@ class EditorViewModel @Inject constructor(
         shownPageId.value = null
 
         // Save the edits now rather than after the usual delay: the page previews shown next are
-        // rendered from the database.
-        pageSaver.saveSoon()
-
-        // Sync-on-close. syncFromPageId honors the "Sync when closing notes" setting. Run on the
-        //    application scope so it survives this view's teardown. Downloading here is safe: the
-        //    editor is closing, so nothing will overwrite a newer remote copy (P18).
+        // rendered from the database. Then fit tiles and run sync-on-close on the application scope
+        // so it survives this view's teardown. Downloading here is safe: the editor is closing, so
+        // nothing will overwrite a newer remote copy (P18).
         val closingPageId = currentPageId
-        appScope.launch { syncOrchestrator.syncFromPageId(closingPageId) }
+        appScope.launch {
+            val _ = pageSaver.saveAll()
+            tileOptimizer.optimizeEdited()
+            syncOrchestrator.syncFromPageId(closingPageId)
+        }
     }
 
     fun createHistory(page: PageView): History = historyFactory.create(page)

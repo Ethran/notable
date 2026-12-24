@@ -188,7 +188,7 @@ class UnsavedEditsStopReadersTest {
             val reconciliation = mockk<NotebookReconciliationService>(relaxed = true)
             val reporter = SyncProgressReporterImpl(scope)
             val orchestrator = SyncOrchestrator(
-                mockk(relaxed = true), pageSaver, kvProxy, preflight, folderSync, notebookSync,
+                mockk(relaxed = true), pageSaver, mockk(relaxed = true), kvProxy, preflight, folderSync, notebookSync,
                 forceSync, reconciliation, clientFactory, reporter, scope, Dispatchers.IO,
             )
 
