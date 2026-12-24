@@ -103,6 +103,15 @@ class NotebookLayoutTest {
     }
 
     @Test
+    fun `every page on the screen is held before one next to it`() {
+        val long = NotebookLayout(List(20) { "$it" to SheetSize(800, 1000) }, gap)
+        for (y in listOf(0f, 300f, 600f)) {
+            val view = StripView(long, long.pages[5], PageViewport(Offset(0f, y), .1f), 400, 760)
+            assertEquals("$y down", long.pages.subList(5, 13), view.pagesToHold(8).sortedBy { it.index })
+        }
+    }
+
+    @Test
     fun `scrolled by whole pixels, every page moves by as many`() {
         val zoom = 1.37f
         var view = StripView(layout, a, PageViewport(Offset(-50.3f, 700.7f), zoom), 1200, 900)

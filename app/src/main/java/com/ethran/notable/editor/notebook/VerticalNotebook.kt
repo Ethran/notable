@@ -28,10 +28,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.abs
 
-// How many pages are held and loaded at once, those nearest the middle of the view first. Zoomed far
-// out more of them show; the others show as their previews, and the pen stays off.
+// How many pages are held and loaded at once. Zoomed far out more of them show; the others show as
+// their previews, and the pen stays off.
 private const val MAX_HELD = 8
 
 /**
@@ -170,10 +169,8 @@ internal class VerticalNotebook(
         if (now == followed) return
         val scrolled = followed != null
         followed = now
-        val middle = view.centrePage.index
         val near = view.pagesReaching()
-        val nearest = near.sortedBy { abs(it.index - middle) }.take(MAX_HELD)
-        val hold = (nearest + view.focus).map { it.pageId }.distinct()
+        val hold = (view.pagesToHold(MAX_HELD) + view.focus).map { it.pageId }.distinct()
         ink.keep(hold.toSet())
         inView.show(visible = onScreen.map { it.pageId }, hold = hold, scrolled = scrolled)
         // Those on the screen first.

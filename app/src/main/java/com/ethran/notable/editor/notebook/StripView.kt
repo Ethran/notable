@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import com.ethran.notable.editor.PageViewport
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -79,6 +80,16 @@ class StripView(
     /** The pages whose ink may show between [top] and [bottom] of the screen, by default in the view. */
     fun pagesReaching(top: Int = 0, bottom: Int = height): List<PlacedPage> =
         layout.pagesReaching(stripY(top.toFloat()), stripY(bottom.toFloat()))
+
+    /**
+     * Up to [most] pages to keep loaded: first those on the screen, which the pen waits for, then those
+     * whose ink may show there. Of each, the nearest to the middle of the view first.
+     */
+    fun pagesToHold(most: Int): List<PlacedPage> {
+        val middle = centrePage.index
+        val onScreen = pagesBetween().toSet()
+        return pagesReaching().sortedWith(compareBy({ it !in onScreen }, { abs(it.index - middle) })).take(most)
+    }
 
     /**
      * Where [page]'s ink shows on the screen: on its sheet, or, [beside] the pages too, across the view
