@@ -707,6 +707,7 @@ class PageDataManager @Inject constructor(
     private suspend fun loadPageFromDb(coroutineScope: CoroutineScope, pageId: String) {
         // This coroutine's own Job (identical to the entry's loadJob set in getOrStartLoadingJob).
         val myJob = coroutineScope.coroutineContext[Job]
+        val loadStart = SystemClock.elapsedRealtime()
         try {
             log.d("Loading page $pageId")
             preLoadBackground(pageId)
@@ -788,7 +789,10 @@ class PageDataManager @Inject constructor(
             appEventBus.tryEmit(AppEvent.ActionHint("Could not load page", 3000))
             dropUnfinishedLoad(pageId, myJob)
         } finally {
-            log.d("Finished load attempt for page $pageId")
+            val loaded = synchronized(lock) {
+                entries[pageId]?.takeIf { it.loaded }?.let { "${it.strokes?.size} strokes, ${it.sizeBytes / 1024} KiB" }
+            }
+            log.i("Load of page $pageId took ${SystemClock.elapsedRealtime() - loadStart} ms: ${loaded ?: "not loaded"}")
         }
     }
 
