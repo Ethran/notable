@@ -54,11 +54,8 @@ private const val PRIORITY_LOOKAHEAD = 1
 private const val PRIORITY_WARM = 2
 private const val REFRESH_YIELD_MS = 50L
 
-// Leave one core for UI / pen input while scaling preview decode and render with available cores.
+// Leave one core for UI / pen input while scaling preview decode and one-shot PNG generation.
 private val PREVIEW_WORKERS = (Runtime.getRuntime().availableProcessors() - 1).coerceAtLeast(1)
-
-// Use half the cores for background missing-PNG generation so pen latency stays low.
-private val REFRESH_WORKERS = (Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(1)
 
 /** Where the preview of a tile with [ink] lies on its page, in page pixels. */
 fun previewArea(ink: InkBounds): Rect =
@@ -108,7 +105,7 @@ class TilePreviews @Inject constructor(
     private val log = ShipBook.getLogger("TilePreviews")
     private val root = File(context.cacheDir, TILES_DIR)
     private val workerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(PREVIEW_WORKERS))
-    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(REFRESH_WORKERS))
+    private val refreshScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(PREVIEW_WORKERS))
     private val cache = object : LruCache<String, Bitmap>(CACHE_BYTES) {
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
@@ -379,7 +376,7 @@ class TilePreviews @Inject constructor(
         val startMs = SystemClock.elapsedRealtime()
         val next = AtomicInteger()
         val rendered = AtomicInteger()
-        val workers = REFRESH_WORKERS.coerceAtMost(work.size)
+        val workers = PREVIEW_WORKERS.coerceAtMost(work.size)
         coroutineScope {
             repeat(workers) {
                 launch {
