@@ -154,24 +154,36 @@ fun createFileFromContentUri(context: Context, fileUri: Uri, outputDir: File): F
     return outputFile
 }
 
-fun getFileNameFromUri(
-    context: Context,
-    fileUri: Uri
-): String {
+/**
+ * The name the user sees for [fileUri], as its provider gives it, or null if there is none or the
+ * provider fails to answer. A document's URI often ends in an id instead (`msf:1000001234` in
+ * Downloads).
+ */
+fun getDisplayName(context: Context, fileUri: Uri): String? {
     var fileName: String? = null
-
-    // Try to get display name from content resolver
-    context.contentResolver.query(fileUri, null, null, null, null)?.use { cursor ->
-        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-        if (nameIndex >= 0 && cursor.moveToFirst()) {
-            fileName = cursor.getString(nameIndex)
+    try {
+        context.contentResolver.query(fileUri, null, null, null, null)?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (nameIndex >= 0 && cursor.moveToFirst()) {
+                fileName = cursor.getString(nameIndex)
+            }
         }
+    } catch (e: Exception) {
+        // A provider may refuse the query (SecurityException, IllegalArgumentException, …).
+        fileUtilsLog.w("getDisplayName: query failed for uri=$fileUri: ${e.message}")
     }
-
     // A file: Uri has no provider; its last segment is the name.
     if (fileName.isNullOrBlank() && fileUri.scheme == ContentResolver.SCHEME_FILE) {
         fileName = fileUri.lastPathSegment
     }
+    return fileName?.takeIf { it.isNotBlank() }
+}
+
+fun getFileNameFromUri(
+    context: Context,
+    fileUri: Uri
+): String {
+    var fileName: String? = getDisplayName(context, fileUri)
 
     // Fallback if provider did not supply a name
     if (fileName.isNullOrBlank()) {
@@ -194,7 +206,18 @@ fun getFileNameFromUri(
 }
 
 
-fun sanitizeFileName(raw: String, maxLen: Int = 80): String {
+private const val MAX_FILE_NAME_LENGTH = 80
+
+/**
+ * `Title-p3`, the file name of one exported page. A long title is shortened before the page number is
+ * added, so that no two pages of a notebook get one name.
+ */
+internal fun pageFileName(bookTitle: String, pageNumber: Int): String {
+    val page = if (pageNumber >= 1) "-p$pageNumber" else "-p_"
+    return sanitizeFileName(bookTitle, MAX_FILE_NAME_LENGTH - page.length) + page
+}
+
+fun sanitizeFileName(raw: String, maxLen: Int = MAX_FILE_NAME_LENGTH): String {
     // Normalize accents → é → e, Ł → L, etc.
     var name = Normalizer.normalize(raw, Normalizer.Form.NFD)
         .replace(Regex("\\p{Mn}+"), "") // remove diacritics
@@ -209,17 +232,14 @@ fun sanitizeFileName(raw: String, maxLen: Int = 80): String {
     // Prevent names like ".hidden" by stripping leading dots
     name = name.trim('.')
 
-    // Enforce max length and fallback name
+    // Enforce max length, keeping what follows the last dot: a file's extension, or what tells two
+    // long titles apart ("… vol. 2 Proofs"). After an early dot ("1. Introduction to …") that is too long.
     if (name.length > maxLen) {
         val dot = name.lastIndexOf('.')
-        if (dot <= 0 || dot >= name.length - 1)
-        // No usable extension found, fall back to simple truncation
-            name = name.take(maxLen).trimEnd()
-        else {
-            val ext = name.substring(dot)
-            val baseName = name.take(dot)
-            name = baseName.take(maxLen - ext.length).trimEnd().trimEnd('.') + ext
-        }
+        val tail = if (dot > 0 && name.length - dot < maxLen) name.substring(dot) else ""
+        // The cut can leave half of an emoji, or nothing in front of the dot.
+        val start = name.take(maxLen - tail.length).trimEnd { it.isHighSurrogate() }
+        name = (start.trimEnd().trimEnd('.') + tail).trimStart('.')
     }
     if (name.isBlank()) {
         name = "notable-export"
