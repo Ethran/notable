@@ -88,7 +88,6 @@ import com.ethran.notable.editor.drawing.drawDottedBg
 import com.ethran.notable.editor.drawing.drawHexedBg
 import com.ethran.notable.editor.drawing.drawLinedBg
 import com.ethran.notable.editor.drawing.drawSquaredBg
-import com.ethran.notable.editor.utils.autoEInkAnimationOnScroll
 import com.ethran.notable.io.getPdfPageCount
 import com.ethran.notable.io.withoutContentHash
 import com.ethran.notable.ui.components.EInkButton
@@ -717,7 +716,6 @@ fun PageNumberSelector(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .autoEInkAnimationOnScroll()
                     .padding(horizontal = 100.dp)
             ) {
                 IconButton(

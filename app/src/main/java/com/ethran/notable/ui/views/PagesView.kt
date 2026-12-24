@@ -48,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ethran.notable.editor.ui.Topbar
-import com.ethran.notable.editor.utils.autoEInkAnimationOnScroll
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.navigation.NavigationDestination
 import com.ethran.notable.ui.components.BreadCrumb
@@ -206,8 +205,7 @@ fun PagesContent(
                         val r = coords.boundsInRoot()
                         reorderState.gridOriginInRoot =
                             IntOffset(r.left.roundToInt(), r.top.roundToInt())
-                    }
-                    .autoEInkAnimationOnScroll()) {
+                    }) {
                 itemsIndexed(
                     items = state.pageIds, key = { _, id -> id }) { pageIndex, pageId ->
                     val isOpen = pageId == state.openPageId
