@@ -15,6 +15,7 @@ com.ethran.notable/
     - events/ — `AppEvent` and `AppEventBus`: domain events turned into snacks by the UI (see `docs/snacks.md`).
     - model/ — Common data types (BackgroundType, SimplePointF, SheetSize, PageFormat, FitMode).
     - AppRepository.kt — Main entry point for data operations, coordinating multiple repositories.
+    - Ink.kt — Strokes and images of one or more pages (`Ink`), and a change of them (`InkEdit`).
     - CachedBackground.kt — A background bitmap shared by pages that use the same file and PDF page.
     - PageDataManager.kt — In-memory page content (strokes, images, backgrounds) by page id: loading, held pages, unsaved edits.
     - PageCache.kt — Cache sizing and eviction policy for PageDataManager.
@@ -38,16 +39,17 @@ com.ethran.notable/
         - NotebookLayout.kt — Where the pages lie along the strip.
         - StripView.kt — The strip as a view shows it: each page's viewport and place on the screen.
         - StripViews.kt — The view a page is shown in when it is asked for: opened, turned to or picked.
+        - ShownPages.kt — Which pages a view shows and where, a page by itself or a strip: what tools ask.
         - NotebookStrip.kt — The pages of a notebook that can be shown as a strip.
         - VerticalNotebook.kt — The strip a PageView shows, if any: which of its pages are held, and what is drawn of them.
-        - PagesInView.kt — Leases on the pages near the view, and their loads.
-        - PagePreviews.kt — The thumbnails that stand in for pages not loaded.
+        - PagesInView.kt — The pages near the view: their leases and loads, and the thumbnails shown until then.
         - StripRenderer.kt — Draws a strip: the desk, all paper, then all ink.
     - state/ — Editor-specific state management:
-        - History.kt — Undo/Redo logic, per page; over all pages of a strip.
+        - History.kt — Makes the edits of strokes and images, and undoes and redoes them.
+        - UndoSteps.kt — The steps to undo and redo: a line for each page, or for all pages of a strip.
         - Clipboard.kt — Copy/Paste support for strokes and images (`ClipboardStore`).
         - SelectionState.kt — Tracking selected elements.
-        - EditorTypes.kt — Basic editor enums (Mode, PlacementMode, Shape).
+        - EditorTypes.kt — Basic editor enums (Mode, Shape).
     - ui/ — Editor-specific UI components (EditorSurface, Topbar, PageMenu, ScrollIndicator, selection bitmap and cues, Select dropdown).
         - toolbar/ — The data-driven toolbar (see `docs/toolbar-architecture.md`); model/ holds its elements, layout and pen presets.
     - utils/ — Internal editor utilities: drawing and erasing (draw.kt, eraser.kt), lasso selection (Select.kt), input conversion (handleInput.kt), pens (pen.kt), images (ImageHandler.kt), page thumbnails: reading and writing them (ThumbnailBitmaps.kt), the thumbnails' colours (ThumbnailPalette.kt) and PNG format (PalettePng.kt), e-ink refresh modes (einkHelper.kt, EpdRefreshArbiter.kt), geometry and operations.

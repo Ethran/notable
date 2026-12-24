@@ -24,7 +24,8 @@ also leave strokes without live ink.
   3 pixels, the live ink is a ballpoint's.
 - **Drawing area.** `PageView.penArea` says where the pen works: the sheet, the
   whole view, or in a notebook's strip a rectangle for each page. The firmware ends a
-  stroke at the edge of a rectangle and begins a new one in the next. The area moves
+  stroke at the edge of a rectangle and begins a new one in the next, so a lasso and an
+  eraser get one rectangle over the whole strip. The area moves
   each time the pen comes on (`PenDevice.updateArea`), without a new session. The SDK
   ignores an empty list and keeps the area it had.
 - **Saved strokes.** [`StrokeRenderers.current`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRenderer.kt)
