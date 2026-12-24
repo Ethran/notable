@@ -23,6 +23,7 @@ import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.TestDatabaseFactory
 import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -166,38 +167,37 @@ class XoppImportTest {
         assertEquals("Zażółć (2)", db.notebookDao().getAll().single().title)
     }
 
-    /** A file cut off in its first page, as an interrupted download leaves it, leaves no notebook. */
+    /** As an interrupted download leaves a file. It may be the only copy, so its pages stay. */
     @Test(timeout = 60_000)
-    fun truncatedFile_failsTheImport() = runBlocking {
-        val bytes = firstPageOfFixture("Whole.xopp").readBytes()
-        val cut = File(context.cacheDir, "Cut.xopp").apply { writeBytes(bytes.copyOf(bytes.size / 2)) }
-
-        assertTrue(import(cut) is AppResult.Error)
-        assertTrue(db.notebookDao().getAll().isEmpty())
-        assertTrue(db.pageDao().getAllIds().isEmpty())
-    }
-
-    @Test(timeout = 60_000)
-    fun fileCutOffInItsThirdPage_failsTheImport_andKeepsTheFirstTwo() = runBlocking {
+    fun fileCutOffInItsThirdPage_failsTheImport_andKeepsWhatWasRead() = runBlocking {
         val cut = File(context.cacheDir, "Cut.xopp")
         fixture().use { cut.writeBytes(it.readBytes().copyOf(200_000)) }
 
-        assertTrue(import(cut) is AppResult.Error)
+        assertTrue(import(cut).errorMessage().contains("page 3"))
         val pageIds = db.notebookDao().getAll().single().pageIds
-        assertEquals(2, pageIds.size)
-        assertEquals(pageIds.toSet(), db.pageDao().getAllIds().toSet())
-        for (pageId in pageIds) {
+        assertEquals(3, pageIds.size)
+        for (pageId in pageIds.take(2)) {
             assertTrue(db.pageDao().getPageWithDataById(pageId)!!.strokes.isNotEmpty())
         }
     }
 
+    /** To the parser, XML that ends early ends like any other. */
     @Test(timeout = 60_000)
-    fun fileWithoutPages_failsTheImport() = runBlocking {
-        val empty = File(context.cacheDir, "Empty.xopp")
-        GZIPOutputStream(empty.outputStream()).use { it.write("<xournal/>".toByteArray()) }
+    fun xmlThatEndsEarly_failsTheImport() = runBlocking {
+        import(xoppOf("<xournal><page/></xournal>")).successData()
+        for (cut in listOf("<xournal><page>", "<xournal><page/>")) {
+            assertTrue(cut, import(xoppOf(cut)) is AppResult.Error)
+        }
+    }
 
-        assertTrue(import(empty) is AppResult.Error)
-        assertTrue(db.notebookDao().getAll().isEmpty())
+    @Test(timeout = 60_000)
+    fun fileWithoutPages_failsTheImport_andLeavesNoNotebook() = runBlocking {
+        val notGzipped = File(context.cacheDir, "Text.xopp").apply { writeText("<xournal/>") }
+
+        for (file in listOf(xoppOf("<xournal/>"), notGzipped)) {
+            assertTrue(import(file) is AppResult.Error)
+            assertTrue(db.notebookDao().getAll().isEmpty())
+        }
     }
 
     /** Two-point lines, as a trim leaves beside a cut, survive an export with the gap between them. */
@@ -259,6 +259,17 @@ class XoppImportTest {
     private fun <T> AppResult<T, *>.successData(): T {
         assertTrue("Import failed: $this", this is AppResult.Success)
         return (this as AppResult.Success).data
+    }
+
+    private fun AppResult<*, DomainError>.errorMessage(): String {
+        assertTrue("Import succeeded: $this", this is AppResult.Error)
+        return (this as AppResult.Error).error.userMessage
+    }
+
+    private fun xoppOf(xml: String): File {
+        val file = File(context.cacheDir, "Small.xopp")
+        GZIPOutputStream(file.outputStream()).use { it.write(xml.toByteArray()) }
+        return file
     }
 
     private fun fixture(): InputStream =

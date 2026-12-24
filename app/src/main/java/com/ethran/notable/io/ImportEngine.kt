@@ -161,6 +161,7 @@ class ImportEngine @Inject constructor(
                     // TODO: Handle conflicts with existing pages.
                     pageRepo.create(page.copy(notebookId = book.id))
                     bookRepo.addPage(book.id, page.id)
+                    importedPageIds.add(page.id)
                 }
             },
             onStrokeBatch = { strokes ->
@@ -170,19 +171,11 @@ class ImportEngine @Inject constructor(
                 attempt("Failed to import page images") { imageRepo.create(images) }
                 // A thumbnail rendered while the page was half imported becomes stale.
                 attempt("Failed to finish importing page $pageId") { pageRepo.touchUpdatedAt(pageId) }
-                importedPageIds.add(pageId)
             }
-        ).onError { error ->
-            // Keep the whole pages of a damaged file: it may be the only copy. The page it breaks off
-            // in goes.
-            if (importedPageIds.isEmpty()) bookRepo.delete(book.id)
-            else (bookRepo.getById(book.id)?.pageIds.orEmpty() - importedPageIds).forEach {
-                bookRepo.removePage(book.id, it)
-                pageRepo.delete(it)
-            }
-            return AppResult.Error(persistentError?.let { it + error } ?: error)
-        }
+        ).onError { error -> persistentError = persistentError?.let { it + error } ?: error }
 
+        // What was read of a damaged file stays, as it may be the only copy.
+        if (importedPageIds.isEmpty()) bookRepo.delete(book.id)
         return persistentError?.let { AppResult.Error(it) } ?: AppResult.Success(importedPageIds)
     }
 

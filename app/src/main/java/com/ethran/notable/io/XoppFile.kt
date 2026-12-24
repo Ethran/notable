@@ -413,16 +413,15 @@ class XoppFile @Inject constructor(
      * 3. [onPageFinalized] — called once when all strokes and images for the page have been
      *    delivered. The [images] list is complete at this point.
      *
-     * Returns the number of pages read, or the error that stopped the import: a file that can't
-     * be opened or read to the end, or that has no pages. Pages handed to the callbacks before the
-     * error are the caller's to keep or remove.
+     * Returns the error that stopped the import, if any: a file that can't be opened or read to
+     * its end, or that has no pages. The last page created may then be incomplete.
      */
     suspend fun importBook(
         uri: Uri,
         onPageCreated: suspend (Page) -> Unit,
         onStrokeBatch: suspend (List<Stroke>) -> Unit,
         onPageFinalized: suspend (pageId: String, images: List<Image>) -> Unit,
-    ): AppResult<Int, DomainError> = withContext(Dispatchers.IO) {
+    ): AppResult<Unit, DomainError> = withContext(Dispatchers.IO) {
         log.v("Importing book from $uri")
         ensureNotMainThread("xoppImportBook")
 
@@ -442,25 +441,28 @@ class XoppFile @Inject constructor(
                     while (eventType != XmlPullParser.END_DOCUMENT) {
                         if (eventType == XmlPullParser.START_TAG && parser.name == "page") {
                             val page = Page()
+                            pageCount++
                             onPageCreated(page)
                             val images = parsePageContentStreaming(
                                 parser, page, parseState, onStrokeBatch
                             )
                             onPageFinalized(page.id, images)
-                            pageCount++
                         }
                         eventType = parser.next()
                     }
+                    // The parser takes an end inside an open element for a normal one.
+                    if (parser.depth > 0) throw IOException("The file ends inside an element")
                     log.i("Read $pageCount pages.")
                 }
             }
-            if (pageCount > 0) AppResult.Success(pageCount)
+            if (pageCount > 0) AppResult.Success(Unit)
             else AppResult.Error(DomainError.FileError("The Xournal++ file has no pages"))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             log.e("Error importing book from $uri: ${e.message}")
-            AppResult.Error(DomainError.FileError("Could not read the Xournal++ file after $pageCount pages"))
+            val reached = if (pageCount > 0) " past page $pageCount, which may be incomplete" else ""
+            AppResult.Error(DomainError.FileError("Could not read the Xournal++ file$reached"))
         }
     }
 

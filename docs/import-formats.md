@@ -42,8 +42,8 @@ Currently supported formats
       Page backgrounds and page sizes from the file are not imported: every page is an infinite
       canvas.
     - A file that can't be opened or read to its end, or has no pages, fails the import. The
-      whole pages before the error are kept, but not the one the file breaks off in. If there is
-      no whole page, the notebook is deleted again.
+      pages read before the error stay, as the file may be the only copy; the last one may be
+      incomplete. A notebook without pages is deleted again.
 - PDF — Maintainer: @Ethran
     - Detection: isPdfFile(mimeType, fileName) — MIME `application/pdf` or a `.pdf` name
     - Handler: handleImportPDF
