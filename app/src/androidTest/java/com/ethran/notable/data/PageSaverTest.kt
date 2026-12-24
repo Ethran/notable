@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.db.Image
+import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
@@ -135,6 +136,28 @@ class PageSaverTest {
         assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
 
         assertEquals(newer.row(), data.storedStrokes(pageId).single { it.id == stroke.id }.row())
+    }
+
+    /** Were only its old page saved, the ink would be on neither if the app ended before the next save. */
+    @Test(timeout = 30000)
+    fun inkMovedToAPageThatCannotBeSaved_isStillStoredOnItsOldOne_andOtherPagesAreSaved() = runBlocking {
+        val (from, over, to) = List(3) { seedLoadedPage(strokes = 1) }
+        val other = seedLoadedPage(strokes = 1)
+        val ink = pageDataManager.getStrokes(from).single()
+        fun moveTo(pageId: String, stroke: Stroke) = pageDataManager.move(stroke, stroke.copy(pageId = pageId)).added.strokes.single()
+        val moved = moveTo(to, moveTo(over, ink))
+        pageDataManager.add(testStroke(other))
+        data.beforeStrokeWrite = { strokes -> if (strokes.any { it.pageId == to }) throw IOException("not now") }
+
+        assertTrue(pageSaver.saveAll() is AppResult.Error)
+        assertEquals(listOf(ink.id), data.storedStrokes(from).map { it.id })
+        assertEquals(2, data.storedStrokes(other).size)
+
+        data.beforeStrokeWrite = {}
+        assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
+        assertEquals(emptyList<Stroke>(), data.storedStrokes(from))
+        assertEquals(1, data.storedStrokes(over).size)
+        assertEquals(1, data.storedStrokes(to).count { it.id == moved.id })
     }
 
     @Test(timeout = 30000)

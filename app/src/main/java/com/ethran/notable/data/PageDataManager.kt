@@ -143,6 +143,12 @@ internal class PageChanges {
     val strokes = HashMap<String, Stroke?>()
     val images = HashMap<String, Image?>()
 
+    /**
+     * The pages that an edit changed at the same time, this one too: they are saved together or not at all. Saved
+     * in part, a move between pages would lose the ink.
+     */
+    val editedWith = HashSet<String>()
+
     /** Position to persist, or null if unchanged. Not an edit: it doesn't advance edit timestamps. */
     var position: IntOffset? = null
 
@@ -165,6 +171,7 @@ internal class PageChanges {
     fun putAll(newer: PageChanges) {
         strokes.putAll(newer.strokes)
         images.putAll(newer.images)
+        editedWith += newer.editedWith
         newer.position?.let { position = it }
         editedAtMs = max(editedAtMs, newer.editedAtMs)
     }
@@ -1019,14 +1026,13 @@ class PageDataManager @Inject constructor(
      * ends up with exactly what the cache shows, and no save holds a part of an edit. Returns the edit as
      * made, so that its inverse gives back what was there: what the pages really had, as they had it.
      */
-    fun edit(edit: InkEdit): InkEdit {
-        val made = synchronized(lock) {
-            edit.pageIds.map { pageId -> editPageLocked(pageId, edit.onPages { it == pageId }) }
-                .fold(InkEdit(), InkEdit::plus)
-        }
-        unsavedSignal.trySend(Unit)
-        return made
-    }
+    fun edit(edit: InkEdit): InkEdit = synchronized(lock) {
+        val made = edit.pageIds.map { pageId -> editPageLocked(pageId, edit.onPages { it == pageId }) }
+            .fold(InkEdit(), InkEdit::plus)
+        val pageIds = made.pageIds
+        for (pageId in pageIds) unsavedLocked(pageId).editedWith += pageIds
+        made
+    }.also { unsavedSignal.trySend(Unit) }
 
     /** Makes [edit], all of it on [pageId]. What a page not loaded has isn't known: there it counts as made in full. */
     private fun editPageLocked(pageId: String, edit: InkEdit): InkEdit {

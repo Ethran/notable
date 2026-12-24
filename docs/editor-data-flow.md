@@ -61,9 +61,11 @@ mutex. Otherwise an older edit could commit after a newer one. It saves when
 editing pauses, with a deadline from the first edit so continuous drawing
 cannot postpone writes indefinitely.
 
-If the batch transaction fails, retry page by page so one bad page cannot
-block the others. Retain failed edits for retry and show a warning until a
-save succeeds. Discard edits to pages deleted in the meantime.
+If the batch transaction fails, retry the pages apart, so one bad page cannot
+block the others. Pages that one edit changed stay in one transaction
+(`PageChanges.editedWith`): ink moved between pages would be on neither if
+only its removal was saved. Retain failed edits for retry and show a warning
+until a save succeeds. Discard edits to pages deleted in the meantime.
 
 | Situation | Required behavior |
 | --- | --- |
