@@ -67,11 +67,11 @@ class TileLoadingTest {
     private fun loadedSheets(pageId: String): Set<Int> =
         pageDataManager.getStrokes(pageId).mapTo(sortedSetOf()) { (it.top / 1400).toInt() }
 
-    private suspend fun showAndWait(pageId: String, area: Rect) = coroutineScope {
+    private suspend fun showAndWait(pageId: String, sheet: Int) = coroutineScope {
         val loaded = async(start = CoroutineStart.UNDISPATCHED) {
-            withTimeout(5.seconds) { pageDataManager.tilesLoaded.first { it.pageId == pageId } }
+            withTimeout(5.seconds) { pageDataManager.tilesLoaded.first { it.pageId == pageId && sheet in loadedSheets(pageId) } }
         }
-        pageDataManager.showArea(pageId, area)
+        pageDataManager.showArea(pageId, sheetArea(sheet))
         loaded.await()
     }
 
@@ -91,7 +91,7 @@ class TileLoadingTest {
         val pageId = seedTallPage()
         pageDataManager.requestPageLoadJoin(pageId, sheetArea(0))
 
-        showAndWait(pageId, sheetArea(5))
+        showAndWait(pageId, 5)
 
         assertEquals(setOf(4, 5, 6), loadedSheets(pageId))
     }
@@ -103,7 +103,7 @@ class TileLoadingTest {
         val edited = pageDataManager.getStrokes(pageId).first { it.top < 1400 }.movedDown(10f)
         pageDataManager.updateStrokes(pageId, listOf(edited))
 
-        showAndWait(pageId, sheetArea(5))
+        showAndWait(pageId, 5)
 
         assertNotNull(pageDataManager.getStrokes(pageId).find { it.id == edited.id })
         assertEquals(setOf(0, 4, 5, 6), loadedSheets(pageId))
