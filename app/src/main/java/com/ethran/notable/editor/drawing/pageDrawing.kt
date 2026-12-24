@@ -45,13 +45,15 @@ private val pageDrawingLog = ShipBook.getLogger("PageDrawingLog")
  * @param image The data model containing the URI, coordinates (`x`, `y`), and size.
  * @param offset An [Offset] applied to the drawing coordinates (typically representing scroll position).
  * @return An [AppResult] indicating success ([Unit]) or a [DomainError] (e.g., if the URI is invalid
- * or the bitmap fails to load).
+ * or the bitmap fails to load). Failures are logged here, so it may be ignored.
  */
+@IgnorableReturnValue
 fun drawImage(
     context: Context, canvas: Canvas, image: Image, offset: Offset
 ): AppResult<Unit, DomainError> {
     val uriString = image.uri
     if (uriString.isNullOrEmpty()) {
+        pageDrawingLog.e("Image ${image.id} has no URI")
         return AppResult.Error(DomainError.NotFound("Image URI"))
     }
 
@@ -59,6 +61,7 @@ fun drawImage(
     val imageBitmap = try {
         uriToBitmap(context, uriString.toUri())?.asImageBitmap()
     } catch (e: Exception) {
+        pageDrawingLog.e("Could not load image from: $uriString", e)
         return AppResult.Error(DomainError.DrawingError("System error loading bitmap: ${e.message}"))
     }
 

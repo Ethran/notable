@@ -8,7 +8,6 @@ import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.io.ImportEngine
 import com.ethran.notable.io.ImportOptions
-import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.io.canonicalPath
 import com.ethran.notable.io.getPdfPageCount
 import com.ethran.notable.io.isReceivedFile
@@ -33,7 +32,6 @@ import javax.inject.Singleton
 class DeepLinkResolver @Inject constructor(
     private val appRepository: AppRepository,
     private val importEngine: ImportEngine,
-    private val thumbnailQueue: ThumbnailQueue,
     @param:ApplicationScope private val applicationScope: CoroutineScope,
 ) {
     sealed interface Target {
@@ -115,14 +113,11 @@ class DeepLinkResolver @Inject constructor(
             ImportOptions(linkToExternalFile = true)
         )) {
             is AppResult.Error -> result
-            is AppResult.Success -> {
-                thumbnailQueue.enqueue(result.data)
-                result.data.firstOrNull()
-                    ?.let { appRepository.pageRepository.getById(it)?.notebookId }
-                    ?.let { appRepository.bookRepository.getById(it) }
-                    ?.let { AppResult.Success(it) }
-                    ?: AppResult.Error(DomainError.NotFound("Imported notebook"))
-            }
+            is AppResult.Success -> result.data.firstOrNull()
+                ?.let { appRepository.pageRepository.getById(it)?.notebookId }
+                ?.let { appRepository.bookRepository.getById(it) }
+                ?.let { AppResult.Success(it) }
+                ?: AppResult.Error(DomainError.NotFound("Imported notebook"))
         }
     }
 

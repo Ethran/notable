@@ -32,6 +32,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.Button
 import androidx.compose.material.ButtonDefaults
 import androidx.compose.material.Icon
@@ -51,7 +53,9 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -94,6 +98,7 @@ import compose.icons.FeatherIcons
 import compose.icons.feathericons.Loader
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
@@ -161,7 +166,7 @@ fun BackgroundSelectorContent(
                 is BackgroundType.CoverImage -> "Cover"
                 is BackgroundType.Image, is BackgroundType.ImageRepeating -> "Image"
                 is BackgroundType.Pdf, is BackgroundType.AutoPdf -> "PDF"
-                else -> "Native"
+                is BackgroundType.Native -> "Native"
             }
         )
     }
@@ -502,7 +507,7 @@ fun ShowImageOption(
     val imageType = when (currentBackgroundType) {
         BackgroundType.CoverImage -> "Cover "
         BackgroundType.ImageRepeating -> "Repeating "
-        else -> ""
+        BackgroundType.Image, BackgroundType.Native, BackgroundType.AutoPdf, is BackgroundType.Pdf -> ""
     }
     Text("Choose ${imageType}Image", fontWeight = FontWeight.Bold)
 
@@ -689,12 +694,24 @@ fun PageNumberSelector(
             Spacer(Modifier.height(10.dp))
             Text(stringResource(R.string.select_pdf_page), fontWeight = FontWeight.SemiBold)
 
-            var pageText by remember {
-                mutableStateOf(
-                    ((currentPage ?: (0 + 1))).toString()
-                )
+            // The field is the one source of the page: the buttons edit its text, and every valid
+            // page it shows is applied once, here.
+            val pageState = rememberTextFieldState((currentPage ?: 1).toString())
+            val pageNumber = pageState.text.toString().toIntOrNull() ?: 1
+            val currentOnBackgroundChange by rememberUpdatedState(onBackgroundChange)
+            val currentBackgroundNow by rememberUpdatedState(currentBackground)
+            val lastPage by rememberUpdatedState(maxPages ?: 1)
+            LaunchedEffect(pageState) {
+                // A text edit can leave Auto PDF even when the number stays the same (2 → 02).
+                snapshotFlow { pageState.text.toString() }
+                    .drop(1)
+                    .collect { text ->
+                        val page = text.toIntOrNull() ?: return@collect
+                        if (page in 1..lastPage) {
+                            currentOnBackgroundChange(BackgroundType.Pdf(page - 1), currentBackgroundNow)
+                        }
+                    }
             }
-            val pageNumber = pageText.toIntOrNull() ?: 1
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -707,31 +724,14 @@ fun PageNumberSelector(
                     onClick = {
                         if (pageNumber > 1) {
                             val newPage = (pageNumber - 1).coerceAtMost(maxPages ?: 1)
-                            pageText = newPage.toString()
-                            onBackgroundChange(
-                                BackgroundType.Pdf(newPage - 1), currentBackground,
-
-                                )
+                            pageState.setTextAndPlaceCursorAtEnd(newPage.toString())
                         }
                     }) {
                     Icon(Icons.Default.Remove, contentDescription = "Previous Page")
                 }
 
                 OutlinedTextField(
-                    value = pageText,
-                    onValueChange = {
-                        val input = it.toIntOrNull()
-                        if (input != null && input in 1..(maxPages ?: 1)) {
-                            pageText = input.toString()
-                            onBackgroundChange(
-                                BackgroundType.Pdf(input - 1),
-                                currentBackground,
-
-                                )
-                        } else {
-                            pageText = it
-                        }
-                    },
+                    state = pageState,
                     label = { Text(stringResource(R.string.page_number)) },
                     keyboardOptions = KeyboardOptions.Default.copy(
                         keyboardType = KeyboardType.Number, imeAction = ImeAction.Done
@@ -743,12 +743,7 @@ fun PageNumberSelector(
                     onClick = {
                         if (pageNumber < (maxPages ?: 1)) {
                             val newPage = (pageNumber + 1).coerceAtLeast(1)
-                            pageText = newPage.toString()
-                            onBackgroundChange(
-                                BackgroundType.Pdf(newPage - 1),
-                                currentBackground,
-
-                                )
+                            pageState.setTextAndPlaceCursorAtEnd(newPage.toString())
                         }
                     }) {
                     Icon(Icons.Default.Add, contentDescription = "Next Page")

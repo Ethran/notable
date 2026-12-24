@@ -354,8 +354,9 @@ class EditorViewModel @Inject constructor(
      */
     fun onDispose(page: PageView) {
         // 1. Finish selection operation, and release its EPD refresh handle: nothing else would,
-        // and a held handle keeps the next screen on fast refresh.
-        selectionState.applySelectionDisplace(page)
+        // and a held handle keeps the next screen on fast refresh. Its operations would go to the
+        // undo history, which closes with the editor.
+        val _ = selectionState.applySelectionDisplace(page)
         selectionState.reset()
         bookId?.let { bookId ->
             exportEngine.exportToLinkedFileAsync(bookId)

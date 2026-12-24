@@ -741,9 +741,7 @@ class WebDAVClient(
     private fun Request.Builder.applyWritePrecondition(
         ifMatch: ETag?,
         createOnly: Boolean
-    ): Request.Builder = apply {
-        if (createOnly) header("If-None-Match", "*") else applyWriteGuard(ifMatch)
-    }
+    ): Request.Builder = if (createOnly) header("If-None-Match", "*") else applyWriteGuard(ifMatch)
 
     private fun propfindRequest(path: String, body: String, depth: String = "1"): Request {
         val requestBody = body.toRequestBody("application/xml".toMediaType())

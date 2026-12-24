@@ -24,9 +24,10 @@ Overview
 - XOPP is checked first, and it also accepts the generic MIME types `application/gzip` and
   `application/octet-stream`. So `book.pdf` reported as `application/octet-stream` goes to the XOPP
   importer, not the PDF one, and fails.
-- Notebook title: `bookTitle` or the file name, with a `.xopp` / `.pdf` extension removed
-  (any case), then sanitized: only letters, digits, spaces and dots kept, whitespace and dots
-  collapsed, trimmed, at most 100 characters.
+- Notebook title: `bookTitle` or the file's display name, with a `.xopp` / `.pdf` extension
+  removed (any case). Letters of any script and punctuation stay; control characters and runs
+  of whitespace become one space; trimmed, at most 100 characters. Exports make their own file
+  names from it (`sanitizeFileName`).
 
 Currently supported formats
 - XOPP (Xournal++) — Maintainer: @Ethran
@@ -40,6 +41,9 @@ Currently supported formats
       short side; per-point pressure (from the `width` attribute) is stored normalized to [0, 1].
       Page backgrounds and page sizes from the file are not imported: every page is an infinite
       canvas.
+    - A file that can't be opened or read to its end, or has no pages, fails the import. The
+      pages read before the error stay, as the file may be the only copy; the last one may be
+      incomplete. A notebook without pages is deleted again.
 - PDF — Maintainer: @Ethran
     - Detection: isPdfFile(mimeType, fileName) — MIME `application/pdf` or a `.pdf` name
     - Handler: handleImportPDF

@@ -17,6 +17,8 @@ import com.ethran.notable.editor.utils.refreshScreen
 import com.ethran.notable.editor.utils.selectImagesAndStrokes
 import com.ethran.notable.editor.utils.selectContentInRectangle
 import com.ethran.notable.gestures.GestureActions
+import com.ethran.notable.ui.SnackConf
+import com.ethran.notable.utils.onError
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -356,7 +358,7 @@ class EditorControlTower(
 
     // when selection is moved, we need to redraw canvas
     fun applySelectionDisplace() {
-        viewModel.selectionState.applySelectionDisplaceAndCommit(page, history)
+        val _ = viewModel.selectionState.applySelectionDisplaceAndCommit(page, history)
         scope.launch {
             CanvasEventBus.refreshUi.emit(Unit)
         }
@@ -370,8 +372,12 @@ class EditorControlTower(
     }
 
     fun changeSizeOfSelection(scale: Int) {
-        if (!viewModel.selectionState.selectedImages.isNullOrEmpty())
-            viewModel.selectionState.resizeImages(scale, page)
+        if (!viewModel.selectionState.selectedImages.isNullOrEmpty()) {
+            viewModel.selectionState.resizeImages(scale, page).onError {
+                logEditorControlTower.w("Resizing images failed: ${it.userMessage}")
+                viewModel.snackDispatcher.showOrUpdateSnack(SnackConf(text = it.userMessage, duration = 3000))
+            }
+        }
         if (!viewModel.selectionState.selectedStrokes.isNullOrEmpty())
             viewModel.selectionState.resizeStrokes(scale, scope, page)
         // Emit a refresh signal to update UI

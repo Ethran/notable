@@ -115,16 +115,20 @@ class AppRepository @Inject constructor(
         }
     }
 
+    /**
+     * The page after [pageId] in the notebook, made at the end if [pageId] is the last one. Null if
+     * the notebook is gone, as when sync deleted it while it was open.
+     */
     suspend fun getNextPageIdFromBookAndPageOrCreate(
         notebookId: String,
         pageId: String
-    ): String {
+    ): String? {
         val index = getNextPageIdFromBookAndPage(notebookId, pageId)
         if (index != null)
             return index
-        val book = bookRepository.getById(notebookId = notebookId)
+        val book = bookRepository.getById(notebookId = notebookId) ?: return null
         // creating a new page
-        val page = book!!.newPage()
+        val page = book.newPage()
         pageRepository.create(page)
         bookRepository.addPage(notebookId, page.id)
         return page.id
@@ -183,7 +187,7 @@ class AppRepository @Inject constructor(
             // Throwing rolls the whole copy back.
             val page = pageRepository.getWithDataById(sourcePageId)
                 ?: error("Page $sourcePageId of notebook $notebookId is missing")
-            copyPage(page, copy.id, pageId)
+            val _ = copyPage(page, copy.id, pageId)
         }
         copy.id
     }
@@ -249,11 +253,17 @@ class AppRepository @Inject constructor(
         return page.id
     }
 
-    /** Creates a page right after [afterPageId], or at the end when it is null or gone. */
+    /**
+     * Creates a page right after [afterPageId], or at the end when it is null or gone. Returns its
+     * id, or null if it failed, which is logged here.
+     */
+    @IgnorableReturnValue
     suspend fun newPageInBook(notebookId: String, afterPageId: String?): String? {
         try {
-            val book = bookRepository.getById(notebookId)
-                ?: return null
+            val book = bookRepository.getById(notebookId) ?: run {
+                log.e("newPageInBook: notebook $notebookId not found")
+                return null
+            }
             val page = book.newPage()
             pageRepository.create(page)
             bookRepository.addPage(notebookId, page.id, afterPageId)

@@ -175,7 +175,7 @@ class PdfReceiver @Inject constructor(
      * only when it couldn't start: why.
      */
     private suspend fun serve(host: String, isAllowedPeer: (String) -> Boolean): Exception {
-        secrets.loadToken()
+        val _ = secrets.loadToken() // requests read secrets.token, which stays null until loaded
         // Kept as soon as it exists, and stopped on every way out: a start that fails leaves the
         // application and its shutdown hook behind, and withContext throws away the server it
         // started if this was cancelled meanwhile.

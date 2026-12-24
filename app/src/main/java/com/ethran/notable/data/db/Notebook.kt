@@ -104,6 +104,7 @@ interface NotebookDao {
     @Query("UPDATE notebook SET updatedAt=:updatedAt WHERE id = (SELECT notebookId FROM page WHERE id = :pageId)")
     suspend fun touchUpdatedAtForPage(pageId: String, updatedAt: Date)
 
+    @IgnorableReturnValue
     @Insert
     suspend fun create(notebook: Notebook): Long
 

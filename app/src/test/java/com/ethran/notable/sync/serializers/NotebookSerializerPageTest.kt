@@ -24,6 +24,8 @@ import org.junit.Test
 import java.util.Date
 import kotlin.math.abs
 
+private val lenientJson = Json { ignoreUnknownKeys = true }
+
 /**
  * Robolectric-driven coverage for the page-level (de)serialization path, which depends on
  * android.util.Base64. The manifest-level tests live in NotebookSerializerTest and run on
@@ -252,7 +254,7 @@ class NotebookSerializerPageTest {
             listOf(sampleImage("i-1"))
         )
 
-        val legacy = Json { ignoreUnknownKeys = true }.decodeFromString<LegacyPageDto>(json)
+        val legacy = lenientJson.decodeFromString<LegacyPageDto>(json)
         assertEquals("page-1", legacy.id)
         assertEquals(300, legacy.scroll)
         assertEquals(1, legacy.strokes.size)
@@ -323,28 +325,26 @@ class NotebookSerializerPageTest {
     }
 
     @Test
-    fun deserializePage_skips_strokes_with_unknown_pen_enum_but_keeps_rest() {
-        // Encode a valid page then corrupt one stroke's "pen" field. The
-        // documented contract is: corrupted individual strokes are skipped,
-        // valid ones survive.
+    fun deserializePage_keeps_a_stroke_of_an_unknown_pen_as_a_ballpoint() {
+        // A pen added by a newer version. Skipping its stroke here would delete it for every
+        // device at this device's next upload of the page.
         val page = samplePage()
-        val good = sampleStroke("good")
-        val bad = sampleStroke("bad")
-        val json = NotebookSerializer.serializePage(page, listOf(good, bad), emptyList())
+        val known = sampleStroke("known", pen = Pen.MARKER)
+        val newer = sampleStroke("newer", pen = Pen.MARKER)
+        val json = NotebookSerializer.serializePage(page, listOf(known, newer), emptyList())
 
-        // Replace the "pen" value for the "bad" stroke with something Pen.valueOf can't resolve.
-        // The "bad" stroke is whichever appears after the id "bad" in the JSON.
-        val corruptedJson = json.replace(
-            Regex("""("id"\s*:\s*"bad"[^}]*"pen"\s*:\s*")[^"]+(")"""),
-            "$1NOT_A_REAL_PEN$2"
+        // The "newer" stroke is whichever appears after the id "newer" in the JSON.
+        val newerPenJson = json.replace(
+            Regex("""("id"\s*:\s*"newer"[^}]*"pen"\s*:\s*")[^"]+(")"""),
+            "$1A_PEN_FROM_A_NEWER_VERSION$2"
         )
-        assertTrue("regex must have rewritten the bad pen field", corruptedJson != json)
+        assertTrue("regex must have rewritten the newer pen field", newerPenJson != json)
 
-        val result = NotebookSerializer.deserializePage(corruptedJson)
+        val result = NotebookSerializer.deserializePage(newerPenJson)
         assertTrue(result is AppResult.Success)
         val (_, strokes, _) = (result as AppResult.Success).data
-        assertEquals(1, strokes.size)
-        assertEquals("good", strokes[0].id)
+        assertEquals(listOf("known", "newer"), strokes.map { it.id })
+        assertEquals(listOf(Pen.MARKER, Pen.BALLPEN), strokes.map { it.pen })
     }
 
     @Test

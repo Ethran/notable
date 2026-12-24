@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import android.util.Xml
+import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -22,6 +23,9 @@ import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.TestDatabaseFactory
 import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
+import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -48,6 +52,7 @@ class XoppImportTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private lateinit var db: AppDatabase
     private lateinit var importEngine: ImportEngine
+    private val thumbnailQueue = mockk<ThumbnailQueue>(relaxed = true)
 
     /** Called on the importing thread before each batch of strokes is written. */
     private var beforeStrokeBatch: () -> Unit = {}
@@ -67,7 +72,7 @@ class XoppImportTest {
         }
         importEngine = ImportEngine(
             context, pageRepo, bookRepo, StrokeRepository(samplingStrokeDao),
-            ImageRepository(db.ImageDao()), appEventBus
+            ImageRepository(db.ImageDao()), appEventBus, thumbnailQueue
         ).apply { xoppFile = XoppFile(context, pageRepo, bookRepo, appEventBus) }
     }
 
@@ -135,15 +140,69 @@ class XoppImportTest {
         assertEquals("ManualTitle", db.notebookDao().getAll().single().title)
     }
 
-    /** The title is the file name without its extension, then cleaned of what a title can't hold. */
+    /**
+     * The title is the file name without its extension, before the length cap could cut into it.
+     * Its letters stay, in any script, and so does its punctuation.
+     */
     @Test(timeout = 60_000)
-    fun titleFromTheFileName_losesItsExtensionBeforeBeingCleaned() = runBlocking {
+    fun titleFromTheFileName_losesOnlyItsExtension() = runBlocking {
         val long = "a".repeat(98)
-        for (name in listOf("Lecture (2).XOPP", "$long.xopp")) {
+        for (name in listOf("Lecture (2).XOPP", "Zażółć gęślą jaźń.xopp", "$long.xopp")) {
             assertEquals(1, import(firstPageOfFixture(name)).successData().size)
         }
 
-        assertEquals(listOf("Lecture 2", long), db.notebookDao().getAll().map { it.title }.sorted())
+        assertEquals(
+            listOf("Lecture (2)", "Zażółć gęślą jaźń", long),
+            db.notebookDao().getAll().map { it.title }.sorted(),
+        )
+    }
+
+    /** A document's address often ends in an id, as in Downloads. Its provider knows the name. */
+    @Test(timeout = 60_000)
+    fun titleOfADocument_isItsDisplayName_notItsId() = runBlocking {
+        // The one folder that the app's own provider shares.
+        File(context.cacheDir, "images").mkdirs()
+        val file = firstPageOfFixture("images/1000001234")
+        val uri = FileProvider.getUriForFile(context, "com.ethran.notable.provider", file, "Zażółć (2).XOPP")
+
+        importEngine.import(uri).successData()
+
+        assertEquals("Zażółć (2)", db.notebookDao().getAll().single().title)
+    }
+
+    /** As an interrupted download leaves a file. It may be the only copy, so what was read stays. */
+    @Test(timeout = 60_000)
+    fun fileCutOffInItsThirdPage_failsTheImport_andKeepsWhatWasRead() = runBlocking {
+        val cut = File(context.cacheDir, "Cut.xopp")
+        fixture().use { cut.writeBytes(it.readBytes().copyOf(200_000)) }
+
+        assertTrue(import(cut).errorMessage().contains("page 3"))
+        val pageIds = db.notebookDao().getAll().single().pageIds
+        assertEquals(3, pageIds.size)
+        for (pageId in pageIds) {
+            assertTrue(db.pageDao().getPageWithDataById(pageId)!!.strokes.isNotEmpty())
+        }
+        // The library may have drawn the first page while it was still empty.
+        verify { thumbnailQueue.enqueue(pageIds) }
+    }
+
+    /** To the parser, XML that ends early ends like any other. */
+    @Test(timeout = 60_000)
+    fun xmlThatEndsEarly_failsTheImport() = runBlocking {
+        import(xoppOf("<xournal><page/></xournal>")).successData()
+        for (cut in listOf("<xournal><page>", "<xournal><page/>")) {
+            assertTrue(cut, import(xoppOf(cut)) is AppResult.Error)
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun fileWithoutPages_failsTheImport_andLeavesNoNotebook() = runBlocking {
+        val notGzipped = File(context.cacheDir, "Text.xopp").apply { writeText("<xournal/>") }
+
+        for (file in listOf(xoppOf("<xournal/>"), notGzipped)) {
+            assertTrue(import(file) is AppResult.Error)
+            assertTrue(db.notebookDao().getAll().isEmpty())
+        }
     }
 
     /** Two-point lines, as a trim leaves beside a cut, survive an export with the gap between them. */
@@ -205,6 +264,17 @@ class XoppImportTest {
     private fun <T> AppResult<T, *>.successData(): T {
         assertTrue("Import failed: $this", this is AppResult.Success)
         return (this as AppResult.Success).data
+    }
+
+    private fun AppResult<*, DomainError>.errorMessage(): String {
+        assertTrue("Import succeeded: $this", this is AppResult.Error)
+        return (this as AppResult.Error).error.userMessage
+    }
+
+    private fun xoppOf(xml: String): File {
+        val file = File(context.cacheDir, "Small.xopp")
+        GZIPOutputStream(file.outputStream()).use { it.write(xml.toByteArray()) }
+        return file
     }
 
     private fun fixture(): InputStream =
