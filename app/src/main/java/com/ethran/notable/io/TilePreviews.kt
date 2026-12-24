@@ -18,6 +18,7 @@ import com.ethran.notable.editor.drawing.StrokeRenderers
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +38,7 @@ private const val MAX_PREVIEW_SIDE = 1024
 private const val CACHE_BYTES = 12 * 1024 * 1024
 private const val TILES_DIR = "tiles"
 private const val EXTENSION = ".png"
+private const val TEMP_SUFFIX = ".tmp"
 
 /** Where the preview of a tile with [ink] lies on its page, in page pixels. */
 fun previewArea(ink: InkBounds): Rect =
@@ -75,8 +77,12 @@ class TilePreviews @Inject constructor(
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
 
-    // Tiles being fetched, or with no preview to make.
+    // Tiles being fetched for the cache, or known to have no preview to make.
     private val requested = HashSet<String>()
+
+    // Tiles currently being rendered to disk, shared across [request] and [refresh] so two workers
+    // never duplicate the same render or race on the file.
+    private val rendering = HashMap<String, CompletableDeferred<Unit>>()
 
     /** The decoded preview of [tileId], if in memory. Doesn't block. */
     fun cached(tileId: String): Bitmap? = cache.get(tileId)
@@ -89,18 +95,19 @@ class TilePreviews @Inject constructor(
         if (cache.get(tileId) != null) return
         synchronized(requested) { if (!requested.add(tileId)) return }
         scope.launch {
+            var keepInRequested = false
             val bitmap = try {
-                load(pageId, tileId)
+                load(pageId, tileId).also { if (it == null) keepInRequested = true }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 log.e("Preview of tile $tileId of page $pageId failed", e)
-                synchronized(requested) { requested -= tileId }
-                return@launch
+                null
+            } finally {
+                if (!keepInRequested) synchronized(requested) { requested -= tileId }
             }
             if (bitmap == null) return@launch
             cache.put(tileId, bitmap)
-            synchronized(requested) { requested -= tileId }
             onReady()
         }
     }
@@ -115,15 +122,16 @@ class TilePreviews @Inject constructor(
                 val dir = pageFolder(root, pageId) ?: return@launch
                 val tiles = db.tileDao().countedTilesOf(pageId)
                 val ids = tiles.mapTo(HashSet()) { it.tile.id }
-                dir.listFiles()?.filter { it.name.removeSuffix(EXTENSION) !in ids }?.forEach { it.delete() }
+                // Only remove completed PNGs for gone tiles; leave in-flight temp files alone.
+                dir.listFiles()?.filter { it.name.endsWith(EXTENSION) && it.name.removeSuffix(EXTENSION) !in ids }
+                    ?.forEach { it.delete() }
                 var rendered = 0
                 for (counted in tiles) {
                     if (counted.dirty || counted.tile.strokeCount == 0) continue
-                    val file = File(dir, counted.tile.id + EXTENSION)
+                    val tileId = counted.tile.id
+                    val file = File(dir, tileId + EXTENSION)
                     if (file.exists()) continue
-                    val bitmap = render(pageId, counted.tile.id, file) ?: continue
-                    bitmap.recycle()
-                    rendered++
+                    if (renderToDiskIfIdle(pageId, tileId, file)) rendered++
                 }
                 if (rendered > 0) log.d("Rendered $rendered tile preview(s) of page $pageId")
             } catch (e: CancellationException) {
@@ -134,16 +142,67 @@ class TilePreviews @Inject constructor(
         }
     }
 
-    /** Deletes the previews of pages not in [existingPageIds]. Not on the main thread. */
+    /** Deletes the previews of pages not in [existingPageIds], and stale temp files. Not on the main thread. */
     fun deleteMissingPages(existingPageIds: Set<String>) {
         val folders = root.listFiles()?.filter { it.isDirectory }.orEmpty()
         folders.filter { it.name !in existingPageIds }.forEach { it.deleteRecursively() }
+        if (synchronized(rendering) { rendering.isEmpty() }) {
+            folders.filter { it.name in existingPageIds }.forEach { dir ->
+                dir.listFiles()?.filter { it.name.endsWith(TEMP_SUFFIX) }?.forEach { it.delete() }
+            }
+        }
     }
 
     private suspend fun load(pageId: String, tileId: String): Bitmap? {
         val file = pageFolder(root, pageId)?.let { File(it, tileId + EXTENSION) } ?: return null
         if (file.exists()) BitmapFactory.decodeFile(file.path)?.let { return it }
-        return render(pageId, tileId, file)
+        return renderOrJoin(pageId, tileId, file)
+    }
+
+    // Joins an in-flight render of [tileId] if one is running; otherwise renders and returns the bitmap.
+    private suspend fun renderOrJoin(pageId: String, tileId: String, file: File): Bitmap? {
+        val existing: CompletableDeferred<Unit>?
+        val owned: CompletableDeferred<Unit>?
+        synchronized(rendering) {
+            val active = rendering[tileId]
+            if (active != null) {
+                existing = active
+                owned = null
+            } else {
+                existing = null
+                owned = CompletableDeferred<Unit>().also { rendering[tileId] = it }
+            }
+        }
+        if (existing != null) {
+            existing.await()
+            if (file.exists()) BitmapFactory.decodeFile(file.path)?.let { return it }
+            return renderOrJoin(pageId, tileId, file)
+        }
+        val gate = owned!!
+        return try {
+            if (file.exists()) BitmapFactory.decodeFile(file.path)?.let { return it }
+            render(pageId, tileId, file)
+        } finally {
+            synchronized(rendering) { rendering.remove(tileId) }
+            gate.complete(Unit)
+        }
+    }
+
+    // Renders [tileId] to [file] unless another worker is already rendering it; returns whether it rendered.
+    private suspend fun renderToDiskIfIdle(pageId: String, tileId: String, file: File): Boolean {
+        val gate = synchronized(rendering) {
+            if (tileId in rendering) return false
+            CompletableDeferred<Unit>().also { rendering[tileId] = it }
+        }
+        return try {
+            if (file.exists()) return false
+            val bitmap = render(pageId, tileId, file) ?: return false
+            bitmap.recycle()
+            true
+        } finally {
+            synchronized(rendering) { rendering.remove(tileId) }
+            gate.complete(Unit)
+        }
     }
 
     // Null for a tile that is gone, has no ink, or lost strokes since it was tiled.
@@ -161,9 +220,15 @@ class TilePreviews @Inject constructor(
     }
 
     private fun write(bitmap: Bitmap, file: File) {
-        file.parentFile?.mkdirs()
-        val staging = stagingFile(file)
-        val written = staging.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val dir = file.parentFile ?: return
+        dir.mkdirs()
+        val staging = File.createTempFile("${file.name}.", TEMP_SUFFIX, dir)
+        val written = try {
+            staging.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        } catch (e: Exception) {
+            staging.delete()
+            throw e
+        }
         if (!written || !staging.renameTo(file)) {
             staging.delete()
             log.w("Writing preview ${file.name} failed")
