@@ -90,8 +90,8 @@ internal class VerticalNotebook(
     // Null after a [show].
     private var followed: Followed? = null
 
-    // The pages let go that the screen still shows as drawn from their data. Their previews are for the
-    // next time they are drawn: shown at once, they would only cost a refresh.
+    // The pages let go that the screen still shows as drawn from their data, with nothing missing. Their
+    // previews are for the next time they are drawn: shown at once, they would only cost a refresh.
     private val stillDrawn = HashSet<String>()
 
     // The view a page was first picked from since QuickNav was opened, to return to, if it can.
@@ -185,7 +185,9 @@ internal class VerticalNotebook(
         val unfinished = shown.filterNotTo(HashSet()) { inView.isHeld(it) || it in stillDrawn }
         val scrolled = last != null
         val visible = onScreen.map { it.pageId }
-        val drawn = visible.filter { isReady(it) || it in stillDrawn }
+        val drawn = visible.filter {
+            it in stillDrawn || isReady(it) && background.isReady(strip.page(it), view.viewport.zoom)
+        }
         inView.show(visible, hold, unfinished, scrolled)
         stillDrawn.clear()
         drawn.filterNotTo(stillDrawn, inView::isHeld)
