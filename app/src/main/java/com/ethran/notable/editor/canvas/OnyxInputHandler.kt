@@ -238,7 +238,7 @@ class OnyxInputHandler(
             log.i("Erasing made on page ${gesture.pageId} dropped, it is not shown or not loaded")
         }
         // In one post with what was erased.
-        rawDrawing.clearTrack(trackArea(plist))
+        rawDrawing.clearTrack(trackArea(plist), faint = !gesture.tool.eraser.isLasso)
     }
 
 }

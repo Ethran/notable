@@ -46,7 +46,7 @@ class RawDrawingOwnershipTest {
     @Test
     fun onlyTheOwnersOfTheRefreshTellThePanelWhatToDo() {
         val offenders = callsOutside(
-            Regex("""\bEpdController\s*\.\s*(?!getEpd|getMaxTouchPressure)\w"""),
+            Regex("""\bEpdController\s*\.\s*(?!getEpd|getMaxTouchPressure)\w|\bViewUpdateHelper\b"""),
             setOf("PenDevice.kt", "SurfaceWriter.kt", "EpdRefreshArbiter.kt", "einkHelper.kt"),
         )
         assertTrue("Panel calls outside their owners:\n" + offenders.joinToString("\n"), offenders.isEmpty())

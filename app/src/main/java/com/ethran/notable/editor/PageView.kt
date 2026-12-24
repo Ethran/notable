@@ -138,6 +138,9 @@ class PageView(
      */
     var onScreenChanged: (area: Rect?) -> Unit = {}
 
+    /** Called before an area of the screen bitmap is drawn again, while it still has the old picture. */
+    var onScreenChanging: (area: Rect) -> Unit = {}
+
     // Spare screen-sized buffer reused by scrolls and transform previews to avoid
     // allocating a new bitmap on every step. Ping-ponged with windowedBitmap; recreated
     // when its size or config no longer matches, and dropped on a page switch.
@@ -685,14 +688,16 @@ class PageView(
             pageDataManager.frameForFullDraw(page.pageId, page.backgroundStyle, page.backgroundFilePage != null)
         } else null
 
+        // An undo or a move can reach past the screen, or lie wholly outside it.
+        val onScreen = Rect(0, 0, viewWidth, viewHeight)
+        val shows = onScreen.intersect(screenArea)
+        if (shows) onScreenChanging(onScreen)
+
         if (fullDraw || omitsInk) windowedBackground = null
         val success = drawWindowedArea(activeCanvas, screenArea, ignoredStrokeIds, ignoredImageIds)
         if (!success) windowedBackground = null
         else if (fullDraw) windowedBackground = frame
-        if (fullDraw) return onScreenChanged(null)
-        // An undo or a move can reach past the screen, or lie wholly outside it.
-        val onScreen = Rect(0, 0, viewWidth, viewHeight)
-        if (onScreen.intersect(screenArea)) onScreenChanged(onScreen)
+        if (fullDraw) onScreenChanged(null) else if (shows) onScreenChanged(onScreen)
     }
 
     private fun drawWindowedArea(

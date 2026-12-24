@@ -96,7 +96,8 @@ class DrawCanvas(
                 !CanvasEventBus.pageMoving.value && !EpdRefreshArbiter.isFast.value
         },
         penSetup = inputHandler::penSetup,
-        postToSurface = { area, preview, force -> surfaceWriter.write(area?.toRect(), preview, force) },
+        postToSurface = { area, preview, force, rough -> surfaceWriter.write(area?.toRect(), preview, force, rough) },
+        keepOld = { surfaceWriter.keepOld(it.toRect()) },
         timer = ScopeMainTimer(coroutineScope),
         onHold = { EpdRefreshArbiter.penHolds.value = it },
         refreshDue = { EpdRefreshArbiter.cleaningDue },
@@ -105,6 +106,7 @@ class DrawCanvas(
     private val observers = CanvasObserverRegistry(coroutineScope, this, page, viewModel, history)
 
     fun registerObservers() {
+        page.onScreenChanging = { area -> rawDrawing.pageChanging(area.toScreenArea()) }
         page.onScreenChanged = { area -> rawDrawing.pageChanged(area?.toScreenArea()) }
         observers.registerAll()
     }
