@@ -35,6 +35,10 @@ private val strokeDrawingLogger = ShipBook.getLogger("OnyxStrokeRenderer")
  */
 object OnyxStrokeRenderer : StrokeRenderer {
 
+    // NeoCharcoalPenV2Wrapper's native libneopen_jni backend is not thread-safe; serialize it
+    // so TilePreviews background workers don't race with live UI canvas renders.
+    private val charcoalV2Lock = Any()
+
     /**
      * The charcoal pen. The first one created sets up what all of them share, and two threads doing that
      * at once would break the shading until a restart. So one is created here, before any stroke.
@@ -158,7 +162,9 @@ object OnyxStrokeRenderer : StrokeRenderer {
                         )
 
                     is OnyxStrokeStyle.CharcoalV2 ->
-                        CharcoalV2.draw(charcoalArgs(canvas, paint, stroke, onyx.tiltEnabled))
+                        synchronized(charcoalV2Lock) {
+                            CharcoalV2.draw(charcoalArgs(canvas, paint, stroke, onyx.tiltEnabled))
+                        }
 
                     is OnyxStrokeStyle.Calligraphy -> {
                         NeoSquarePenWrapper.drawStroke(
