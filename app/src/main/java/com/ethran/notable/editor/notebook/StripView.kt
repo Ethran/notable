@@ -4,8 +4,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import com.ethran.notable.editor.PageViewport
-import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.max
 import kotlin.math.roundToInt
+
+// Once more pages than this fit on the screen, they are too small to work on, and too many to load.
+private const val MOST_PAGES = 8
 
 /**
  * A [layout] as a view [width] x [height] shows it: [focus], the page the toolbar shows, at [viewport],
@@ -30,6 +34,18 @@ class StripView(
     // The view's top left corner, in screen pixels from the strip's.
     private val left = ((focus.left + viewport.scroll.x.toDouble()) * zoom).roundToInt()
     private val top = ((focus.top + viewport.scroll.y.toDouble()) * zoom).roundToInt()
+
+    // Overviews are zoomed out further than this. For pages of different heights it goes by their average.
+    private val overviewZoom = height.toDouble() * layout.pages.size / layout.height / MOST_PAGES
+
+    /**
+     * Whether the pages are only to be looked at, as their previews. That goes by the zoom alone: a scroll
+     * doesn't change it.
+     */
+    val isOverview: Boolean get() = zoom < overviewZoom
+
+    /** How many pixels wide [page]'s preview is read: as it shows now, or for an overview as in the largest one. */
+    fun previewWidth(page: PlacedPage): Int = ceil(page.sheet.width * max(zoom, overviewZoom)).toInt()
 
     /** The viewport at which this view shows [page]. */
     fun viewportOf(page: PlacedPage): PageViewport {
@@ -77,16 +93,6 @@ class StripView(
     /** The pages whose ink may show between [top] and [bottom] of the screen, by default in the view. */
     fun pagesReaching(top: Int = 0, bottom: Int = height): List<PlacedPage> =
         layout.pagesReaching(stripY(top.toFloat()), stripY(bottom.toFloat()))
-
-    /**
-     * Up to [most] pages to keep loaded: first those on the screen, which the pen waits for, then those
-     * whose ink may show there. Of each, the nearest to the middle of the view first.
-     */
-    fun pagesToHold(most: Int): List<PlacedPage> {
-        val middle = centrePage.index
-        val onScreen = pagesBetween().toSet()
-        return pagesReaching().sortedWith(compareBy({ it !in onScreen }, { abs(it.index - middle) })).take(most)
-    }
 
     /**
      * Where [page]'s ink shows on the screen: over itself and the pages next to it ([NotebookLayout.inkSpan]),

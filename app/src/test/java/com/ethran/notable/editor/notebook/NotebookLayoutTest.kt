@@ -124,12 +124,13 @@ class NotebookLayoutTest {
     }
 
     @Test
-    fun `every page on the screen is held before one next to it`() {
+    fun `once more than eight pages fit it is an overview, wherever it is scrolled`() {
         val long = NotebookLayout(List(20) { "$it" to SheetSize(800, 1000) }, gap)
-        for (y in listOf(0f, 300f, 600f)) {
-            val view = StripView(long, long.pages[5], PageViewport(Offset(0f, y), .1f), 400, 760)
-            assertEquals("$y down", long.pages.subList(5, 13), view.pagesToHold(8).sortedBy { it.index })
-        }
+        // Eight pages and their gaps are as high as this view at zoom 0.1.
+        fun view(y: Float, zoom: Float) = StripView(long, long.pages[5], PageViewport(Offset(0f, y), zoom), 400, 830)
+        for (y in listOf(0f, 300f, 900f)) assertEquals(listOf(false, true), listOf(.11f, .09f).map { view(y, it).isOverview })
+        assertEquals("a preview as wide as the page shows", 400, view(0f, .5f).previewWidth(long.pages[5]))
+        assertEquals("or as in the largest overview", 80, view(0f, .05f).previewWidth(long.pages[5]))
     }
 
     @Test

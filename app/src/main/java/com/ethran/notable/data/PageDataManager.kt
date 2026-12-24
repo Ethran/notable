@@ -1169,7 +1169,7 @@ class PageDataManager @Inject constructor(
             val request = requestBackgroundLocked(entry, path, pageNumber, renderWidth, keep = width..renderWidth)
             val ready = entry.backgroundSource?.let(backgroundCache::get)
             val revision = entry.backgroundSource?.let { versionOfLocked(it.path).number }
-            val enough = isBackgroundReadyLocked(entry, width)
+            val enough = ready != null && ready.frame.revision == revision && ready.isWideEnough(width)
             val failed = entry.failedBackground?.takeIf { it.frame.revision == revision && it.renderWidth <= request.width }
             val now = SystemClock.elapsedRealtime()
             val canRetry = failed == null || now >= entry.checkBackgroundAfter
@@ -1179,17 +1179,6 @@ class PageDataManager @Inject constructor(
             }
             ready?.also { it.lastAccessSeq = ++bgAccessSeq }?.bitmap
         }
-
-    /** Whether [pageId]'s background is rendered [width] wide, from its file as it is now. */
-    internal fun isBackgroundReady(pageId: String, width: Int): Boolean = synchronized(lock) {
-        entries[pageId]?.let { isBackgroundReadyLocked(it, width) } ?: false
-    }
-
-    private fun isBackgroundReadyLocked(entry: PageCacheEntry, width: Int): Boolean {
-        val source = entry.backgroundSource ?: return false
-        val ready = backgroundCache[source] ?: return false
-        return ready.frame.revision == versionOfLocked(source.path).number && ready.isWideEnough(width)
-    }
 
     private fun startBackgroundDraw(entry: PageCacheEntry, request: BackgroundRender): Job = dataLoadingScope.launch {
         val job = coroutineContext.job

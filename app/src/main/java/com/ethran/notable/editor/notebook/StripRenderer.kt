@@ -26,7 +26,8 @@ import kotlin.math.floor
 /**
  * Draws a [NotebookStrip] as a [StripView] shows it: the desk, then every page's paper, then every
  * page's ink, so that ink running over the edge of its page can show on the page next to it
- * ([StripView.inkArea]). A page with a preview is drawn as that, both at once.
+ * ([StripView.inkArea]). A page with a preview is drawn as that, both at once, and one that isn't ready
+ * and has none as its paper alone.
  *
  * Everything moves with the pages, the desk's dots too. So after a scroll only the part of the
  * screen it exposed needs drawing, and that part comes out as in a drawing of the whole screen.
@@ -34,8 +35,8 @@ import kotlin.math.floor
  * @param contentOf a page's images and strokes, those of them to draw.
  * @param ink draws the strokes.
  * @param paper draws a page's background, in page units.
- * @param previewOf what stands in for a page, or null to draw the page itself.
- * @param isLoading whether a page is about to be drawn once it has loaded. Its ink waits for that.
+ * @param previewOf what stands in for a page, or null.
+ * @param isReady whether a page's ink can be drawn.
  */
 internal class StripRenderer(
     private val context: Context,
@@ -43,7 +44,7 @@ internal class StripRenderer(
     private val ink: StrokeRenderer,
     private val paper: (canvas: Canvas, page: OpenPage, viewport: PageViewport) -> Unit,
     private val previewOf: (pageId: String) -> Bitmap?,
-    private val isLoading: (pageId: String) -> Boolean,
+    private val isReady: (pageId: String) -> Boolean,
 ) {
     private val log = ShipBook.getLogger("StripRenderer")
     private val previewPaint = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -75,7 +76,7 @@ internal class StripRenderer(
                     drawSheetEdge(this, sheet)
                 }
                 for (page in view.pagesReaching(area.top, area.bottom)) {
-                    if (page.pageId in previewed || isLoading(page.pageId)) continue
+                    if (page.pageId in previewed || !isReady(page.pageId)) continue
                     val shown = view.inkArea(page).toAndroidRect()
                     if (!shown.intersect(area)) continue
                     drawInk(this, contentOf(page.pageId), view.viewportOf(page), shown)

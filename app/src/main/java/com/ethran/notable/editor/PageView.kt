@@ -37,7 +37,6 @@ import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
 import com.ethran.notable.editor.notebook.NotebookStrip
 import com.ethran.notable.editor.notebook.ShownPages
 import com.ethran.notable.editor.notebook.StripView
-import com.ethran.notable.editor.notebook.UnreadPage
 import com.ethran.notable.editor.notebook.VerticalNotebook
 import com.ethran.notable.editor.utils.minus
 import com.ethran.notable.ui.SnackConf
@@ -543,7 +542,7 @@ class PageView(
      * Returns false once the view is disposed.
      */
     @MainThread
-    private fun showInStrip(strip: NotebookStrip, request: PageRequest, previews: Map<UnreadPage, Bitmap>): Boolean {
+    private fun showInStrip(strip: NotebookStrip, request: PageRequest, previews: Map<String, Bitmap>): Boolean {
         checkMainThread("PageView.showInStrip")
         val page = strip.page(request.pageId)
         loadingJob?.cancel()
@@ -556,7 +555,7 @@ class PageView(
             extentFlow.value = extentIn(strip, page)
             viewportFlow.value = view.onWholePixels()
             showing++
-            followStrip()
+            followStrip(scrolled = false)
             lease?.close()
             lease = null
 
@@ -589,10 +588,10 @@ class PageView(
         StripView(it.layout, it.placed(currentPageId), viewport, viewWidth, viewHeight)
     }
 
-    /** Holds and loads the strip's pages that show now. */
+    /** Reads the strip's pages that show now, where the view was [scrolled] to or has jumped. */
     @MainThread
-    private fun followStrip() {
-        vertical.follow(stripView() ?: return)
+    private fun followStrip(scrolled: Boolean = true) {
+        vertical.follow(stripView() ?: return, scrolled)
         pageReady = vertical.allReady
     }
 
@@ -828,6 +827,8 @@ class PageView(
         checkMainThread("PageView.edit")
         val made = pageDataManager.edit(edit)
         editedBeside += made.pageIds - currentPageId
+        // The preview of a page of an overview is out of date now, so it is loaded.
+        followStrip(scrolled = false)
         updateContentHeight()
         return made
     }

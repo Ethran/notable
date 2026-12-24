@@ -31,10 +31,6 @@ internal class PageBackground(context: Context, private val pageDataManager: Pag
             )
         }
 
-    /** Whether [drawForEditor] has all it needs to draw [page]'s background at [zoom]. */
-    fun isReady(page: OpenPage, zoom: Float): Boolean = page.backgroundFilePage == null ||
-        pageDataManager.isBackgroundReady(page.pageId, backgroundRenderWidth(page.sheet, zoom))
-
     /** Draws a background that needs no file, and plain paper for one that does. */
     fun drawWithoutFile(canvas: Canvas, page: OpenPage, viewport: PageViewport) =
         draw(canvas, page, viewport) { _, _ -> null }
