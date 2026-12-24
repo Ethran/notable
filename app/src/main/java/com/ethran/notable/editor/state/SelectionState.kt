@@ -22,7 +22,6 @@ import com.ethran.notable.editor.utils.imageBoundsInt
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.offsetImage
 import com.ethran.notable.editor.utils.offsetStroke
-import com.ethran.notable.editor.utils.strokeBounds
 import com.ethran.notable.io.copyBitmapToClipboard
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
@@ -213,9 +212,9 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         //TODO: implement this
     }
 
-    /** The selection where it floats now, [shift] further down, in page coordinates. */
-    private fun floating(shift: Int = 0): Ink {
-        val offset = ((selectionDisplaceOffset ?: IntOffset.Zero) + IntOffset(0, shift)).toOffset()
+    /** The selection where it floats now, in the coordinates of the page in focus. */
+    private fun floating(): Ink {
+        val offset = (selectionDisplaceOffset ?: IntOffset.Zero).toOffset()
         return Ink(
             selectedStrokes.orEmpty().map { offsetStroke(it, offset) },
             selectedImages.orEmpty().map { offsetImage(it, offset) },
@@ -223,17 +222,19 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     }
 
     /** Deletes the selection, as a step of [history] that brings it back where it was. */
-    fun deleteSelection(history: History) {
+    fun deleteSelection(page: PageView, history: History) {
         log.v("deleteSelection: images=${selectedImages?.size}, strokes=${selectedStrokes?.size}")
         // A paste is on no page yet, so there is nothing to change.
-        if (lifted.isEmpty) history.record(InkEdit(removed = floating()))
+        if (lifted.isEmpty) history.record(InkEdit(removed = page.shownPages.placed(floating())))
         else history.commit(InkEdit(removed = lifted))
         reset()
     }
 
-    fun duplicateSelection() {
+    /** Puts the selection down, and has a copy of it float next to it. */
+    fun duplicateSelection(page: PageView, history: History) {
         log.v("duplicateSelection")
-        // what was selected stays on its page; the copy is put down like a paste
+        putDown(page, history)
+        // what was selected stays where it was put; the copy is put down like a paste
         lifted = Ink()
         altered = false
         if (!selectedStrokes.isNullOrEmpty())
@@ -255,9 +256,14 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         )
     }
 
-    /** Puts the selection down where it floats, as a step of [history]; none if that changes nothing. */
+    /** Puts the selection down where it floats, as a step of [history] if that changes anything, and ends it. */
     fun applySelectionDisplace(page: PageView, history: History) {
         log.v("applySelectionDisplace: offset=$selectionDisplaceOffset, paste=${lifted.isEmpty}")
+        putDown(page, history)
+        reset()
+    }
+
+    private fun putDown(page: PageView, history: History) {
         if (selectionRect == null) return
         val offset = selectionDisplaceOffset ?: return
         if (offset == IntOffset.Zero && !altered && !lifted.isEmpty) {
@@ -265,13 +271,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
             page.drawEdited(InkEdit(removed = lifted))
             return
         }
-        // Put down further away in a strip than its page's ink shows, it would vanish.
-        val ink = floating()
-        val bounds = Rect()
-        if (ink.images.isNotEmpty()) bounds.union(imageBoundsInt(ink.images))
-        if (ink.strokes.isNotEmpty()) bounds.union(strokeBounds(ink.strokes))
-        val shift = page.shiftToShow(bounds)
-        history.commit(InkEdit.move(lifted, if (shift == 0) ink else floating(shift)))
+        history.commit(InkEdit(removed = lifted, added = floating()))
     }
 
     fun selectionToClipboard(scrollPos: Offset, context: Context): ClipboardContent {

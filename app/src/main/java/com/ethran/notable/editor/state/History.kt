@@ -10,6 +10,7 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.notebook.ShownPages
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
@@ -30,16 +31,19 @@ class History @AssistedInject constructor(
     // The time a stroke is drawn at; tests replace it.
     internal var clock: () -> Long = SystemClock::uptimeMillis
 
-    /** Makes [edit] as one step. Returns the area of the screen it changed. */
+    /**
+     * Makes [edit] as one step, with what it adds on the pages that belongs to ([ShownPages.placed]): any page
+     * of the strip shown may be named for it. Returns the area of the screen it changed.
+     */
     fun commit(edit: InkEdit): Rect {
-        val made = make(edit)
+        val made = make(edit.placed(pageView.shownPages::placed))
         steps.add(pageView.undoScope, made)
         return pageView.drawEdited(made)
     }
 
     /** As [commit], for a [stroke] just drawn: a word written quickly is undone at once. */
     fun commitDrawn(stroke: Stroke): Rect {
-        val made = make(InkEdit(added = Ink(listOf(stroke))))
+        val made = make(InkEdit(added = pageView.shownPages.placed(Ink(listOf(stroke)))))
         steps.addDrawn(pageView.undoScope, made, clock())
         return pageView.drawEdited(made)
     }

@@ -92,12 +92,12 @@ class StripView(
     }
 
     /**
-     * Where [page]'s ink shows on the screen: on its sheet, or, [beside] the pages too, across the view
-     * over itself and its neighbours ([NotebookLayout.inkSpan]).
+     * Where [page]'s ink shows on the screen: over itself and the pages next to it ([NotebookLayout.inkSpan]),
+     * so that ink over a break shows whole. As wide as its sheet, or, [beside] the sheets too, as the view.
      */
     fun inkArea(page: PlacedPage, beside: Boolean): IntRect {
-        if (!beside) return onScreen(page)
-        val span = layout.inkSpan(page, beside = true)
+        val span = layout.inkSpan(page)
+        if (!beside) return onScreen(page).copy(top = screenY(span.first), bottom = screenY(span.last))
         // Beside the pages includes above the first one and below the last.
         val top = if (page.index == 0) minOf(0, screenY(span.first)) else screenY(span.first)
         val bottom = if (page.index == layout.pages.lastIndex) maxOf(height, screenY(span.last)) else screenY(span.last)

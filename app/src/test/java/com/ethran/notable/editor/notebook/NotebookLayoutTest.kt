@@ -2,11 +2,17 @@ package com.ethran.notable.editor.notebook
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
+import com.ethran.notable.data.Ink
+import com.ethran.notable.data.db.Image
+import com.ethran.notable.data.db.Stroke
+import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.PageViewport
+import com.ethran.notable.editor.utils.Pen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import java.util.Date
 
 class NotebookLayoutTest {
     private val gap = 40
@@ -50,40 +56,57 @@ class NotebookLayoutTest {
     }
 
     @Test
-    fun `written beside the pages too, ink reaches the neighbours of its page and no further`() {
+    fun `ink reaches the neighbours of its page and no further`() {
         val long = NotebookLayout(List(6) { "$it" to SheetSize(800, 1000) }, gap)
         val inPage3 = long.pages[3].top + 500.0
         assertEquals("234", ids(long.pagesReaching(inPage3, inPage3 + 10)))
-        assertEquals(long.pages[2].top..long.pages[4].bottom, long.inkSpan(long.pages[3], beside = true))
-        assertEquals(0..long.pages[1].bottom, long.inkSpan(long.pages[0], beside = true))
+        assertEquals(long.pages[2].top..long.pages[4].bottom, long.inkSpan(long.pages[3]))
+        assertEquals(0..long.pages[1].bottom, long.inkSpan(long.pages[0]))
+    }
+
+    private fun stroke(page: String, left: Float, top: Float, bottom: Float) = Stroke(
+        id = "$page $top", size = 1f, pen = Pen.BALLPEN, top = top, bottom = bottom, left = left, right = left + 10,
+        points = listOf(StrokePoint(left, top), StrokePoint(left + 10, bottom)), pageId = page,
+        createdAt = Date(0), updatedAt = Date(0),
+    )
+
+    @Test
+    fun `ink belongs to the page at the middle of its height, whole and where it was`() {
+        val image = Image(id = "i", x = 300, y = -200, width = 50, height = 100, pageId = "c")
+        val ink = Ink(
+            listOf(stroke("a", 300f, 900f, 1100f), stroke("a", 300f, 950f, 1150f), stroke("a", 300f, 2500f, 9000f)),
+            listOf(image),
+        )
+        val placed = layout.placed(ink)
+        assertEquals("over the break, the middle still on its page", ink.strokes[0], placed.strokes[0])
+        assertEquals("the middle on the next page", stroke("b", 200f, -90f, 110f).copy(id = "a 950.0"), placed.strokes[1])
+        assertEquals("far past the last page", "c", placed.strokes[2].pageId)
+        assertEquals(image.copy(x = 200, y = 340, pageId = "b"), placed.images[0])
+        assertEquals("back in one page's coordinates", ink.strokes, layout.onto(a, placed).strokes)
+        val elsewhere = Ink(listOf(stroke("deleted", 0f, 0f, 9f)))
+        assertEquals("of a page the strip doesn't have", elsewhere, layout.placed(elsewhere))
     }
 
     @Test
-    fun `kept to the pages, pen and ink stay off the gaps and the desk`() {
+    fun `kept to the pages, the pen stays off the gaps, but ink over a break shows whole`() {
         // Page a's end, the gap, all of b, the gap, c's start; the strip stands out of the view on the left.
         val view = StripView(layout, a, PageViewport(Offset(50f, 900f), 1f), 1000, 800)
         assertEquals(listOf(IntRect(0, 0, 750, 100), IntRect(50, 140, 650, 640), IntRect(0, 680, 750, 800)), view.sheets)
-        assertEquals(IntRect(-50, -900, 750, 100), view.inkArea(a, beside = false))
-        assertEquals(IntRect(50, 140, 650, 640), view.inkArea(b, beside = false))
-        // Put down over the edge, or on the next page, ink goes back onto its own.
-        assertEquals(-60, layout.shiftIntoSpan(a, 900, 1060, beside = false))
-        assertEquals(-200, layout.shiftIntoSpan(a, 1100, 1200, beside = false))
-        assertEquals(30, layout.shiftIntoSpan(a, -30, 100, beside = false))
-        assertEquals(0, layout.shiftIntoSpan(b, 1040, 1540, beside = false))
+        assertEquals(IntRect(-50, -900, 750, 640), view.inkArea(a, beside = false))
+        assertEquals(IntRect(50, -900, 650, 1680), view.inkArea(b, beside = false))
+        assertEquals(IntRect(0, -900, 1000, 1680), view.inkArea(b, beside = true))
     }
 
     @Test
-    fun `ink put down past the neighbours of its page moves back to where it shows`() {
-        // 0..1000, 1040..2040, 2080..3080, …
-        val long = NotebookLayout(List(6) { "$it" to SheetSize(800, 1000) }, gap)
-        fun shift(page: Int, top: Int, bottom: Int) = long.shiftIntoSpan(long.pages[page], top, bottom, beside = true)
-        assertEquals("on the neighbour", 0, shift(0, 1900, 2040))
-        assertEquals("two pages down", 2040 - 2600, shift(0, 2500, 2600))
-        assertEquals("partly over", -60, shift(0, 1900, 2100))
-        assertEquals("two pages up", 2080 - 100, shift(3, 100, 200))
-        assertEquals("longer than it shows", 0, shift(2, 900, 4200))
-        assertEquals("on the desk past the last page", 0, shift(4, 6300, 6400))
-        assertEquals("on the desk above the first", 0, shift(1, -300, -200))
+    fun `a tool looks on the pages whose ink shows where it is used`() {
+        // Pages a, b and c from 0, 104 and 158 of the screen down.
+        val view = StripView(layout, a, PageViewport(Offset.Zero, .1f), 80, 400)
+        fun under(area: IntRect, beside: Boolean) = ShownPages(view, beside).under(area).joinToString("") { it.pageId }
+        assertEquals("ab", under(IntRect(20, 40, 60, 60), beside = false))
+        assertEquals("abc", under(IntRect(20, 90, 60, 170), beside = false))
+        assertEquals("beside the narrow page, its ink is hidden", "ac", under(IntRect(2, 120, 6, 130), beside = false))
+        assertEquals("abc", under(IntRect(2, 120, 6, 130), beside = true))
+        assertEquals("a", ShownPages("a", view.viewport).under(IntRect(20, 90, 60, 170)).single().pageId)
     }
 
     @Test

@@ -63,10 +63,7 @@ fun SelectedBitmap(
     Box(
         Modifier
             .fillMaxSize()
-            .noRippleClickable {
-                controlTower.applySelectionDisplace()
-                selectionState.reset()
-            }) {
+            .noRippleClickable { controlTower.applySelectionDisplace() }) {
         Image(
             bitmap = selectionState.selectedBitmap!!.asImageBitmap(),
             contentDescription = "Selection bitmap",

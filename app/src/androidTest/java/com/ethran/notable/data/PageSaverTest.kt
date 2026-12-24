@@ -94,7 +94,7 @@ class PageSaverTest {
                 4 -> Ink(
                     some.strokes.map { it.movedDown(random.nextFloat() * 50).copy(pageId = pages.random(random)) },
                     some.images.map { it.copy(y = it.y + 40, pageId = pages.random(random)) },
-                ).let { made += make(InkEdit.move(some, it)) }
+                ).let { moved -> made += make(InkEdit(some, moved).placed { it }) }
 
                 5 -> made.removeLastOrNull()?.let { make(it.inverse) }
 

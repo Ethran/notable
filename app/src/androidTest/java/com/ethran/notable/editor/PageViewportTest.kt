@@ -315,7 +315,7 @@ class PageViewportTest {
         val both = Ink(listOf(stroke), listOf(image))
         val moved = Ink(listOf(stroke.movedDown(3000f)), listOf(image.copy(y = low + 1500)))
         val edits = listOf(
-            "add" to InkEdit(added = both), "move" to InkEdit.move(both, moved), "remove" to InkEdit(removed = moved),
+            "add" to InkEdit(added = both), "move" to InkEdit(both, moved), "remove" to InkEdit(removed = moved),
         )
         for ((name, edit) in edits) {
             onMain { view.edit(edit) }

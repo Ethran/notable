@@ -1,7 +1,13 @@
 package com.ethran.notable.editor.notebook
 
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
+import com.ethran.notable.data.Ink
+import com.ethran.notable.data.db.Image
+import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.editor.utils.offsetImage
+import com.ethran.notable.editor.utils.offsetStroke
 
 /** The desk between two pages of a strip, in page pixels. */
 const val PAGE_GAP = 40
@@ -69,7 +75,7 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>, private val gap: Int
     }
 
     /**
-     * The pages whose ink may show between [top] and [bottom] of the strip: those there, and their
+     * The pages whose ink may lie between [top] and [bottom] of the strip: those there, and their
      * neighbours, whose ink may run over onto them ([inkSpan]).
      */
     fun pagesReaching(top: Double, bottom: Double): List<PlacedPage> {
@@ -78,32 +84,41 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>, private val gap: Int
         return pages.subList(first, last + 1)
     }
 
-    /**
-     * From where to where along the strip [page]'s ink shows: on its own sheet, or, [beside] the pages
-     * too, over the page either side and no further.
-     */
-    fun inkSpan(page: PlacedPage, beside: Boolean): IntRange {
-        if (!beside) return page.top..page.bottom
+    /** From where to where along the strip [page]'s ink shows: on itself, over the page either side, and no further. */
+    fun inkSpan(page: PlacedPage): IntRange {
         val above = pages.getOrNull(page.index - 1) ?: page
         val below = pages.getOrNull(page.index + 1) ?: page
         return above.top..below.bottom
     }
 
     /**
-     * How far along the strip [page]'s ink from [top] to [bottom] of it has to move to show whole
-     * ([inkSpan]). 0 where it shows, and for ink longer than that. [beside] the pages it shows off the
-     * strip's ends too.
+     * [ink] with each stroke and image on the page it belongs to: the one at the middle of its height, or the
+     * nearest. It stays whole and where it is, and may run over the edge of that page.
      */
-    fun shiftIntoSpan(page: PlacedPage, top: Int, bottom: Int, beside: Boolean): Int {
-        val span = inkSpan(page, beside)
-        return when {
-            bottom > span.last && !(beside && page.index + 1 >= pages.lastIndex) ->
-                maxOf(span.last - bottom, span.first - top).coerceAtMost(0)
-            top < span.first && !(beside && page.index <= 1) ->
-                minOf(span.first - top, span.last - bottom).coerceAtLeast(0)
-            else -> 0
-        }
+    fun placed(ink: Ink) = Ink(
+        ink.strokes.map { it.onto(pageOf(it.pageId, (it.top + it.bottom) / 2.0)) },
+        ink.images.map { it.onto(pageOf(it.pageId, it.y + it.height / 2.0)) },
+    )
+
+    /** [ink] where it is, but all of it in the coordinates of [page], as its. */
+    fun onto(page: PlacedPage, ink: Ink) = Ink(ink.strokes.map { it.onto(page) }, ink.images.map { it.onto(page) })
+
+    /** The page that what lies at height [y] of page [pageId] belongs to, or null if that isn't of the strip. */
+    private fun pageOf(pageId: String, y: Double): PlacedPage? = this[pageId]?.let { pageAt(it.top + y) }
+
+    private fun Stroke.onto(page: PlacedPage?): Stroke {
+        val apart = apart(pageId, page ?: return this) ?: return this
+        return offsetStroke(this, apart).copy(pageId = page.pageId)
     }
+
+    private fun Image.onto(page: PlacedPage?): Image {
+        val apart = apart(pageId, page ?: return this) ?: return this
+        return offsetImage(this, apart).copy(pageId = page.pageId)
+    }
+
+    /** What to add to page [from]'s coordinates for those of [to]; null if they are one page, or [from] isn't of the strip. */
+    private fun apart(from: String, to: PlacedPage): Offset? = this[from]?.takeIf { it != to }
+        ?.let { Offset((it.left - to.left).toFloat(), (it.top - to.top).toFloat()) }
 
     /** The index of the last page that starts at or above [y]; the first page for a [y] above all. */
     private fun lastFrom(y: Double): Int {

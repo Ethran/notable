@@ -2,7 +2,6 @@ package com.ethran.notable.editor.canvas
 
 import android.graphics.Color
 import android.graphics.Rect
-import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.toRect
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
@@ -60,16 +59,13 @@ class OnyxInputHandler(
 
     /**
      * Whether [gesture], begun during [showing], may be committed: what it was made on is still
-     * shown, and loaded. In a notebook's strip the page it began on then has the focus, so all of
-     * the gesture goes to that page.
+     * shown, and loaded.
      */
-    private fun admits(showing: Long, gesture: TouchPointList): Boolean {
+    private fun admits(showing: Long, gesture: TouchPointList): Boolean =
         // The pen is turned off once the page shown is not loaded, but only after the post that a
         // swap makes; a gesture committed in between is dropped here.
-        if (showing != page.currentShowing || !page.pageReady) return false
-        val start = gesture.points.firstOrNull() ?: return false
-        return page.focusOn(page.pageAt(Offset(start.x, start.y)))
-    }
+        showing == page.currentShowing && page.pageReady && gesture.points.isNotEmpty()
+
     private val log = ShipBook.getLogger("DrawCanvas")
     private val toolbarState get() = viewModel.toolbarState.value
 
@@ -210,13 +206,11 @@ class OnyxInputHandler(
             Mode.Erase -> onRawErasingList(plist, showing)
             // On the main thread, as drawing is: selecting draws into the page's screen bitmap.
             Mode.Select -> commitGesture("Selection", showing, plist, startTime) {
-                val viewport = page.viewport.value
-                val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
                 handleSelect(
                     scope = coroutineScope,
                     page = drawCanvas.page,
                     viewModel = viewModel,
-                    points = points
+                    track = copyInputToSimplePointF(plist.points)
                 )
                 drawCanvas.refreshUi(trackArea(plist))
             }
@@ -348,13 +342,8 @@ class OnyxInputHandler(
             return
         }
         val dirty = Rect(strokeArea)
-        // In a strip, ink runs over from one page onto the next. Each page's is a step to undo.
-        for (pageId in page.pagesInked(strokeArea)) {
-            page.focusOn(pageId)
-            val viewport = page.viewport.value
-            val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
-            handleErase(drawCanvas.page, history, points, eraser = toolbarState.eraser)?.let { dirty.union(it) }
-        }
+        handleErase(drawCanvas.page, history, copyInputToSimplePointF(plist.points), eraser = toolbarState.eraser)
+            ?.let { dirty.union(it) }
 
         // Single atomic commit of the whole touched region: the native eraser indicator
         // track spans strokeArea, the erased strokes' bounds are added to it, so repainting

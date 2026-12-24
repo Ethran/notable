@@ -18,6 +18,7 @@ import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.BackgroundFrame
+import com.ethran.notable.data.Ink
 import com.ethran.notable.data.InkEdit
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
@@ -33,7 +34,6 @@ import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.drawing.stripsAround
 import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
 import com.ethran.notable.editor.notebook.NotebookStrip
-import com.ethran.notable.editor.notebook.PlacedPage
 import com.ethran.notable.editor.notebook.ShownPages
 import com.ethran.notable.editor.notebook.StripView
 import com.ethran.notable.editor.notebook.UnreadPage
@@ -605,12 +605,15 @@ class PageView(
         updateContentHeight()
         // A zoom's preview is no rendered screen; the settle draws the page.
         if (transformPreview != null) return
-        val shown = view.inkInView(page, writeBesideSheet).toAndroidRect()
-        val shows = !shown.isEmpty &&
-            (page in view.pagesBetween() || hasStrokes(view, page, shown) || hasImages(view, page, shown))
-        if (shows) drawAreaScreenCoordinates(shown)
+        // Its sheet, and its ink where that runs over the pages next to it.
+        val ink = shownPages.areaOf(Ink(pageDataManager.getStrokes(pageId), pageDataManager.getImages(pageId)))
+        val shown = Rect().apply {
+            union(view.onScreen(page).intersect(IntRect(0, 0, viewWidth, viewHeight)).toAndroidRect())
+            union(ink.intersect(view.inkInView(page, writeBesideSheet)).toAndroidRect())
+        }
+        if (!shown.isEmpty) drawAreaScreenCoordinates(shown)
         // The post that shows the page also turns the pen on, in that order.
-        if (shows || pageReady && !wasReady) coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
+        if (!shown.isEmpty || pageReady && !wasReady) coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
     }
 
     /** The part of the strip's page [pageId] whose ink is in the view, in that page's coordinates, or null. */
@@ -621,52 +624,18 @@ class PageView(
         return if (shown.isEmpty) null else view.viewportOf(page).toPage(shown.toAndroidRect())
     }
 
-    /** Whether [page] has strokes on [area] of the screen, by their bounds. */
-    private fun hasStrokes(view: StripView, page: PlacedPage, area: Rect): Boolean =
-        !pageDataManager.getStrokesInRectangle(view.viewportOf(page).toPage(area), page.pageId, byBounds = true)
-            .isNullOrEmpty()
-
-    private fun hasImages(view: StripView, page: PlacedPage, area: Rect): Boolean =
-        !pageDataManager.getImagesInRectangle(view.viewportOf(page).toPage(area), page.pageId).isNullOrEmpty()
-
     /** Whether [pageId] is on this view: the page shown, or any page of the strip shown. */
     fun shows(pageId: String): Boolean = vertical.strip?.contains(pageId) ?: (pageId == currentPageId)
-
-    /** The page the screen point [at] belongs to: in a strip the one under it, or the nearest. */
-    fun pageAt(at: Offset): String = stripView()?.pageAt(at.y)?.pageId ?: currentPageId
-
-    /**
-     * The pages an edit across [area] of the screen may have to change: the strip's pages with
-     * strokes showing there, and last the page in focus.
-     */
-    fun pagesInked(area: Rect): List<String> {
-        val view = stripView() ?: return listOf(currentPageId)
-        val others = view.pagesReaching(area.top, area.bottom).filter { page ->
-            val shown = view.inkArea(page, writeBesideSheet).toAndroidRect()
-            page != view.focus && shown.intersect(area) && hasStrokes(view, page, shown)
-        }
-        return others.map { it.pageId } + currentPageId
-    }
 
     /** Whether the view shows a notebook's pages as one strip, not a page by itself. */
     val showsStrip: Boolean get() = vertical.strip != null
 
     /** Which pages the view shows now, and where. */
     val shownPages: ShownPages
-        get() = stripView()?.let(::ShownPages) ?: ShownPages(currentPageId, viewport.value)
+        get() = stripView()?.let { ShownPages(it, writeBesideSheet) } ?: ShownPages(currentPageId, viewport.value)
 
     /** What undo goes through in one line of steps: the edits of the page shown, or of all pages of the strip shown. */
     val undoScope: String get() = vertical.strip?.notebookId ?: currentPageId
-
-    /**
-     * How far down content of the page in focus put at [zone] of it has to move to show. In a strip
-     * a page's ink shows on its sheet, or, written beside too, over the pages next to it.
-     */
-    fun shiftToShow(zone: Rect): Int {
-        val strip = vertical.strip ?: return 0
-        val page = strip.placed(currentPageId)
-        return strip.layout.shiftIntoSpan(page, page.top + zone.top, page.top + zone.bottom, writeBesideSheet)
-    }
 
     /**
      * Moves the focus to [pageId], another page of the strip shown: from now on edits and page

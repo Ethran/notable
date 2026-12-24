@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import androidx.compose.ui.graphics.toComposeIntRect
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toOffset
@@ -81,17 +82,18 @@ fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
 
 
 /**
- * Selects the images and strokes given, taking them off [page]: it is drawn without what is [lifted].
- * That is nothing for ink no page has yet, which is put down as a paste.
+ * Selects [ink] of [page], or of several pages of the strip it shows, and draws it without what is [lifted]
+ * off them. That is nothing for ink no page has yet, which is put down as a paste.
  */
 fun selectImagesAndStrokes(
     scope: CoroutineScope,
     page: PageView,
     viewModel: EditorViewModel,
-    imagesToSelect: List<Image>,
-    strokesToSelect: List<Stroke>,
-    lifted: Ink = Ink(strokesToSelect, imagesToSelect),
+    ink: Ink,
+    lifted: Ink = ink,
 ) {
+    // It floats in the coordinates of the page in focus, and goes to the pages it is put down on.
+    val (strokesToSelect, imagesToSelect) = page.shownPages.onto(page.currentPageId, ink)
     log.v("selectImagesAndStrokes: images=${imagesToSelect.size}, strokes=${strokesToSelect.size}")
     //handle selection:
     val pageBounds = Rect()
@@ -163,8 +165,7 @@ fun selectNewImage(
         scope = scope,
         page = page,
         viewModel = viewModel,
-        imagesToSelect = listOf(imageToSelect),
-        strokesToSelect = emptyList(),
+        ink = Ink(images = listOf(imageToSelect)),
         lifted = Ink(),
     )
 }
@@ -201,16 +202,20 @@ fun selectNewImage(
  *
  * @param scope The `CoroutineScope` used to perform asynchronous operations, such as UI refresh.
  * @param page The `PageView` object representing the current page, including its strokes and dimensions.
- * @param points A list of `SimplePointF` objects defining the user's selection path in page coordinates.
- * points is in page coordinates
+ * @param track The user's selection path as drawn on the screen. In a notebook's strip a lasso selects on every
+ * page with ink under it.
  */
 fun handleSelect(
     scope: CoroutineScope,
     page: PageView,
     viewModel: EditorViewModel,
-    points: List<SimplePointF>
+    track: List<SimplePointF>
 ) {
     val state = viewModel.selectionState
+    val pages = page.shownPages
+    // A page cut is one of the page under it; the second is on the page of the first, which keeps the focus.
+    val cutPage = if (state.firstPageCut == null) pages.at(trackBounds(track).center.y.toFloat()) else pages.focus
+    val points = cutPage.toPage(track)
 
     val firstPointPosition =
         if (points.first().x < 50) SelectPointPosition.LEFT else if (points.first().x > page.viewWidth - 50) SelectPointPosition.RIGHT else SelectPointPosition.CENTER
@@ -219,6 +224,7 @@ fun handleSelect(
 
     if (firstPointPosition != SelectPointPosition.CENTER && lastPointPosition != SelectPointPosition.CENTER && firstPointPosition != lastPointPosition) {
         // Page cut situation
+        page.focusOn(cutPage.pageId)
         val correctedPoints =
             if (firstPointPosition === SelectPointPosition.LEFT) points else points.reversed()
         // lets make this end to end
@@ -246,24 +252,24 @@ fun handleSelect(
         }
     } else {
         // lasso selection
+        val selected = pages.under(trackBounds(track)).map { shown ->
+            // recreate the lasso selection
+            val lasso = shown.toPage(track)
+            val selectionPath = pointsToPath(lasso)
+            selectionPath.close()
 
-        // recreate the lasso selection
-        val selectionPath = pointsToPath(points)
-        selectionPath.close()
+            // get the selected strokes and images
+            Ink(
+                selectStrokesInLasso(
+                    page.pageDataManager.getStrokes(shown.pageId), lasso, viewModel.toolbarState.value.lassoMode
+                ),
+                selectImagesFromPath(page.pageDataManager.getImages(shown.pageId), selectionPath),
+            )
+        }.fold(Ink(), Ink::plus)
 
-        // get the selected strokes and images
-        val selectedStrokes = selectStrokesInLasso(page.strokes, points, viewModel.toolbarState.value.lassoMode)
-        val selectedImages = selectImagesFromPath(page.images, selectionPath)
+        if (selected.isEmpty) return
 
-        if (selectedStrokes.isEmpty() && selectedImages.isEmpty()) return
-
-        selectImagesAndStrokes(
-            scope = scope,
-            page = page,
-            viewModel = viewModel,
-            imagesToSelect = selectedImages,
-            strokesToSelect = selectedStrokes
-        )
+        selectImagesAndStrokes(scope, page, viewModel, selected)
 
         // TODO collocate with control tower ?
     }
@@ -271,7 +277,8 @@ fun handleSelect(
 
 
 /**
- * handles selection, and decide if we should exit the animation mode
+ * handles selection, on every page with ink in [rectToSelect] of the screen, and decide if we should exit
+ * the animation mode
  */
 fun selectContentInRectangle(
     page: PageView,
@@ -279,24 +286,19 @@ fun selectContentInRectangle(
     viewModel: EditorViewModel,
     rectToSelect: Rect
 ) {
-    val viewport = page.viewport.value
-    val inPageCoordinates = toPageCoordinates(rectToSelect, viewport.zoom, viewport.scroll)
-
-    val imagesToSelect =
-        page.pageDataManager.getImagesInRectangle(inPageCoordinates, page.currentPageId)
     val byBounds = maxOf(rectToSelect.width(), rectToSelect.height()) <
         convertDpToPixel(SELECT_BY_BOUNDS_MAX_SIZE, page.context)
-    val strokesToSelect =
-        page.pageDataManager.getStrokesInRectangle(inPageCoordinates, page.currentPageId, byBounds)
-    if (imagesToSelect != null && strokesToSelect != null) {
-        if (imagesToSelect.isNotEmpty() || strokesToSelect.isNotEmpty()) {
-            selectImagesAndStrokes(
-                scope = coroutineScope,
-                page = page,
-                viewModel = viewModel,
-                imagesToSelect = imagesToSelect,
-                strokesToSelect = strokesToSelect
-            )
+    // Of the pages that are loaded.
+    val found = page.shownPages.under(rectToSelect.toComposeIntRect()).mapNotNull { (pageId, viewport) ->
+        val inPageCoordinates = toPageCoordinates(rectToSelect, viewport.zoom, viewport.scroll)
+        val images = page.pageDataManager.getImagesInRectangle(inPageCoordinates, pageId)
+        val strokes = page.pageDataManager.getStrokesInRectangle(inPageCoordinates, pageId, byBounds)
+        if (images == null || strokes == null) null else Ink(strokes, images)
+    }
+    if (found.isNotEmpty()) {
+        val selected = found.reduce(Ink::plus)
+        if (!selected.isEmpty) {
+            selectImagesAndStrokes(coroutineScope, page, viewModel, selected)
         } else {
             viewModel.selectionState.releaseRefresh()
             viewModel.snackDispatcher.showOrUpdateSnack(

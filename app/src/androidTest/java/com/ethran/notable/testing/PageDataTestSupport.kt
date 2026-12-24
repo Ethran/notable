@@ -125,7 +125,7 @@ internal fun PageDataManager.add(vararg strokes: Stroke) = edit(InkEdit(added = 
 internal fun PageDataManager.remove(vararg strokes: Stroke) = edit(InkEdit(removed = Ink(strokes.asList())))
 
 internal fun PageDataManager.move(from: Stroke, to: Stroke) =
-    edit(InkEdit.move(Ink(listOf(from)), Ink(listOf(to))))
+    edit(InkEdit(Ink(listOf(from)), Ink(listOf(to))).placed { it })
 
 /** What identifies a stroke's stored state: its id, page and geometry. */
 internal data class StrokeRow(

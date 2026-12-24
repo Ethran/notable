@@ -356,7 +356,6 @@ class EditorViewModel @Inject constructor(
         // 1. Finish selection operation, and release its EPD refresh handle: nothing else would,
         // and a held handle keeps the next screen on fast refresh.
         selectionState.applySelectionDisplace(page, history)
-        selectionState.reset()
         bookId?.let { bookId ->
             exportEngine.exportToLinkedFileAsync(bookId)
         }

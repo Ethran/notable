@@ -36,26 +36,24 @@ data class InkEdit(val removed: Ink = Ink(), val added: Ink = Ink()) {
     /** The part of it on the pages that are [among] those meant. */
     fun onPages(among: (pageId: String) -> Boolean) = InkEdit(removed.onPages(among), added.onPages(among))
 
-    companion object {
-        /**
-         * [from] moved to where it is in [to], the same items by their ids. One that comes to another page
-         * gets a new id there: rows are deleted by id alone, and a downloaded page inserts its own, so no
-         * id may be on two pages.
-         */
-        fun move(from: Ink, to: Ink): InkEdit {
-            val strokePages = from.strokes.associate { it.id to it.pageId }
-            val imagePages = from.images.associate { it.id to it.pageId }
-            return InkEdit(
-                removed = from,
-                added = Ink(
-                    to.strokes.map { if (it.pageId == strokePages[it.id]) it else it.copy(id = newId()) },
-                    to.images.map { if (it.pageId == imagePages[it.id]) it else it.copy(id = newId()) },
-                ),
-            )
-        }
-
-        private fun newId() = UUID.randomUUID().toString()
+    /**
+     * This edit with what it adds put on the pages that [place] says. What comes from one page to another
+     * gets a new id there: rows are deleted by id alone, and a downloaded page inserts its own, so no id may
+     * be on two pages.
+     */
+    fun placed(place: (Ink) -> Ink): InkEdit {
+        val strokePages = removed.strokes.associate { it.id to it.pageId }
+        val imagePages = removed.images.associate { it.id to it.pageId }
+        val to = place(added)
+        return copy(
+            added = Ink(
+                to.strokes.map { if ((strokePages[it.id] ?: it.pageId) == it.pageId) it else it.copy(id = newId()) },
+                to.images.map { if ((imagePages[it.id] ?: it.pageId) == it.pageId) it else it.copy(id = newId()) },
+            ),
+        )
     }
+
+    private fun newId() = UUID.randomUUID().toString()
 }
 
 /** What an edit did to one page's strokes, or to its images: [items] after it, and those that went and came. */

@@ -43,12 +43,12 @@ class InkTest {
 
     /** Rows are deleted by id alone, so the old page's save would delete the stroke on its new page. */
     @Test
-    fun `only what a move takes to another page gets a new id`() {
+    fun `only what an edit takes from one page to another gets a new id`() {
         val image = Image(id = "3", height = 1, width = 1, pageId = "A")
         val from = Ink(listOf(stroke("1"), stroke("2")), listOf(image))
-        val to = Ink(listOf(stroke("1", top = 5f), stroke("2", page = "B")), listOf(image.copy(pageId = "B")))
-        val edit = InkEdit.move(from, to)
-        assertEquals(to.strokes[0], edit.added.strokes[0])
+        val to = Ink(listOf(stroke("1", top = 5f), stroke("2", page = "B"), stroke("new", page = "B")), listOf(image.copy(pageId = "B")))
+        val edit = InkEdit(removed = from, added = to).placed { it }
+        assertEquals(listOf(to.strokes[0], to.strokes[2]), listOf(edit.added.strokes[0], edit.added.strokes[2]))
         assertNotEquals("2", edit.added.strokes[1].id)
         assertNotEquals("3", edit.added.images[0].id)
         assertEquals(from, edit.removed)

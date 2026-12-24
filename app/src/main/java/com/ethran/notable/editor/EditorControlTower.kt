@@ -331,10 +331,7 @@ class EditorControlTower(
         scope.launch {
             logEditorControlTower.i("$what called")
             // In a strip the step may show another page: a selection would end with the focus, unplaced.
-            if (page.showsStrip && isSelecting) {
-                applySelectionDisplace()
-                viewModel.selectionState.reset()
-            }
+            if (page.showsStrip && isSelecting) applySelectionDisplace()
             if (move()) CanvasEventBus.refreshUi.emit(Unit)
         }
     }
@@ -371,12 +368,12 @@ class EditorControlTower(
         if (offset.x < 0 || offset.y < 0) return
         val (_, below) = divideStrokesFromCut(page.strokes, cutLine)
         if (below.isEmpty()) return
-        history.commit(InkEdit.move(Ink(below), Ink(below.map { offsetStroke(it, offset) })))
+        history.commit(InkEdit(removed = Ink(below), added = Ink(below.map { offsetStroke(it, offset) })))
         viewModel.selectionState.reset()
     }
 
 
-    // when selection is moved, we need to redraw canvas
+    /** Puts the selection down where it was moved to, and ends it. */
     fun applySelectionDisplace() {
         viewModel.selectionState.applySelectionDisplace(page, history)
         scope.launch {
@@ -385,7 +382,7 @@ class EditorControlTower(
     }
 
     fun deleteSelection() {
-        viewModel.selectionState.deleteSelection(history)
+        viewModel.selectionState.deleteSelection(page, history)
         scope.launch {
             CanvasEventBus.refreshUi.emit(Unit)
         }
@@ -403,10 +400,10 @@ class EditorControlTower(
     }
 
     fun duplicateSelection() {
-        // finish ongoing movement
-        applySelectionDisplace()
-        viewModel.selectionState.duplicateSelection()
-
+        viewModel.selectionState.duplicateSelection(page, history)
+        scope.launch {
+            CanvasEventBus.refreshUi.emit(Unit)
+        }
     }
 
     fun cutSelectionToClipboard(context: Context) {
@@ -425,10 +422,9 @@ class EditorControlTower(
             showHint("The page is still loading")
             return
         }
+        val (strokes, images) = clipboardStore.get() ?: return
         // finish ongoing movement
         applySelectionDisplace()
-
-        val (strokes, images) = clipboardStore.get() ?: return
 
         val now = Date()
         val scrollPos = page.scroll
@@ -463,8 +459,7 @@ class EditorControlTower(
             scope = scope,
             page = page,
             viewModel = viewModel,
-            imagesToSelect = pastedImages,
-            strokesToSelect = pastedStrokes,
+            ink = Ink(pastedStrokes, pastedImages),
             lifted = Ink(),
         )
 
@@ -481,10 +476,6 @@ class EditorControlTower(
      * and the pen never turns on in between. The selection takes its own EPD refresh handle
      * before the gesture receiver releases the gesture's.
      */
-    override fun selectRectangle(rect: Rect) {
-        // In a strip, on the page under it.
-        page.focusOn(page.pageAt(Offset(rect.exactCenterX(), rect.exactCenterY())))
-        selectContentInRectangle(page, scope, viewModel, rect)
-    }
+    override fun selectRectangle(rect: Rect) = selectContentInRectangle(page, scope, viewModel, rect)
 
 }
