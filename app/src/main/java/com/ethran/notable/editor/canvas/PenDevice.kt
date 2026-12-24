@@ -4,6 +4,7 @@ import android.view.View
 import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.RawDrawingArea
+import com.onyx.android.sdk.api.device.epd.EpdController
 import com.onyx.android.sdk.device.Device
 import com.onyx.android.sdk.pen.RawInputCallback
 import com.onyx.android.sdk.pen.TouchHelper
@@ -127,6 +128,8 @@ class TouchHelperPenDevice(
         val area = area()
         timed("openRawDrawing(limit=${area.limit}, exclude=${area.exclude})") {
             helper.debugLog(false)
+            // Ink of an earlier session may still keep everything but ink off the panel.
+            EpdController.enablePost(1)
             // closeRawDrawing cleared the pen manager's host view; the limit rect set here
             // replaces the visible rect bindHostView sets.
             helper.bindHostView(hostView, callback)

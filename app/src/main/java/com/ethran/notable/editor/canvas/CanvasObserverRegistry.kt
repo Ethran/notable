@@ -1,7 +1,6 @@
 package com.ethran.notable.editor.canvas
 
 import android.graphics.Bitmap
-import android.graphics.Rect
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
@@ -9,7 +8,6 @@ import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.utils.ImageHandler
 import com.ethran.notable.editor.utils.cleanAllStrokes
-import com.ethran.notable.editor.utils.refreshScreenRegion
 import com.ethran.notable.io.ThumbnailQueueEntryPoint
 import dagger.hilt.EntryPoints
 import io.shipbook.shipbooksdk.ShipBook
@@ -365,24 +363,17 @@ class CanvasObserverRegistry(
                 log.d("QuickNav preview of $request dropped: not the last one asked for")
                 return@post
             }
-            if (drawCanvas.rawDrawing.showPreview(request.scrub, request.pageId, preview)) refreshWholeScreen()
+            val _ = drawCanvas.rawDrawing.showPreview(request.scrub, request.pageId, preview)
         }
     }
 
     /**
      * The preview of QuickNav [scrub], or of an earlier scrub (if it still owns the surface), gives
-     * way to the whole page: the scrub ended, or is on the page shown. Once the controller accepts
-     * the end, a full panel refresh is requested, whether or not the page post succeeded (a retry
-     * posts it later).
+     * way to the whole page: the scrub ended, or is on the page shown.
      */
     private fun endPreview(scrub: Int) {
-        drawCanvas.post {
-            if (drawCanvas.rawDrawing.endPreview(scrub)) refreshWholeScreen()
-        }
+        drawCanvas.post { val _ = drawCanvas.rawDrawing.endPreview(scrub) }
     }
-
-    private fun refreshWholeScreen() =
-        refreshScreenRegion(drawCanvas, Rect(0, 0, page.viewWidth, page.viewHeight))
 
     /**
      * A scrub's end ends its preview. A preview posted of the page chosen stays until the view

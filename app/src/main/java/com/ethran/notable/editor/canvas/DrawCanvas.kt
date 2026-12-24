@@ -13,7 +13,6 @@ import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.OpenGLRenderer
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
-import com.ethran.notable.editor.utils.onSurfaceChanged
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 
@@ -147,7 +146,6 @@ class DrawCanvas(
             // Update page dimensions, redraw and refresh
             page.updateDimensions(width, height)
             inputHandler.updateActiveSurface()
-            onSurfaceChanged(this@DrawCanvas)
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {

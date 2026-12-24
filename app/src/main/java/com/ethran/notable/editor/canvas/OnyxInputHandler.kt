@@ -19,7 +19,6 @@ import com.ethran.notable.editor.utils.handleDraw
 import com.ethran.notable.editor.utils.handleErase
 import com.ethran.notable.editor.utils.handleScribbleToErase
 import com.ethran.notable.editor.utils.handleSelect
-import com.ethran.notable.editor.utils.onSurfaceInit
 import com.ethran.notable.editor.utils.penToStroke
 import com.ethran.notable.editor.utils.rawDrawingArea
 import com.ethran.notable.editor.utils.transformToLine
@@ -183,7 +182,6 @@ class OnyxInputHandler(
                 log.d("Surface not ready, skipping surface setup")
                 return@launch
             }
-            onSurfaceInit(drawCanvas)
             // Recreates the session over the area outside the toolbar and turns the pen back on
             // if it should draw; the pen style is armed in the same step.
             rawDrawing.rebuildSession()

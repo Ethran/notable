@@ -1,18 +1,12 @@
 package com.ethran.notable.editor.drawing
 
 import android.graphics.Color
-import android.graphics.Rect
 import android.opengl.GLES20
 import com.ethran.notable.data.db.StrokePoint
-import com.ethran.notable.editor.canvas.DrawCanvas
-import com.ethran.notable.editor.utils.refreshScreenRegion
 import io.shipbook.shipbooksdk.ShipBook
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
-import kotlin.concurrent.thread
-import kotlin.math.max
-import kotlin.math.min
 
 private val log = ShipBook.getLogger("LineRenderer")
 
@@ -81,12 +75,11 @@ class LineRenderer {
     }
 
     private val colorArray = FloatArray(4)
-    private var dirtyRect = Rect()
+
     fun drawSimpleLine(
         mvpMatrix: FloatArray,
         points: List<StrokePoint>,
-        color: Color,
-        viewModel: DrawCanvas
+        color: Color
     ) {
         log.d("drawSimpleLine")
         GLES20.glUseProgram(glProgram)
@@ -121,21 +114,6 @@ class LineRenderer {
             )
             // Render
             GLES20.glDrawArrays(GLES20.GL_LINES, 0, VERTEX_COUNT)
-            val margin = 20
-            dirtyRect = Rect(
-                p1.x.toInt() - margin,
-                p1.y.toInt() - margin,
-                p1.x.toInt() + margin,
-                p1.y.toInt() + margin
-            )
-
-            GLES20.glDisableVertexAttribArray(positionHandle)
-//  TODO: Address copilot suggestion:
-//   Creating a new thread for each refresh operation could lead to thread creation overhead and
-//   potential race conditions. Consider using a shared thread pool or coroutine dispatcher instead.
-            thread {
-                refreshScreenRegion(viewModel, dirtyRect)
-            }
         }
         GLES20.glDisableVertexAttribArray(positionHandle)
         val error = GLES20.glGetError()
@@ -148,8 +126,7 @@ class LineRenderer {
     fun drawLine(
         mvpMatrix: FloatArray,
         points: List<StrokePoint>,
-        color: Color,
-        viewModel: DrawCanvas
+        color: Color
     ) {
         GLES20.glUseProgram(glProgram)
         GLES20.glLineWidth(30.0f)
@@ -166,11 +143,6 @@ class LineRenderer {
         GLES20.glUniform4fv(colorHandle, 1, colorArray, 0)
         GLES20.glUniformMatrix4fv(mvpMatrixHandle, 1, false, mvpMatrix, 0)
         vertexBuffer?.let { buffer ->
-            var minX = Float.MAX_VALUE
-            var minY = Float.MAX_VALUE
-            var maxX = Float.MIN_VALUE
-            var maxY = Float.MIN_VALUE
-
             for (i in 0 until points.size - 1) {
                 val p1 = points[i]
                 val p2 = points[i + 1]
@@ -188,24 +160,6 @@ class LineRenderer {
                     VERTEX_STRIDE, buffer
                 )
                 GLES20.glDrawArrays(GLES20.GL_LINES, 0, VERTEX_COUNT)
-
-                minX = min(minX, min(p1.x, p2.x))
-                minY = min(minY, min(p1.y, p2.y))
-                maxX = max(maxX, max(p1.x, p2.x))
-                maxY = max(maxY, max(p1.y, p2.y))
-            }
-
-            val margin = 20
-            dirtyRect = Rect(
-                minX.toInt() - margin,
-                minY.toInt() - margin,
-                maxX.toInt() + margin,
-                maxY.toInt() + margin
-            )
-
-            GLES20.glDisableVertexAttribArray(positionHandle)
-            thread {
-                refreshScreenRegion(viewModel, dirtyRect)
             }
         }
         GLES20.glDisableVertexAttribArray(positionHandle)

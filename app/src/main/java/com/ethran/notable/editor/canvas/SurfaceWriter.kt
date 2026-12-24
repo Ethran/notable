@@ -57,8 +57,6 @@ class SurfaceWriter(
         }
         val drawn = draw(canvas, zone, source, pageCut = bitmap == null)
         val posted = post(canvas) // a locked canvas is always released, drawn or not
-        // Let the EPD apply the pushed region.
-        if (force) EpdController.resetViewUpdateMode(drawCanvas)
         val submitted = drawn && posted
         log.d(
             "write: page=${page.currentPageId}, rect=$zone, bitmap=${source.hashCode()}, " +

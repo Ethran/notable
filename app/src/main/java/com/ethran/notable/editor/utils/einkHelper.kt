@@ -13,7 +13,6 @@ import androidx.compose.ui.unit.IntRect
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.gestures.GESTURE_REFRESH_SETTLE_MS
-import com.ethran.notable.utils.logCallStack
 import com.onyx.android.sdk.api.device.epd.EpdController
 import com.onyx.android.sdk.api.device.epd.UpdateMode
 import com.onyx.android.sdk.api.device.epd.UpdateOption
@@ -39,43 +38,6 @@ fun getCurRefreshModeString(): String {
     return (Device.currentDevice().appScopeRefreshMode).toString()
 }
 
-/**
- * Attempts to set the refresh mode for a view using the Onyx EPDController.
- * Catches and logs exceptions to prevent crashes on unsupported devices or update modes.
- * Returns true if successful, false otherwise.
- * This is necessary because the Onyx library is unstable and unreliable.
- */
-@IgnorableReturnValue
-private fun tryToSetRefreshMode(view: View, mode: UpdateMode): Boolean {
-    return try {
-        EpdController.setViewDefaultUpdateMode(view, mode)
-        log.d("Set update mode $mode")
-        true
-    } catch (e: NullPointerException) {
-        log.d("Device does not support update mode $mode (NullPointerException): ${e.message}")
-        false
-    } catch (e: IllegalArgumentException) {
-        log.d("Device does not support update mode $mode (IllegalArgumentException): ${e.message}")
-        false
-    } catch (e: Exception) {
-        log.e("Unexpected error when setting update mode $mode: ${e.message}", e)
-        false
-    }
-}
-
-fun onSurfaceInit(view: View) {
-    log.v("onSurfaceInit, (${view.left}, ${view.top} - ${view.right}, ${view.bottom})")
-    if (!tryToSetRefreshMode(view, UpdateMode.HAND_WRITING_REPAINT_MODE))
-        tryToSetRefreshMode(view, UpdateMode.REGAL)
-    EpdController.enablePost(1)
-}
-
-fun onSurfaceChanged(view: View) {
-    EpdController.enablePost(view, 1)
-
-}
-
-
 /** Where raw drawing works ([limit]) and where it must not ([exclude], the toolbar). */
 data class RawDrawingArea(val limit: Rect, val exclude: Rect)
 
@@ -97,21 +59,6 @@ fun rawDrawingArea(view: View, toolbarHeight: Int, penArea: IntRect): RawDrawing
             exclude = Rect(0, viewHeight - toolbarHeight, viewWidth, viewHeight),
         )
     }
-}
-
-fun refreshScreenRegion(view: View, dirtyRect: Rect) {
-    if (!view.isAttachedToWindow) {
-        log.e("View is not attached to window")
-        logCallStack("refreshScreenRegion")
-    }
-    EpdController.refreshScreenRegion(
-        view,
-        dirtyRect.left,
-        dirtyRect.top,
-        dirtyRect.width(),
-        dirtyRect.height(),
-        UpdateMode.ANIMATION_MONO
-    )
 }
 
 fun refreshScreen() {
