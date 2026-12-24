@@ -1161,7 +1161,9 @@ class NotebookSyncService @Inject constructor(
         val updatedImages = images.map { image ->
             if (!image.uri.isNullOrEmpty()) {
                 val filename = extractFilename(image.uri)
-                val localFile = File(ensureImagesFolder(), filename)
+                // Under its real name, as on the device that added it: that one finds its own file here.
+                // Only a name, so that a page file can't point out of the folder.
+                val localFile = File(ensureImagesFolder(), File(Uri.decode(filename)).name)
 
                 if (!localFile.exists()) {
                     client.getFile(
@@ -1171,7 +1173,7 @@ class NotebookSyncService @Inject constructor(
                         log.i(TAG, "Downloaded image: $filename")
                     }.onError { error -> addMediaError(errors, "image $filename", error) }
                 }
-                image.copy(uri = localFile.absolutePath)
+                image.copy(uri = Uri.fromFile(localFile).toString())
             } else {
                 image
             }

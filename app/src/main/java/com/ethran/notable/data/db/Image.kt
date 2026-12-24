@@ -48,8 +48,8 @@ data class Image(
 )
 
 /**
- * The address to open an image's file at. [uri] is one already, except for an image that sync
- * downloaded: its row has a plain path, which a `ContentResolver` doesn't open.
+ * The address to open an image's file at. [uri] is one already, except for an image that an older
+ * version downloaded: its row has a plain path, which a `ContentResolver` doesn't open.
  */
 fun imageAddress(uri: String): Uri = if (uri.startsWith("/")) Uri.fromFile(File(uri)) else uri.toUri()
 

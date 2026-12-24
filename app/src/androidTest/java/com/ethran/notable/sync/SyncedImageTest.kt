@@ -36,14 +36,20 @@ class SyncedImageTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test(timeout = 30_000)
-    fun aSyncedImage_showsOnAnotherDevice() = assertShowsOnAnotherDevice("photo")
+    fun aSyncedImage_showsOnAnotherDevice() = assertShowsAfterSync("photo") { file, _ -> file.delete() }
 
     /** Its row has the name percent-encoded, unlike the file. The upload also removes images no page uses. */
     @Test(timeout = 30_000)
     fun aSyncedImageWithSpecialCharactersInItsName_showsOnAnotherDevice() =
-        assertShowsOnAnotherDevice("zdjęcie 100%")
+        assertShowsAfterSync("zdjęcie 100%") { file, _ -> file.delete() }
 
-    private fun assertShowsOnAnotherDevice(name: String) = runBlocking {
+    /** The device that added an image finds its own file when the page comes back from the server. */
+    @Test(timeout = 30_000)
+    fun anImageLostOnTheServer_showsWhereItsFileIs() =
+        assertShowsAfterSync("zdjęcie 100%") { _, server -> server.deleteImages() }
+
+    /** Uploads a page with an image, runs [between], and draws the image after a download into another database. */
+    private fun assertShowsAfterSync(name: String, between: (File, MemoryWebDavServer) -> Unit) = runBlocking {
         val id = UUID.randomUUID().toString()
         val file = File(ensureImagesFolder(), "$name-$id.png")
         val databases = List(2) { TestDatabaseFactory.createInMemory(context) }
@@ -57,15 +63,16 @@ class SyncedImageTest {
                 Image(width = 4, height = 4, uri = Uri.fromFile(file).toString(), pageId = pageId)
             )
 
+            val server = MemoryWebDavServer()
             val client = WebDAVClient(
                 "https://server.test", "user", "password",
-                OkHttpClient.Builder().addInterceptor(MemoryWebDavServer()).build(),
+                OkHttpClient.Builder().addInterceptor(server).build(),
             )
             // With the manifest's ETag, as in every sync after the first: only then it cleans up.
             val upload = sync(repository)
                 .uploadNotebook(repository.bookRepository.getById(notebook.id)!!, client, ETag.parse("\"1\""))
             assertTrue("$upload", upload is AppResult.Success)
-            file.delete() // The other device has only what is on the server.
+            between(file, server)
             val download = sync(otherRepository).downloadNotebook(notebook.id, client)
             assertTrue("$download", download is AppResult.Success)
 
@@ -85,6 +92,10 @@ class SyncedImageTest {
 /** Keeps files in memory, by their decoded path. Preconditions always hold. */
 private class MemoryWebDavServer : Interceptor {
     private val files = sortedMapOf<String, ByteArray>()
+
+    fun deleteImages() {
+        files.keys.removeAll { "/images/" in it }
+    }
 
     override fun intercept(chain: Interceptor.Chain): Response {
         val request = chain.request()
