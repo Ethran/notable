@@ -110,6 +110,12 @@ interface TileDao {
     suspend fun hasTiles(pageId: String): Boolean
 
     @Query(
+        "SELECT p.id FROM Page p WHERE EXISTS(SELECT 1 FROM Stroke s WHERE s.pageId = p.id) " +
+            "AND NOT EXISTS(SELECT 1 FROM Tile t WHERE t.pageId = p.id)"
+    )
+    suspend fun untiledPages(): List<String>
+
+    @Query(
         "SELECT EXISTS(SELECT 1 FROM Stroke s LEFT JOIN StrokeTile st ON st.strokeId = s.id " +
             "WHERE s.pageId = :pageId AND st.strokeId IS NULL)"
     )

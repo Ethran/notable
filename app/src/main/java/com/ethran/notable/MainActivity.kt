@@ -10,7 +10,11 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.LinearProgressIndicator
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -24,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -38,6 +43,7 @@ import com.ethran.notable.data.datastore.EditorSettingCacheManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.KvProxy
 import com.ethran.notable.data.db.StrokeMigrationHelper
+import com.ethran.notable.data.tiles.TileOptimizer
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.io.ExportEngine
@@ -92,6 +98,9 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var editorSettingCacheManager: dagger.Lazy<EditorSettingCacheManager>
+
+    @Inject
+    lateinit var tileOptimizer: dagger.Lazy<TileOptimizer>
 
     @Inject
     lateinit var appRepositoryLazy: dagger.Lazy<AppRepository>
@@ -164,6 +173,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var isInitialized by remember { mutableStateOf(false) }
+            var tiling by remember { mutableStateOf<TilingProgress?>(null) }
 
             LaunchedEffect(Unit) {
                 if (hasUsableStorage(this@MainActivity)) {
@@ -171,6 +181,7 @@ class MainActivity : ComponentActivity() {
                         // Load app settings, then migrate old stroke blobs
                         kvProxy.get().loadAppSettings()
                         strokeMigrationHelper.get().reencodeStrokePointsToBinary()
+                        tileOptimizer.get().tileUntiledPages { done, total -> tiling = TilingProgress(done, total) }
                         pageDataManager.get()
                             .registerComponentCallbacks(this@MainActivity.applicationContext)
                         editorSettingCacheManager.get().init()
@@ -194,7 +205,7 @@ class MainActivity : ComponentActivity() {
                             deepLinkResolver = deepLinkResolver.get(),
                         )
                     } else {
-                        ShowInitMessage()
+                        ShowInitMessage(tiling)
                     }
                 }
             }
@@ -380,7 +391,7 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 @Preview(showBackground = true)
-fun ShowInitMessage() {
+fun ShowInitMessage(tiling: TilingProgress? = null) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -392,5 +403,31 @@ fun ShowInitMessage() {
             color = Color.Black,
             fontSize = 30.sp
         )
+        if (tiling != null) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = "Optimizing the database: ${tiling.done} of ${tiling.total} pages",
+                    color = Color.Black,
+                    fontSize = 20.sp,
+                )
+                LinearProgressIndicator(
+                    progress = if (tiling.total == 0) 0f else tiling.done.toFloat() / tiling.total,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    color = Color.Black,
+                    backgroundColor = Color.LightGray,
+                )
+            }
+        }
     }
 }
+
+/** Pages tiled so far by the one-time tiling of pages that have none, shown while the app starts. */
+data class TilingProgress(val done: Int, val total: Int)

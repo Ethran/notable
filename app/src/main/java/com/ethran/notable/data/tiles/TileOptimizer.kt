@@ -13,13 +13,12 @@ import com.ethran.notable.screenLongSide
 import com.ethran.notable.screenShortSide
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -41,8 +40,9 @@ fun tileLimitsFor(sheet: SheetSize?): TileLimits = TileLimits(
  * ([markForFitting]); the pass runs when a document is closed and before a sync ([optimizeEdited]).
  *
  * Pages are read and planned in parallel, outside any transaction. Each page is then written in a
- * short transaction of its own, as plans go, unless it changed since it was read: then it is read
- * and planned again within the transaction. Each page fitted then gets the [TilePreviews] it misses.
+ * short transaction of its own, one at a time as plans come, unless it changed since it was read:
+ * then it is read and planned again within the transaction. Each page fitted then gets the
+ * [TilePreviews] it misses. Pages never tiled are tiled at once by [tileUntiledPages].
  */
 @Singleton
 class TileOptimizer @Inject constructor(
@@ -76,27 +76,73 @@ class TileOptimizer @Inject constructor(
         log.i("Tiled ${pageIds.size} page(s) in ${System.currentTimeMillis() - start} ms, $unchanged unchanged, ${failed.size} failed")
     }
 
-    /** Fits the tiles of [pageIds]; each result is what changed, null for a page that is gone. */
-    suspend fun optimize(pageIds: Collection<String>): Map<String, Result<TilePlan?>> = coroutineScope {
-        val readers = Semaphore(PARALLEL_READS)
-        pageIds.distinct().map { pageId ->
-            async {
-                pageId to try {
-                    Result.success(optimizePage(pageId, readers).also { previews.refresh(pageId) })
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    log.e("Tiling page $pageId failed", e)
-                    Result.failure(e)
-                }
-            }
-        }.awaitAll().toMap()
+    /**
+     * Tiles every page that has strokes and no tiles yet, such as all of them after the migration
+     * that added tiles. Reports pages done and in total to [onProgress]. Returns how many it tiled.
+     */
+    suspend fun tileUntiledPages(onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }): Int = passMutex.withLock {
+        val pageIds = withContext(Dispatchers.IO) { db.tileDao().untiledPages() }
+        if (pageIds.isEmpty()) return@withLock 0
+        val start = System.currentTimeMillis()
+        onProgress(0, pageIds.size)
+        val results = optimize(pageIds, onProgress)
+        val failed = results.filterValues { it.isFailure }.keys
+        log.i("Tiled ${pageIds.size} untiled page(s) in ${System.currentTimeMillis() - start} ms, ${failed.size} failed")
+        pageIds.size - failed.size
     }
 
-    private suspend fun optimizePage(pageId: String, readers: Semaphore): TilePlan? {
-        val planned = readers.withPermit {
-            withContext(Dispatchers.IO) { fittedPage(pageId)?.let { Planned(it, UNCHANGED) } ?: readAndPlan(pageId) }
-        } ?: return null
+    /**
+     * Fits the tiles of [pageIds]; each result is what changed, null for a page that is gone.
+     *
+     * Reading and planning are the heavy part, so a planner per processor does them, outside any
+     * transaction. A single writer commits each plan as it comes, one page per transaction, and
+     * reports pages done and in total to [onProgress].
+     */
+    suspend fun optimize(
+        pageIds: Collection<String>,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> },
+    ): Map<String, Result<TilePlan?>> = coroutineScope {
+        val ids = pageIds.distinct()
+        val queue = Channel<String>(Channel.UNLIMITED)
+        ids.forEach { queue.trySend(it) }
+        queue.close()
+        val planners = PLANNERS.coerceAtMost(ids.size)
+        val planned = Channel<Pair<String, Result<Planned?>>>(capacity = planners)
+        val running = List(planners) {
+            launch(Dispatchers.IO) {
+                for (pageId in queue) planned.send(pageId to catching(pageId) { plan(pageId) })
+            }
+        }
+        launch {
+            running.joinAll()
+            planned.close()
+        }
+        val results = LinkedHashMap<String, Result<TilePlan?>>()
+        for ((pageId, read) in planned) {
+            results[pageId] = read.fold(
+                onSuccess = { catching(pageId) { it?.let { page -> commit(pageId, page) } } },
+                onFailure = { Result.failure(it) },
+            )
+            if (results.getValue(pageId).isSuccess) previews.refresh(pageId)
+            onProgress(results.size, ids.size)
+        }
+        results
+    }
+
+    private suspend fun plan(pageId: String): Planned? =
+        fittedPage(pageId)?.let { Planned(it, UNCHANGED) } ?: readAndPlan(pageId)
+
+    private suspend fun <T> catching(pageId: String, block: suspend () -> T): Result<T> = try {
+        Result.success(block())
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log.e("Tiling page $pageId failed", e)
+        Result.failure(e)
+    }
+
+    // Writes [planned], or a plan made again within the transaction if the page changed since it was read.
+    private suspend fun commit(pageId: String, planned: Planned): TilePlan? {
         if (planned.plan.isEmpty) return planned.plan
         return try {
             db.withTransaction {
@@ -163,7 +209,7 @@ class TileOptimizer @Inject constructor(
 
     private companion object {
         const val SQL_BATCH = 900
-        const val PARALLEL_READS = 4
+        val PLANNERS = Runtime.getRuntime().availableProcessors().coerceAtLeast(1)
         val UNCHANGED = TilePlan(emptyList(), emptyList(), emptyMap())
     }
 }
