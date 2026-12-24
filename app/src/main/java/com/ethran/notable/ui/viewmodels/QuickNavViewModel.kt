@@ -145,7 +145,7 @@ class QuickNavViewModel(
     fun onScrubPreview(index: Int) {
         val pageId = _uiState.value.scrubber?.pageAt(index) ?: return
         // Taken now, not in a coroutine: the request keeps the scrub it was made in.
-        CanvasEventBus.quickNav.requestPreview(pageId)
+        val _ = CanvasEventBus.quickNav.requestPreview(pageId)
     }
 
     fun onScrubEnd(index: Int) {

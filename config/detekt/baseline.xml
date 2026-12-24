@@ -124,7 +124,6 @@
     <ID>NestedBlockDepth:StrokeReencoding.kt:StrokeMigrationHelper$fun reencodeStrokePointsToBinary</ID>
     <ID>NestedBlockDepth:WebDavXml.kt:WebDavXml$fun parseEntries: List&lt;DavEntry&gt;</ID>
     <ID>NestedBlockDepth:XoppFile.kt:XoppFile$private fun writeImageBase64ToWriter: Boolean</ID>
-    <ID>NestedBlockDepth:XoppFile.kt:XoppFile$private suspend fun parsePageContentStreaming: List&lt;Image&gt;</ID>
     <ID>NestedBlockDepth:renderPdf.kt:@WorkerThread fun renderPdfPageMuPdf: Bitmap?</ID>
     <ID>SwallowedException:BugReportGenerator.kt:BugReportGenerator$e: Exception</ID>
     <ID>SwallowedException:LogView.kt:e: Exception</ID>

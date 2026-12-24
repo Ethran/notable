@@ -71,8 +71,8 @@ interface ImageDao {
 
     /** URIs only, for a page — used by sync GC to enumerate referenced media without loading
      *  the page's strokes (see NotebookSyncService.garbageCollectRemote). */
-    @Query("SELECT uri FROM Image WHERE pageId = :pageId")
-    suspend fun getUrisForPage(pageId: String): List<String?>
+    @Query("SELECT uri FROM Image WHERE pageId = :pageId AND uri IS NOT NULL")
+    suspend fun getUrisForPage(pageId: String): List<String>
 }
 
 // Repository for image operations
@@ -131,7 +131,7 @@ class ImageRepository @Inject constructor(
         }
     }
 
-    suspend fun getUrisForPage(pageId: String): List<String?> {
+    suspend fun getUrisForPage(pageId: String): List<String> {
         return db.getUrisForPage(pageId)
     }
 

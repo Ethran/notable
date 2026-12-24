@@ -26,9 +26,12 @@ object AppStrokeRenderer : StrokeRenderer {
         // Apply the scroll [offset] as a canvas translation rather than copying every point
         // into a shifted Stroke (see OnyxStrokeRenderer / P15).
         canvas.withTranslation(offset.x, offset.y) {
+            // Every pen listed, so a new one is drawn as decided here, not as a ballpoint by default.
             when (stroke.pen) {
                 Pen.MARKER -> drawMarkerStroke(canvas, paint, stroke.size, points)
-                else -> drawBallPenStroke(canvas, paint, stroke.size, points)
+                Pen.BALLPEN, Pen.REDBALLPEN, Pen.GREENBALLPEN, Pen.BLUEBALLPEN, Pen.PENCIL, Pen.BRUSH,
+                Pen.FOUNTAIN, Pen.DASHED, Pen.CHARCOAL, Pen.CALLIGRAPHY ->
+                    drawBallPenStroke(canvas, paint, stroke.size, points)
             }
         }
         return true

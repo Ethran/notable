@@ -165,22 +165,9 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
             return AppResult.Error(DomainError.UnexpectedState("No images selected for resizing."))
         }
 
-        selectedImages = selectedImagesCopy
-        altered = true
-        // Adjust displacement offset by half the size change
-        val sizeChange = selectedImagesCopy.firstOrNull()?.let { image ->
-            IntOffset(
-                x = (image.width * scale / 200), y = (image.height * scale / 200)
-            )
-        } ?: IntOffset.Zero
-
         val pageBounds = imageBoundsInt(selectedImagesCopy)
-        // In page coordinates, as selectImagesAndStrokes sets it and SelectorBitmap expects it.
-        selectionRect = pageBounds
 
-        selectionDisplaceOffset = selectionDisplaceOffset?.let { it - sizeChange } ?: IntOffset.Zero
-
-        // 1. Safe Bitmap Creation
+        // 1. Safe Bitmap Creation, before any state changes: a failure leaves the selection as it was.
         val selectedBitmapNew = try {
             // createBitmap can throw IllegalArgumentException if width/height <= 0
             // or OutOfMemoryError if the scale is massive.
@@ -192,6 +179,20 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
             log.e("OOM on resized bitmap", e)
             return AppResult.Error(DomainError.DrawingError("Image is too large to resize."))
         }
+
+        selectedImages = selectedImagesCopy
+        altered = true
+        // Adjust displacement offset by half the size change
+        val sizeChange = selectedImagesCopy.firstOrNull()?.let { image ->
+            IntOffset(
+                x = (image.width * scale / 200), y = (image.height * scale / 200)
+            )
+        } ?: IntOffset.Zero
+
+        // In page coordinates, as selectImagesAndStrokes sets it and SelectorBitmap expects it.
+        selectionRect = pageBounds
+
+        selectionDisplaceOffset = selectionDisplaceOffset?.let { it - sizeChange } ?: IntOffset.Zero
 
         val selectedCanvas = Canvas(selectedBitmapNew)
 

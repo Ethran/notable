@@ -42,7 +42,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,7 +74,6 @@ import com.ethran.notable.ui.viewmodels.ReceiverUiState
 import com.ethran.notable.ui.viewmodels.SettingsViewModel
 import com.ethran.notable.ui.viewmodels.SyncSettingsUiState
 import com.ethran.notable.utils.isNext
-import kotlinx.coroutines.launch
 
 
 object SettingsDestination : NavigationDestination {
@@ -290,15 +288,12 @@ private fun SettingsTabRow(tabs: List<String>, selectedTab: Int, onTabSelected: 
 fun GitHubSponsorButton(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val snackState = LocalSnackContext.current
-    val scope = rememberCoroutineScope()
     Box(
         modifier = modifier
             .background(color = Color(0xFF24292E), shape = RoundedCornerShape(25.dp))
             .clickable {
                 openInBrowser(context, "https://github.com/sponsors/ethran") {
-                    scope.launch {
-                        snackState.displaySnack(SnackConf(text = it, duration = 3000))
-                    }
+                    snackState.showOrUpdateSnack(SnackConf(text = it, duration = 3000))
                 }
             },
         contentAlignment = Alignment.Center
@@ -328,7 +323,6 @@ fun UpdateActions(
 ) {
     val context = LocalContext.current
     val snackState = LocalSnackContext.current
-    val scope = rememberCoroutineScope()
     if (!isLatestVersion) {
         Column(modifier = modifier) {
             Text(
@@ -340,9 +334,7 @@ fun UpdateActions(
             Button(
                 onClick = {
                     openInBrowser(context, "https://github.com/ethran/notable/releases") {
-                        scope.launch {
-                            snackState.displaySnack(SnackConf(text = it, duration = 3000))
-                        }
+                        snackState.showOrUpdateSnack(SnackConf(text = it, duration = 3000))
                     }
                 },
                 modifier = Modifier.fillMaxWidth()

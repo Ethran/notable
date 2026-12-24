@@ -92,7 +92,8 @@ class PagesViewModel @Inject constructor(
 
     fun duplicatePage(pageId: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            pageSaver.saveAll().onSuccess { appRepository.duplicatePage(pageId) }
+            // saveAll reports its own failure; the page is not copied without its edits.
+            val _ = pageSaver.saveAll().onSuccess { appRepository.duplicatePage(pageId) }
         }
     }
 

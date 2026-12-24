@@ -10,8 +10,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Icon
 import androidx.compose.material.IconButton
@@ -97,7 +97,6 @@ fun NewNotebookView(
             breadcrumbFolders = breadcrumbFolders,
             onBack = onBack,
             onCreate = viewModel::create,
-            onTitleChange = viewModel::setTitle,
             onChangeFolder = { showFolderPicker = true },
             onPageFormatChange = viewModel::setPageFormat,
             onOrientationChange = viewModel::setOrientation,
@@ -120,7 +119,6 @@ private fun NewNotebookContent(
     breadcrumbFolders: List<Folder>,
     onBack: () -> Unit,
     onCreate: () -> Unit,
-    onTitleChange: (String) -> Unit,
     onChangeFolder: () -> Unit,
     onPageFormatChange: (PageFormat) -> Unit,
     onOrientationChange: (SheetOrientation) -> Unit,
@@ -161,12 +159,11 @@ private fun NewNotebookContent(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 OutlinedTextField(
-                    value = state.title,
-                    onValueChange = onTitleChange,
+                    state = state.title,
                     label = { Text(stringResource(R.string.details_notebook_title)) },
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() }),
+                    onKeyboardAction = { focusManager.clearFocus() },
                     modifier = Modifier.fillMaxWidth()
                 )
 
@@ -216,7 +213,6 @@ private fun NewNotebookContent(
 private fun NewNotebookPreview() {
     NewNotebookContent(
         state = NewNotebookState(
-            title = "New notebook",
             folderId = "f1",
             backgroundType = BackgroundType.Native.key,
             background = "lined",
@@ -226,7 +222,6 @@ private fun NewNotebookPreview() {
         breadcrumbFolders = listOf(Folder(title = "Studies")),
         onBack = {},
         onCreate = {},
-        onTitleChange = {},
         onChangeFolder = {},
         onPageFormatChange = {},
         onOrientationChange = {},

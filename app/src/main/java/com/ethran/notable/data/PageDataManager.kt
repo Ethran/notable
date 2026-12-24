@@ -55,6 +55,8 @@ import kotlin.math.max
 private data class BackgroundRender(val path: String, val pageNumber: Int, val width: Int)
 
 private class BackgroundVersion(val number: Long, val publishIfCurrent: IfCurrent? = null) {
+    /** Runs [block] if this version is still current; returns whether it ran. */
+    @IgnorableReturnValue
     fun publish(block: () -> Unit): Boolean = publishIfCurrent?.invoke(block) ?: run { block(); true }
 }
 
@@ -610,7 +612,7 @@ class PageDataManager @Inject constructor(
         log.d("prefetch($pageIds)")
         try {
             for (pageId in pageIds) {
-                getOrStartLoadingJob(pageId, isPrefetch = true)
+                val _ = getOrStartLoadingJob(pageId, isPrefetch = true)
                 ensurePrefetchedBackground(pageId)
             }
         } catch (e: CancellationException) {
@@ -1146,7 +1148,7 @@ class PageDataManager @Inject constructor(
         synchronized(lock) {
             val entry = getOrCreateEntryLocked(pageId)
             if (pageNumber != null) {
-                requestBackgroundLocked(entry, path, pageNumber, width, keep = width..width)
+                val _ = requestBackgroundLocked(entry, path, pageNumber, width, keep = width..width)
             } else if (entry.backgroundRequest != null) {
                 clearBackgroundRequestLocked(entry)
                 backgroundFileWatcher.unwatchAsync(pageId)
@@ -1196,7 +1198,8 @@ class PageDataManager @Inject constructor(
         if (loaded?.bitmap != null && repaint) CanvasEventBus.forceUpdate.emit(Unit)
     }
 
-    /** Requests and waits for a page background on a worker. */
+    /** Requests and waits for a page background on a worker. The render stays in the cache. */
+    @IgnorableReturnValue
     internal suspend fun renderBackground(pageId: String, path: String, pageNumber: Int, renderWidth: Int): Bitmap? {
         val (entry, request) = synchronized(lock) {
             val entry = getOrCreateEntryLocked(pageId)
@@ -1210,6 +1213,7 @@ class PageDataManager @Inject constructor(
      * cache, joining a decode under way, for a preview ahead of a page's opening. No page's
      * request changes: the page opening later finds the render there. Null if it failed.
      */
+    @IgnorableReturnValue
     internal suspend fun warmBackground(path: String, pageNumber: Int, renderWidth: Int): Bitmap? =
         withContext(Dispatchers.IO) {
             val source = BackgroundPage(canonicalPath(path), pageNumber)
@@ -1256,7 +1260,11 @@ class PageDataManager @Inject constructor(
 
     private fun versionOfLocked(path: String): BackgroundVersion = backgroundVersions[path] ?: initialBackgroundVersion
 
-    /** Page loads, drawing and file replacement all join the same worker decode. */
+    /**
+     * Page loads, drawing and file replacement all join the same worker decode. The render stays
+     * in the cache, so a caller that only loads it may ignore the result.
+     */
+    @IgnorableReturnValue
     private suspend fun loadBackground(
         entry: PageCacheEntry,
         request: BackgroundRender,
@@ -1396,7 +1404,7 @@ class PageDataManager @Inject constructor(
     internal suspend fun refreshBackgrounds(paths: Set<String>): Boolean = withContext(Dispatchers.IO) {
         val files = paths.mapTo(HashSet(), ::canonicalPath)
         val shown = synchronized(lock) { invalidateBackgroundsLocked(files) }
-        reloadVisibleBackgrounds(shown)
+        val _ = reloadVisibleBackgrounds(shown)
         shown.isNotEmpty()
     }
 
@@ -1468,8 +1476,10 @@ class PageDataManager @Inject constructor(
         if (cached == null || cached.frame.revision != version.number || !cached.fileChanged()) return
         version.publish {
             synchronized(lock) {
-                if (versionOfLocked(source.path) === version && backgroundCache[source] === cached)
-                    invalidateBackgroundsLocked(setOf(source.path), version.publishIfCurrent)
+                // The page about to open loads its background next, so the pages shown need no reload.
+                if (versionOfLocked(source.path) === version && backgroundCache[source] === cached) {
+                    val _ = invalidateBackgroundsLocked(setOf(source.path), version.publishIfCurrent)
+                }
             }
         }
     }
@@ -1535,8 +1545,9 @@ class PageDataManager @Inject constructor(
 
     /**
      * Removes a page and all its resources; subtracts its bytes from the running total. Refuses to
-     * remove a held page. Must hold [lock].
+     * remove a held page, and returns whether it removed the page. Must hold [lock].
      */
+    @IgnorableReturnValue
     private fun removePageLocked(pageId: String): Boolean {
         if (pageId in held) {
             appEventBus.tryEmit(
@@ -1641,6 +1652,7 @@ class PageDataManager @Inject constructor(
     }
 
     /** Trims the cache on [context]'s memory signals; returns the callbacks registered. */
+    @IgnorableReturnValue
     fun registerComponentCallbacks(context: Context): ComponentCallbacks2 {
         val callbacks = object : ComponentCallbacks2 {
             @Suppress("DEPRECATION")

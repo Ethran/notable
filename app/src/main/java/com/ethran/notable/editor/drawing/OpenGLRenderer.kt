@@ -171,16 +171,8 @@ class OpenGLRenderer(
         frontBufferRenderer = null
     }
 
-    private fun getStrokePoint(motionEvent: MotionEvent): StrokePoint {
-        val tilt = motionEvent.getAxisValue(MotionEvent.AXIS_TILT)
-        val pressure = motionEvent.pressure
-        val orientation = motionEvent.orientation
-
-        return StrokePoint(
-            x = motionEvent.x,
-            y = motionEvent.y,
-        )
-    }
+    private fun getStrokePoint(motionEvent: MotionEvent): StrokePoint =
+        StrokePoint(x = motionEvent.x, y = motionEvent.y)
 
     @SuppressLint("ClickableViewAccessibility")
     val onTouchListener = View.OnTouchListener { view, event ->

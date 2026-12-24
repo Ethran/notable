@@ -50,6 +50,7 @@ fun getCurRefreshModeString(): String {
  * Returns true if successful, false otherwise.
  * This is necessary because the Onyx library is unstable and unreliable.
  */
+@IgnorableReturnValue
 private fun tryToSetRefreshMode(view: View, mode: UpdateMode): Boolean {
     return try {
         EpdController.setViewDefaultUpdateMode(view, mode)

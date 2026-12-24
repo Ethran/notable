@@ -13,8 +13,9 @@ private val log = ShipBook.getLogger("draw")
 /**
  * Adds a stroke through [touchPoints], in the coordinates of page [pageId], through [history], which
  * draws it: to that page, or in a notebook's strip to the page it lies on. Returns false if another page
- * is shown by now, which adds nothing, or if drawing failed.
+ * is shown by now, which adds nothing, or if drawing failed. Both cases are logged here.
  */
+@IgnorableReturnValue
 fun handleDraw(
     page: PageView,
     pageId: String,

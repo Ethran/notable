@@ -159,7 +159,7 @@ fun EditorView(
                     is CanvasCommand.ChangeFit -> editorControlTower.setFit(command.fit)
                     CanvasCommand.ClearAllStrokes -> {
                         CanvasEventBus.clearPageSignal.emit(Unit)
-                        snackManager.displaySnack(
+                        snackManager.showOrUpdateSnack(
                             SnackConf(
                                 text = "Cleared all strokes",
                                 duration = 2000

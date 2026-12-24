@@ -204,7 +204,7 @@ class CanvasObserverRegistry(
         observerScope.launch {
             CanvasEventBus.clearPageSignal.collect {
                 log.v("Clear page signal!")
-                cleanAllStrokes(page, history)
+                val _ = cleanAllStrokes(page, history) // the whole screen refreshes next
                 drawCanvas.refreshUiSuspend()
             }
         }

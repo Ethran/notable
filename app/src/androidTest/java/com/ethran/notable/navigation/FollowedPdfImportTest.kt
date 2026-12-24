@@ -83,9 +83,9 @@ class FollowedPdfImportTest {
             StrokeRepository(db.strokeDao()),
             ImageRepository(db.ImageDao()),
             DefaultAppEventBus(),
+            mockk<ThumbnailQueue>(relaxed = true),
         )
-        val thumbnails = mockk<ThumbnailQueue>(relaxed = true)
-        resolver = DeepLinkResolver(appRepository, importEngine, thumbnails, scope)
+        resolver = DeepLinkResolver(appRepository, importEngine, scope)
     }
 
     @After

@@ -338,6 +338,7 @@ class PageView(
      * A disposed view shows and loads nothing more, even if a page change was running. A page
      * prepared for a request replaced meanwhile is not shown ([skipIfReplaced]): the next one is.
      */
+    @IgnorableReturnValue
     private suspend fun switchToPage(request: PageRequest, skipIfReplaced: Boolean = true): Boolean {
         val pageId = request.pageId
         log.d("changePage Entry: $currentPageId -> $pageId, request ${request.number}")
@@ -974,6 +975,7 @@ class PageView(
      * or when reopening a page from the shelf. Returns whether the view has margins. Around a strip
      * nothing is: what is there moves with the pages.
      */
+    @IgnorableReturnValue
     @MainThread
     private fun redrawAroundSheet(): Boolean {
         checkMainThread("PageView.redrawAroundSheet")
@@ -1353,7 +1355,7 @@ class PageView(
         // come back ([openingViewport]).
         fitFlow.value = deviceFit()
         transformPreview = null
-        commitViewport(openPage.pageId, framed(viewportFlow.value.copy(zoom = fitZoom)))
+        val _ = commitViewport(openPage.pageId, framed(viewportFlow.value.copy(zoom = fitZoom)))
         // Blank at the new size, rather than read from disk on the main thread; the redraw below
         // fills it.
         val zoom = viewportFlow.value.zoom
@@ -1429,7 +1431,7 @@ class PageView(
 
     suspend fun waitForDrawingWithSnack() {
         if (drawingInProgress.isLocked) {
-            snackManager.runWithSnack("Waiting for drawing to finish…", resultDurationMs = 0) {
+            val _ = snackManager.runWithSnack("Waiting for drawing to finish…", resultDurationMs = 0) {
                 waitForDrawing()
                 "Drawing finished"
             }
