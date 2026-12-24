@@ -86,7 +86,7 @@ internal class VerticalNotebook(
     // The pages [follow] last found on the screen, and the one in focus; null after a [show].
     private var followed: Pair<List<PlacedPage>, PlacedPage>? = null
 
-    // The view a page was first picked from in QuickNav, to return to. Null once the user moved the view.
+    // The view a page was first picked from since QuickNav was opened, to return to, if it can.
     private var pickedFrom: StripView? = null
 
     /** The strip to show [pageId] in, or null if it is shown by itself. Reads the database. */
@@ -150,9 +150,9 @@ internal class VerticalNotebook(
         ink.clear()
     }
 
-    /** The user moved the view. */
+    /** QuickNav can't return to an earlier view any more: the user moved this one, or opened QuickNav anew. */
     @MainThread
-    fun moved() {
+    fun forgetPickedFrom() {
         pickedFrom = null
     }
 

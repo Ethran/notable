@@ -117,8 +117,8 @@ Where a request for a page goes depends on its `PageMove`
 - a page picked in QuickNav shows from its top too, fitted to the view unless it is
   already readable and whole across. QuickNav previews that same view, also for the
   page in focus;
-- QuickNav's return button brings back the view the first page was picked from,
-  until the user moves the view.
+- QuickNav's return button brings back the view the first page was picked from
+  since QuickNav was opened, until the user moves the view.
 
 ## Drawing and closing the editor
 

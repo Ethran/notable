@@ -326,6 +326,10 @@ class CanvasObserverRegistry(
 
     @OptIn(FlowPreview::class)
     private fun observeQuickNav() {
+        observerScope.launch(Dispatchers.Main) {
+            viewModel.toolbarState.map { it.isQuickNavOpen }.distinctUntilChanged()
+                .collect { isOpen -> if (isOpen) page.onQuickNavOpened() }
+        }
         observerScope.launch {
             CanvasEventBus.quickNav.previews.debounce(50.milliseconds).collectLatest { request ->
                 val (scrub, pageId) = request

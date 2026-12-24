@@ -569,6 +569,10 @@ class PageView(
     private fun extentIn(strip: NotebookStrip, page: OpenPage) =
         Extent(page.sheet, whole = strip.areaFrom(page.pageId), framed = strip.frameFrom(page.pageId))
 
+    /** QuickNav was opened: its return button goes back to how the view is now. */
+    @MainThread
+    fun onQuickNavOpened() = vertical.forgetPickedFrom()
+
     /** The strip as the view shows it at [viewport], or null for a page by itself. */
     private fun stripView(viewport: PageViewport = viewportFlow.value): StripView? = vertical.strip?.let {
         StripView(it.layout, it.placed(currentPageId), viewport, viewWidth, viewHeight)
@@ -1489,7 +1493,7 @@ class PageView(
         }
         if (vertical.strip == null) recordPosition(pageId, next)
         else {
-            vertical.moved()
+            vertical.forgetPickedFrom()
             followStrip()
         }
         return next
