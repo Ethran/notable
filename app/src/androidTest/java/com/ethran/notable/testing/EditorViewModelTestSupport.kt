@@ -59,6 +59,7 @@ internal fun createEditorViewModelForTest(
         pageSaver = pageSaver,
         thumbnailQueue = mockk(relaxed = true),
         syncOrchestrator = syncOrchestrator,
+        tileOptimizer = mockk(relaxed = true),
         snackDispatcher = snackDispatcher,
         historyFactory = historyFactory,
         appScope = appScope,

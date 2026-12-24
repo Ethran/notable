@@ -97,7 +97,7 @@ class PageSaver @Inject constructor(
         val failed = written.failed
         pageDataManager.finishSaving(failed.keys, written.saveTimestamps, wakeSaverOnFailure)
         if (failed.size < changes.size) committed.tryEmit(Unit)
-        tileOptimizer.pagesSaved(changes.filter { (pageId, pageChanges) -> pageChanges.hasEdits && pageId !in failed }.keys)
+        tileOptimizer.pagesEdited(changes.filter { (pageId, pageChanges) -> pageChanges.hasEdits && pageId !in failed }.keys)
 
         val cause = failed.values.firstOrNull()
         if (cause == null) {

@@ -1,7 +1,9 @@
 package com.ethran.notable.data.tiles
 
+import android.database.sqlite.SQLiteConstraintException
 import androidx.room.withTransaction
 import com.ethran.notable.data.db.AppDatabase
+import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.StrokeTile
 import com.ethran.notable.data.db.toPlacedTile
 import com.ethran.notable.data.db.toTile
@@ -9,11 +11,15 @@ import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.screenLongSide
 import com.ethran.notable.screenShortSide
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.cancellation.CancellationException
@@ -30,65 +36,102 @@ fun tileLimitsFor(sheet: SheetSize?): TileLimits = TileLimits(
 )
 
 /**
- * Keeps the tiles of saved pages fitted to their strokes: the optimization pass. Pages are queued
- * with [pagesSaved] and done one at a time, each in one transaction, so a save meanwhile can't add
- * or remove strokes between reading and writing them.
+ * The optimization pass: fits the tiles of edited pages to their strokes. Saves only mark pages
+ * ([pagesEdited]); the pass runs when a document is closed and before a sync ([optimizeEdited]).
+ *
+ * Pages are read and planned in parallel, outside any transaction. Each page is then written in a
+ * short transaction of its own, as plans go, unless it changed since it was read: then it is read
+ * and planned again within the transaction.
  */
 @Singleton
 class TileOptimizer @Inject constructor(private val db: AppDatabase) {
     private val log = ShipBook.getLogger("TileOptimizer")
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val pending = Channel<String>(Channel.UNLIMITED)
-    private val queued = HashSet<String>()
+    private val passMutex = Mutex()
+    private val edited = HashSet<String>()
 
-    init {
-        scope.launch {
-            for (pageId in pending) {
-                synchronized(queued) { queued -= pageId }
-                try {
-                    optimize(pageId)
+    /** Marks [pageIds] as edited, for the next [optimizeEdited]. */
+    fun pagesEdited(pageIds: Collection<String>) {
+        if (pageIds.isEmpty()) return
+        synchronized(edited) { edited += pageIds }
+    }
+
+    /** Fits the tiles of every page edited since the last pass. A page that fails stays marked. */
+    suspend fun optimizeEdited() = passMutex.withLock {
+        val pageIds = synchronized(edited) { edited.toList().also { edited.clear() } }
+        if (pageIds.isEmpty()) return@withLock
+        val start = System.currentTimeMillis()
+        val failed = optimize(pageIds).filterValues { it.isFailure }.keys
+        pagesEdited(failed)
+        log.i("Tiled ${pageIds.size} page(s) in ${System.currentTimeMillis() - start} ms, ${failed.size} failed")
+    }
+
+    /** Fits the tiles of [pageIds]; each result is what changed, null for a page that is gone. */
+    suspend fun optimize(pageIds: Collection<String>): Map<String, Result<TilePlan?>> = coroutineScope {
+        val readers = Semaphore(PARALLEL_READS)
+        pageIds.distinct().map { pageId ->
+            async {
+                pageId to try {
+                    Result.success(optimizePage(pageId, readers))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     log.e("Tiling page $pageId failed", e)
+                    Result.failure(e)
                 }
             }
+        }.awaitAll().toMap()
+    }
+
+    private suspend fun optimizePage(pageId: String, readers: Semaphore): TilePlan? {
+        val planned = readers.withPermit { withContext(Dispatchers.IO) { readAndPlan(pageId) } } ?: return null
+        return try {
+            db.withTransaction {
+                val page = db.pageDao().getById(pageId) ?: return@withTransaction null
+                val plan = if (page.updatedAt == planned.page.updatedAt && page.sheet == planned.page.sheet) planned.plan
+                else readAndPlan(pageId)?.plan ?: return@withTransaction null
+                write(pageId, plan)
+            }
+        } catch (e: SQLiteConstraintException) {
+            log.w("Strokes of page $pageId changed while it was tiled, tiling it again: ${e.message}")
+            db.withTransaction { readAndPlan(pageId)?.let { write(pageId, it.plan) } }
         }
     }
 
-    /** Queues [pageIds], whose strokes were just saved, for the optimization pass. */
-    fun pagesSaved(pageIds: Collection<String>) {
-        for (pageId in pageIds) {
-            if (synchronized(queued) { queued.add(pageId) }) pending.trySend(pageId)
-        }
-    }
+    private class Planned(val page: Page, val plan: TilePlan)
 
-    /** Fits [pageId]'s tiles to its strokes and returns what changed; null if the page is gone. */
-    suspend fun optimize(pageId: String): TilePlan? = db.withTransaction {
-        val page = db.pageDao().getById(pageId) ?: return@withTransaction null
+    private suspend fun readAndPlan(pageId: String): Planned? {
+        val page = db.pageDao().getById(pageId) ?: return null
         val dao = db.tileDao()
         val footprints = dao.strokeFootprints(pageId)
-        val assigned = HashMap<String, String>()
-        footprints.forEach { footprint -> footprint.tileId?.let { assigned[footprint.id] = it } }
-        val plan = planTiles(
-            strokes = footprints.map { it.toTileStroke() },
-            assigned = assigned,
-            stored = dao.tilesOf(pageId).map { it.toPlacedTile() },
-            limits = tileLimitsFor(page.sheet),
-        )
-        if (!plan.isEmpty) {
-            plan.deletions.chunked(SQL_BATCH).forEach { dao.deleteTiles(it) }
-            dao.upsertTiles(plan.upserts.map { it.toTile(pageId) })
-            dao.upsertAssignments(plan.assignments.map { (strokeId, tileId) -> StrokeTile(strokeId, tileId) })
-            log.d(
-                "Tiled page $pageId: ${plan.upserts.size} written, ${plan.deletions.size} deleted, " +
-                    "${plan.assignments.size} strokes moved"
+        val stored = dao.tilesOf(pageId)
+        val plan = withContext(Dispatchers.Default) {
+            val assigned = HashMap<String, String>()
+            footprints.forEach { footprint -> footprint.tileId?.let { assigned[footprint.id] = it } }
+            planTiles(
+                strokes = footprints.map { it.toTileStroke() },
+                assigned = assigned,
+                stored = stored.map { it.toPlacedTile() },
+                limits = tileLimitsFor(page.sheet),
             )
         }
-        plan
+        return Planned(page, plan)
+    }
+
+    private suspend fun write(pageId: String, plan: TilePlan): TilePlan {
+        if (plan.isEmpty) return plan
+        val dao = db.tileDao()
+        plan.deletions.chunked(SQL_BATCH).forEach { dao.deleteTiles(it) }
+        dao.upsertTiles(plan.upserts.map { it.toTile(pageId) })
+        dao.upsertAssignments(plan.assignments.map { (strokeId, tileId) -> StrokeTile(strokeId, tileId) })
+        log.d(
+            "Tiled page $pageId: ${plan.upserts.size} written, ${plan.deletions.size} deleted, " +
+                "${plan.assignments.size} strokes moved"
+        )
+        return plan
     }
 
     private companion object {
         const val SQL_BATCH = 900
+        const val PARALLEL_READS = 4
     }
 }

@@ -3,6 +3,7 @@ package com.ethran.notable.sync
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.db.KvProxy
+import com.ethran.notable.data.tiles.TileOptimizer
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.di.IoDispatcher
 import com.ethran.notable.sync.serializers.NotebookSerializer
@@ -29,6 +30,7 @@ import javax.inject.Singleton
 class SyncOrchestrator @Inject constructor(
     private val appRepository: AppRepository,
     private val pageSaver: PageSaver,
+    private val tileOptimizer: TileOptimizer,
     private val kvProxy: KvProxy,
     private val syncPreflightService: SyncPreflightService,
     private val folderSyncService: FolderSyncService,
@@ -320,7 +322,9 @@ class SyncOrchestrator @Inject constructor(
      * the sync downloaded.
      */
     private suspend fun saveEdits(): AppResult<Unit, DomainError> =
-        pageSaver.saveAll().mapError { DomainError.SyncError("${it.userMessage}; sync will try again later") }
+        pageSaver.saveAll()
+            .onSuccess { tileOptimizer.optimizeEdited() }
+            .mapError { DomainError.SyncError("${it.userMessage}; sync will try again later") }
 
     suspend fun syncFromPageId(pageId: String) {
         val settings = kvProxy.getSyncSettings()
