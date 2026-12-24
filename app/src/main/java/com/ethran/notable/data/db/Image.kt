@@ -1,5 +1,7 @@
 package com.ethran.notable.data.db
 
+import android.net.Uri
+import androidx.core.net.toUri
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
@@ -10,6 +12,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
+import java.io.File
 import java.util.Date
 import java.util.UUID
 import javax.inject.Inject
@@ -43,6 +46,12 @@ data class Image(
     val createdAt: Date = Date(),
     val updatedAt: Date = Date()
 )
+
+/**
+ * The address to open an image's file at. [uri] is one already, except for an image that sync
+ * downloaded: its row has a plain path, which a `ContentResolver` doesn't open.
+ */
+fun imageAddress(uri: String): Uri = if (uri.startsWith("/")) Uri.fromFile(File(uri)) else uri.toUri()
 
 // DAO for image operations
 @Dao

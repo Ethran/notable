@@ -1,0 +1,116 @@
+package com.ethran.notable.sync
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.net.Uri
+import androidx.compose.ui.geometry.Offset
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ethran.notable.data.AppRepository
+import com.ethran.notable.data.db.Image
+import com.ethran.notable.data.db.Notebook
+import com.ethran.notable.data.ensureImagesFolder
+import com.ethran.notable.editor.drawing.drawImage
+import com.ethran.notable.testing.TestDatabaseFactory
+import com.ethran.notable.testing.createAppRepositoryForTest
+import com.ethran.notable.utils.AppResult
+import io.mockk.mockk
+import kotlinx.coroutines.runBlocking
+import okhttp3.Interceptor
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.UUID
+
+/** An image that was added on one device shows on another one. */
+@RunWith(AndroidJUnit4::class)
+class SyncedImageTest {
+
+    private val context = ApplicationProvider.getApplicationContext<Context>()
+
+    @Test(timeout = 30_000)
+    fun aSyncedImage_showsOnAnotherDevice() = assertShowsOnAnotherDevice("photo")
+
+    /** Its row has the name percent-encoded, unlike the file. The upload also removes images no page uses. */
+    @Test(timeout = 30_000)
+    fun aSyncedImageWithSpecialCharactersInItsName_showsOnAnotherDevice() =
+        assertShowsOnAnotherDevice("zdjęcie 100%")
+
+    private fun assertShowsOnAnotherDevice(name: String) = runBlocking {
+        val id = UUID.randomUUID().toString()
+        val file = File(ensureImagesFolder(), "$name-$id.png")
+        val databases = List(2) { TestDatabaseFactory.createInMemory(context) }
+        try {
+            val (repository, otherRepository) = databases.map { createAppRepositoryForTest(context, it) }
+            val picture = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
+            file.outputStream().use { assertTrue(picture.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            val notebook = Notebook()
+            val pageId = repository.bookRepository.create(notebook)
+            repository.imageRepository.create(
+                Image(width = 4, height = 4, uri = Uri.fromFile(file).toString(), pageId = pageId)
+            )
+
+            val client = WebDAVClient(
+                "https://server.test", "user", "password",
+                OkHttpClient.Builder().addInterceptor(MemoryWebDavServer()).build(),
+            )
+            // With the manifest's ETag, as in every sync after the first: only then it cleans up.
+            val upload = sync(repository)
+                .uploadNotebook(repository.bookRepository.getById(notebook.id)!!, client, ETag.parse("\"1\""))
+            assertTrue("$upload", upload is AppResult.Success)
+            file.delete() // The other device has only what is on the server.
+            val download = sync(otherRepository).downloadNotebook(notebook.id, client)
+            assertTrue("$download", download is AppResult.Success)
+
+            val image = databases[1].pageDao().getPageWithDataById(pageId)!!.images.single()
+            val drawn = drawImage(context, Canvas(picture), image, Offset.Zero)
+            assertTrue("$drawn", drawn is AppResult.Success)
+        } finally {
+            databases.forEach { it.close() }
+            ensureImagesFolder().listFiles { it.name.contains(id) }?.forEach { it.delete() }
+        }
+    }
+
+    private fun sync(repository: AppRepository) =
+        NotebookSyncService(repository, mockk(relaxed = true), mockk(relaxed = true), context)
+}
+
+/** Keeps files in memory, by their decoded path. Preconditions always hold. */
+private class MemoryWebDavServer : Interceptor {
+    private val files = sortedMapOf<String, ByteArray>()
+
+    override fun intercept(chain: Interceptor.Chain): Response {
+        val request = chain.request()
+        val path = request.url.pathSegments.filter { it.isNotEmpty() }.joinToString("/")
+        fun answer(code: Int, body: ByteArray = ByteArray(0)) = Response.Builder()
+            .request(request).protocol(Protocol.HTTP_1_1).code(code).message("$code")
+            .header("ETag", etag(body)).body(body.toResponseBody()).build()
+        return when (request.method) {
+            "HEAD" -> answer(if (files.keys.any { it == path || it.startsWith("$path/") }) 200 else 404)
+            "GET" -> files[path]?.let { answer(200, it) } ?: answer(404)
+            "PUT" -> answer(201).also { files[path] = Buffer().apply { request.body!!.writeTo(this) }.readByteArray() }
+            "DELETE" -> answer(if (files.remove(path) != null) 204 else 404)
+            "MOVE" -> {
+                val target = request.url.resolve(request.header("Destination")!!)!!.pathSegments.joinToString("/")
+                files[target] = files.remove(path)!!
+                answer(201)
+            }
+            "PROPFIND" -> {
+                val children = files.filterKeys { it == path || it.substringBeforeLast('/') == path }
+                answer(207, children.entries.joinToString("", "<multistatus>", "</multistatus>") { (child, content) ->
+                    "<response><href>/${Uri.encode(child, "/")}</href><getetag>${etag(content)}</getetag></response>"
+                }.toByteArray())
+            }
+            else -> answer(201) // MKCOL: the folders come with their files.
+        }
+    }
+
+    private fun etag(content: ByteArray) = "\"${content.contentHashCode()}\""
+}

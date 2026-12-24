@@ -956,7 +956,7 @@ class NotebookSyncService @Inject constructor(
                     // which silently skipped the upload and left a dangling reference.
                     val localFile = resolveLocalFile(image.uri)
                     if (localFile.exists()) {
-                        val remotePath = SyncPaths.imageFile(notebookId, localFile.name)
+                        val remotePath = SyncPaths.imageFile(notebookId, extractFilename(image.uri))
                         // Unknown existence -> upload anyway; PUT is idempotent.
                         if (!client.exists(remotePath).getOrElse { false }) {
                             client.putFile(remotePath, localFile, detectMimeType(localFile))
@@ -1287,6 +1287,10 @@ class NotebookSyncService @Inject constructor(
         }
     }
 
+    /**
+     * An image's name on the server: as its address spells it (`math%20notes.png`), not decoded. The
+     * page file and [garbageCollectRemote] go by the same name.
+     */
     private fun extractFilename(uri: String): String = uri.substringAfterLast('/')
 
     /** Resolve a stored media URI to a [File], tolerating a `file://` scheme. */

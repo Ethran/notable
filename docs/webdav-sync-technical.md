@@ -224,7 +224,8 @@ its value. Keep both local coordinates, defaulting to zero on a new device.
 **Ink and images.** A stroke carries `id`, `size`, `pen`, `color`, `maxPressure`,
 bounds, timestamps and Base64 `pointsData` in the [stroke binary format](database-structure.md#3-stroke-binary-format).
 Write SB2 and normalize SB1 pressure on import. An image carries its ID, bounds,
-timestamps and nullable `uri` (`parentDirectory/basename`).
+timestamps and nullable `uri` (`parentDirectory/basename`). The basename is
+percent-encoded, and the file in `images/` has that same name.
 [NotebookSerializer](../app/src/main/java/com/ethran/notable/sync/serializers/NotebookSerializer.kt)
 skips individual records that fail conversion after JSON parsing. A malformed
 page can still fail as a whole. A stroke of a pen this version doesn't know is
