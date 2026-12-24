@@ -1,6 +1,7 @@
 package com.ethran.notable.editor.utils
 
 import androidx.annotation.MainThread
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.gestures.GESTURE_REFRESH_SETTLE_MS
 import com.ethran.notable.utils.checkMainThread
 import com.onyx.android.sdk.api.device.epd.EpdController
@@ -126,7 +127,7 @@ object EpdRefreshArbiter {
         } else {
             // The demo passes true: a full refresh at once, so after every single scroll.
             EpdController.clearTransientUpdate(false)
-            if (screenMoved) cleaning = scope.launch {
+            if (screenMoved && GlobalAppSettings.current.flashAfterScroll) cleaning = scope.launch {
                 delay(QUIET_MS.milliseconds)
                 penHolds.first { !it }
                 screenMoved = false
