@@ -8,6 +8,7 @@ import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.utils.ImageHandler
 import com.ethran.notable.editor.utils.cleanAllStrokes
+import com.ethran.notable.editor.utils.refreshScreen
 import com.ethran.notable.io.ThumbnailQueueEntryPoint
 import dagger.hilt.EntryPoints
 import io.shipbook.shipbooksdk.ShipBook
@@ -375,6 +376,11 @@ class CanvasObserverRegistry(
         drawCanvas.post { val _ = drawCanvas.rawDrawing.endPreview(scrub) }
     }
 
+    /** Ends the preview of a finished [scrub], then cleans the screen of the pages it went over. */
+    private suspend fun finishPreview(scrub: Int) {
+        if (drawCanvas.rawDrawing.endPreview(scrub)) refreshScreen()
+    }
+
     /**
      * A scrub's end ends its preview. A preview posted of the page chosen stays until the view
      * swaps in the page of the scrub's request, or of a later one ([PageView.shownRequests]), or
@@ -388,7 +394,7 @@ class CanvasObserverRegistry(
                     !drawCanvas.rawDrawing.retainPreview(scrub, chosen.pageId)
                 ) {
                     log.d("Scrub $scrub ended")
-                    endPreview(scrub)
+                    launch { finishPreview(scrub) }
                     return@collect
                 }
                 log.d("Scrub $scrub ended on page ${chosen.pageId}: its preview stays until request ${chosen.number} is shown")
@@ -400,7 +406,7 @@ class CanvasObserverRegistry(
                     }
                     if (shown == null) log.w("Scrub $scrub: request ${chosen.number} not shown in time, preview ended")
                     else log.d("Scrub $scrub: preview ended after ${start.elapsedNow()}, request $shown shown")
-                    endPreview(scrub)
+                    finishPreview(scrub)
                 }
             }
         }

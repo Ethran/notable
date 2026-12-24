@@ -24,7 +24,8 @@ also leave strokes without live ink.
   after scroll and zoom, or `null` for the whole page. `OnyxInputHandler` reports
   strokes and commits erases after updating the page bitmap.
 - To show an area, post it. The SDK's `refreshScreenRegion` sends no picture to the panel, and the
-  firmware ignores the update mode of a view, so neither helps.
+  firmware ignores the update mode of a view, so neither helps. `refreshScreen()` cleans the whole
+  screen of what earlier pictures left on it, without a flash.
 - **Fast refresh** (animation mode) is one state for the whole tablet. Hold it with an
   `EpdRefreshArbiter` handle. Lists need nothing: `autoEInkAnimationOnScroll` is around the
   whole app and around each dialog. The firmware's own fast refresh, which starts with every
@@ -57,7 +58,7 @@ also leave strokes without live ink.
 - **QuickNav.** A preview owns the surface for its scrub. Page redraws wait and
   the pen stays off. The preview shows what the page opens with. When the scrub
   ends on another page, the preview stays until that page is shown (at most
-  3 s). Ending a scrub also ends a
+  3 s), then the screen is cleaned. Ending a scrub also ends a
   preview an earlier scrub kept up.
 - **Write failure.** The requested content stays pending. The idle canvas can
   retry up to five times at 500 ms intervals. If recovery gives up on a page

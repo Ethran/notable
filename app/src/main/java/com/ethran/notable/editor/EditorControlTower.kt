@@ -13,7 +13,6 @@ import com.ethran.notable.editor.state.Operation
 import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.state.SelectionState
 import com.ethran.notable.editor.utils.offsetStroke
-import com.ethran.notable.editor.utils.refreshScreen
 import com.ethran.notable.editor.utils.selectImagesAndStrokes
 import com.ethran.notable.editor.utils.selectContentInRectangle
 import com.ethran.notable.gestures.GestureActions
@@ -97,7 +96,6 @@ class EditorControlTower(
                 // no need for this, we are listening for change of current page,
                 // in EditorView
 //                page.changePage(pageId)
-                refreshScreen()
             }
         }
     }

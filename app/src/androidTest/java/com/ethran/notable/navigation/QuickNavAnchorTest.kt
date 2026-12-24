@@ -16,6 +16,7 @@ import com.ethran.notable.navigation.DeepLinkResolver.Target
 import com.ethran.notable.testing.TestDatabaseFactory
 import com.ethran.notable.testing.createAppRepositoryForTest
 import io.mockk.mockk
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -42,7 +43,7 @@ class QuickNavAnchorTest {
                     ) {}
                 }
             }
-            val navigator = NotableNavigator(navController, hasUsableStorage = true)
+            val navigator = NotableNavigator(navController, hasUsableStorage = true, MainScope())
             fun open(pageId: String, bookId: String) {
                 navigator.goToEditor(pageId, bookId)
                 navigator.currentPageId = pageId

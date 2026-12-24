@@ -19,8 +19,10 @@ import com.onyx.android.sdk.api.device.epd.UpdateOption
 import com.onyx.android.sdk.device.Device
 import com.onyx.android.sdk.utils.DeviceInfoUtil
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.time.Duration.Companion.milliseconds
 
 private val log = ShipBook.getLogger("einkHelper")
 
@@ -61,7 +63,15 @@ fun rawDrawingArea(view: View, toolbarHeight: Int, penArea: IntRect): RawDrawing
     }
 }
 
-fun refreshScreen() {
+/** How long something drawn now takes to be in the picture the firmware repaints. */
+private const val DRAWN_MS = 60L
+
+/**
+ * Cleans the screen of what earlier pictures left on it, without a flash. The firmware repaints the
+ * picture it has, so this waits for what was drawn just before.
+ */
+suspend fun refreshScreen() {
+    delay(DRAWN_MS.milliseconds)
     EpdController.repaintEveryThing(UpdateMode.REGAL_PLUS)
 }
 

@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavBackStackEntry
@@ -21,23 +22,27 @@ import com.ethran.notable.ui.views.SystemInformationDestination
 import com.ethran.notable.ui.views.WelcomeDestination
 import com.ethran.notable.utils.hasUsableStorage
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 private val log = ShipBook.getLogger("NotableAppState")
 
 @Composable
 fun rememberNotableAppState(
-    navController: NavHostController = rememberNavController()
+    navController: NavHostController = rememberNavController(),
+    coroutineScope: CoroutineScope = rememberCoroutineScope()
 ): NotableNavigator {
     val context = LocalContext.current
-    return remember(navController, context) {
-        NotableNavigator(navController, hasUsableStorage(context))
+    return remember(navController, context, coroutineScope) {
+        NotableNavigator(navController, hasUsableStorage(context), coroutineScope)
     }
 }
 
 @Stable
 class NotableNavigator(
     val navController: NavHostController,
-    private val hasUsableStorage: Boolean
+    private val hasUsableStorage: Boolean,
+    private val coroutineScope: CoroutineScope
 ) {
     var isQuickNavOpen by mutableStateOf(false)
     var currentPageId by mutableStateOf<String?>(null)
@@ -57,7 +62,7 @@ class NotableNavigator(
 
     fun closeQuickNav() {
         isQuickNavOpen = false
-        refreshScreen()
+        coroutineScope.launch { refreshScreen() }
     }
 
     fun shouldAnchorBeVisible(): Boolean {
