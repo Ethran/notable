@@ -111,7 +111,6 @@ private fun Strip(
     zoom: Float,
     onHoldChange: (Boolean) -> Unit,
 ) {
-    ScrollIndicatorRefreshEffect()
     val density = LocalDensity.current
     val hitPad = with(density) { ((FINGER_HIT - STRIP) / 2).roundToPx() }
     val hit = IntRect(

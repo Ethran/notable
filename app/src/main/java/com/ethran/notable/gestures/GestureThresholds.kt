@@ -31,9 +31,9 @@ const val TOUCH_RELAND_GRACE_MS = 80L
 
 // How long fast (animation) refresh is kept after a gesture ends. A follow-up
 // flick lands and re-acquires within this window, so rapid flick scrolling
-// never drops to a quality refresh in between; only after the user actually
-// stops does the screen settle back to full quality.
-const val GESTURE_REFRESH_SETTLE_MS = 500L
+// never drops to a quality refresh in between. The pen has to wait for the
+// quality refresh, so no longer than that needs.
+const val GESTURE_REFRESH_SETTLE_MS = 250L
 
 // Distance thresholds in dp; a raw pixel count is a different physical
 // distance on every panel, so distances are declared here and resolved to
