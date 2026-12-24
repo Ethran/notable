@@ -33,8 +33,8 @@ import kotlin.coroutines.cancellation.CancellationException
 // their previews, and the pen stays off.
 private const val MAX_HELD = 8
 
-/** What [VerticalNotebook.follow] last found: the pages on the screen, the one in focus, and the zoom. */
-private class Followed(val onScreen: List<PlacedPage>, val focus: PlacedPage, val zoom: Float)
+/** What [VerticalNotebook.follow] goes by: the pages on the screen, the one in focus, and the zoom. */
+private data class Followed(val onScreen: List<PlacedPage>, val focus: PlacedPage, val zoom: Float)
 
 /**
  * The notebook a view shows as one vertical strip, or none while it shows a page by itself ([strip]
@@ -176,18 +176,17 @@ internal class VerticalNotebook(
         val strip = strip ?: return
         val onScreen = view.pagesBetween()
         val last = followed
-        followed = Followed(onScreen, view.focus, view.viewport.zoom)
-        if (last != null && last.onScreen == onScreen && last.focus == view.focus) return
+        val now = Followed(onScreen, view.focus, view.viewport.zoom)
+        if (now == last) return
+        followed = now
         val hold = (view.pagesToHold(MAX_HELD) + view.focus).map { it.pageId }.distinct()
         ink.keep(hold.toSet())
         // While the view is only panned, the screen goes on showing a page as it was drawn.
-        val shown = last?.takeIf { it.zoom == view.viewport.zoom }?.onScreen.orEmpty().map { it.pageId }
+        val shown = last?.takeIf { it.zoom == now.zoom }?.onScreen.orEmpty().map { it.pageId }
         val unfinished = shown.filterNotTo(HashSet()) { inView.isHeld(it) || it in stillDrawn }
         val scrolled = last != null
         val visible = onScreen.map { it.pageId }
-        val drawn = visible.filter {
-            it in stillDrawn || isReady(it) && background.isReady(strip.page(it), view.viewport.zoom)
-        }
+        val drawn = visible.filter { it in stillDrawn || isReady(it) && background.isReady(strip.page(it), now.zoom) }
         inView.show(visible, hold, unfinished, scrolled)
         stillDrawn.clear()
         drawn.filterNotTo(stillDrawn, inView::isHeld)
