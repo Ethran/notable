@@ -25,7 +25,6 @@ import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SimplePointF
-import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
 import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
@@ -134,6 +133,13 @@ class PageView(
     var windowedCanvas = Canvas(windowedBitmap)
         private set
 
+    /**
+     * Called on the main thread after each change of the screen bitmap, with the area that changed in
+     * screen coordinates (null: all of it). The view's canvas sets it, and shows the area. Changes
+     * are reported here only: code that draws through this view has no refresh to ask for.
+     */
+    var onScreenChanged: (area: Rect?) -> Unit = {}
+
     // Spare screen-sized buffer reused by scrolls and transform previews to avoid
     // allocating a new bitmap on every step. Ping-ponged with windowedBitmap; recreated
     // when its size or config no longer matches, and dropped on a page switch.
@@ -231,14 +237,14 @@ class PageView(
     val isPageDataLoaded: Boolean
         get() = pageDataManager.validatePageDataLoaded(currentPageId)
 
-    /** Whether the shown page's load has ended, even failed, and the page takes canvas input. */
-    @Volatile
-    var pageReady = false
-        private set
+    private val pageReadyFlow = MutableStateFlow(false)
 
-    /** Which showing of a page is up: a new number at each page shown, the same page again too. */
-    val currentShowing: Long
-        get() = synchronized(pageLock) { showing }
+    /** [pageReady], as it changes. */
+    val pageReadiness: StateFlow<Boolean> = pageReadyFlow.asStateFlow()
+
+    /** Whether the shown page's load has ended, even failed, and the page takes canvas input. */
+    val pageReady: Boolean
+        get() = pageReadyFlow.value
 
     // Height the shown page's content needs, in page coordinates.
     private val contentHeightFlow = MutableStateFlow(SCREEN_HEIGHT)
@@ -316,15 +322,6 @@ class PageView(
         log.d("New bitmap hash: ${windowedBitmap.hashCode()}, ID: $pageId")
         val from = if (prepared.shelved != null) "its bitmap on the shelf" else "its first paint"
         log.d("Page $pageId shown from $from, ${(System.nanoTime() - start) / 1_000_000} ms after the switch")
-
-        // Refresh UI without waiting for drawing.
-        // TODO: Problem: Sometimes refreshUi had a problem with proper refreshing screen,
-        //  using function that does not wait for drawing mostly solved the problem.
-        //  but there might be still bugs with it.
-        coroutineScope.launch(Dispatchers.Main) {
-            // If we do it with main.immediate then it wont work.
-            CanvasEventBus.refreshUiImmediately.emit(Unit)
-        }
         return true
     }
 
@@ -437,7 +434,7 @@ class PageView(
 
             redrawOnLoad = false
             showing++
-            pageReady = false
+            pageReadyFlow.value = false
             openPageFlow.value = page
             shownSheetFlow.value = page.sheet
             viewportFlow.value = shown
@@ -446,6 +443,7 @@ class PageView(
             // [onPageShown] may have closed the view.
             if (disposed) return null
         }
+        onScreenChanged(null)
         markShown(request)
         updateContentHeight()
         return page
@@ -513,7 +511,7 @@ class PageView(
     }
 
     private suspend fun awaitPageData(pageId: String, redraw: Boolean) {
-        val ready = try {
+        try {
             snackManager.showSnackDuring(text = "Loading strokes...") {
                 val timeToLoad = measureTimeMillis {
                     logCache.d("Start page loading, id $pageId")
@@ -528,7 +526,7 @@ class PageView(
                 updateContentHeight()
                 // Warm the background at the view's zoom, off Main, for the redraw below.
                 val shown = openPage
-                if (shown.pageId != pageId) return@showSnackDuring false
+                if (shown.pageId != pageId) return@showSnackDuring
                 shown.backgroundFilePage?.let { filePage ->
                     pageDataManager.renderBackground(pageId, shown.backgroundName, filePage,
                         backgroundRenderWidth(shown.sheet, viewport.value.zoom))
@@ -537,40 +535,35 @@ class PageView(
             }
         } catch (_: CancellationException) {
             logCache.d("Stopped waiting for page data: $pageId")
-            return
         } catch (e: Exception) {
             logCache.e("Page loading failed: $pageId", e)
             withContext(Dispatchers.Main) { openToInput(pageId) }
         }
-        // The post that shows the page also turns the pen on, in that order.
-        if (ready) CanvasEventBus.refreshUi.emit(Unit)
     }
 
-    /** Draws [page] with its data, if it is still shown, and opens it to input. Returns whether it did. */
+    /** Draws [page] with its data, if it is still shown, and opens it to input. */
     @MainThread
-    private fun finishPageLoad(page: OpenPage, redraw: Boolean): Boolean {
+    private fun finishPageLoad(page: OpenPage, redraw: Boolean) {
         checkMainThread("PageView.finishPageLoad")
-        if (synchronized(pageLock) { disposed || currentPageId != page.pageId }) return false
+        if (synchronized(pageLock) { disposed || currentPageId != page.pageId }) return
         val background = page.backgroundFilePage?.let {
             pageDataManager.cachedBackgroundFrame(page.pageId)?.copy(style = page.backgroundStyle)
         }
         val backgroundImproved = background != null && background != windowedBackground
         if (redraw || redrawOnLoad || backgroundImproved) {
-            if (!redrawIfLoaded()) return false
+            if (!redrawIfLoaded()) return
         } else {
             redrawAroundSheet()
         }
-        return openToInput(page.pageId)
+        openToInput(page.pageId)
     }
 
-    /** Opens [pageId] to canvas input, if it is still shown. Returns whether it did. */
+    /** Opens [pageId] to canvas input, if it is still shown. */
     @MainThread
-    private fun openToInput(pageId: String): Boolean {
+    private fun openToInput(pageId: String) {
         checkMainThread("PageView.openToInput")
-        return synchronized(pageLock) {
-            if (disposed || currentPageId != pageId) return false
-            pageReady = true
-            true
+        synchronized(pageLock) {
+            if (!disposed && currentPageId == pageId) pageReadyFlow.value = true
         }
     }
 
@@ -680,7 +673,7 @@ class PageView(
     /*
         provided a rectangle, in screen coordinates, its check
         for all images intersecting it, excluding ones set to be ignored,
-        and redraws them. Does not refresh screen/SurfaceView.
+        and redraws them. Without [canvas], in the screen bitmap, and reports it (onScreenChanged).
      */
     fun drawAreaScreenCoordinates(
         screenArea: Rect,
@@ -706,6 +699,10 @@ class PageView(
         val success = drawWindowedArea(activeCanvas, screenArea, ignoredStrokeIds, ignoredImageIds)
         if (!success) windowedBackground = null
         else if (fullDraw) windowedBackground = frame
+        if (fullDraw) return onScreenChanged(null)
+        // An undo or a move can reach past the screen, or lie wholly outside it.
+        val onScreen = Rect(0, 0, viewWidth, viewHeight)
+        if (onScreen.intersect(screenArea)) onScreenChanged(onScreen)
     }
 
     private fun drawWindowedArea(
@@ -770,6 +767,7 @@ class PageView(
      * leaves the redraw to the load: drawn without its strokes, the page would lose its first paint.
      */
     @MainThread
+    @IgnorableReturnValue
     fun redrawIfLoaded(): Boolean {
         checkMainThread("PageView.redrawIfLoaded")
         if (!isPageDataLoaded) {
@@ -878,6 +876,7 @@ class PageView(
             height
         )
         redrawAroundSheet()
+        onScreenChanged(null)
     }
 
 
@@ -919,6 +918,7 @@ class PageView(
         windowedCanvas.setBitmap(windowedBitmap)
         windowedCanvas.drawBitmap(preview.bitmap, preview.viewport.screenTransformTo(next), null)
         windowedCanvas.scale(next.zoom, next.zoom)
+        onScreenChanged(null)
         log.d("Transform preview: $start -> $next")
     }
 
@@ -935,16 +935,15 @@ class PageView(
     /**
      * Renders [pageId] where the preview has taken it, while the fingers rest, and makes that the
      * preview's source: the next steps scale a rendered screen, not the one the zoom started from.
-     * Does nothing without a preview. Returns whether it rendered.
+     * Does nothing without a preview.
      */
     @MainThread
-    suspend fun refinePreview(pageId: String): Boolean {
+    suspend fun refinePreview(pageId: String) {
         checkMainThread("PageView.refinePreview")
         waitForDrawingWithSnack()
-        val preview = transformPreview ?: return false
-        val viewport = viewportStart(pageId) ?: return false
-        // Rendered into the old source, which then is the screen: a new bitmap, so the refresh
-        // that follows is not taken for one of the screen already shown.
+        val preview = transformPreview ?: return
+        val viewport = viewportStart(pageId) ?: return
+        // Rendered into the old source, which then is the screen.
         val previewScreen = windowedBitmap
         windowedBitmap = preview.bitmap
         windowedBackground = preview.background
@@ -955,7 +954,6 @@ class PageView(
         Canvas(previewScreen).drawBitmap(windowedBitmap, 0f, 0f, null)
         transformPreview = TransformPreview(previewScreen, viewport, windowedBackground)
         log.d("Transform preview rendered at $viewport")
-        return true
     }
 
     /**
@@ -1097,15 +1095,15 @@ class PageView(
 
     /**
      * Reads the shown page's record again (after a change of its settings, such as its background)
-     * and redraws the page, once its data is in. Returns whether it drew. Dropped if another page,
-     * or the same page again, was shown meanwhile.
+     * and redraws the page, once its data is in. Dropped if another page, or the same page again, was
+     * shown meanwhile.
      */
-    suspend fun refreshCurrentPage(): Boolean {
+    suspend fun refreshCurrentPage() {
         val (pageId, started) = synchronized(pageLock) { currentPageId to showing }
         log.d("Refresh page: $pageId")
         val loaded = OpenPage.load(appRepository, pageId, pageDataManager.getPageRecord(pageId))
-        return withContext(Dispatchers.Main) {
-            if (synchronized(pageLock) { showing != started }) return@withContext false
+        withContext(Dispatchers.Main) {
+            if (synchronized(pageLock) { showing != started }) return@withContext
             val shown = openPageFlow.updateAndGet { it.withLoaded(loaded) }
             requestBackgroundFor(shown, viewport.value)
             log.i("Refreshed page $pageId, background: ${shown.backgroundName}")
@@ -1148,11 +1146,10 @@ class PageView(
         windowedCanvas = Canvas(windowedBitmap).apply { scale(zoom, zoom) }
         viewportBackBuffer = null
         transformPreview = null
+        onScreenChanged(null)
         // TODO: it might be worth to do it
         //  by redrawing only part of the screen, like in scroll and zoom.
-        coroutineScope.launch {
-            CanvasEventBus.forceUpdate.emit(Unit)
-        }
+        redrawIfLoaded()
     }
 
 

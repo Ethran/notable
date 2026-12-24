@@ -27,8 +27,8 @@ private const val RECOVERY_ATTEMPTS = 5
  *   under it. A change of the page ends the pen ([endPen]), which shows the change together with the
  *   strokes only the firmware shows. The pen comes back [pauseMillis] after the last post. With the
  *   pen already off (a popup closing), it comes back right after the post.
- * - While the page moves ([pageMoving], a scroll, pan or zoom) the pen is off. Once it settles,
- *   the whole page is posted and the pen comes back [pauseMillis] after that post.
+ * - While the page moves ([pageMoving], a scroll, pan or zoom) the pen is off. It comes back
+ *   [pauseMillis] after the page has settled.
  * - While a preview is shown ([showPreview] until [endPreview] by its owner or a later one) the
  *   page is not written and the pen is off; afterwards the whole page is shown.
  * - A failed write keeps its area stale and the pen off. It is retried every [RECOVERY_MS], at most
@@ -75,7 +75,10 @@ class RawDrawingController<P : Any>(
      * Strokes drawn since the pen came on: only the firmware shows them, so the end of the pen posts
      * them too. null: none.
      */
-    private var firmwareInk: ScreenArea? = null
+    private var firmwareInk: Stale? = null
+
+    /** The page changes reported now are strokes the pen made ([drawnByPen]). */
+    private var drawingInk = false
 
     // --- Timing ---
 
@@ -84,9 +87,6 @@ class RawDrawingController<P : Any>(
 
     /** The page is being panned or zoomed: the pen stays off. */
     private var pageMoving = false
-
-    /** The next page post is a new view of the page: the pen comes back only once it has settled. */
-    private var settleNextPost = false
 
     /** What changed is a small area: the pen comes back sooner. */
     private var quickChange = false
@@ -142,32 +142,53 @@ class RawDrawingController<P : Any>(
     }
 
     /**
-     * The page starts [moving] (a scroll, pan or zoom), or has settled. While it moves the pen is
-     * off and the page is posted as it changes. Once it has settled the whole page is posted, a new
-     * view of it, and the pen comes back only [pauseMillis] after that post: a post the pen comes on
-     * under is lost.
+     * The page starts [moving] (a scroll, pan or zoom), or has settled: drawn where it stays, so that
+     * change has been reported by now ([pageChanged]). While it moves the pen is off, and it comes
+     * back only [pauseMillis] after the end: a post the pen comes on under is lost.
      */
     fun pageMoving(moving: Boolean) {
         checkThread()
         if (moving == pageMoving) return
         pageMoving = moving
-        if (!moving) {
-            markPage(Stale.Whole)
-            settleNextPost = true
-        }
+        if (!moving) holdPen()
         requestPass(if (moving) "page moving" else "page settled")
     }
 
-    /**
-     * Shows [area] of the page (null: all of it), as soon as the page owns the surface: the page
-     * changed there, or the pen left a track that isn't in it (an eraser's). [quick]: a small change,
-     * the pen comes back sooner.
-     */
-    fun showPage(area: ScreenArea?, quick: Boolean = false) {
+    /** [area] of the page (null: all of it) changed: it is shown as soon as the page owns the surface. */
+    fun pageChanged(area: ScreenArea?) {
         checkThread()
+        // With the pen on, the firmware shows its strokes until it ends. If the pen went off before a
+        // stroke was handled, the page was posted without it: shown like any other change.
+        if (drawingInk && enabled) {
+            firmwareInk = firmwareInk with Stale.of(area)
+            return
+        }
         markPage(Stale.of(area))
+        requestPass("page changed")
+    }
+
+    /** Runs [draw], which puts a stroke the pen made into the page: the firmware shows it already. */
+    fun drawnByPen(draw: () -> Unit) {
+        checkThread()
+        drawingInk = true
+        try {
+            draw()
+        } finally {
+            drawingInk = false
+        }
+    }
+
+    /**
+     * The pen's own track over [area] has done its work: an eraser's, a lasso's, that of a stroke
+     * dropped. The page doesn't have it, so showing the page there clears it. With the pen off it is
+     * gone already. [quick]: a small change comes with it, the pen comes back sooner.
+     */
+    fun clearTrack(area: ScreenArea, quick: Boolean = false) {
+        checkThread()
+        if (!enabled) return
+        markPage(Stale.Part(area))
         if (quick) quickChange = true
-        requestPass("show page")
+        requestPass("clear track")
     }
 
     /**
@@ -207,17 +228,6 @@ class RawDrawingController<P : Any>(
         markPage(Stale.Whole)
         requestPass("end preview")
         return true
-    }
-
-    /**
-     * A pen stroke over [area] is in the page bitmap. With the pen on, the firmware shows it until
-     * the pen ends; otherwise (the pen went off before the stroke was handled, so the page was
-     * posted without it) it is shown like any page change.
-     */
-    fun strokeDrawn(area: ScreenArea) {
-        checkThread()
-        if (enabled) firmwareInk = firmwareInk?.union(area) ?: area
-        else showPage(area)
     }
 
     // --- Every write and every pen switch ---
@@ -265,7 +275,7 @@ class RawDrawingController<P : Any>(
      * what the page doesn't have, such as an eraser's track, goes with the same post.
      */
     private fun endPen() {
-        val lacking = firmwareInk?.let { pageStale with Stale.Part(it) } ?: pageStale
+        val lacking = firmwareInk?.let { pageStale with it } ?: pageStale
         // Under a preview the page is not written; the end of the preview shows all of it.
         if (preview == null && lacking != null) {
             pen.setInputEnabled(false)
@@ -311,8 +321,7 @@ class RawDrawingController<P : Any>(
             return
         }
         pageStale = null
-        if (afterFailure || settleNextPost || timer.nowMillis < penOffUntil) holdPen()
-        settleNextPost = false
+        if (afterFailure || timer.nowMillis < penOffUntil) holdPen()
         steps += "page posted ${stale.area ?: "whole"}"
     }
 

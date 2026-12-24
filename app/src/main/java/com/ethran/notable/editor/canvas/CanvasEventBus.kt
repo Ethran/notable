@@ -3,7 +3,6 @@ package com.ethran.notable.editor.canvas
 import android.net.Uri
 import com.ethran.notable.editor.PageRequest
 import io.shipbook.shipbooksdk.Log
-import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -14,17 +13,13 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.system.measureTimeMillis
 
 object CanvasEventBus {
-    /** Redraw the whole page into its bitmap and show it. */
+    /** The background of the page shown changed, or a sharper one is ready: draw the page again. */
     val forceUpdate = MutableSharedFlow<Unit>()
-    val refreshUi = MutableSharedFlow<Unit>()
-    val refreshUiImmediately = MutableSharedFlow<Unit>(
-        replay = 1, extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
     val reinitSignal = MutableSharedFlow<Unit>()
 
     /**
      * A scroll, pan or zoom starts moving the page (true) or has settled (false), in order: the
-     * raw drawing controller keeps the pen off meanwhile and posts the settled page itself.
+     * raw drawing controller keeps the pen off meanwhile.
      */
     val pageMoving = MutableSharedFlow<Boolean>(extraBufferCapacity = 16)
     val reloadFromDb = MutableSharedFlow<Unit>()

@@ -13,15 +13,12 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.editor.drawing.StrokeRenderers
 import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
 //TODO: clean up this code, there is a lot of duplication
 
@@ -82,7 +79,6 @@ fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
 
 // allows selection of all images and strokes in given rectangle
 fun selectImagesAndStrokes(
-    scope: CoroutineScope,
     page: PageView,
     viewModel: EditorViewModel,
     imagesToSelect: List<Image>,
@@ -146,10 +142,6 @@ fun selectImagesAndStrokes(
         pageBounds,
         ignoredImageIds = imagesToSelect.map { it.id },
         ignoredStrokeIds = strokesToSelect.map { it.id })
-
-    scope.launch {
-        CanvasEventBus.refreshUi.emit(Unit)
-    }
 }
 
 
@@ -157,13 +149,11 @@ fun selectImagesAndStrokes(
  * Selects a single image (and deselects all strokes) on the page.
  */
 fun selectImage(
-    scope: CoroutineScope,
     page: PageView,
     viewModel: EditorViewModel,
     imageToSelect: Image
 ) {
     selectImagesAndStrokes(
-        scope = scope,
         page = page,
         viewModel = viewModel,
         imagesToSelect = listOf(imageToSelect),
@@ -198,16 +188,11 @@ fun selectImage(
  *      - Enabling the "Move" placement mode for manipulation.
  *    - Optionally, redraws the affected area without the selected strokes.
  *
- * 3. **UI Refresh**:
- *    - Notifies the UI to refresh and disables the drawing mode.
- *
- * @param scope The `CoroutineScope` used to perform asynchronous operations, such as UI refresh.
  * @param page The `PageView` object representing the current page, including its strokes and dimensions.
  * @param points A list of `SimplePointF` objects defining the user's selection path in page coordinates.
  * points is in page coordinates
  */
 fun handleSelect(
-    scope: CoroutineScope,
     page: PageView,
     viewModel: EditorViewModel,
     points: List<SimplePointF>
@@ -260,7 +245,6 @@ fun handleSelect(
         if (selectedStrokes.isEmpty() && selectedImages.isEmpty()) return
 
         selectImagesAndStrokes(
-            scope = scope,
             page = page,
             viewModel = viewModel,
             imagesToSelect = selectedImages,
@@ -277,7 +261,6 @@ fun handleSelect(
  */
 fun selectContentInRectangle(
     page: PageView,
-    coroutineScope: CoroutineScope,
     viewModel: EditorViewModel,
     rectToSelect: Rect
 ) {
@@ -293,7 +276,6 @@ fun selectContentInRectangle(
     if (imagesToSelect != null && strokesToSelect != null) {
         if (imagesToSelect.isNotEmpty() || strokesToSelect.isNotEmpty()) {
             selectImagesAndStrokes(
-                scope = coroutineScope,
                 page = page,
                 viewModel = viewModel,
                 imagesToSelect = imagesToSelect,

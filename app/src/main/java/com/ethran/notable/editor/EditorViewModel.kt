@@ -504,9 +504,6 @@ class EditorViewModel @Inject constructor(
                 )
             }
             saveToolbarState()
-            viewModelScope.launch {
-                CanvasEventBus.refreshUi.emit(Unit)
-            }
         }
     }
 
@@ -923,8 +920,6 @@ class EditorViewModel @Inject constructor(
         _pageRequest.value = PageRequest(request, id)
         if (id == currentPageId) {
             snackDispatcher.showOrUpdateSnack(SnackConf(text = "Tried to change to same page!", duration = 4000))
-            // An ordinary redraw: it waits while a QuickNav preview owns the canvas.
-            viewModelScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
             return
         }
         _toolbarState.update { it.copy(pageId = id) }

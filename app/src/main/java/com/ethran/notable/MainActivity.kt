@@ -276,10 +276,6 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         CanvasEventBus.setResumed(false)
-        this.lifecycleScope.launch {
-            Log.d("QuickSettings", "App is paused - maybe quick settings opened?")
-            CanvasEventBus.refreshUi.emit(Unit)
-        }
     }
 
     override fun onStop() {

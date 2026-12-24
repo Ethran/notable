@@ -1,7 +1,6 @@
 package com.ethran.notable.editor.canvas
 
 import android.graphics.Color
-import android.graphics.Rect
 import androidx.core.graphics.toRect
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
@@ -24,7 +23,6 @@ import com.ethran.notable.editor.utils.rawDrawingArea
 import com.ethran.notable.editor.utils.transformToLine
 import com.ethran.notable.ui.convertDpToPixel
 import com.onyx.android.sdk.data.note.TouchPoint
-import com.onyx.android.sdk.extension.isNullOrEmpty
 import com.onyx.android.sdk.pen.RawInputCallback
 import com.onyx.android.sdk.pen.TouchHelper
 import com.onyx.android.sdk.pen.data.TouchPointList
@@ -34,8 +32,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
-import kotlin.math.max
-import kotlin.math.min
 
 class OnyxInputHandler(
     private val drawCanvas: DrawCanvas,
@@ -200,12 +196,11 @@ class OnyxInputHandler(
                 val viewport = page.viewport.value
                 val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
                 handleSelect(
-                    scope = coroutineScope,
                     page = drawCanvas.page,
                     viewModel = viewModel,
                     points = points
                 )
-                drawCanvas.refreshUi(trackArea(plist))
+                rawDrawing.clearTrack(trackArea(plist))
             }
 
             Mode.Line -> commitGesture("Line", pageId, plist, startTime) {
@@ -227,20 +222,8 @@ class OnyxInputHandler(
                     linePoints
                 )
 
-                // On screen: the firmware's freehand track and the straight line drawn.
-                val dirtyRect = trackArea(plist).apply {
-                    union(
-                        viewport.toScreen(
-                            Rect(
-                                min(startPoint.x, endPoint.x).toInt(),
-                                min(startPoint.y, endPoint.y).toInt(),
-                                max(startPoint.x, endPoint.x).toInt(),
-                                max(startPoint.y, endPoint.y).toInt()
-                            )
-                        )
-                    )
-                }
-                drawCanvas.refreshUi(dirtyRect)
+                // The firmware drew it freehand.
+                rawDrawing.clearTrack(trackArea(plist))
             }
 
             Mode.Draw -> commitGesture("Stroke", pageId, plist, startTime) {
@@ -248,7 +231,7 @@ class OnyxInputHandler(
                 val scaledPoints =
                     copyInput(plist.points, viewport.scroll, viewport.zoom)
                 val firstPointTime = plist.points.first().timestamp
-                val erasedByScribbleDirtyRect = handleScribbleToErase(
+                val erased = handleScribbleToErase(
                     page,
                     scaledPoints,
                     history,
@@ -258,28 +241,23 @@ class OnyxInputHandler(
                     currentLastStrokeEndTime,
                     firstPointTime
                 )
-                if (erasedByScribbleDirtyRect.isNullOrEmpty()) {
-                    log.d("Drawing...")
-                    // draw the stroke
-                    handleDraw(
-                        drawCanvas.page,
-                        pageId,
-                        history,
-                        toolbarState.activePenSetting.strokeSize,
-                        toolbarState.activePenSetting.color,
-                        toolbarState.pen,
-                        scaledPoints
-                    )
-                    val width = (toolbarState.activePenSetting.strokeSize * viewport.zoom).toInt()
-                    val strokeArea = trackArea(plist).apply { inset(-width, -width) }
-                    rawDrawing.strokeDrawn(strokeArea.toScreenArea())
+                if (erased) {
+                    // The scribble is not in the page, its track goes with the strokes.
+                    log.d("Erased by scribble")
+                    rawDrawing.clearTrack(trackArea(plist))
                 } else {
-                    log.d("Erased by scribble, $erasedByScribbleDirtyRect")
-                    // The scribble's track (firmware screen coords) and the erased strokes'
-                    // bounds, in one post. The scribble is not in the page bitmap, so showing
-                    // the page there clears it.
-                    val dirty = trackArea(plist).apply { union(erasedByScribbleDirtyRect) }
-                    rawDrawing.showPage(dirty.toScreenArea())
+                    log.d("Drawing...")
+                    rawDrawing.drawnByPen {
+                        handleDraw(
+                            drawCanvas.page,
+                            pageId,
+                            history,
+                            toolbarState.activePenSetting.strokeSize,
+                            toolbarState.activePenSetting.color,
+                            toolbarState.pen,
+                            scaledPoints
+                        )
+                    }
                 }
             }
         }
@@ -303,16 +281,16 @@ class OnyxInputHandler(
             }
             if (!admitted) {
                 log.i("$what made on page $pageId dropped, it is not shown or not loaded")
-                drawCanvas.refreshUi(trackArea(plist))
+                rawDrawing.clearTrack(trackArea(plist))
             }
         }
     }
 
     // The screen area the firmware drew [plist]'s track over.
-    private fun trackArea(plist: TouchPointList): Rect {
+    private fun trackArea(plist: TouchPointList): ScreenArea {
         val padding = 10
         val boundingBox = (calculateBoundingBox(plist.points) { Pair(it.x, it.y) }).toRect()
-        return Rect(
+        return ScreenArea(
             boundingBox.left - padding,
             boundingBox.top - padding,
             boundingBox.right + padding,
@@ -322,30 +300,16 @@ class OnyxInputHandler(
 
     private fun onRawErasingList(plist: TouchPointList?, pageId: String) {
         if (plist == null) return
-        val strokeArea = trackArea(plist)
-        if (!takesInput(pageId)) {
-            // Made on a page no longer shown, or not loaded yet: only the eraser track is cleared.
+        if (takesInput(pageId)) {
+            val viewport = page.viewport.value
+            val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
+            handleErase(drawCanvas.page, history, points, eraser = toolbarState.eraser)
+        } else {
             log.i("Erasing made on page $pageId dropped, it is not shown or not loaded")
-            rawDrawing.showPage(strokeArea.toScreenArea(), quick = !toolbarState.eraser.isLasso)
-            return
         }
-        val viewport = page.viewport.value
-        val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
-
-        val zoneEffected = handleErase(
-            drawCanvas.page,
-            history,
-            points,
-            eraser = toolbarState.eraser
-        )
-
-        // One post of the whole touched region: the native eraser indicator track spans
-        // strokeArea, the erased strokes' bounds are zoneEffected, so showing their union both
-        // wipes the indicator and shows the erased result (no double refresh).
-        val dirty = Rect(strokeArea)
-        if (zoneEffected != null) dirty.union(zoneEffected)
-        // A lasso erase is a large change; after the pen eraser the pen comes back sooner.
-        rawDrawing.showPage(dirty.toScreenArea(), quick = !toolbarState.eraser.isLasso)
+        // In one post with what was erased. A lasso erases a large area; after the pen eraser the pen
+        // comes back sooner.
+        rawDrawing.clearTrack(trackArea(plist), quick = !toolbarState.eraser.isLasso)
     }
 
 }

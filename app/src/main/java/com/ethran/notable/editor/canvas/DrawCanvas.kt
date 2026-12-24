@@ -4,7 +4,6 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
-import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -73,10 +72,6 @@ class DrawCanvas(
 
     private val surfaceWriter = SurfaceWriter(this, page, viewModel)
 
-    // The showing of the page last posted whole once loaded. The pen comes on only once the showing
-    // up now is, never on a timer between its load and that post. Main thread.
-    private var loadedShowingPosted: Long? = null
-
     /**
      * The only owner of this surface's content and, with an Onyx pen, of raw drawing. Without
      * one it drives [NoPenDevice] under the same surface rules.
@@ -84,13 +79,10 @@ class DrawCanvas(
     val rawDrawing: RawDrawingController<Bitmap> = RawDrawingController(
         pen = inputHandler.pen ?: NoPenDevice,
         drawingWanted = {
-            inputHandler.pen != null && viewModel.toolbarState.value.isDrawing &&
-                page.pageReady && loadedShowingPosted == page.currentShowing
+            inputHandler.pen != null && viewModel.toolbarState.value.isDrawing && page.pageReady
         },
         configurePen = inputHandler::configurePen,
-        postToSurface = { area, preview, force ->
-            surfaceWriter.write(area?.toRect(), preview, force).also { if (it && preview == null) pagePosted(area) }
-        },
+        postToSurface = { area, preview, force -> surfaceWriter.write(area?.toRect(), preview, force) },
         timer = ScopeMainTimer(coroutineScope),
         pauseMillis = DeviceCompat::penPauseMillis,
     )
@@ -99,28 +91,9 @@ class DrawCanvas(
         coroutineScope, this, page, viewModel, history, inputHandler
     )
 
-    fun registerObservers() = observers.registerAll()
-
-    // [area] of the page (null: all of it) is on the panel now.
-    private fun pagePosted(area: ScreenArea?) {
-        if (area == null && page.pageReady) loadedShowingPosted = page.currentShowing
-    }
-
-    /**
-     * Shows [dirtyRect] of the page (screen coordinates; null: all of it) on this surface, from any
-     * thread, as soon as the page owns the surface ([RawDrawingController.showPage]). Only the
-     * page's surface: the Compose UI (toolbar, menus) is not touched.
-     */
-    fun refreshUi(dirtyRect: Rect?) {
-        log.d("refreshUi: scroll: ${page.scroll}, zoom: ${page.zoom}")
-        val area = dirtyRect?.toScreenArea()
-        post { rawDrawing.showPage(area) }
-    }
-
-    /** [refreshUi] of the whole page, after the stroke being drawn (if any) is in the bitmap. */
-    suspend fun refreshUiSuspend() {
-        CanvasEventBus.waitForDrawing()
-        refreshUi(null)
+    fun registerObservers() {
+        page.onScreenChanged = { area -> rawDrawing.pageChanged(area?.toScreenArea()) }
+        observers.registerAll()
     }
 
     /**
@@ -150,7 +123,6 @@ class DrawCanvas(
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             log.i("surface destroyed ${this@DrawCanvas.hashCode()}")
             // Closes the session of this canvas's own TouchHelper; surfaceCreated reopens it.
-            loadedShowingPosted = null // the next surface has nothing on it
             rawDrawing.closeSession()
         }
     }

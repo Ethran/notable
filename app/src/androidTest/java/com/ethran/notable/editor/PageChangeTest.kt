@@ -10,7 +10,6 @@ import com.ethran.notable.data.MemorySnapshot
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageMemoryRow
 import com.ethran.notable.data.datastore.GlobalAppSettings
-import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.createEditorViewModelForTest
@@ -22,14 +21,12 @@ import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -131,20 +128,20 @@ class PageChangeTest {
             release[pageId]?.await()
         }
         val redraws = AtomicInteger()
-        val counting = viewScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            CanvasEventBus.refreshUi.collect { redraws.incrementAndGet() }
-        }
         try {
             val view = createPageView(first) {}
             withTimeout(5000) { readStarted.getValue(first).await() }
             view.changePage(PageRequest.to(next))
             withTimeout(5000) { readStarted.getValue(next).await() }
+            withContext(Dispatchers.Main) {
+                assertEquals(next, view.currentPageId)
+                view.onScreenChanged = { redraws.incrementAndGet() }
+            }
 
             // The page left finishes loading; anything it posts to the main thread runs first.
             release.getValue(first).complete(Unit)
             pageDataManager.requestPageLoadJoin(first)
             withContext(Dispatchers.Main) {
-                assertEquals(next, view.currentPageId)
                 // As a background render finishing now asks: left to the load.
                 assertFalse("drawn without its strokes", view.redrawIfLoaded())
             }
@@ -156,7 +153,6 @@ class PageChangeTest {
             assertEquals(data.storedStrokes(next).rows(), view.strokes.rows())
         } finally {
             release.values.forEach { it.complete(Unit) }
-            counting.cancel()
         }
     }
 

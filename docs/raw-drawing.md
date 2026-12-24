@@ -20,10 +20,12 @@ also leave strokes without live ink.
   uses `NoPenDevice` and OpenGL provides live ink.
 - **Saved strokes.** [`StrokeRenderers.current`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRenderer.kt)
   uses `OnyxStrokeRenderer` on every device. Its Canvas drawing works without a live pen.
-- Call `DrawCanvas.refreshUi(dirtyRect)` to show a changed area of the page
-  bitmap. Pass the rectangle in [screen coordinates](editor-state-and-view.md#pageview)
-  after scroll and zoom, or `null` for the whole page. `OnyxInputHandler` reports
-  strokes, and the tracks to clear, after updating the page bitmap.
+- **Showing a change.** Draw it through [`PageView`](editor-state-and-view.md#pageview). Each draw
+  into its screen bitmap reports the area that changed (`onScreenChanged`), and the controller
+  shows it. There is no refresh to ask for, and changes of one main-thread task make one post.
+- `OnyxInputHandler` tells the controller what the firmware shows: a stroke put into the page inside
+  `drawnByPen` is not posted again, and `clearTrack` clears the track of an eraser, a lasso or a
+  dropped stroke, which the page doesn't have.
 - To show an area, post it. The SDK's `refreshScreenRegion` sends no picture to the panel, and the
   firmware ignores the update mode of a view, so neither helps. `refreshScreen()` cleans the whole
   screen of what earlier pictures left on it, without a flash.
@@ -49,9 +51,9 @@ also leave strokes without live ink.
   popup closes, allows immediate enable if there is no active pause. A successful
   page post during a pause or after a failure holds the pen off for at least another one.
 - **New page.** The pen comes on only once the shown page has loaded
-  (`PageView.pageReady`) and been posted whole.
+  (`PageView.pageReady`) and been posted.
 - **Page moving.** During a scroll, pan or zoom (`pageMoving`) the pen stays off.
-  Once the page settles it is posted whole, then the post settle applies.
+  It comes back one such wait after the page has settled.
 - **QuickNav.** A preview owns the surface for its scrub. Page redraws wait and
   the pen stays off. The preview shows what the page opens with. When the scrub
   ends on another page, the preview stays until that page is shown (at most

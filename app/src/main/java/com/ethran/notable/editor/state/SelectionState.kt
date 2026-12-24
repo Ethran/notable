@@ -26,7 +26,6 @@ import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.onError
 import com.ethran.notable.utils.plus
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.CoroutineScope
 import java.util.Date
 import java.util.UUID
 
@@ -202,7 +201,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     }
 
     @Suppress("UNUSED_PARAMETER")
-    fun resizeStrokes(scale: Int, scope: CoroutineScope, page: PageView) {
+    fun resizeStrokes(scale: Int, page: PageView) {
         log.v("resizeStrokes: scale=$scale")
         //TODO: implement this
     }

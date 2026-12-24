@@ -1,9 +1,9 @@
 package com.ethran.notable.editor.canvas
 
 import android.graphics.Bitmap
+import androidx.compose.runtime.snapshotFlow
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.utils.ImageHandler
@@ -19,7 +19,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -83,10 +82,9 @@ class CanvasObserverRegistry(
 
         ImageHandler(drawCanvas.context, page, viewModel, coroutineScope).observeImageUri()
 
-        observeRefreshUiImmediately()
         observeForceUpdate()
-        observeRefreshUi()
-        observeResume()
+        observePageReadiness()
+        observePageCut()
         observeZoom()
         observeClearPage()
         observeRestartAfterConfChange()
@@ -99,82 +97,35 @@ class CanvasObserverRegistry(
         observeScrubEnd()
     }
 
-    // Last bitmap and viewport actually pushed by an immediate refresh. Used to drop redundant
-    // refreshes — see observeRefreshUiImmediately.
-    private var lastImmediate: Pair<Bitmap, PageViewport>? = null
-
-    private fun observeRefreshUiImmediately() {
-        observerScope.launch(Dispatchers.Main) {
-            // conflate() collapses any backlog that builds while a refresh is mid-flight.
-            CanvasEventBus.refreshUiImmediately.conflate().collect {
-                // Dedup by content: the collector drains in bursts on Main, so several scroll
-                // steps that settled to the same scroll get drained back-to-back. Pushing the
-                // identical bitmap to the EPD (and freezing the screen) again is wasted work, so
-                // skip when the bitmap and the viewport are unchanged; two pages at the same
-                // viewport differ only in their bitmap. Select mode is exempt: page-cut drag
-                // changes content without moving scroll.
-                val shown = page.windowedBitmap to page.viewport.value
-                val inSelect = viewModel.toolbarState.value.mode == Mode.Select
-                if (!inSelect && shown == lastImmediate) {
-                    log.v("Refreshing UI! skipped — unchanged ($shown)")
-                    return@collect
-                }
-                lastImmediate = shown
-                log.v("Refreshing UI!")
-                drawCanvas.refreshUi(null)
-            }
-        }
-    }
-
     private fun observeForceUpdate() {
         observerScope.launch(Dispatchers.Main) {
             CanvasEventBus.forceUpdate.collect {
-                // Draws the page shown again (a background changed, the view resized) and shows it;
-                // before its data is in, its load does.
+                // Before the page's data is in, its load draws it.
                 log.v("Force update, strokes to draw: ${page.strokes.size}")
-                if (page.redrawIfLoaded()) launch(Dispatchers.Default) { drawCanvas.refreshUiSuspend() }
+                page.redrawIfLoaded()
             }
         }
     }
 
-    private fun observeRefreshUi() {
-        observerScope.launch(Dispatchers.Default) {
-            CanvasEventBus.refreshUi.collect {
-                log.v("Refreshing UI!")
-                drawCanvas.refreshUiSuspend()
-            }
+    /** The pen is off until the page shown is loaded ([PageView.pageReady]). */
+    private fun observePageReadiness() {
+        observerScope.launch {
+            page.pageReadiness.drop(1).collect { drawCanvas.rawDrawing.drawingConditionsChanged() }
         }
     }
 
     /**
-     * Redraws after a resume (wake-up, return from another app) or a focus regain (a popup, dialog
-     * or another window closed): the panel may show something else by then.
+     * The page-cut line is not in the page: the surface gets it with each post ([SurfaceWriter]), so
+     * the page is posted when the line comes, moves or goes.
      */
-    private fun observeResume() {
+    private fun observePageCut() {
         observerScope.launch {
-            CanvasEventBus.isResumed.drop(1).collect { resumed ->
-                log.v("App resumed: $resumed")
-                if (resumed) redrawIfPenStaysOff()
-            }
+            val cuts = snapshotFlow { viewModel.selectionState.firstPageCut }
+            viewModel.toolbarState.combine(cuts) { state, cut -> cut.takeIf { state.mode == Mode.Select } }
+                .distinctUntilChanged()
+                .drop(1)
+                .collect { drawCanvas.rawDrawing.pageChanged(null) }
         }
-        observerScope.launch {
-            CanvasEventBus.hasWindowFocus.drop(1).collect { hasFocus ->
-                log.v("Window focus: $hasFocus")
-                if (hasFocus) redrawIfPenStaysOff()
-            }
-        }
-    }
-
-    /**
-     * If `isDrawing` changes, the controller shows the whole page
-     * ([RawDrawingController.drawingConditionsChanged]), so drawing it here too would be a second
-     * full-page draw. If it stays off (a popup open across a wake-up, a selection), nothing else
-     * draws it. The ViewModel mirrors resume and focus inline on Main,
-     * before this observer runs, so `isDrawing` is already current here.
-     */
-    private fun redrawIfPenStaysOff() {
-        if (viewModel.toolbarState.value.isDrawing) return
-        drawCanvas.refreshUi(null)
     }
 
     @OptIn(FlowPreview::class)
@@ -201,8 +152,7 @@ class CanvasObserverRegistry(
         observerScope.launch {
             CanvasEventBus.clearPageSignal.collect {
                 log.v("Clear page signal!")
-                val _ = cleanAllStrokes(page, history) // the whole screen refreshes next
-                drawCanvas.refreshUiSuspend()
+                val _ = cleanAllStrokes(page, history) // the page reports what to show
             }
         }
     }
@@ -212,16 +162,13 @@ class CanvasObserverRegistry(
             CanvasEventBus.reinitSignal.collect {
                 log.v("Configuration changed!")
                 drawCanvas.attachRenderer()
-                drawCanvas.refreshUi(null)
             }
         }
     }
 
     private fun observeReloadFromDb() {
         observerScope.launch {
-            CanvasEventBus.reloadFromDb.collect {
-                if (page.refreshCurrentPage()) drawCanvas.refreshUiSuspend()
-            }
+            CanvasEventBus.reloadFromDb.collect { page.refreshCurrentPage() }
         }
     }
 
@@ -237,6 +184,7 @@ class CanvasObserverRegistry(
                 .collect { pen ->
                     log.v("pen change: $pen")
                     inputHandler.updatePenAndStroke()
+                    drawCanvas.rawDrawing.drawingConditionsChanged()
                 }
         }
         observerScope.launch {
@@ -247,7 +195,7 @@ class CanvasObserverRegistry(
                 .collect { penSettings ->
                     log.v("pen settings change: $penSettings")
                     inputHandler.updatePenAndStroke()
-                    drawCanvas.refreshUiSuspend()
+                    drawCanvas.rawDrawing.drawingConditionsChanged()
                 }
         }
         observerScope.launch {
@@ -259,7 +207,7 @@ class CanvasObserverRegistry(
                     log.v("eraser change: $eraser")
                     // The side-button eraser's track and the hand eraser's style both follow it.
                     inputHandler.configurePen()
-                    drawCanvas.refreshUiSuspend()
+                    drawCanvas.rawDrawing.drawingConditionsChanged()
                 }
         }
     }
@@ -285,11 +233,8 @@ class CanvasObserverRegistry(
                     drawCanvas.rawDrawing.drawingConditionsChanged()
                 }
         }
-        // Through the same two hops as a refresh (this collector, then the view's queue), so the
-        // controller gets it in order with the refreshes of the steps around it: the pen is off
-        // before a step is posted, and no step's refresh is posted after the settled page.
         observerScope.launch(Dispatchers.Main) {
-            CanvasEventBus.pageMoving.collect { moving -> drawCanvas.post { drawCanvas.rawDrawing.pageMoving(moving) } }
+            CanvasEventBus.pageMoving.collect { moving -> drawCanvas.rawDrawing.pageMoving(moving) }
         }
     }
 
@@ -316,7 +261,7 @@ class CanvasObserverRegistry(
                 .collect { mode ->
                     log.v("mode change: $mode")
                     inputHandler.updatePenAndStroke()
-                    drawCanvas.refreshUiSuspend()
+                    drawCanvas.rawDrawing.drawingConditionsChanged()
                 }
         }
     }
