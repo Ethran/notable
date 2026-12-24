@@ -13,7 +13,6 @@ import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.io.ImportEngine
 import com.ethran.notable.io.ImportOptions
-import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
 import com.ethran.notable.utils.fold
@@ -61,7 +60,6 @@ class LibraryViewModel @Inject constructor(
     val appRepository: AppRepository,
     private val appEventBus: AppEventBus,
     val importEngine: ImportEngine,
-    private val thumbnailQueue: ThumbnailQueue,
     val pageDataManager: PageDataManager,
     private val snackDispatcher: SnackDispatcher,
     private val syncStatusStore: NotebookSyncStatusStore,
@@ -172,8 +170,7 @@ class LibraryViewModel @Inject constructor(
                 )
                 
                 result.fold(
-                    onSuccess = { importedPageIds ->
-                        thumbnailQueue.enqueue(importedPageIds)
+                    onSuccess = {
                         snackDispatcher.showOrUpdateSnack(SnackConf(text = "PDF Import Successful"))
                     },
                     onError = { error ->
@@ -201,8 +198,7 @@ class LibraryViewModel @Inject constructor(
             try {
                 val result = importEngine.import(uri, ImportOptions(folderId = _folderId.value))
                 result.fold(
-                    onSuccess = { importedPageIds ->
-                        thumbnailQueue.enqueue(importedPageIds)
+                    onSuccess = {
                         snackDispatcher.showOrUpdateSnack(SnackConf(text = "XOPP Import Successful", duration = 3000))
                     },
                     onError = { error ->

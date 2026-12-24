@@ -24,6 +24,8 @@ import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.TestDatabaseFactory
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
+import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -50,6 +52,7 @@ class XoppImportTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
     private lateinit var db: AppDatabase
     private lateinit var importEngine: ImportEngine
+    private val thumbnailQueue = mockk<ThumbnailQueue>(relaxed = true)
 
     /** Called on the importing thread before each batch of strokes is written. */
     private var beforeStrokeBatch: () -> Unit = {}
@@ -69,7 +72,7 @@ class XoppImportTest {
         }
         importEngine = ImportEngine(
             context, pageRepo, bookRepo, StrokeRepository(samplingStrokeDao),
-            ImageRepository(db.ImageDao()), appEventBus
+            ImageRepository(db.ImageDao()), appEventBus, thumbnailQueue
         ).apply { xoppFile = XoppFile(context, pageRepo, bookRepo, appEventBus) }
     }
 
@@ -179,6 +182,8 @@ class XoppImportTest {
         for (pageId in pageIds) {
             assertTrue(db.pageDao().getPageWithDataById(pageId)!!.strokes.isNotEmpty())
         }
+        // The library may have drawn the first page while it was still empty.
+        verify { thumbnailQueue.enqueue(pageIds) }
     }
 
     /** To the parser, XML that ends early ends like any other. */

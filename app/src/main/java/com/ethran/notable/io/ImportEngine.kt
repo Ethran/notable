@@ -75,7 +75,8 @@ class ImportEngine @Inject constructor(
     private val bookRepo: BookRepository,
     private val strokeRepo: StrokeRepository,
     private val imageRepo: ImageRepository,
-    private val appEventBus: AppEventBus
+    private val appEventBus: AppEventBus,
+    private val thumbnailQueue: ThumbnailQueue,
 ) {
     private val log = ShipBook.getLogger("ImportEngine")
 
@@ -176,6 +177,7 @@ class ImportEngine @Inject constructor(
 
         // What was read of a damaged file stays, as it may be the only copy.
         if (importedPageIds.isEmpty()) bookRepo.delete(book.id)
+        thumbnailQueue.enqueue(importedPageIds)
         return persistentError?.let { AppResult.Error(it) } ?: AppResult.Success(importedPageIds)
     }
 
@@ -231,6 +233,7 @@ class ImportEngine @Inject constructor(
             bookRepo.delete(book.id)
             return AppResult.Error(it)
         }
+        thumbnailQueue.enqueue(importedPageIds)
         return AppResult.Success(importedPageIds)
     }
 
