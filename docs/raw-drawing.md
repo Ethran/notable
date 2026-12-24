@@ -18,7 +18,8 @@ Note Air 4C:
   changed; one `pass()` after the main-thread task writes the surface and switches the pen. Start
   there for the order.
 - Only `SurfaceWriter` may lock and post the editor surface. Only `PenDevice.kt`
-  may switch raw drawing on or off or set the firmware's live pen style.
+  may switch raw drawing on or off or set the firmware's live pen style. Calls that tell the panel
+  how to refresh (`EpdController`) belong in these two, `EpdRefreshArbiter` and `einkHelper.kt`.
   `RawDrawingOwnershipTest` enforces these boundaries.
 - **Live ink.** `DeviceCompat.isOnyxDevice` gates `TouchHelper` creation.
   Creation can fail even on BOOX. When `inputHandler.pen` is null, the controller
