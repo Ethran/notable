@@ -698,7 +698,7 @@ class ExportEngine @Inject constructor(
 
     private fun Bitmap.toBytes(format: Bitmap.CompressFormat, quality: Int = 100): ByteArray {
         val bos = ByteArrayOutputStream()
-        this.compress(format, quality, bos)
+        check(compress(format, quality, bos)) { "Could not encode the page as $format" }
         return bos.toByteArray()
     }
 
