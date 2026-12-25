@@ -1,6 +1,7 @@
 package com.ethran.notable.ui.components
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -22,9 +23,11 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import com.ethran.notable.editor.utils.autoEInkAnimationOnScroll
 
 // Dialog and Popup open in their own window, which resets LocalDensity to the device density.
-// These wrappers carry the caller's (UI-scaled) density into the window.
+// These wrappers carry the caller's (UI-scaled) density into the window. A dialog's lists also hold
+// fast refresh while they scroll: the app's own [autoEInkAnimationOnScroll] doesn't reach them.
 
 @Composable
 fun ScaledDialog(
@@ -34,7 +37,9 @@ fun ScaledDialog(
 ) {
     val density = LocalDensity.current
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
-        CompositionLocalProvider(LocalDensity provides density, content = content)
+        CompositionLocalProvider(LocalDensity provides density) {
+            Box(Modifier.autoEInkAnimationOnScroll()) { content() }
+        }
     }
 }
 

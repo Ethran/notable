@@ -10,11 +10,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ethran.notable.ui.noRippleClickable
+
+/** The color of an icon on [penColor]: black or white, whichever stands out more. */
+fun iconColorOn(penColor: Color): Color =
+    if (penColor.luminance() < 0.18f) Color.White else Color.Black
 
 @Composable
 fun ToolbarButton(
@@ -30,7 +35,7 @@ fun ToolbarButton(
 ) {
     val bgColor = if (isSelected) (penColor ?: Color.Black) else (penColor ?: Color.Transparent)
     val tint = when {
-        (penColor == Color.Black || penColor == Color.DarkGray) -> Color.White
+        penColor != null -> iconColorOn(penColor)
         isSelected -> Color.White
         else -> Color.Black
     }

@@ -353,9 +353,8 @@ class EditorViewModel @Inject constructor(
      * Performs cleanup, exports linked files, and triggers auto-sync.
      */
     fun onDispose(page: PageView) {
-        // 1. Finish selection operation, and release its EPD refresh handle: nothing else would,
-        // and a held handle keeps the next screen on fast refresh. Its operations would go to the
-        // undo history, which closes with the editor.
+        // 1. Finish selection operation. Its operations would go to the undo history, which closes with
+        // the editor.
         val _ = selectionState.applySelectionDisplace(page)
         selectionState.reset()
         bookId?.let { bookId ->
@@ -504,9 +503,6 @@ class EditorViewModel @Inject constructor(
                 )
             }
             saveToolbarState()
-            viewModelScope.launch {
-                CanvasEventBus.refreshUi.emit(Unit)
-            }
         }
     }
 
@@ -923,8 +919,6 @@ class EditorViewModel @Inject constructor(
         _pageRequest.value = PageRequest(request, id)
         if (id == currentPageId) {
             snackDispatcher.showOrUpdateSnack(SnackConf(text = "Tried to change to same page!", duration = 4000))
-            // An ordinary redraw: it waits while a QuickNav preview owns the canvas.
-            viewModelScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
             return
         }
         _toolbarState.update { it.copy(pageId = id) }

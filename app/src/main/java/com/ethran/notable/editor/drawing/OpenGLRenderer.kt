@@ -96,7 +96,7 @@ class OpenGLRenderer(
 
         timer.step("obtainRenderer")
 
-        obtainRenderer().drawLine(projection, pointsToDraw, Color.BLACK.toColor(), viewModel)
+        obtainRenderer().drawLine(projection, pointsToDraw, Color.BLACK.toColor())
 
         timer.end("drawLine")
     }
@@ -145,7 +145,7 @@ class OpenGLRenderer(
         timer.step("obtainRenderer")
 
         // Render the entire scene (all lines)
-        obtainRenderer().drawSimpleLine(projection, pointsToDraw, Color.RED.toColor(), viewModel)
+        obtainRenderer().drawSimpleLine(projection, pointsToDraw, Color.RED.toColor())
         timer.end("drawLine")
 
 

@@ -84,12 +84,10 @@ import com.ethran.notable.R
 import com.ethran.notable.data.copyBackgroundToDatabase
 import com.ethran.notable.data.ensureBackgroundsFolder
 import com.ethran.notable.data.model.BackgroundType
-import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.drawDottedBg
 import com.ethran.notable.editor.drawing.drawHexedBg
 import com.ethran.notable.editor.drawing.drawLinedBg
 import com.ethran.notable.editor.drawing.drawSquaredBg
-import com.ethran.notable.editor.utils.autoEInkAnimationOnScroll
 import com.ethran.notable.io.getPdfPageCount
 import com.ethran.notable.io.withoutContentHash
 import com.ethran.notable.ui.components.EInkButton
@@ -201,7 +199,6 @@ fun BackgroundSelectorContent(
 
                     log.i("PickVisualMedia: copied -> ${copiedFile.absolutePath}")
                     onChange(currentType.key, copiedFile.toString())
-                    scope.launch { CanvasEventBus.refreshUi.emit(Unit) }
                     pageBackground = copiedFile.toString()
                     log.d("PickVisualMedia: UI updated, pageBackground=$pageBackground, type=${currentType.key}")
 
@@ -228,7 +225,6 @@ fun BackgroundSelectorContent(
             try {
                 val copiedFile = copyBackgroundToDatabase(context, uri, currentType.folderName)
                 onChange(currentType.key, copiedFile.toString())
-                scope.launch { CanvasEventBus.refreshUi.emit(Unit) }
                 pageBackground = copiedFile.toString()
                 pageBackgroundType = currentType
                 log.i("PDF was received and copied, it is now at:${copiedFile.toUri()}")
@@ -705,7 +701,6 @@ fun PageNumberSelector(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .autoEInkAnimationOnScroll()
                     .padding(horizontal = 100.dp)
             ) {
                 IconButton(

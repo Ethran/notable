@@ -28,10 +28,13 @@ com.ethran.notable/
         - DrawCanvas.kt — The `SurfaceView` the editor draws on.
         - OnyxInputHandler.kt — Onyx raw drawing (pen input → strokes, erasing, lasso).
         - RawDrawingController.kt — The only owner of the canvas surface and of the pen's on/off state.
+        - Picture.kt — What a post of the surface shows.
+        - GhostFade.kt — When the ghosts of a page that has moved fade out.
         - SurfaceWriter.kt — The only code that locks and posts the surface.
         - PenDevice.kt — The only caller of the Onyx `TouchHelper`'s raw-drawing switches and live pen style.
+        - PenSetup.kt — How the pen draws for the tool in use, and where on the view.
         - CanvasObserverRegistry.kt — The flows the canvas reacts to (ViewModel state, CanvasEventBus).
-        - CanvasEventBus.kt — App-wide canvas signals (redraw, refresh, resumed/focus state).
+        - CanvasEventBus.kt — App-wide canvas signals (background changed, page moving, resumed/focus state).
         - QuickNavScrubs.kt — QuickNav scrubs and their page previews; each scrub has its own id (`CanvasEventBus.quickNav`).
     - drawing/ — Rendering: page drawing (pageDrawing.kt), backgrounds (backgrounds.kt), dry-stroke renderers (StrokeRenderer.kt, AppStrokeRenderer.kt, onyx/ with the Onyx pen wrappers), what slow pens drew, kept for later redraws (StrokeRecorder.kt, StrokeRecording.kt), where strokes have ink (InkBounds.kt), pen styles (StrokeStyleRegistry.kt, penStrokes.kt), OpenGLRenderer/LineRenderer (front-buffered drawing on non-Onyx devices).
     - state/ — Editor-specific state management:

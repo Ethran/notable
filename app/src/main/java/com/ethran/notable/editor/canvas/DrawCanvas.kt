@@ -13,7 +13,7 @@ import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.OpenGLRenderer
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
-import com.ethran.notable.editor.utils.onSurfaceChanged
+import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 
@@ -47,6 +47,7 @@ class DrawCanvas(
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
 
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) penNear(event)
 
             // With an Onyx pen the firmware renders pen and eraser strokes; without one (another
             // device, or TouchHelper failed to start) the OpenGL front-buffer renderer does.
@@ -61,6 +62,19 @@ class DrawCanvas(
         return super.dispatchTouchEvent(event)
     }
 
+    /** A pen above the screen. While the firmware draws, it keeps the pen's events to itself. */
+    override fun dispatchHoverEvent(event: MotionEvent): Boolean {
+        if (!hasAnyStylusPointer(event)) return super.dispatchHoverEvent(event)
+        if (event.actionMasked != MotionEvent.ACTION_HOVER_EXIT) penNear(event)
+        return true
+    }
+
+    // Turned on while its side button is held, the firmware can go on erasing after the button is
+    // released, so that waits.
+    private fun penNear(event: MotionEvent) {
+        if (event.buttonState == 0) rawDrawing.penNear()
+    }
+
     @Suppress("RedundantOverride")
     override fun performClick(): Boolean {
         return super.performClick()
@@ -69,14 +83,9 @@ class DrawCanvas(
     var glRenderer = OpenGLRenderer(this)
         private set
 
-    val inputHandler =
-        OnyxInputHandler(this, page, viewModel, history, coroutineScope)
+    val inputHandler = OnyxInputHandler(this, page, viewModel, history)
 
     private val surfaceWriter = SurfaceWriter(this, page, viewModel)
-
-    // The showing of the page last posted whole once loaded. The pen comes on only once the showing
-    // up now is, never on a timer between its load and that post. Main thread.
-    private var loadedShowingPosted: Long? = null
 
     /**
      * The only owner of this surface's content and, with an Onyx pen, of raw drawing. Without
@@ -85,44 +94,34 @@ class DrawCanvas(
     val rawDrawing: RawDrawingController<Bitmap> = RawDrawingController(
         pen = inputHandler.pen ?: NoPenDevice,
         drawingWanted = {
-            inputHandler.pen != null && viewModel.toolbarState.value.isDrawing &&
-                page.pageReady && loadedShowingPosted == page.currentShowing
+            inputHandler.pen != null && viewModel.toolbarState.value.isDrawing && page.pageReady &&
+                !CanvasEventBus.pageMoving.value && !EpdRefreshArbiter.isFast.value
         },
-        configurePen = inputHandler::configurePen,
-        postToSurface = { area, preview, force ->
-            surfaceWriter.write(area?.toRect(), preview, force).also { if (it && preview == null) pagePosted(area) }
-        },
+        penSetup = inputHandler::penSetup,
+        postToSurface = { area, picture, force -> surfaceWriter.write(area?.toRect(), picture, force) },
+        keepOld = { surfaceWriter.keepOld(it.toRect()) },
+        markNew = { surfaceWriter.markNew(it?.toRect()) },
         timer = ScopeMainTimer(coroutineScope),
-        postSettleMillis = DeviceCompat::postSettleMillis,
-        eraseSettleMillis = DeviceCompat::eraseSettleMillis,
+        fastRefresh = { EpdRefreshArbiter.isFast.value },
     )
 
-    private val observers = CanvasObserverRegistry(
-        coroutineScope, this, page, viewModel, history, inputHandler
-    )
+    private val observers = CanvasObserverRegistry(coroutineScope, this, page, viewModel, history)
 
-    fun registerObservers() = observers.registerAll()
+    fun registerObservers() {
+        page.screenListener = object : PageView.ScreenListener {
+            override fun onScreenChanging(area: Rect) = rawDrawing.pageChanging(area.toScreenArea())
+            override fun onScreenChanged(area: Rect?) = rawDrawing.pageChanged(area?.toScreenArea())
 
-    // [area] of the page (null: all of it) is on the panel now.
-    private fun pagePosted(area: ScreenArea?) {
-        if (area == null && page.pageReady) loadedShowingPosted = page.currentShowing
-    }
+            // Only on e-ink the page before leaves a ghost.
+            override fun onPageReplaced() =
+                if (DeviceCompat.isOnyxDevice) rawDrawing.pageReplaced() else rawDrawing.pageChanged(null)
 
-    /**
-     * Shows [dirtyRect] of the page (screen coordinates; null: all of it) on this surface, from any
-     * thread, as soon as the page owns the surface ([RawDrawingController.showPage]). Only the
-     * page's surface: the Compose UI (toolbar, menus) is not touched.
-     */
-    fun refreshUi(dirtyRect: Rect?) {
-        log.d("refreshUi: scroll: ${page.scroll}, zoom: ${page.zoom}")
-        val area = dirtyRect?.toScreenArea()
-        post { rawDrawing.showPage(area) }
-    }
-
-    /** [refreshUi] of the whole page, after the stroke being drawn (if any) is in the bitmap. */
-    suspend fun refreshUiSuspend() {
-        CanvasEventBus.waitForDrawing()
-        refreshUi(null)
+            // Only on e-ink a page that moves leaves ghosts.
+            override fun onPageMoved() {
+                if (DeviceCompat.isOnyxDevice) rawDrawing.fadeGhosts()
+            }
+        }
+        observers.registerAll()
     }
 
     /**
@@ -132,8 +131,7 @@ class DrawCanvas(
     private val surfaceCallback = object : SurfaceHolder.Callback {
         override fun surfaceCreated(holder: SurfaceHolder) {
             log.i("surface created $holder")
-            // A new session over the surface: it shows the whole page, then the pen comes on.
-            inputHandler.updateActiveSurface()
+            rawDrawing.openSession()
         }
 
         override fun surfaceChanged(
@@ -146,14 +144,12 @@ class DrawCanvas(
 
             // Update page dimensions, redraw and refresh
             page.updateDimensions(width, height)
-            inputHandler.updateActiveSurface()
-            onSurfaceChanged(this@DrawCanvas)
+            rawDrawing.openSession()
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             log.i("surface destroyed ${this@DrawCanvas.hashCode()}")
-            // Closes the session of this canvas's own TouchHelper; surfaceCreated reopens it.
-            loadedShowingPosted = null // the next surface has nothing on it
+            // Closes the session of this canvas's own TouchHelper; surfaceCreated opens a new one.
             rawDrawing.closeSession()
         }
     }

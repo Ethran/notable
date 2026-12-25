@@ -1,16 +1,15 @@
 package com.ethran.notable.editor.ui
 
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
-import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.fittedToSheet
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
+import com.ethran.notable.gestures.GESTURE_REFRESH_SETTLE_MS
 import com.ethran.notable.gestures.GestureActions
 
 internal fun along(vertical: Boolean, d: Float) = if (vertical) Offset(0f, d) else Offset(d, 0f)
@@ -123,15 +122,6 @@ internal class ScrollGeometry(
     }
 }
 
-/** Keep fast refresh between a page scroll and grabbing a visible strip or handle. */
-@Composable
-internal fun ScrollIndicatorRefreshEffect() {
-    LifecycleResumeEffect(Unit) {
-        val refresh = EpdRefreshArbiter.acquire("scroll-indicator")
-        onPauseOrDispose { refresh.release() }
-    }
-}
-
 /** The page scroll of one gesture on a scroll indicator, made through [actions]. */
 internal class IndicatorScroll(private val vertical: Boolean, private val actions: GestureActions) {
     private var token: Int? = null
@@ -154,7 +144,7 @@ internal class IndicatorScroll(private val vertical: Boolean, private val action
 
 /**
  * Runs [gesture] with the indicators held: [onHoldChange] gets true before it and false after,
- * and the scroll it made is settled.
+ * the scroll it made is settled, and fast refresh is on meanwhile.
  */
 internal suspend fun AwaitPointerEventScope.holdIndicator(
     vertical: Boolean,
@@ -162,6 +152,7 @@ internal suspend fun AwaitPointerEventScope.holdIndicator(
     onHoldChange: (Boolean) -> Unit,
     gesture: suspend AwaitPointerEventScope.(IndicatorScroll) -> Unit,
 ) {
+    val refresh = EpdRefreshArbiter.acquire("scroll-indicator")
     onHoldChange(true)
     val scroll = IndicatorScroll(vertical, actions)
     try {
@@ -169,5 +160,6 @@ internal suspend fun AwaitPointerEventScope.holdIndicator(
     } finally {
         scroll.end()
         onHoldChange(false)
+        refresh.releaseAfterMillis(GESTURE_REFRESH_SETTLE_MS)
     }
 }

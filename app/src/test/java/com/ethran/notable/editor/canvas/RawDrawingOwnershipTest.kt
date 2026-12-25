@@ -42,6 +42,16 @@ class RawDrawingOwnershipTest {
         )
     }
 
+    /** Fast refresh, posts through the ink, cleaning the screen: two callers would undo each other's work. */
+    @Test
+    fun onlyTheOwnersOfTheRefreshTellThePanelWhatToDo() {
+        val offenders = callsOutside(
+            Regex("""\bEpdController\s*\.\s*(?!getEpd|getMaxTouchPressure)\w|\bViewUpdateHelper\b"""),
+            setOf("PenDevice.kt", "SurfaceWriter.kt", "EpdRefreshArbiter.kt", "einkHelper.kt"),
+        )
+        assertTrue("Panel calls outside their owners:\n" + offenders.joinToString("\n"), offenders.isEmpty())
+    }
+
     /** Code lines (not comments) matching [call] in source files not named in [owners]. */
     private fun callsOutside(call: Regex, owners: Set<String>): List<String> {
         // Unit tests run with the module directory as the working directory.

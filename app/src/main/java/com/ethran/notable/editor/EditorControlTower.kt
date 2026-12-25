@@ -13,7 +13,6 @@ import com.ethran.notable.editor.state.Operation
 import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.state.SelectionState
 import com.ethran.notable.editor.utils.offsetStroke
-import com.ethran.notable.editor.utils.refreshScreen
 import com.ethran.notable.editor.utils.selectImagesAndStrokes
 import com.ethran.notable.editor.utils.selectContentInRectangle
 import com.ethran.notable.gestures.GestureActions
@@ -25,10 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.Date
 import java.util.UUID
@@ -43,8 +39,6 @@ class EditorControlTower(
     private val viewModel: EditorViewModel,
     private val clipboardStore: ClipboardStore,
 ) : GestureActions {
-    // Held by every change of the viewport: scrolls, transforms, fit and reset.
-    private val viewportMutex = Mutex()
     private val logEditorControlTower = ShipBook.getLogger("EditorControlTower")
     private var changePageObserverJob: Job? = null
 
@@ -97,7 +91,6 @@ class EditorControlTower(
                 // no need for this, we are listening for change of current page,
                 // in EditorView
 //                page.changePage(pageId)
-                refreshScreen()
             }
         }
     }
@@ -111,15 +104,14 @@ class EditorControlTower(
         refineJob?.cancel()
         pendingWork.clear()
         // Nothing will settle them now; the pen must not stay off.
-        if (transforms.isNotEmpty()) CanvasEventBus.pageMoving.tryEmit(false)
         transforms.clear()
+        CanvasEventBus.pageMoving.value = false
     }
 
     override fun requestScroll(delta: Offset) {
         if (delta == Offset.Zero || !page.isTransformationAllowed) return
         viewModel.onViewportMoved()
-        // A transform of one step, drawn on the same path, but posted as one edit: the pen is not
-        // held off for it (a moving page's start and settle would post the page twice).
+        // A transform of one step, drawn on the same path: the pen is not held off for it.
         val token = ++lastTransformToken
         val pageId = page.currentPageId
         pendingWork += ViewportCommand.Sample(pageId, token, ScreenTransform(pan = delta))
@@ -134,9 +126,9 @@ class EditorControlTower(
 
     override fun beginTransform(): Int {
         val token = ++lastTransformToken
-        // The pen stays off from now until the last transform has settled (RawDrawingController.pageMoving).
-        if (transforms.isEmpty()) CanvasEventBus.pageMoving.tryEmit(true)
         transforms[token] = PendingTransform(page.currentPageId)
+        // The pen stays off from now until the last transform has settled.
+        CanvasEventBus.pageMoving.value = true
         return token
     }
 
@@ -167,9 +159,8 @@ class EditorControlTower(
         !viewModel.selectionState.isNonEmpty() && viewModel.selectionState.firstPageCut == null
 
     /**
-     * Single consumer that drains [pendingWork] and renders it, in order. Draining atomically
-     * empties the queue, so input that arrives while a render is in flight is picked up on the next
-     * pass. Work for a page no longer shown changes nothing.
+     * Single consumer that drains [pendingWork] and renders it, in order: input that came while the
+     * main thread was busy is one render. Work for a page no longer shown changes nothing.
      */
     private fun startViewportWork() {
         if (viewportWorkJob?.isActive == true) return
@@ -179,9 +170,7 @@ class EditorControlTower(
                 if (commands.isEmpty()) continue
                 // New input: the fingers are not resting, a pending render would only slow them.
                 refineJob?.cancel()
-                val settled = viewportMutex.withLock { render(commands) }
-                // Once the last transform has settled, the controller posts the page itself.
-                if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
+                releaseTransforms(render(commands))
                 (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
             }
         }
@@ -196,8 +185,7 @@ class EditorControlTower(
         refineJob = scope.launch(Dispatchers.Main.immediate) {
             delay(PREVIEW_REFINE_DELAY_MS)
             // Only a zoom has a preview; a scroll or a drag was drawn as it went.
-            if (viewportMutex.withLock { page.refinePreview(sample.pageId) })
-                CanvasEventBus.refreshUiImmediately.emit(Unit)
+            page.refinePreview(sample.pageId)
         }
     }
 
@@ -205,10 +193,7 @@ class EditorControlTower(
      * Renders [commands] in order: adjacent samples of a transform as one step, a transform's last
      * samples together with its settle. Returns the tokens of the transforms settled.
      */
-    private suspend fun render(commands: List<ViewportCommand>): List<Int> {
-        // First, so whether zooming is allowed is read after it: a stroke finished meanwhile (a
-        // lasso) may select. No stroke starts while the page moves, the pen is off.
-        page.waitForDrawingWithSnack()
+    private fun render(commands: List<ViewportCommand>): List<Int> {
         val settled = mutableListOf<Int>()
         var i = 0
         while (i < commands.size) {
@@ -218,7 +203,7 @@ class EditorControlTower(
                     while (i < commands.size) {
                         val next = commands[i] as? ViewportCommand.Sample ?: break
                         if (next.token != command.token) break
-                        // Rechecked now, after the drawing wait: a selection may have come while it waited.
+                        // Rechecked now: a selection may have come since the sample.
                         samples += next.transform.let { if (isZoomAllowed()) it else it.copy(scaleFactor = 1f) }
                         i++
                     }
@@ -258,19 +243,13 @@ class EditorControlTower(
     }
 
     // Snapped only if it zoomed, and only while zooming is allowed.
-    private suspend fun renderSettle(command: ViewportCommand.Settle, samples: List<ScreenTransform>) =
+    private fun renderSettle(command: ViewportCommand.Settle, samples: List<ScreenTransform>) =
         page.settleTransform(command.pageId, samples, command.snapPivotPx?.takeIf { isZoomAllowed() })
 
-    /**
-     * The transforms [tokens] have settled. Once none is left the page has settled: the controller
-     * posts it and brings the pen back. Returns whether that was the last. A one-step scroll's
-     * token ([requestScroll]) never held the pen, so it is not counted.
-     */
-    private fun releaseTransforms(tokens: List<Int>): Boolean {
-        val released = tokens.count { transforms.remove(it) != null }
-        if (released == 0 || transforms.isNotEmpty()) return false
-        CanvasEventBus.pageMoving.tryEmit(false)
-        return true
+    /** The transforms [tokens] have settled. Once none is left the page has, and the pen may come back. */
+    private fun releaseTransforms(tokens: List<Int>) {
+        transforms -= tokens.toSet()
+        CanvasEventBus.pageMoving.value = transforms.isNotEmpty()
     }
 
     override fun setSelectionGestureActive(active: Boolean) =
@@ -307,7 +286,6 @@ class EditorControlTower(
         scope.launch {
             logEditorControlTower.i("Undo called")
             history.undo()
-//            CanvasEventBus.refreshUi.emit(Unit)
         }
     }
 
@@ -315,28 +293,19 @@ class EditorControlTower(
         scope.launch {
             logEditorControlTower.i("Redo called")
             history.redo()
-//            CanvasEventBus.refreshUi.emit(Unit)
         }
     }
 
     fun resetZoomAndScroll() {
         val pageId = page.currentPageId
-        scope.launch {
-            viewportMutex.withLock { page.resetView(pageId) }
-            // Request UI update
-            CanvasEventBus.refreshUiImmediately.emit(Unit)
-        }
+        scope.launch { page.resetView(pageId) }
     }
 
     /** Saves [fit] as this device's fit for the view's orientation, and takes the shown page to it. */
     fun setFit(fit: FitMode) {
         val pageId = page.currentPageId
         viewModel.saveFit(page.isLandscape, fit)
-        scope.launch {
-            viewportMutex.withLock { page.refit(pageId) }
-            // Request UI update
-            CanvasEventBus.refreshUiImmediately.emit(Unit)
-        }
+        scope.launch { page.refit(pageId) }
     }
 
     private fun onOpenPageCut(offset: Offset) {
@@ -359,16 +328,10 @@ class EditorControlTower(
     // when selection is moved, we need to redraw canvas
     fun applySelectionDisplace() {
         val _ = viewModel.selectionState.applySelectionDisplaceAndCommit(page, history)
-        scope.launch {
-            CanvasEventBus.refreshUi.emit(Unit)
-        }
     }
 
     fun deleteSelection() {
         viewModel.selectionState.deleteSelectionAndCommit(page, history)
-        scope.launch {
-            CanvasEventBus.refreshUi.emit(Unit)
-        }
     }
 
     fun changeSizeOfSelection(scale: Int) {
@@ -379,11 +342,7 @@ class EditorControlTower(
             }
         }
         if (!viewModel.selectionState.selectedStrokes.isNullOrEmpty())
-            viewModel.selectionState.resizeStrokes(scale, scope, page)
-        // Emit a refresh signal to update UI
-        scope.launch {
-            CanvasEventBus.refreshUi.emit(Unit)
-        }
+            viewModel.selectionState.resizeStrokes(scale, page)
     }
 
     fun duplicateSelection() {
@@ -444,7 +403,6 @@ class EditorControlTower(
         }
 
         selectImagesAndStrokes(
-            scope = scope,
             page = page,
             viewModel = viewModel,
             imagesToSelect = pastedImages,
@@ -462,9 +420,8 @@ class EditorControlTower(
 
     /**
      * Selects synchronously, so the selection is active before the gesture clears its own flag
-     * and the pen never turns on in between. The selection takes its own EPD refresh handle
-     * before the gesture receiver releases the gesture's.
+     * and the pen never turns on in between.
      */
-    override fun selectRectangle(rect: Rect) = selectContentInRectangle(page, scope, viewModel, rect)
+    override fun selectRectangle(rect: Rect) = selectContentInRectangle(page, viewModel, rect)
 
 }

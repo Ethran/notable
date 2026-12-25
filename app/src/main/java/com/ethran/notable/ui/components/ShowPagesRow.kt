@@ -26,7 +26,6 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.unit.dp
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.editor.ui.PageMenu
-import com.ethran.notable.editor.utils.autoEInkAnimationOnScroll
 import com.ethran.notable.ui.noRippleClickable
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.FilePlus
@@ -50,9 +49,7 @@ fun ShowPagesRow(
 
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .autoEInkAnimationOnScroll()
+        modifier = Modifier.fillMaxWidth()
     ) {
         // Add the "Add quick page" button
         if (showAddQuickPage) {

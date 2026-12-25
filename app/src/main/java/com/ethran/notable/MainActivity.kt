@@ -39,6 +39,8 @@ import com.ethran.notable.data.db.KvProxy
 import com.ethran.notable.data.db.StrokeMigrationHelper
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.utils.DeviceCompat
+import com.ethran.notable.editor.utils.EpdRefreshArbiter
+import com.ethran.notable.editor.utils.keepOutFirmwareScrollRefresh
 import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkResolver
 import com.ethran.notable.navigation.NavRequests
@@ -117,6 +119,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        keepOutFirmwareScrollRefresh(window)
         enableFullScreen()
         ShipBook.start(
             this.application, BuildConfig.SHIPBOOK_APP_ID, BuildConfig.SHIPBOOK_APP_KEY
@@ -274,10 +277,6 @@ class MainActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         CanvasEventBus.setResumed(false)
-        this.lifecycleScope.launch {
-            Log.d("QuickSettings", "App is paused - maybe quick settings opened?")
-            CanvasEventBus.refreshUi.emit(Unit)
-        }
     }
 
     override fun onStop() {
@@ -291,6 +290,7 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             enableFullScreen()
+            EpdRefreshArbiter.takeOver()
         }
         CanvasEventBus.setWindowFocus(hasFocus)
     }

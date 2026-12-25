@@ -1,18 +1,26 @@
 # Raw drawing and the canvas surface
 
 On Onyx, the app posts the editor's page bitmap to a `SurfaceView` and the
-firmware draws live pen ink on a separate layer. The order matters. On a BOOX
-Note Air 4C, restarting firmware rendering immediately after a plain post could
-make the update invisible. Leaving input active while firmware rendering was frozen could
-also leave strokes without live ink.
+firmware draws live pen ink on a separate layer. The order matters. Measured on a BOOX
+Note Air 4C:
+
+- From the pen's first touch the panel takes nothing but ink: no page, no menu, no toolbar. That
+  lasts until raw drawing ends or a post is forced through. A forced post shows itself and
+  everything else that changed on the screen meanwhile, but blocks the thread for about 165 ms. Raw
+  drawing can stay on for it.
+- A pen that is on but has not touched the screen holds nothing up.
+- A picture takes about 165 ms from its post to the panel. A touch in the first 120 ms loses it.
+- Leaving input active while firmware rendering is off leaves strokes without live ink.
 
 ## Ownership
 
 - [`RawDrawingController`](../app/src/main/java/com/ethran/notable/editor/canvas/RawDrawingController.kt)
-  decides what to show and when to enable pen input and rendering. Its events and
-  timer run on the main thread. Start at `applyState()` for the write and pen order.
+  decides what to show and when to enable pen input and rendering. Its events only note what
+  changed; one `pass()` after the main-thread task writes the surface and switches the pen. Start
+  there for the order.
 - Only `SurfaceWriter` may lock and post the editor surface. Only `PenDevice.kt`
-  may switch raw drawing on or off or set the firmware's live pen style.
+  may switch raw drawing on or off or set the firmware's live pen style. Calls that tell the panel
+  how to refresh (`EpdController`) belong in these two, `EpdRefreshArbiter` and `einkHelper.kt`.
   `RawDrawingOwnershipTest` enforces these boundaries.
 - **Live ink.** `DeviceCompat.isOnyxDevice` gates `TouchHelper` creation.
   Creation can fail even on BOOX. When `inputHandler.pen` is null, the controller
@@ -26,13 +34,30 @@ also leave strokes without live ink.
 - **Tilted pens.** A tilted pencil or charcoal shades outside its stroke's bounds. Use
   [`inkBounds`](../app/src/main/java/com/ethran/notable/editor/drawing/InkBounds.kt) for the area to draw again, and the
   bounds only to find the stroke. The firmware's ink reaches as far: `penTrackArea` in `OnyxInputHandler`.
-- Call `DrawCanvas.refreshUi(dirtyRect)` to show a changed area of the page
-  bitmap. Pass the rectangle in [screen coordinates](editor-state-and-view.md#pageview)
-  after scroll and zoom, or `null` for the whole page. `OnyxInputHandler` reports
-  strokes and commits erases after updating the page bitmap.
-- For an explicit regional e-ink refresh in `ANIMATION_MONO` mode, pass a
-  screen-space rectangle to [`refreshScreenRegion`](../app/src/main/java/com/ethran/notable/editor/utils/einkHelper.kt).
-- Use `EpdRefreshArbiter` handles for animation mode.
+- **Showing a change.** Draw it through [`PageView`](editor-state-and-view.md#pageview). Each draw
+  into its screen bitmap reports the area before and after it (`PageView.ScreenListener`), and the
+  controller shows it. There is no refresh to ask for, and changes of one main-thread task make one
+  post.
+- **What a post shows** is a `Picture`: the page as it is, the page in black and white, the page with
+  dots, or a preview. The controller chooses, `SurfaceWriter` draws.
+- `OnyxInputHandler` tells the controller what the firmware shows: a stroke put into the page inside
+  `drawnByPen` is not posted again, and `clearTrack` clears the track of an eraser, a lasso or a
+  dropped stroke, which the page doesn't have.
+- To show an area, post it. The SDK's `refreshScreenRegion` sends no picture to the panel, and the
+  firmware ignores the update mode of a view, so neither helps. `refreshScreen()` cleans the whole
+  screen of what earlier pictures left on it, without a flash.
+- **The firmware's own refreshes.** By itself, the firmware redraws the whole screen after every tap
+  and flashes after every 20th. `EpdRefreshArbiter.takeOver()` switches that off each time the app
+  comes to the front.
+- **Fast refresh** (animation mode) is one state for the whole tablet. Hold it with an
+  `EpdRefreshArbiter` handle, or for a moment at each step of a drag (`holdForStep`), which cannot
+  be left on, as while a selection moves. Lists need nothing: `autoEInkAnimationOnScroll` is around
+  the whole app and around each dialog. The firmware's own fast refresh, which starts with every
+  vertical swipe and ends with a flash, is kept out (`keepOutFirmwareScrollRefresh`).
+- **Ghosts.** A page that moves with fast refresh on leaves ghosts of everything black. They fade out
+  in some seconds, without a flash, once nothing has happened for two (`GhostFade`): the panel drives
+  each white pixel to black and back, a sixteenth of them at a time (`FadeDots`). A selection that
+  moves leaves only a few, and doesn't start this.
 
 ## Stroke points
 
@@ -42,26 +67,44 @@ also leave strokes without live ink.
 
 ## What gets shown
 
-- **Page redraw.** If the pen is active, the controller freezes firmware rendering,
-  posts the whole page to preserve live ink, then exits raw drawing. With drawing
-  still wanted, it waits 300 ms on monochrome Onyx or 500 ms on colour Onyx before
-  enabling the pen: the post needs that long to reach the panel, and turning raw
-  drawing on sooner loses it (measured on a BOOX). A first-attempt post when the pen is already off, such as after a
-  popup closes, allows immediate enable if there is no active settle. A successful
-  page post during a settle or after a failure holds the pen off for at least the
-  post-settle interval.
-- **New page.** The pen comes on only once the shown page has loaded
-  (`PageView.pageReady`) and been posted whole.
-- **Page moving.** During a scroll, pan or zoom (`pageMoving`) the pen stays off.
-  Once the page settles it is posted whole, then the post settle applies.
-- **Erase.** With the pen active, the controller blocks input and forces through
-  a post covering the erase and any firmware-only ink before clearing the
-  firmware layer. The erase settle is 150 ms for a stroke erase and 500 ms for
-  an area erase or scribble-to-erase.
+- **Part of the page changes** (an erased stroke, an undo). The pen stays on. As soon as it is off the
+  screen, the controller forces through one post of the area that changed and of the strokes only the
+  firmware shows. That also clears what the page doesn't have, such as an eraser's track. If the pen
+  has touched nothing since the last forced post, the area is posted plainly.
+  This first post is *rough*: only what is black or white, in the panel's direct mode, and the rest as
+  it was (`OldPicture`). A grey there would come out black or white and stay so, as the panel draws
+  only what changes. The area follows as it is 150 ms later, or once the pen rests. Shown only as
+  it is, ink that the firmware has drawn and that is now gone leaves a ghost on a BOOX.
+  A track alone (an eraser that hit nothing, a lasso) goes in one post, as it is. So does everything
+  that is shown together with a track as dark as ink: the page never had it, and a rough picture would
+  leave it wherever the page is grey.
+- **Another tool or colour.** How the pen draws and where is one value, `PenSetup`. It is made anew
+  for each pass from the tool, the zoom, the sheet and the toolbar. The pen gets another tool while
+  it stays on, so a stroke right after the tap loses nothing. A stroke keeps the tool it began with.
+  For another area the pen goes off and comes back. A session is opened again only for a new or
+  resized surface: that takes over 50 ms and shows the whole page.
+- **Menus and the toolbar.** The canvas has nothing to post for them. After writing, a forced post
+  makes them show (`uiChanged`, sent for every change of `ToolbarUiState`); a menu turns the pen off
+  as well.
+- **The pen comes back**, with drawing still wanted, 300 ms after the last post and the last change
+  of the toolbar or a menu. By then the picture is on the panel, and the pen that closed a menu is
+  off the screen. A pen that comes near the screen comes back at once, or as soon as a page
+  just posted is safe (`penNear`), so that a stroke keeps its beginning. A menu that has just closed is
+  not waited for: if the pen's touch loses that picture, it is shown once the pen rests.
+- **What nobody waits for** (a sharper background, a message, the scroll indicators going away) is
+  shown once the pen has been off the screen for a second (`canWait`), or with whatever is shown
+  first. So is a picture that was lost because the pen touched the screen too soon after its post.
+- **New page.** A change of the whole page turns the pen off: nobody should write on a page that is
+  not there yet. It comes on once the page has loaded (`PageView.pageReady`) and been posted, rough
+  first and then as it is, for the same reason as above.
+- **Page moving.** During a scroll, pan or zoom (`CanvasEventBus.pageMoving`) the pen stays off, and
+  then until fast refresh ends (`EpdRefreshArbiter.isFast`). The page, rough until then, is posted
+  once more, and the pen comes back 300 ms later. If the pen touches the screen earlier, the
+  rough picture stays until the pen rests.
 - **QuickNav.** A preview owns the surface for its scrub. Page redraws wait and
   the pen stays off. The preview shows what the page opens with. When the scrub
   ends on another page, the preview stays until that page is shown (at most
-  3 s), then a full page redraw is requested. Ending a scrub also ends a
+  3 s), then the screen is cleaned. Ending a scrub also ends a
   preview an earlier scrub kept up.
 - **Write failure.** The requested content stays pending. The idle canvas can
   retry up to five times at 500 ms intervals. If recovery gives up on a page

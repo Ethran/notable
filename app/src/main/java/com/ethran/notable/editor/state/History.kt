@@ -8,7 +8,6 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.utils.imageBoundsInt
 import com.ethran.notable.utils.logCallStack
@@ -81,8 +80,6 @@ class History @AssistedInject constructor(
         val zoneAffected = undoRedo(type = type)
         if (zoneAffected != null) {
             pageModel.drawAreaPageCoordinates(zoneAffected)
-            //moved to refresh after drawing
-            CanvasEventBus.refreshUi.emit(Unit)
         } else {
             val message = when (type) {
                 UndoRedoType.Undo -> pageView.context.getString(R.string.no_undo_to_perform)
