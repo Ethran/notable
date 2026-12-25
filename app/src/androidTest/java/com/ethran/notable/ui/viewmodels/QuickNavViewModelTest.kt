@@ -36,7 +36,7 @@ class QuickNavViewModelTest {
 
         assertEquals(notebook.id, viewModel.loadFavorite(pageId)?.notebookId)
         assertTrue(snacks.activeSnacks.value.isEmpty())
-        repository.deletePage(pageId)
+        repository.pageRepository.delete(pageId)
         assertNull(viewModel.loadFavorite(pageId))
         assertEquals("Page not found", snacks.activeSnacks.value.single().text)
     }

@@ -11,7 +11,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ethran.notable.data.db.Notebook
-import com.ethran.notable.data.db.Page
 import com.ethran.notable.editor.EditorDestination
 import com.ethran.notable.navigation.DeepLinkResolver.Target
 import com.ethran.notable.testing.TestDatabaseFactory
@@ -64,13 +63,12 @@ class QuickNavAnchorTest {
         try {
             val repository = createAppRepositoryForTest(context, db)
             val resolver = DeepLinkResolver(repository, mockk(), this)
-            val notebook = Notebook(pageIds = listOf("page", "other page"))
-            repository.bookRepository.create(notebook)
-            for (id in notebook.pageIds) repository.pageRepository.create(Page(id = id, notebookId = notebook.id))
+            val notebook = Notebook()
+            val pageId = repository.bookRepository.create(notebook)
 
-            assertEquals(Target.Editor("page", notebook.id), resolver.resolve(DeepLink.Page("page")))
-            repository.deletePage("page")
-            assertTrue(resolver.resolve(DeepLink.Page("page")) is Target.Failed)
+            assertEquals(Target.Editor(pageId, notebook.id), resolver.resolve(DeepLink.Page(pageId)))
+            repository.pageRepository.delete(pageId)
+            assertTrue(resolver.resolve(DeepLink.Page(pageId)) is Target.Failed)
         } finally {
             db.close()
         }
