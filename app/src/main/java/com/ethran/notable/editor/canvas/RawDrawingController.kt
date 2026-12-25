@@ -189,6 +189,9 @@ class RawDrawingController<P : Any>(
     /** The last picture is safe from then on: a touch before that loses it. */
     private var pictureSafeFrom = 0L
 
+    /** The same for what the UI has changed. */
+    private var uiSafeFrom = 0L
+
     /** Failed writes in a row since the last successful one, one per [pass] at most. */
     private var failures = 0
 
@@ -234,11 +237,12 @@ class RawDrawingController<P : Any>(
      */
     fun uiChanged(canWait: Boolean = false) {
         checkThread()
-        when {
-            touched -> if (canWait) uiLate = true else uiStale = true
-            // Nothing holds the screen: it shows by itself, unless the pen touches the screen too soon.
-            enabled -> pictureSafeFrom = timer.nowMillis + PICTURE_SAFE_MS
-            !canWait -> holdPen()
+        if (touched) {
+            if (canWait) uiLate = true else uiStale = true
+        } else {
+            // It shows by itself, unless the pen touches the screen too soon.
+            uiSafeFrom = timer.nowMillis + PICTURE_SAFE_MS
+            if (!enabled && !canWait) holdPen()
         }
         requestPass(if (canWait) "UI changed, can wait" else "UI changed")
     }
@@ -266,6 +270,7 @@ class RawDrawingController<P : Any>(
         down = true
         if (erasing) colorTaken = true
         if (timer.nowMillis < pictureSafeFrom) pageLate = Stale.Whole
+        if (timer.nowMillis < uiSafeFrom) uiLate = true
         // Both need the screen, and the ink on the page as it is.
         if (refreshDue() || fadeStep != null) uiLate = true
         putOffFade()

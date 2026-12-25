@@ -303,7 +303,7 @@ class RawDrawingControllerTest {
             if (preview != null) return
             if (!rough) markedNew.clear()
             if (rough) this.rough += area else this.rough.removeAll { covers(area, it) }
-            if (timer.now >= arrivesAt) onTheWay.clear()
+            if (timer.now >= pageArrivesAt) onTheWay.clear()
             arrivesAt = timer.now + PICTURE_MS
             pageArrivesAt = arrivesAt
             onTheWay += (pending + ink).filter { covers(area, it) }
@@ -465,11 +465,10 @@ class RawDrawingControllerTest {
                 frozen = true
                 penDown = true
                 if (erasing) device.colorTaken = true
-                if (timer.now < arrivesAt) {
-                    pending += onTheWay
-                    uiUnseen = true
-                    arrivesAt = 0
-                }
+                if (timer.now < pageArrivesAt) pending += onTheWay
+                if (timer.now < arrivesAt) uiUnseen = true
+                pageArrivesAt = 0
+                arrivesAt = 0
             }
             controller.penTouched(erasing)
         }
@@ -1164,6 +1163,21 @@ class RawDrawingControllerTest {
         h.timer.advanceBy(1_000)
         h.toolChanged()
         h.timer.advanceBy(FRAME_MS)
+        h.stroke(box)
+        h.assertConverged("after the stroke")
+    }
+
+    /** A menu closes, and the pen is already over the page: it writes before the menu is gone from the panel. */
+    @Test
+    fun aMenuStillOnThePanelWhenThePenWritesGoesOnceThePenHasRested() {
+        val h = Harness()
+        h.open()
+        h.uiChanged(wanted = false)
+        h.timer.advanceBy(1_000)
+        h.uiChanged(wanted = true)
+        h.near()
+        h.timer.advanceBy(FRAME_MS)
+        assertTrue("the stroke keeps its beginning", h.device.input)
         h.stroke(box)
         h.assertConverged("after the stroke")
     }
