@@ -12,6 +12,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import android.graphics.Color as AndroidColor
 
 class ToolbarElementsTest {
 
@@ -129,6 +130,12 @@ class ToolbarElementsTest {
         }
         assertFalse(Pen.DASHED in ToolbarPen.BASE_TYPES)
         assertFalse(Pen.REDBALLPEN in ToolbarPen.BASE_TYPES)
+    }
+
+    @Test
+    fun `a pen offers the color it has, also one that is no default`() {
+        val pen = ToolbarPen("p", Pen.MARKER, AndroidColor.LTGRAY, 40f)
+        assertTrue(pen.color in pen.effectiveColorOptions())
     }
 
     @Test
