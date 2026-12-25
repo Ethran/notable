@@ -250,7 +250,10 @@ class RawDrawingControllerTest {
                     assertEquals("a preview not asked for", this.preview, preview)
                 }
                 assertEquals("forced only through a frozen panel", frozen, force)
-                if (dots != null) assertTrue("dots over what is still to show", pending.isEmpty() && this.rough.isEmpty())
+                if (dots != null) {
+                    assertTrue("dots over what is still to show", pending.isEmpty() && this.rough.isEmpty())
+                    assertFalse("dots that the pen keeps off the panel", frozen)
+                }
                 else if (dotted) assertTrue("dots left around it", preview != null || area == null)
                 if (fast && !device.input) assertTrue("slower than fast refresh", !rough && dots == null)
                 if (rough) {
@@ -469,6 +472,7 @@ class RawDrawingControllerTest {
                 arrivesAt = 0
             }
             controller.penTouched(erasing)
+            if (device.input && erasing) assertEquals("the track's colour", ERASER_TRACK_COLOR, device.setup?.stroke?.color)
         }
 
         fun lift() = task {
@@ -1025,7 +1029,10 @@ class RawDrawingControllerTest {
         h.moves()
         h.moved()
         h.timer.advanceBy(PEN_PAUSE_MS)
-        h.stroke(box)
+        h.touch()
+        h.timer.advanceBy(2 * FADE_QUIET_MS) // a long stroke
+        h.strokeHandled(box)
+        h.lift()
         h.timer.advanceBy(FADE_QUIET_MS - 1)
         val writes = h.writes.size
         assertEquals("the ink as it is, before any dots", Triple(box, false, null), h.writes.last().let { Triple(it.area, it.rough, it.dots) })
