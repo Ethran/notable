@@ -12,7 +12,6 @@ import androidx.room.Query
 import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.Upsert
-import java.io.File
 import java.util.Date
 import java.util.UUID
 import javax.inject.Inject
@@ -49,9 +48,9 @@ data class Image(
 
 /**
  * The address to open an image's file at. [uri] is one already, except for an image that an older
- * version downloaded: its row has a plain path, which a `ContentResolver` doesn't open.
+ * version downloaded: its row has a path, with the name percent-encoded as in an address.
  */
-fun imageAddress(uri: String): Uri = if (uri.startsWith("/")) Uri.fromFile(File(uri)) else uri.toUri()
+fun imageAddress(uri: String): Uri = (if (uri.startsWith("/")) "file://$uri" else uri).toUri()
 
 // DAO for image operations
 @Dao

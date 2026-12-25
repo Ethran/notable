@@ -7,6 +7,7 @@ import com.ethran.notable.data.db.KvProxy
 import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.PageSyncState
+import com.ethran.notable.data.db.imageAddress
 import com.ethran.notable.data.ensureBackgroundsFolder
 import com.ethran.notable.data.ensureImagesFolder
 import com.ethran.notable.sync.PageSyncSelector.selectDirtyPages
@@ -24,6 +25,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.security.MessageDigest
+import java.text.Normalizer
 import java.util.Date
 import java.util.UUID
 import javax.inject.Inject
@@ -956,7 +958,7 @@ class NotebookSyncService @Inject constructor(
                     // which silently skipped the upload and left a dangling reference.
                     val localFile = resolveLocalFile(image.uri)
                     if (localFile.exists()) {
-                        val remotePath = SyncPaths.imageFile(notebookId, extractFilename(image.uri))
+                        val remotePath = SyncPaths.imageFile(notebookId, localFile.name)
                         // Unknown existence -> upload anyway; PUT is idempotent.
                         if (!client.exists(remotePath).getOrElse { false }) {
                             client.putFile(remotePath, localFile, detectMimeType(localFile))
@@ -1160,10 +1162,8 @@ class NotebookSyncService @Inject constructor(
         // 3. Download embedded images
         val updatedImages = images.map { image ->
             if (!image.uri.isNullOrEmpty()) {
-                val filename = extractFilename(image.uri)
-                // Under its real name, as on the device that added it: that one finds its own file here.
-                // Only a name, so that a page file can't point out of the folder.
-                val localFile = File(ensureImagesFolder(), File(Uri.decode(filename)).name)
+                val filename = resolveLocalFile(image.uri).name
+                val localFile = File(ensureImagesFolder(), filename)
 
                 if (!localFile.exists()) {
                     client.getFile(
@@ -1234,7 +1234,7 @@ class NotebookSyncService @Inject constructor(
             // re-triggered the OOM.
             val page = appRepository.pageRepository.getById(pageId) ?: continue
             appRepository.imageRepository.getUrisForPage(pageId).forEach { uri ->
-                if (uri.isNotEmpty()) referencedImages.add(File(uri).name)
+                if (uri.isNotEmpty()) referencedImages.add(resolveLocalFile(uri).name)
             }
             if (page.backgroundType != "native" && page.background != "blank") {
                 referencedBackgrounds.add(File(page.background).name)
@@ -1251,8 +1251,11 @@ class NotebookSyncService @Inject constructor(
         dirPath: String,
         keep: Set<String>
     ) {
+        // sanitizeFileName leaves Korean names decomposed (NFD); Nextcloud lists names composed (NFC).
+        fun composed(name: String) = Normalizer.normalize(name, Normalizer.Form.NFC)
+        val kept = keep.map(::composed).toSet()
         client.listNames(dirPath).onSuccess { names ->
-            for (name in names.filter { it !in keep }) {
+            for (name in names.filter { composed(it) !in kept }) {
                 client.delete("$dirPath/$name").onSuccess {
                     log.i(TAG, "GC: removed orphan $dirPath/$name")
                 }.onError { log.w(TAG, "GC: failed to remove $name: ${it.userMessage}") }
@@ -1290,14 +1293,10 @@ class NotebookSyncService @Inject constructor(
     }
 
     /**
-     * An image's name on the server: as its address spells it (`math%20notes.png`), not decoded. The
-     * page file and [garbageCollectRemote] go by the same name.
+     * The file that an image's [uri] names, in its row or in a page file. Both spell the name
+     * percent-encoded (`math%20notes.png`). The file has its real name, here and on the server.
      */
-    private fun extractFilename(uri: String): String = uri.substringAfterLast('/')
-
-    /** Resolve a stored media URI to a [File], tolerating a `file://` scheme. */
-    private fun resolveLocalFile(uri: String): File =
-        if (uri.startsWith("file:")) File(Uri.parse(uri).path ?: uri) else File(uri)
+    private fun resolveLocalFile(uri: String): File = File(imageAddress(uri).path ?: uri)
 
     private fun detectMimeType(file: File): String = when (file.extension.lowercase()) {
         "jpg", "jpeg" -> "image/jpeg"

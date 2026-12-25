@@ -238,8 +238,10 @@ in memory, so copy a failure promptly with **Copy Log**. Tap **Clear Log** to em
 Missing media does not fail the whole notebook sync and is not fetched automatically if it appears
 later.
 
-1. For an inserted image: on the device that still has the file, open the affected notebook, edit
-   the page that holds it, and sync — this re-uploads the media
+1. For an inserted image: update Notable on all devices first, as 0.2.9 and older delete images with
+   a space or a non-English letter in their name from the server. Then, on the device that still has
+   the file, open the affected notebook, edit the page that holds it, and sync — this re-uploads the
+   media
 2. Custom backgrounds (images and PDFs) are not synced — make the same file available separately on
    each device
 
