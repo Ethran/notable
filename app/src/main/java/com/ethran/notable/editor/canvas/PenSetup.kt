@@ -27,6 +27,9 @@ data class PenSetup(
 /** The firmware's live stroke: its [style] ([StrokeStyle]), [width] in screen pixels and [color]. */
 data class LiveStroke(val style: Int, val width: Float, val color: Int)
 
+/** The colour of an eraser's track. */
+internal const val ERASER_TRACK_COLOR = Color.BLACK
+
 /** Where the pen works on the view ([limit]) and where it must not ([exclude], the toolbar). */
 data class PenArea(val limit: ScreenArea, val exclude: ScreenArea)
 
@@ -37,8 +40,8 @@ fun ToolbarUiState.liveStroke(zoom: Float): LiveStroke = when (mode) {
 
     // The hand eraser leaves the same track as the side button's.
     Mode.Erase ->
-        if (eraser.isLasso) LiveStroke(StrokeStyle.DASH, 3f, Color.BLACK)
-        else LiveStroke(StrokeStyle.SOFT_ERASER, ERASER_SWATH_WIDTH, Color.BLACK)
+        if (eraser.isLasso) LiveStroke(StrokeStyle.DASH, 3f, ERASER_TRACK_COLOR)
+        else LiveStroke(StrokeStyle.SOFT_ERASER, ERASER_SWATH_WIDTH, ERASER_TRACK_COLOR)
 
     Mode.Select -> LiveStroke(penToStroke(Pen.BALLPEN), 3f, Color.GRAY)
 }

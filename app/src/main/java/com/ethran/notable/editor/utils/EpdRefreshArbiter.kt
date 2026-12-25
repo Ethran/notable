@@ -1,5 +1,6 @@
 package com.ethran.notable.editor.utils
 
+import android.os.SystemClock
 import androidx.annotation.MainThread
 import com.ethran.notable.gestures.GESTURE_REFRESH_SETTLE_MS
 import com.ethran.notable.utils.checkMainThread
@@ -8,6 +9,7 @@ import com.onyx.android.sdk.api.device.epd.UpdateMode
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -98,12 +100,23 @@ object EpdRefreshArbiter {
         return Handle(owner)
     }
 
+    /** When the last step of [holdForStep] ends, and what waits for that. */
+    private var stepsEnd = 0L
+    private var steps: Job? = null
+
     /**
      * Holds fast refresh for one step of something that moves: a moment longer than until the next
      * step, so it ends by itself however the movement ends.
      */
-    fun holdForStep(owner: String) =
-        acquire(owner).releaseAfterMillis(GESTURE_REFRESH_SETTLE_MS)
+    fun holdForStep(owner: String) {
+        stepsEnd = SystemClock.uptimeMillis() + GESTURE_REFRESH_SETTLE_MS
+        if (steps?.isActive == true) return
+        val handle = acquire(owner)
+        steps = scope.launch {
+            while (SystemClock.uptimeMillis() < stepsEnd) delay((stepsEnd - SystemClock.uptimeMillis()).milliseconds)
+            handle.release()
+        }
+    }
 
     private fun decrement(owner: String) {
         checkMainThread("EpdRefreshArbiter.release")

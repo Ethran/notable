@@ -34,9 +34,6 @@ class RawDrawingControllerTest {
         /** Set after the last [resetPenDefaults]. */
         var setup: PenSetup? = null
 
-        /** An erase has changed the pen's colour. */
-        var colorTaken = false
-
         /** Calls of [configure]: each takes some 8 ms. */
         var timesConfigured = 0
 
@@ -74,8 +71,11 @@ class RawDrawingControllerTest {
         override fun configure(setup: PenSetup) {
             if (input) assertEquals("the area moved with the pen on", this.setup?.area, setup.area)
             this.setup = setup
-            colorTaken = false
             timesConfigured++
+        }
+
+        override fun setStrokeColor(color: Int) {
+            setup = setup?.let { it.copy(stroke = it.stroke.copy(color = color)) }
         }
 
         override fun openSession(area: PenArea) {
@@ -460,13 +460,9 @@ class RawDrawingControllerTest {
         /** The pen goes down, to draw or with its eraser. */
         fun touch(erasing: Boolean = false) = task {
             if (device.input) {
-                if (!toolDue && !penDown) {
-                    assertEquals("the pen draws as another tool", setup, device.setup)
-                    assertFalse("the pen draws in the eraser's colour", device.colorTaken)
-                }
+                if (!toolDue && !penDown) assertEquals("the pen draws as another tool", setup, device.setup)
                 frozen = true
                 penDown = true
-                if (erasing) device.colorTaken = true
                 if (timer.now < pageArrivesAt) pending += onTheWay
                 if (timer.now < arrivesAt) uiUnseen = true
                 pageArrivesAt = 0

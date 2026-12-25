@@ -23,12 +23,6 @@ private val log = ShipBook.getLogger("RawDrawing")
 private val SOFT_ERASER_PARAMS = floatArrayOf(ERASER_SWATH_WIDTH, 0.5f, 0.1f)
 
 /**
- * The eraser track's colour. The eraser channel has no colour of its own: the firmware uses the
- * global stroke colour, so this is set when an erase begins.
- */
-private val ERASER_INDICATOR_COLOR = android.graphics.Color.BLACK
-
-/**
  * [StrokeStyle.DASH] as the lasso eraser's track: a dotted outline. Parameters found by experiment
  * on a BOOX, none verified: [0] = 5 is probably the line thickness; [1] = 9, [2] = 9, [3] = 0 are
  * probably dash length, gap length and phase. Device-wide, not per helper.
@@ -72,6 +66,12 @@ interface PenDevice {
     fun configure(setup: PenSetup)
 
     /**
+     * `setStrokeColor`: the colour alone, until the next [configure]. An eraser's track has no colour of
+     * its own, the firmware paints it in this one.
+     */
+    fun setStrokeColor(color: Int)
+
+    /**
      * Binds the host view, then opens a session over [area]; render and input start off. Works the
      * same for the first session and after [closeSession].
      */
@@ -88,6 +88,7 @@ object NoPenDevice : PenDevice {
     override fun setInputEnabled(enabled: Boolean) = Unit
     override fun resetPenDefaults() = Unit
     override fun configure(setup: PenSetup) = Unit
+    override fun setStrokeColor(color: Int) = Unit
     override fun openSession(area: PenArea) = Unit
     override fun closeSession() = Unit
 }
@@ -160,13 +161,8 @@ class TouchHelperPenDevice(
     private fun enableEraserTrack(eraser: Eraser) =
         timed("enableEraserTrack($eraser)") { enableNativeEraser(helper, eraser) }
 
-    /**
-     * The eraser track's colour. The eraser channel carries no colour of its own; the firmware
-     * paints the track with the global stroke colour, so this is set when an erase begins, and the
-     * pen's colour is set again after it ([configure]).
-     */
-    fun setEraserTrackColor() =
-        timed("setStrokeColor(eraser track)") { helper.setStrokeColor(ERASER_INDICATOR_COLOR) }
+    override fun setStrokeColor(color: Int) =
+        timed("setStrokeColor(${Integer.toHexString(color)})") { helper.setStrokeColor(color) }
 }
 
 /**

@@ -82,8 +82,6 @@ class OnyxInputHandler(
         override fun onBeginRawErasing(p0: Boolean, p1: TouchPoint?) {
             rawDrawing.penTouched(erasing = true)
             gesture = newGesture()
-            // Width comes from the style's params, so this touches colour only, not thickness.
-            pen?.setEraserTrackColor()
         }
 
         override fun onEndRawErasing(p0: Boolean, p1: TouchPoint?) = rawDrawing.penLifted()

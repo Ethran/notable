@@ -97,11 +97,8 @@ class RawDrawingController<P : Any>(
     private var newSurface = false
     private var sessionOpen = false
 
-    /** What the pen was given last. */
+    /** What the pen has: the last setup, or that in the colour of an eraser's track. */
     private var setup: PenSetup? = null
-
-    /** An erase has changed the pen's colour, for its track: the pen needs its [setup] again. */
-    private var colorTaken = false
 
     /** The pen draws: input and render are on, always together. */
     var enabled = false
@@ -230,7 +227,7 @@ class RawDrawingController<P : Any>(
         if (!enabled) return
         touched = true
         down = true
-        if (erasing) colorTaken = true
+        if (erasing) takeTrackColor()
         // What was still on its way is lost.
         if (now < pictureSafeFrom) pageLate = Stale.Whole
         if (now < uiSafeFrom) uiDue = maxOf(uiDue, Due.LATE)
@@ -418,7 +415,7 @@ class RawDrawingController<P : Any>(
     /** With the pen on, all that is to happen waits only for the end of a stroke. */
     private fun showUnderPen(wanted: PenSetup) {
         if (down) return
-        if (wanted != setup || colorTaken) setUpPen(wanted)
+        if (wanted != setup) setUpPen(wanted)
         val lateDue = somethingLate() && now >= lateFrom
         if (pageStale == null && track == null && uiDue != Due.NOW && !lateDue) return
         // A dark track would stay in a rough picture, wherever the page is grey or coloured.
@@ -487,8 +484,16 @@ class RawDrawingController<P : Any>(
     private fun setUpPen(wanted: PenSetup) {
         pen.configure(wanted)
         setup = wanted
-        colorTaken = false
         steps += "pen set up"
+    }
+
+    /**
+     * The firmware draws the track of the pen's other end in the colour of the pen. The pen gets its
+     * own back after the erase, as its [setup] is no longer the wanted one.
+     */
+    private fun takeTrackColor() {
+        pen.setStrokeColor(ERASER_TRACK_COLOR)
+        setup = setup?.let { it.copy(stroke = it.stroke.copy(color = ERASER_TRACK_COLOR)) }
     }
 
     /** Keeps the pen off until what was just posted, or is about to be, is on the panel. */
