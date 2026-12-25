@@ -158,9 +158,6 @@ class EditorControlTower(
         addWork(settle)
     }
 
-    private fun isPageCutOpen(): Boolean =
-        viewModel.toolbarState.value.mode == Mode.Select && viewModel.selectionState.firstPageCut != null
-
     // Zooming under an active selection (floating bitmap, in-progress page cut) would desync the
     // screen-space overlay from the strokes below it; with the select tool merely armed, zooming is fine.
     private fun isZoomAllowed(): Boolean =
@@ -222,14 +219,12 @@ class EditorControlTower(
                         samples += next.transform.let { if (isZoomAllowed()) it else it.copy(scaleFactor = 1f) }
                         i++
                     }
-                    // Over an open page cut the pans move the cut, not the view.
-                    if (movedOpenPageCut(command.pageId, samples)) samples.clear()
                     val settle = commands.getOrNull(i) as? ViewportCommand.Settle
                     if (settle?.token == command.token) {
                         renderSettle(settle, samples)
                         settled += settle.token
                         i++
-                    } else if (samples.isNotEmpty()) {
+                    } else {
                         page.previewTransform(command.pageId, samples)
                     }
                 }
@@ -242,19 +237,6 @@ class EditorControlTower(
             }
         }
         return settled
-    }
-
-    /**
-     * With a page cut open, moves it by [samples]' pans, which are then not the view's (zooming is
-     * not allowed over it). Returns whether it did. Dropped if queued on a page left: the cut
-     * belongs to that page.
-     */
-    private fun movedOpenPageCut(pageId: String, samples: List<ScreenTransform>): Boolean {
-        if (!isPageCutOpen()) return false
-        val pan = samples.fold(Offset.Zero) { sum, sample -> sum + sample.pan }
-        // No move (a pinch's samples, their zoom dropped) leaves the cut open, uncommitted.
-        if (pageId == page.currentPageId && pan != Offset.Zero) onOpenPageCut(pan / page.zoom)
-        return true
     }
 
     // Snapped only if it zoomed, and only while zooming is allowed.
@@ -339,9 +321,14 @@ class EditorControlTower(
         }
     }
 
-    private fun onOpenPageCut(offset: Offset) {
+    override val isPageCutOpen: Boolean
+        get() = viewModel.toolbarState.value.mode == Mode.Select && viewModel.selectionState.firstPageCut != null
+
+    /** A drag up leaves the cut open. Turning the page closes it, so it is always the shown page's. */
+    override fun insertSpace(drag: Float) {
         val cutLine = viewModel.selectionState.firstPageCut ?: return
-        val result = page.applyPageCutOffset(cutLine, offset) ?: return
+        if (drag <= 0f) return
+        val result = page.applyPageCutOffset(cutLine, Offset(0f, drag / page.zoom)) ?: return
 
         // commit to history
         history.addOperationsToHistory(
@@ -353,6 +340,9 @@ class EditorControlTower(
         )
 
         viewModel.selectionState.reset()
+        scope.launch {
+            CanvasEventBus.refreshUi.emit(Unit)
+        }
     }
 
 

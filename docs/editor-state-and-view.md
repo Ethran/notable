@@ -50,7 +50,7 @@ uses the bottom of the strokes and images as the content height.
 Queue each `ScreenTransform` for the page where the gesture began. After
 waiting for drawing, check that page again and commit the viewport on the main
 thread without suspending. Pan before scaling around the fingers' center so
-the same page point stays between them. With a page cut open, pans move the cut.
+the same page point stays between them.
 
 During a pan, shift the bitmap and draw only exposed strips. Once a pinch
 starts, scale a preview of the original screen. A pause allows a sharper render
@@ -61,7 +61,9 @@ for bounds and snapping.
 One-finger scrolling and two-finger gestures hold the pen off through the
 final post. Each gesture has a token so settling one cannot re-enable ink
 during another. Tapping a scroll strip moves the page in one step
-(`requestScroll`) without holding the pen off.
+(`requestScroll`) without holding the pen off. Over an open page cut, a
+one-finger drag doesn't scroll: when the finger lifts, the ink below the cut
+moves down by the whole drag (`insertSpace`).
 
 ## Drawing and closing the editor
 

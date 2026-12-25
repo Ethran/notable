@@ -13,6 +13,12 @@ interface GestureActions {
     /** The page takes input: its load has ended. A hold selects only then. */
     val isPageReady: Boolean
 
+    /** A page cut is open: a one-finger drag inserts space there ([insertSpace]) and doesn't scroll. */
+    val isPageCutOpen: Boolean
+
+    /** Moves the ink below the open page cut down by [drag] screen pixels, as one edit. */
+    fun insertSpace(drag: Float)
+
     /**
      * Moves the content by [delta] screen pixels at once, as a finger dragging it (a tap on a
      * scroll strip): a transform of one step.

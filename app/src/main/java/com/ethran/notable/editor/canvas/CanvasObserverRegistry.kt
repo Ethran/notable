@@ -6,7 +6,6 @@ import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.state.History
-import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.utils.ImageHandler
 import com.ethran.notable.editor.utils.cleanAllStrokes
 import com.ethran.notable.editor.utils.refreshScreenRegion
@@ -112,11 +111,9 @@ class CanvasObserverRegistry(
                 // steps that settled to the same scroll get drained back-to-back. Pushing the
                 // identical bitmap to the EPD (and freezing the screen) again is wasted work, so
                 // skip when the bitmap and the viewport are unchanged; two pages at the same
-                // viewport differ only in their bitmap. Select mode is exempt: page-cut drag
-                // changes content without moving scroll.
+                // viewport differ only in their bitmap.
                 val shown = page.windowedBitmap to page.viewport.value
-                val inSelect = viewModel.toolbarState.value.mode == Mode.Select
-                if (!inSelect && shown == lastImmediate) {
+                if (shown == lastImmediate) {
                     log.v("Refreshing UI! skipped — unchanged ($shown)")
                     return@collect
                 }
