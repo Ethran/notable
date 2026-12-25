@@ -25,7 +25,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -57,10 +59,10 @@ private data class LibraryDatabaseState(
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
-    val appRepository: AppRepository,
+    private val appRepository: AppRepository,
     private val appEventBus: AppEventBus,
-    val importEngine: ImportEngine,
-    val pageDataManager: PageDataManager,
+    private val importEngine: ImportEngine,
+    private val pageDataManager: PageDataManager,
     private val snackDispatcher: SnackDispatcher,
     private val syncStatusStore: NotebookSyncStatusStore,
     private val receiverSecrets: ReceiverSecrets,
@@ -120,6 +122,11 @@ class LibraryViewModel @Inject constructor(
         .map { it != null }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    private val _createdQuickPages = MutableSharedFlow<String>()
+
+    /** The ids of quick pages just made, to open if the library is still shown. */
+    val createdQuickPages: SharedFlow<String> = _createdQuickPages
+
     init {
         // Run network/heavy checks in the background
         viewModelScope.launch(Dispatchers.IO) {
@@ -146,6 +153,12 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val folder = Folder(parentFolderId = _folderId.value)
             folderRepository.create(folder)
+        }
+    }
+
+    fun createQuickPage() {
+        viewModelScope.launch(Dispatchers.IO) {
+            appRepository.createNewQuickPage(_folderId.value)?.let { _createdQuickPages.emit(it) }
         }
     }
 

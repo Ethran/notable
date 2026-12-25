@@ -16,81 +16,46 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
+import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.ethran.notable.data.AppRepository
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.editor.ui.toolbar.ToolbarButton
-import com.ethran.notable.io.ThumbnailQueue
-import com.ethran.notable.ui.SnackDispatcher
 import com.ethran.notable.ui.noRippleClickable
 import com.ethran.notable.ui.viewmodels.QuickNavUiState
 import com.ethran.notable.ui.viewmodels.QuickNavViewModel
 import com.ethran.notable.ui.viewmodels.ScrubberState
-import dagger.hilt.EntryPoint
-import dagger.hilt.EntryPoints
-import dagger.hilt.InstallIn
-import dagger.hilt.components.SingletonComponent
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.launch
 
 private val logQuickNav = ShipBook.getLogger("QuickNav")
 
-@EntryPoint
-@InstallIn(SingletonComponent::class)
-interface QuickNavEntryPoint {
-    fun thumbnailQueue(): ThumbnailQueue
-    fun snackDispatcher(): SnackDispatcher
-}
-
-
-
 @Composable
 fun QuickNav(
-    appRepository: AppRepository,
     currentPageId: String?,
     quickNavSourcePageId: String?,
     onClose: () -> Unit,
-    goToPage: (String) -> Unit,
+    goToPage: (Page) -> Unit,
     goToFolder: (String?) -> Unit,
+    viewModel: QuickNavViewModel = hiltViewModel(),
 ) {
-    val context = LocalContext.current
-    val entryPoint = remember(context) {
-        EntryPoints.get(context.applicationContext, QuickNavEntryPoint::class.java)
-    }
-    val thumbnailQueue = entryPoint.thumbnailQueue()
-
-    // Provide the ViewModel using a custom Factory to inject appRepository
-    val viewModel: QuickNavViewModel = viewModel(factory = object : ViewModelProvider.Factory {
-        @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return QuickNavViewModel(
-                appRepository = appRepository,
-                thumbnailQueue = thumbnailQueue,
-                snackDispatcher = entryPoint.snackDispatcher()
-            ) as T
-        }
-    })
-
     // Observe the UI State lifecycle-safely
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
 
-    // Load data when the page changes
-    LaunchedEffect(currentPageId) {
+    // Load data when the page changes, or the favorites do: by the heart, or a page's menu
+    LaunchedEffect(currentPageId, GlobalAppSettings.current.quickNavPages) {
         viewModel.loadPageData(currentPageId)
     }
 
     QuickNavContent(
-        appRepository = appRepository,
         currentPageId = currentPageId,
         uiState = uiState,
         onClose = {
@@ -105,13 +70,12 @@ fun QuickNav(
         onScrubEnd = viewModel::onScrubEnd,
         onScrubAbandoned = viewModel::onScrubAbandoned,
         onReturnClick = { viewModel.onReturnClick(quickNavSourcePageId) },
-        goToPage = { goToPage(it) },
+        goToPage = { scope.launch { viewModel.loadFavorite(it.id)?.let(goToPage) } },
     )
 }
 
 @Composable
 fun QuickNavContent(
-    appRepository: AppRepository?,
     currentPageId: String?,
     uiState: QuickNavUiState,
     onClose: () -> Unit,
@@ -123,7 +87,7 @@ fun QuickNavContent(
     onScrubEnd: (Int) -> Unit,
     onScrubAbandoned: () -> Unit,
     onReturnClick: () -> Unit,
-    goToPage: (String) -> Unit,
+    goToPage: (Page) -> Unit,
 ) {
     // uiState may still describe the previous page while its load is in flight.
     // The scrubber is gated on notebook membership, not page identity, so it stays mounted across a scrub.
@@ -173,15 +137,12 @@ fun QuickNavContent(
                 onGenerateBookPreviews = onGenerateBookPreviews
             )
 
-            if (appRepository != null) {
-                ShowPagesRow(
-                    appRepository = appRepository,
-                    pages = uiState.favoritePages,
-                    currentPageId = currentPageId,
-                    title = "Favorite pages",
-                    onSelectPage = { goToPage(it) }
-                )
-            }
+            ShowPagesRow(
+                pages = uiState.favoritePages,
+                currentPageId = currentPageId,
+                title = "Favorite pages",
+                onSelectPage = goToPage
+            )
 
             if (scrubber != null && scrubberIndex >= 0) {
                 Spacer(modifier = Modifier.height(12.dp))
@@ -248,7 +209,6 @@ private fun QuickNavHeaderRow(
 @Composable
 fun QuickNavContentPreview() {
     QuickNavContent(
-        appRepository = null,
         currentPageId = "page4",
         uiState = QuickNavUiState(
             favoritePages = listOf(Page(id = "page4")),

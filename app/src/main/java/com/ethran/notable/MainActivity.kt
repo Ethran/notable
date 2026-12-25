@@ -31,7 +31,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.datastore.EditorSettingCacheManager
@@ -40,7 +39,6 @@ import com.ethran.notable.data.db.KvProxy
 import com.ethran.notable.data.db.StrokeMigrationHelper
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.utils.DeviceCompat
-import com.ethran.notable.io.ExportEngine
 import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkResolver
 import com.ethran.notable.navigation.NavRequests
@@ -92,12 +90,6 @@ class MainActivity : ComponentActivity() {
 
     @Inject
     lateinit var editorSettingCacheManager: dagger.Lazy<EditorSettingCacheManager>
-
-    @Inject
-    lateinit var appRepositoryLazy: dagger.Lazy<AppRepository>
-
-    @Inject
-    lateinit var exportEngineLazy: dagger.Lazy<ExportEngine>
 
     @Inject
     lateinit var pageDataManager: dagger.Lazy<PageDataManager>
@@ -185,12 +177,10 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(LocalSnackContext provides snackState) {
                     if (isInitialized) {
                         NotableApp(
-                            // Call .get() here so they are only instantiated AFTER the permission check runs
-                            exportEngine = exportEngineLazy.get(),
                             snackState = snackState,
                             snackDispatcher = snackDispatcher,
-                            appRepository = appRepositoryLazy.get(),
-                            navRequests = navRequests.requests,
+                            navRequests = navRequests,
+                            // Call .get() here so it is only instantiated AFTER the permission check runs
                             deepLinkResolver = deepLinkResolver.get(),
                         )
                     } else {

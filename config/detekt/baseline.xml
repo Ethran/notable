@@ -59,7 +59,6 @@
     <ID>LambdaParameterInRestartableEffect:EditorView.kt:goToLibrary: (folderId: String?) -&gt; Unit</ID>
     <ID>LambdaParameterInRestartableEffect:EditorView.kt:goToPages: (bookId: String) -&gt; Unit</ID>
     <ID>LambdaParameterInRestartableEffect:EditorView.kt:onPageChange: (String) -&gt; Unit</ID>
-    <ID>LambdaParameterInRestartableEffect:FolderConfig.kt:onClose: () -&gt; Unit</ID>
     <ID>LambdaParameterInRestartableEffect:PagePreview.kt:onPreviewMissing: (String) -&gt; Unit = {}</ID>
     <ID>LambdaParameterInRestartableEffect:PagesView.kt:goToLibrary: (String?) -&gt; Unit</ID>
     <ID>LambdaParameterInRestartableEffect:SnackBar.kt:onDismiss: (String) -&gt; Unit</ID>
@@ -74,7 +73,6 @@
     <ID>LongMethod:ConflictResolutionDialog.kt:@Composable fun ConflictResolutionDialog</ID>
     <ID>LongMethod:EditorView.kt:@Composable fun EditorView</ID>
     <ID>LongMethod:FileUtils.kt:fun getFilePathFromUri: String?</ID>
-    <ID>LongMethod:FolderConfig.kt:@Composable fun FolderConfigDialog</ID>
     <ID>LongMethod:HomeView.kt:@Composable fun NotebookImportPanel</ID>
     <ID>LongMethod:NotableNavHost.kt:@Composable fun NotableNavHost</ID>
     <ID>LongMethod:NotebookConfig.kt:@Composable private fun NotebookConfigContent</ID>
@@ -83,7 +81,6 @@
     <ID>LongMethod:NotebookSyncService.kt:NotebookSyncService$private suspend fun downloadNotebookInternal: AppResult&lt;Unit, DomainError&gt;</ID>
     <ID>LongMethod:NotebookSyncService.kt:NotebookSyncService$private suspend fun uploadNotebookInternal: AppResult&lt;Unit, DomainError&gt;</ID>
     <ID>LongMethod:OnyxInputHandler.kt:OnyxInputHandler$private fun onRawDrawingList</ID>
-    <ID>LongMethod:PageMenu.kt:@Composable fun PageMenu</ID>
     <ID>LongMethod:PageScrubber.kt:@Composable fun PageHorizontalSliderWithReturn</ID>
     <ID>LongMethod:PagesView.kt:@OptIn(ExperimentalFoundationApi::class) @Composable fun PagesContent</ID>
     <ID>LongMethod:SelectorBitmap.kt:@Composable fun SelectedBitmap</ID>
@@ -100,7 +97,6 @@
     <ID>LongMethod:ToolbarSettings.kt:@Composable fun ToolbarSettings</ID>
     <ID>LongMethod:ToolbarSettings.kt:@Composable private fun PenEditDialog</ID>
     <ID>LongMethod:ToolbarSettings.kt:@Composable private fun ReorderableElementList</ID>
-    <ID>ModifierClickableOrder:ShowPagesRow.kt:combinedClickable( onClick = { onSelectPage(pageId) }, onLongClick = { isPageSelected = true }, )</ID>
     <ID>ModifierComposed:einkHelper.kt:fun Modifier.autoEInkAnimationOnScroll: Modifier</ID>
     <ID>ModifierComposed:uiUtils.kt:fun Modifier.noRippleClickable: Modifier</ID>
     <ID>MultipleEmitters:Anchor.kt:@Composable private fun DrawAnchorLabel</ID>
@@ -141,12 +137,10 @@
     <ID>TopLevelPropertyNaming:versionChecker.kt:const val isNext = BuildConfig.IS_NEXT</ID>
     <ID>UnusedParameter:DebugSettings.kt:goToWelcome: () -&gt; Unit</ID>
     <ID>UnusedParameter:ImportEngine.kt:ImportEngine$fileData: PageWithData</ID>
-    <ID>UnusedParameter:NotableNavHost.kt:exportEngine: ExportEngine</ID>
     <ID>VariableNaming:SyncWorkUiBridge.kt:SyncWorkUiBridge$// SyncWorker writes the human-readable DomainError.userMessage into OUTPUT_KEY_ERROR for real // failures, and only the class simpleName for the informational SyncInProgress case matched here. private val SYNC_IN_PROGRESS_ERROR = DomainError.SyncInProgress::class.simpleName</ID>
     <ID>ViewModelForwarding:EditorSurface.kt:DrawCanvas( context = ctx, coroutineScope = coroutineScope, viewModel = viewModel, page = page, history = history )</ID>
     <ID>ViewModelForwarding:EditorView.kt:EditorControlTower( scope = scope, page = page, history = history, viewModel = viewModel, clipboardStore = ClipboardStore, )</ID>
     <ID>ViewModelForwarding:EditorView.kt:EditorSurface( viewModel = viewModel, page = page, history = history )</ID>
     <ID>ViewModelForwarding:EditorView.kt:PositionedToolbar(viewModel = viewModel)</ID>
-    <ID>ViewModelInjection:QuickNav.kt:val viewModel: QuickNavViewModel = viewModel(factory = object : ViewModelProvider.Factory { @Suppress("UNCHECKED_CAST") override fun &lt;T : ViewModel&gt; create(modelClass: Class&lt;T&gt;): T { return QuickNavViewModel( appRepository = appRepository, thumbnailQueue = thumbnailQueue, snackDispatcher = entryPoint.snackDispatcher() ) as T } })</ID>
   </CurrentIssues>
 </SmellBaseline>
