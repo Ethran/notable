@@ -44,8 +44,8 @@ fun FolderConfigDialog(
     onClose: () -> Unit,
     viewModel: FolderConfigViewModel = hiltViewModel(),
 ) {
-    // Null until something is typed: a name that sync brings meanwhile then shows, and the old one
-    // isn't written back.
+    // Null until something is typed since the field was entered: a name that sync brings meanwhile
+    // then shows, and the old one isn't written back.
     var typedTitle by remember { mutableStateOf<String?>(null) }
 
     ScaledDialog(onDismissRequest = onClose) {
@@ -99,7 +99,8 @@ fun FolderConfigDialog(
                             .background(Color(230, 230, 230, 255))
                             .padding(10.dp, 0.dp)
                             .onFocusChanged { focusState ->
-                                if (!focusState.isFocused) typedTitle?.let { viewModel.setTitle(folder, it) }
+                                if (focusState.isFocused) typedTitle = null
+                                else typedTitle?.let { viewModel.setTitle(folder, it) }
                             }
                     )
 

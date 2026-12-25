@@ -127,6 +127,16 @@ class QuickNavViewModel @Inject constructor(
         }
     }
 
+    /**
+     * The favorite to open. Null, with a message, if sync has deleted it since the row was loaded:
+     * what is written there would be lost.
+     */
+    suspend fun loadFavorite(pageId: String): Page? {
+        val page = pageRepository.getById(pageId)
+        if (page == null) snackDispatcher.showOrUpdateSnack(SnackConf(text = "Page not found", duration = 3000))
+        return page
+    }
+
     // --- Scrubber Actions ---
 
     fun onScrubStart() {

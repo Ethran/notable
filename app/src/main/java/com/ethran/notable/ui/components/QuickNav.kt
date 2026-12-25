@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -32,6 +33,7 @@ import com.ethran.notable.ui.viewmodels.QuickNavUiState
 import com.ethran.notable.ui.viewmodels.QuickNavViewModel
 import com.ethran.notable.ui.viewmodels.ScrubberState
 import io.shipbook.shipbooksdk.ShipBook
+import kotlinx.coroutines.launch
 
 private val logQuickNav = ShipBook.getLogger("QuickNav")
 
@@ -46,6 +48,7 @@ fun QuickNav(
 ) {
     // Observe the UI State lifecycle-safely
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
 
     // Load data when the page changes, or the favorites do: by the heart, or a page's menu
     LaunchedEffect(currentPageId, GlobalAppSettings.current.quickNavPages) {
@@ -67,7 +70,7 @@ fun QuickNav(
         onScrubEnd = viewModel::onScrubEnd,
         onScrubAbandoned = viewModel::onScrubAbandoned,
         onReturnClick = { viewModel.onReturnClick(quickNavSourcePageId) },
-        goToPage = goToPage,
+        goToPage = { scope.launch { viewModel.loadFavorite(it.id)?.let(goToPage) } },
     )
 }
 
