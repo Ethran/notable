@@ -26,7 +26,9 @@ class ThumbnailPaletteTest {
         for (tint in listOf(0xEBEBEB, 0xFFFF99, 0x9999FF)) {
             assertEquals(opaque(tint), colourOf(opaque(tint)))
         }
-        assertEquals(opaque(0xDDDDDD), greyOf(opaque(0xEBEBEB)))
+        for (tint in listOf(0xEBEBEB, 0xFFFF99)) {
+            assertEquals(opaque(0xDDDDDD), greyOf(opaque(tint)))
+        }
     }
 
     @Test

@@ -171,7 +171,7 @@ class ThumbnailGeneratorTest {
             assertEquals("paper", Color.WHITE, bitmap.getPixel(60, 120))
             assertEquals("red ink", if (colour) Color.RED else Color.rgb(102, 102, 102), bitmap.getPixel(60, 40))
             assertEquals(
-                "default marker",
+                "light grey marker",
                 if (colour) Color.rgb(235, 235, 235) else Color.rgb(221, 221, 221),
                 bitmap.getPixel(60, 80),
             )
