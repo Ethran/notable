@@ -28,9 +28,11 @@ Note Air 4C:
 - **Saved strokes.** [`StrokeRenderers.current`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRenderer.kt)
   uses `OnyxStrokeRenderer` on every device. Its Canvas drawing works without a live pen.
 - **Showing a change.** Draw it through [`PageView`](editor-state-and-view.md#pageview). Each draw
-  into its screen bitmap reports the area before and after it (`onScreenChanging`,
-  `onScreenChanged`), and the controller shows it. There is no refresh to ask for, and changes of
-  one main-thread task make one post.
+  into its screen bitmap reports the area before and after it (`PageView.ScreenListener`), and the
+  controller shows it. There is no refresh to ask for, and changes of one main-thread task make one
+  post.
+- **What a post shows** is a `Picture`: the page as it is, the page in black and white, the page with
+  dots, or a preview. The controller chooses, `SurfaceWriter` draws.
 - `OnyxInputHandler` tells the controller what the firmware shows: a stroke put into the page inside
   `drawnByPen` is not posted again, and `clearTrack` clears the track of an eraser, a lasso or a
   dropped stroke, which the page doesn't have.
@@ -44,10 +46,11 @@ Note Air 4C:
   `EpdRefreshArbiter` handle, or for a moment at each step of a drag (`holdForStep`), which cannot
   be left on, as while a selection moves. Lists need nothing: `autoEInkAnimationOnScroll` is around
   the whole app and around each dialog. The firmware's own fast refresh, which starts with every
-  vertical swipe and ends with a flash, is kept out (`keepOutFirmwareScrollRefresh`). The ghosts it
-  leaves of everything black that moved fade out in some seconds, without a flash, once nothing has
-  happened for two (`fadeGhosts`): the panel drives each white pixel to black and back, a sixteenth
-  of them at a time (`FadeDots`).
+  vertical swipe and ends with a flash, is kept out (`keepOutFirmwareScrollRefresh`).
+- **Ghosts.** A page that moves with fast refresh on leaves ghosts of everything black. They fade out
+  in some seconds, without a flash, once nothing has happened for two (`GhostFade`): the panel drives
+  each white pixel to black and back, a sixteenth of them at a time (`FadeDots`). A selection that
+  moves leaves only a few, and doesn't start this.
 
 ## Stroke points
 
@@ -65,6 +68,9 @@ Note Air 4C:
   it was (`OldPicture`). A grey there would come out black or white and stay so, as the panel draws
   only what changes. The area follows as it is 150 ms later, or once the pen rests. Shown only as
   it is, ink that the firmware has drawn and that is now gone leaves a ghost on a BOOX.
+  A track alone (an eraser that hit nothing, a lasso) goes in one post, as it is. So does everything
+  that is shown together with a track as dark as ink: the page never had it, and a rough picture would
+  leave it wherever the page is grey.
 - **Another tool or colour.** How the pen draws and where is one value, `PenSetup`. It is made anew
   for each pass from the tool, the zoom, the sheet and the toolbar. The pen gets another tool while
   it stays on, so a stroke right after the tap loses nothing. A stroke keeps the tool it began with.
@@ -76,7 +82,8 @@ Note Air 4C:
 - **The pen comes back**, with drawing still wanted, 300 ms after the last post and the last change
   of the toolbar or a menu. By then the picture is on the panel, and the pen that closed a menu is
   off the screen. A pen that comes near the screen comes back at once, or as soon as a page
-  just posted is safe (`penNear`), so that a stroke keeps its beginning.
+  just posted is safe (`penNear`), so that a stroke keeps its beginning. A menu that has just closed is
+  not waited for: if the pen's touch loses that picture, it is shown once the pen rests.
 - **What nobody waits for** (a sharper background, a message, the scroll indicators going away) is
   shown once the pen has been off the screen for a second (`canWait`), or with whatever is shown
   first. So is a picture that was lost because the pen touched the screen too soon after its post.

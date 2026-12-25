@@ -37,7 +37,8 @@ const val GESTURE_REFRESH_SETTLE_MS = 250L
 
 // How long the grey of hold-to-select stays after the end of its fast refresh.
 // Taken away before, it leaves a lighter rectangle on a BOOX: the firmware
-// repaints what fast refresh has drawn about 150 ms after its end.
+// repaints what fast refresh has drawn about 150 ms after its end. Shorter than
+// HOLD_THRESHOLD_MS, or it would take away the grey of the next selection.
 const val SELECTION_CUES_SETTLE_MS = 200L
 
 // Distance thresholds in dp; a raw pixel count is a different physical

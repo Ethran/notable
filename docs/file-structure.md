@@ -28,6 +28,8 @@ com.ethran.notable/
         - DrawCanvas.kt — The `SurfaceView` the editor draws on.
         - OnyxInputHandler.kt — Onyx raw drawing (pen input → strokes, erasing, lasso).
         - RawDrawingController.kt — The only owner of the canvas surface and of the pen's on/off state.
+        - Picture.kt — What a post of the surface shows.
+        - GhostFade.kt — When the ghosts of a page that has moved fade out.
         - SurfaceWriter.kt — The only code that locks and posts the surface.
         - PenDevice.kt — The only caller of the Onyx `TouchHelper`'s raw-drawing switches and live pen style.
         - PenSetup.kt — How the pen draws for the tool in use, and where on the view.

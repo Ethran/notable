@@ -132,17 +132,22 @@ class PageView(
         private set
 
     /**
-     * Called on the main thread after each change of the screen bitmap, with the area that changed in
-     * screen coordinates (null: all of it). The view's canvas sets it, and shows the area. Changes
-     * are reported here only: code that draws through this view has no refresh to ask for.
+     * The view's canvas, which shows each change of the screen bitmap. Changes are reported here only:
+     * code that draws through this view has no refresh to ask for.
      */
-    var onScreenChanged: (area: Rect?) -> Unit = {}
+    var screenListener: ScreenListener? = null
 
-    /** Called instead when another page has taken the place of the one shown. */
-    var onPageReplaced: () -> Unit = {}
+    /** Called on the main thread. Areas are in screen coordinates. */
+    interface ScreenListener {
+        /** [area] is about to be drawn again, and still has the old picture. */
+        fun onScreenChanging(area: Rect) = Unit
 
-    /** Called before an area of the screen bitmap is drawn again, while it still has the old picture. */
-    var onScreenChanging: (area: Rect) -> Unit = {}
+        /** [area] has changed (null: all of it). */
+        fun onScreenChanged(area: Rect?) = Unit
+
+        /** Called instead when another page has taken the place of the one shown. */
+        fun onPageReplaced() = Unit
+    }
 
     // Spare screen-sized buffer reused by scrolls and transform previews to avoid
     // allocating a new bitmap on every step. Ping-ponged with windowedBitmap; recreated
@@ -439,7 +444,7 @@ class PageView(
             // [onPageShown] may have closed the view.
             if (disposed) return null
         }
-        onPageReplaced()
+        screenListener?.onPageReplaced()
         markShown(request)
         updateContentHeight()
         return page
@@ -669,7 +674,7 @@ class PageView(
     /*
         provided a rectangle, in screen coordinates, its check
         for all images intersecting it, excluding ones set to be ignored,
-        and redraws them. Without [canvas], in the screen bitmap, and reports it (onScreenChanged).
+        and redraws them. Without [canvas], in the screen bitmap, and reports it ([screenListener]).
      */
     fun drawAreaScreenCoordinates(
         screenArea: Rect,
@@ -694,13 +699,14 @@ class PageView(
         // An undo or a move can reach past the screen, or lie wholly outside it.
         val onScreen = Rect(0, 0, viewWidth, viewHeight)
         val shows = onScreen.intersect(screenArea)
-        if (shows) onScreenChanging(onScreen)
+        if (shows) screenListener?.onScreenChanging(onScreen)
 
         if (fullDraw || omitsInk) windowedBackground = null
         val success = drawWindowedArea(activeCanvas, screenArea, ignoredStrokeIds, ignoredImageIds)
         if (!success) windowedBackground = null
         else if (fullDraw) windowedBackground = frame
-        if (fullDraw) onScreenChanged(null) else if (shows) onScreenChanged(onScreen)
+        if (fullDraw) screenListener?.onScreenChanged(null)
+        else if (shows) screenListener?.onScreenChanged(onScreen)
     }
 
     private fun drawWindowedArea(
@@ -874,7 +880,7 @@ class PageView(
             height
         )
         redrawAroundSheet()
-        onScreenChanged(null)
+        screenListener?.onScreenChanged(null)
     }
 
 
@@ -915,7 +921,7 @@ class PageView(
         windowedCanvas.setBitmap(windowedBitmap)
         windowedCanvas.drawBitmap(preview.bitmap, preview.viewport.screenTransformTo(next), null)
         windowedCanvas.scale(next.zoom, next.zoom)
-        onScreenChanged(null)
+        screenListener?.onScreenChanged(null)
         log.d("Transform preview: $start -> $next")
     }
 
@@ -1140,7 +1146,7 @@ class PageView(
         windowedCanvas = Canvas(windowedBitmap).apply { scale(zoom, zoom) }
         viewportBackBuffer = null
         transformPreview = null
-        onScreenChanged(null)
+        screenListener?.onScreenChanged(null)
         // TODO: it might be worth to do it
         //  by redrawing only part of the screen, like in scroll and zoom.
         redrawIfLoaded()

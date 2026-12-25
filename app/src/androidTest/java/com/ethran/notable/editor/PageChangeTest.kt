@@ -1,5 +1,6 @@
 package com.ethran.notable.editor
 
+import android.graphics.Rect
 import android.app.Application
 import androidx.lifecycle.asFlow
 import androidx.lifecycle.viewModelScope
@@ -135,7 +136,11 @@ class PageChangeTest {
             withTimeout(5000) { readStarted.getValue(next).await() }
             withContext(Dispatchers.Main) {
                 assertEquals(next, view.currentPageId)
-                view.onScreenChanged = { redraws.incrementAndGet() }
+                view.screenListener = object : PageView.ScreenListener {
+                    override fun onScreenChanged(area: Rect?) {
+                        redraws.incrementAndGet()
+                    }
+                }
             }
 
             // The page left finishes loading; anything it posts to the main thread runs first.

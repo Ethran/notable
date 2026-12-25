@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -107,10 +108,14 @@ class DrawCanvas(
     private val observers = CanvasObserverRegistry(coroutineScope, this, page, viewModel, history)
 
     fun registerObservers() {
-        page.onScreenChanging = { area -> rawDrawing.pageChanging(area.toScreenArea()) }
-        page.onScreenChanged = { area -> rawDrawing.pageChanged(area?.toScreenArea()) }
-        // Only on e-ink the page before leaves a ghost.
-        page.onPageReplaced = { if (DeviceCompat.isOnyxDevice) rawDrawing.pageReplaced() else rawDrawing.pageChanged(null) }
+        page.screenListener = object : PageView.ScreenListener {
+            override fun onScreenChanging(area: Rect) = rawDrawing.pageChanging(area.toScreenArea())
+            override fun onScreenChanged(area: Rect?) = rawDrawing.pageChanged(area?.toScreenArea())
+
+            // Only on e-ink the page before leaves a ghost.
+            override fun onPageReplaced() =
+                if (DeviceCompat.isOnyxDevice) rawDrawing.pageReplaced() else rawDrawing.pageChanged(null)
+        }
         observers.registerAll()
     }
 
