@@ -39,7 +39,6 @@ import compose.icons.feathericons.Copy
 import compose.icons.feathericons.Scissors
 import compose.icons.feathericons.Share2
 
-/** The dashed line around what is selected: pure black, as fast refresh is on while that moves. */
 val strokeStyle = Stroke(
     width = 2f,
     pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
@@ -75,7 +74,7 @@ fun SelectedBitmap(
                 .offset { selectionStartOffset + selectionDisplaceOffset }
                 .drawBehind {
                     drawRect(
-                        color = Color.Black,
+                        color = Color.Gray,
                         topLeft = Offset(0f, 0f),
                         size = size,
                         style = strokeStyle
@@ -118,7 +117,7 @@ fun SelectedBitmap(
                 Row(
                     modifier = Modifier
                         .offset { offset }
-                        .background(Color.White)
+                        .background(Color.White.copy(alpha = 0.8f))
                         .padding(toolbarPadding.dp)
                         .height(BUTTON_SIZE.dp)
                 ) {
