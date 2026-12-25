@@ -11,7 +11,9 @@ import com.ethran.notable.editor.drawing.onyx.OnyxStrokeRenderer
  * the implementation.
  */
 interface StrokeRenderer {
-    fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset)
+    /** Draws [stroke] moved by [offset]. Returns false if the pen failed; the next try may work. */
+    @IgnorableReturnValue
+    fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): Boolean
 }
 
 object StrokeRenderers {

@@ -82,7 +82,7 @@ save succeeds. Discard edits to pages deleted in the meantime.
   Never cache a first paint as a finished page. A second view needs its own
   bitmap if the first is still using one.
 - **Stroke recordings.** Each editor view keeps what slow pens drew, up to an
-  estimated 1/16 of the heap limit ([StrokeRecorder](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt)).
+  estimated 1/8 of the heap limit ([StrokeRecorder](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt)).
   Once full, it drops those not drawn for the longest time. Strokes in view are
   recorded before the loaded page is drawn, the rest of the page afterward. A
   recording belongs to one `Stroke` object; an edit makes a new one.

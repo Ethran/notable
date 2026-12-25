@@ -15,8 +15,8 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.time.measureTime
 
 // The recordings are outside the heap; its limit only tells how much memory the device has to spare.
-// On a Note Air 4C this is 32 MiB, about 4,000 strokes of a fountain pen.
-private val MAX_BYTES = (Runtime.getRuntime().maxMemory() / 16).toInt()
+// On a Note Air 4C this is 64 MiB, about 3,400 strokes of a fountain pen.
+private val MAX_BYTES = (Runtime.getRuntime().maxMemory() / 8).toInt()
 
 // The fastest: 300 strokes take 390 ms on a Note Air 4C, with one worker 719 ms, with three 448 ms.
 private const val WORKERS = 2
@@ -54,8 +54,8 @@ internal class StrokeRecorder(
 
     /**
      * Records [strokes], as many as fit in memory, on background threads and returns when they are
-     * done, so that drawing them doesn't run a slow pen. Those level with [areaInView] come first,
-     * then the nearest above and below it.
+     * done, so that drawing them doesn't run a slow pen. Those in [areaInView] come first, then the
+     * nearest to it.
      */
     suspend fun recordAhead(strokes: List<Stroke>, areaInView: Rect) {
         val nearestFirst = worthRecording(strokes).sortedBy { it.distanceFrom(areaInView) }
@@ -93,13 +93,22 @@ internal class StrokeRecorder(
     private fun recordingOf(stroke: Stroke): StrokeRecording? =
         recordings[stroke.id]?.takeIf { it.isOf(stroke) }
 
-    /** Records [stroke], unless another thread has done it in the meantime or is at it now. */
+    /**
+     * Records [stroke], unless another thread has done it in the meantime or is at it now. If the pen
+     * fails, the stroke stays without a recording, so its next draw runs the pen again.
+     */
     private fun record(stroke: Stroke) {
         if (!inProgress.add(stroke.id)) return
-        if (recordingOf(stroke) == null) recordings.put(stroke.id, StrokeRecording(stroke, penRenderer))
-        inProgress -= stroke.id
+        try {
+            if (recordingOf(stroke) != null) return
+            val recording = StrokeRecording.record(stroke, penRenderer) ?: return
+            recordings.put(stroke.id, recording)
+        } finally {
+            inProgress -= stroke.id
+        }
     }
 }
 
-/** How far [area] has to move up or down to reach the height of this stroke; 0 if it needn't. */
-private fun Stroke.distanceFrom(area: Rect): Float = maxOf(area.top - bottom, top - area.bottom, 0f)
+/** How far [area] has to move, sideways and up or down, to reach this stroke; 0 if it is there. */
+private fun Stroke.distanceFrom(area: Rect): Float =
+    maxOf(area.left - right, left - area.right, 0f) + maxOf(area.top - bottom, top - area.bottom, 0f)

@@ -75,14 +75,17 @@ class StrokeRecorderTest {
         (0 until a.width).maxOf { x -> abs(Color.red(a[x, y]) - Color.red(b[x, y])) }
     }
 
-    /** Draws every stroke like a ballpoint, and counts how often it was asked to. */
-    private class CountingRenderer(private val onRun: () -> Unit = {}) : StrokeRenderer {
+    /** Draws every stroke like a ballpoint, but fails the first [failures] runs. Counts its runs. */
+    private class CountingRenderer(
+        private val failures: Int = 0,
+        private val onRun: () -> Unit = {},
+    ) : StrokeRenderer {
         val runs = AtomicInteger()
 
-        override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset) {
-            runs.incrementAndGet()
+        override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): Boolean {
+            val run = runs.incrementAndGet()
             onRun()
-            AppStrokeRenderer.drawStroke(canvas, stroke, offset)
+            return run > failures && AppStrokeRenderer.drawStroke(canvas, stroke, offset)
         }
     }
 
@@ -118,6 +121,17 @@ class StrokeRecorderTest {
     }
 
     @Test
+    fun strokeWhosePenFailed_isDrawnAtTheNextDraw() = runBlocking {
+        val pen = CountingRenderer(failures = 1)
+        val recorder = StrokeRecorder(pen)
+        val strokes = listOf(stroke())
+
+        recorder.recordAhead(strokes, areaInView)
+        repeat(2) { assertTrue("drawn", difference(recorder.render(strokes), white) > 200) }
+        assertEquals("one more run after the failed one", 2, pen.runs.get())
+    }
+
+    @Test
     fun strokesThatDontFit_dontPushTheOthersOut() = runBlocking {
         val pen = CountingRenderer()
         val strokes = List(3) { stroke() }
@@ -132,10 +146,12 @@ class StrokeRecorderTest {
     @Test
     fun recordAhead_startsWithTheNearestStrokes() = runBlocking {
         val pen = CountingRenderer()
-        val (far, near, inView) = listOf(3000f, 300f, 0f).map { offsetStroke(stroke(), Offset(0f, it)) }
+        val (below, beside, near, inView) =
+            listOf(Offset(0f, 3000f), Offset(3000f, 0f), Offset(0f, 300f), Offset.Zero)
+                .map { offsetStroke(stroke(), it) }
         val recorder = StrokeRecorder(pen, maxBytes = 2 * StrokeRecording.bytesFor(inView))
 
-        recorder.recordAhead(listOf(far, near, inView), areaInView)
+        recorder.recordAhead(listOf(below, beside, near, inView), areaInView)
         recorder.render(listOf(near, inView))
         assertEquals("no run beyond the two ahead", 2, pen.runs.get())
     }
@@ -170,6 +186,7 @@ class StrokeRecorderTest {
         mockkObject(OnyxStrokeRenderer) {
             every { OnyxStrokeRenderer.drawStroke(any(), any(), any()) } answers {
                 (if (Looper.getMainLooper().isCurrentThread) runsOnMain else runsInBackground).incrementAndGet()
+                true
             }
             SheetPageViews(ApplicationProvider.getApplicationContext()).use { views ->
                 val pageId = views.seedPage(sheet = null)
