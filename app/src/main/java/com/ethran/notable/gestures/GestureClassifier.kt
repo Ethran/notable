@@ -15,6 +15,9 @@ enum class GestureMode(
     Selection,
     Scroll(movesPage = true),
 
+    /** One finger dragging over an open page cut: the space is inserted when it lifts. */
+    InsertSpace,
+
     /** Two fingers panning and pinch-zooming together — one continuous transform. */
     Transform(movesPage = true),
     Normal,

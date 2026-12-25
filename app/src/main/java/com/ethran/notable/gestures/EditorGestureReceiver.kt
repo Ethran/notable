@@ -218,7 +218,7 @@ private suspend fun AwaitPointerEventScope.trackGesture(
     }
 }
 
-/** Detects mode entry (Selection/Scroll/Transform) and applies it. */
+/** Detects mode entry (Selection/Scroll/InsertSpace/Transform) and applies it. */
 private fun applyModeTransitions(recognizer: Recognizer, ctx: GestureContext) {
     val tracker = recognizer.tracker
     if (recognizer.mode == GestureMode.Selection) {
@@ -236,8 +236,10 @@ private fun applyModeTransitions(recognizer: Recognizer, ctx: GestureContext) {
         )
         ctx.actions.showHint("Selection mode!")
     }
-    if (shouldEnterScroll(tracker, recognizer.mode, ctx.thresholds))
-        applyGestureMode(recognizer, GestureMode.Scroll, ctx)
+    if (shouldEnterScroll(tracker, recognizer.mode, ctx.thresholds)) {
+        val mode = if (ctx.actions.isPageCutOpen) GestureMode.InsertSpace else GestureMode.Scroll
+        applyGestureMode(recognizer, mode, ctx)
+    }
     if (shouldEnterTransform(
             tracker,
             recognizer.mode,
@@ -277,12 +279,12 @@ private fun streamActiveMode(recognizer: Recognizer, ctx: GestureContext) {
             ctx.actions.requestTransform(recognizer.transformToken, pan, factor, pivot ?: Offset.Zero)
         }
 
-        GestureMode.Selection, GestureMode.Normal -> {}
+        GestureMode.Selection, GestureMode.InsertSpace, GestureMode.Normal -> {}
     }
 }
 
 /**
- * Resolves a gesture that ended in a modal mode (Selection/Scroll/Transform)
+ * Resolves a gesture that ended in a modal mode (Selection/Scroll/InsertSpace/Transform)
  * and returns the screen to normal. Returns false for Normal, meaning the
  * gesture still needs tap/swipe classification.
  */
@@ -294,6 +296,12 @@ private fun finishModalGesture(recognizer: Recognizer, ctx: GestureContext): Boo
                 ctx
             )
             ctx.updateSelectionCues(null, null)
+            applyGestureMode(recognizer, GestureMode.Normal, ctx)
+        }
+
+        GestureMode.InsertSpace -> {
+            // The whole drag, also what the finger moved before it was recognized.
+            ctx.actions.insertSpace(recognizer.tracker.singleFingerDrag().y)
             applyGestureMode(recognizer, GestureMode.Normal, ctx)
         }
 
@@ -397,7 +405,8 @@ private suspend fun AwaitPointerEventScope.awaitDoubleTap(
  * draw again. A gesture abandoned in Selection mode additionally needs its
  * visual cues removed; one abandoned in Transform mode (cancelled mid-pinch,
  * e.g. by losing window focus) needs the settling [finishModalGesture] would
- * have done, or the preview stays on screen and the pen off.
+ * have done, or the preview stays on screen and the pen off. One abandoned in
+ * InsertSpace mode inserts nothing.
  */
 private fun cleanupGesture(recognizer: Recognizer, ctx: GestureContext) {
     when (recognizer.mode) {
@@ -407,7 +416,7 @@ private fun cleanupGesture(recognizer: Recognizer, ctx: GestureContext) {
 
         GestureMode.Transform -> log.d("Transform (pan/zoom) abandoned -- settling")
 
-        GestureMode.Scroll, GestureMode.Normal -> {}
+        GestureMode.Scroll, GestureMode.InsertSpace, GestureMode.Normal -> {}
     }
     // Settles a scroll or a transform.
     applyGestureMode(recognizer, GestureMode.Normal, ctx)
@@ -444,6 +453,9 @@ private fun applyGestureMode(
                 recognizer.tracker.startTransformFromPair()
             }
         }
+
+        // Nothing on the screen moves until the finger lifts.
+        GestureMode.InsertSpace -> {}
 
         GestureMode.Normal -> {
             // If the gesture produced a selection, the selection has
