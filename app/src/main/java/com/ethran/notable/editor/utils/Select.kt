@@ -15,7 +15,6 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.drawImage
-import com.ethran.notable.editor.drawing.StrokeRenderers
 import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
@@ -120,13 +119,9 @@ fun selectImagesAndStrokes(
             -pageBounds.takeTopLeftCornel().toOffset()
         )
     }
-    strokesToSelect.forEach {
-        StrokeRenderers.current.drawStroke(
-            selectedCanvas,
-            it,
-            -pageBounds.takeTopLeftCornel().toOffset()
-        )
-    }
+    page.strokeRecorder.drawStrokes(
+        selectedCanvas, strokesToSelect, -pageBounds.takeTopLeftCornel().toOffset()
+    )
     val startOffset = IntOffset(pageBounds.left, pageBounds.top) - viewport.scroll.toIntOffset()
 
     viewModel.selectionState.selectedImages = imagesToSelect

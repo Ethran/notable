@@ -11,6 +11,8 @@ import com.ethran.notable.editor.drawing.StrokeRenderer
 import com.ethran.notable.editor.drawing.StrokeStyleRegistry
 import com.ethran.notable.editor.drawing.drawBallPenStroke
 import com.ethran.notable.editor.drawing.drawMarkerStroke
+import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
 import com.onyx.android.sdk.data.note.ShapeCreateArgs
 import com.onyx.android.sdk.data.note.TouchPoint
 import com.onyx.android.sdk.pen.NeoBrushPenWrapper
@@ -77,11 +79,13 @@ object OnyxStrokeRenderer : StrokeRenderer {
             .setScreenMatrix(Matrix())
     }
 
-    override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset) {
+    override fun drawStroke(
+        canvas: Canvas, stroke: Stroke, offset: Offset
+    ): AppResult<Unit, DomainError> {
         val style = StrokeStyleRegistry.forPen(stroke.pen)
         if (style == null) {
             strokeDrawingLogger.e("No stroke style for pen: ${stroke.pen}")
-            return
+            return AppResult.Error(DomainError.NotFound("Stroke style of ${stroke.pen}"))
         }
 
         val paint = Paint().apply {
@@ -153,8 +157,11 @@ object OnyxStrokeRenderer : StrokeRenderer {
                     }
                 }
             } catch (e: Exception) {
-                strokeDrawingLogger.e("Drawing strokes failed: ${e.message}")
+                val error = DomainError.DrawingError("Drawing strokes failed: ${e.message}")
+                strokeDrawingLogger.e(error.userMessage)
+                return AppResult.Error(error)
             }
         }
+        return AppResult.Success(Unit)
     }
 }

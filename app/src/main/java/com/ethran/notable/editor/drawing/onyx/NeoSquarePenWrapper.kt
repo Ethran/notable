@@ -51,7 +51,7 @@ object NeoSquarePenWrapper {
         ) { neoPen ->
             NeoPenRender(neoPen).render(canvas, paint, renderPoints)
         }
-        if (rendered == null) logger.e("Drawing strokes failed: Pen creation failed")
+        checkNotNull(rendered) { "Pen creation failed" }
     }
 }
 

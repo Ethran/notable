@@ -6,6 +6,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.withTranslation
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.utils.Pen
+import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
 
 /**
  * Onyx-free renderer that draws every pen through plain Canvas path code. Markers use the
@@ -14,13 +16,15 @@ import com.ethran.notable.editor.utils.Pen
  */
 object AppStrokeRenderer : StrokeRenderer {
 
-    override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset) {
+    override fun drawStroke(
+        canvas: Canvas, stroke: Stroke, offset: Offset
+    ): AppResult<Unit, DomainError> {
         val paint = Paint().apply {
             color = stroke.color
             strokeWidth = stroke.size
         }
         val points = stroke.points
-        if (points.isEmpty()) return
+        if (points.isEmpty()) return AppResult.Success(Unit)
 
         // Apply the scroll [offset] as a canvas translation rather than copying every point
         // into a shifted Stroke (see OnyxStrokeRenderer / P15).
@@ -33,5 +37,6 @@ object AppStrokeRenderer : StrokeRenderer {
                     drawBallPenStroke(canvas, paint, stroke.size, points)
             }
         }
+        return AppResult.Success(Unit)
     }
 }
