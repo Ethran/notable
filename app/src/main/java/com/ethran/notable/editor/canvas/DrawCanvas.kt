@@ -115,6 +115,11 @@ class DrawCanvas(
             // Only on e-ink the page before leaves a ghost.
             override fun onPageReplaced() =
                 if (DeviceCompat.isOnyxDevice) rawDrawing.pageReplaced() else rawDrawing.pageChanged(null)
+
+            // Only on e-ink a page that moves leaves ghosts.
+            override fun onPageMoved() {
+                if (DeviceCompat.isOnyxDevice) rawDrawing.fadeGhosts()
+            }
         }
         observers.registerAll()
     }

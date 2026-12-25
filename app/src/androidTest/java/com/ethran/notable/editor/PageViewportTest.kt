@@ -208,6 +208,12 @@ class PageViewportTest {
         val view = createPageView(first)
         view.showAndWait(first)
         view.showAndWait(second)
+        var moves = 0
+        view.screenListener = object : PageView.ScreenListener {
+            override fun onPageMoved() {
+                moves++
+            }
+        }
 
         val bitmap = view.windowedBitmap
         onMain {
@@ -216,6 +222,9 @@ class PageViewportTest {
         }
         assertEquals(PageViewport(), view.viewport.value)
         assertSame(bitmap, view.windowedBitmap)
+        assertEquals(0, moves)
+        onMain { view.moveViewBy(second, Offset(0f, 100f)) }
+        assertEquals("reported, or its ghosts would stay", 1, moves)
         view.showAndWait(first)
         assertEquals(PageViewport(), view.viewport.value)
         view.disposeOldPage()

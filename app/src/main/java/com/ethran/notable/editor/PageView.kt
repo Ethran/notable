@@ -147,6 +147,9 @@ class PageView(
 
         /** Called instead when another page has taken the place of the one shown. */
         fun onPageReplaced() = Unit
+
+        /** The view has moved over the page, by one step of a scroll or a zoom. */
+        fun onPageMoved() = Unit
     }
 
     // Spare screen-sized buffer reused by scrolls and transform previews to avoid
@@ -1173,12 +1176,14 @@ class PageView(
     @MainThread
     private fun commitViewport(pageId: String, target: PageViewport): PageViewport? {
         checkMainThread("PageView.commitViewport")
+        val before = viewportFlow.value
         val next = synchronized(pageLock) {
             val shown = openPage
             if (disposed || shown.pageId != pageId || shown.record == null) return null
             fittedToSheet(target, shown.sheet, viewWidth, viewHeight).also { viewportFlow.value = it }
         }
         recordPosition(pageId, next)
+        if (next != before) screenListener?.onPageMoved()
         return next
     }
 
