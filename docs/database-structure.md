@@ -134,9 +134,9 @@ compression at 512 raw bytes or more and keeps the block only when it is at most
 The encoder rejects empty strokes, inconsistent masks and a first Y above
 10,000,000. The decoder requires at least 17 bytes, valid magic, a nonnegative
 count and exactly that many coordinates on each axis. A compressed body needs a
-positive raw length and a payload. Truncated channels and trailing bytes in an
-uncompressed body are invalid. An unknown compression flag raises
-`IllegalStateException`. Bad magic and unsupported versions raise `IllegalArgumentException`.
+positive raw length and a payload. Truncated channels and trailing bytes in the raw
+body are invalid. An unknown compression flag raises `IllegalStateException`. Bad
+magic and unsupported versions raise `IllegalArgumentException`.
 
 ### 3.7 Forward compatibility
 

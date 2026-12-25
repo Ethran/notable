@@ -346,7 +346,8 @@ fun decodeStrokePoints(bytes: ByteArray): List<StrokePoint> {
                 offset = compressedDataOffset,
                 originalSize = rawSize
             )
-            ByteBuffer.wrap(decompressed).order(ByteOrder.LITTLE_ENDIAN)
+            // The array is reused, so behind this stroke it can still hold data of an earlier one.
+            ByteBuffer.wrap(decompressed, 0, rawSize).order(ByteOrder.LITTLE_ENDIAN)
         }
 
         else -> error("Unknown compression flag $compressionFlag")
@@ -398,7 +399,7 @@ fun decodeStrokePoints(bytes: ByteArray): List<StrokePoint> {
             legacySize = null
         )
     }
-    if (buffer.hasRemaining() && compressionFlag == COMPRESSION_NONE) {
+    if (buffer.hasRemaining()) {
         throw IllegalArgumentException("Trailing bytes after decoding stroke")
     }
     return points

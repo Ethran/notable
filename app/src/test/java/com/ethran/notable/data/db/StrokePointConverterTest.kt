@@ -1,25 +1,15 @@
 package com.ethran.notable.data.db
 
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Test
+import java.util.Base64
 import kotlin.math.abs
 
-/**
- * NOTE FOR WHOEVER RUNS THIS SUITE (these tests were authored without a
- * working Gradle/Android SDK environment, so they have not been executed):
- *
- * StrokePointConverter.kt has a file-scope
- *     private val log = ShipBook.getLogger("StrokePointConverter")
- * If ShipBook.getLogger() throws when the SDK is uninitialized, every test
- * in this file (and in NotebookSerializerPageTest) will fail at class load.
- * If that happens, make `log` lazy or initialize ShipBook in a @BeforeClass
- * hook on these suites.
- */
 class StrokePointConverterTest {
 
     private fun assertPointsApproxEqual(expected: List<StrokePoint>, actual: List<StrokePoint>) {
@@ -54,18 +44,6 @@ class StrokePointConverterTest {
         val mask = computeStrokeMask(points)
         assertEquals(0, mask)
 
-        val encoded = encodeStrokePoints(points)
-        val decoded = decodeStrokePoints(encoded)
-        assertPointsApproxEqual(points, decoded)
-    }
-
-    @Test
-    fun roundTrip_with_all_optional_fields_present() {
-        val points = listOf(
-            StrokePoint(x = 1f, y = 2f, pressure = 0.02f, tiltX = -10, tiltY = 20, dt = 0.toUShort()),
-            StrokePoint(x = 3f, y = 4f, pressure = 0.5f, tiltX = -5, tiltY = 25, dt = 12.toUShort()),
-            StrokePoint(x = 5f, y = 6f, pressure = 1f, tiltX = 0, tiltY = 30, dt = 100.toUShort()),
-        )
         val encoded = encodeStrokePoints(points)
         val decoded = decodeStrokePoints(encoded)
         assertPointsApproxEqual(points, decoded)
@@ -136,17 +114,6 @@ class StrokePointConverterTest {
     }
 
     @Test
-    fun small_stroke_is_stored_uncompressed() {
-        // Body well under MIN_BYTES_FOR_COMPRESSION (512) → compression flag must be NONE.
-        val points = listOf(StrokePoint(x = 0f, y = 0f), StrokePoint(x = 1f, y = 1f))
-        val encoded = encodeStrokePoints(points)
-
-        // Header layout: MAGIC0, MAGIC1, VERSION, MASK, COUNT(4), COMPRESSION(1) at index 8.
-        val compressionFlag = encoded[8]
-        assertEquals("expected COMPRESSION_NONE for tiny payload", 0.toByte(), compressionFlag)
-    }
-
-    @Test
     fun large_stroke_round_trips_through_compression() {
         // Many points → raw body well over the 512-byte threshold; values are
         // highly compressible (monotonic), so the encoder should pick LZ4 and
@@ -162,8 +129,50 @@ class StrokePointConverterTest {
             )
         }
         val encoded = encodeStrokePoints(points)
+        assertEquals("fixture must be compressed", 1.toByte(), encoded[8])
         val decoded = decodeStrokePoints(encoded)
         assertPointsApproxEqual(points, decoded)
+    }
+
+    @Test
+    fun stored_form_of_every_value_stays_the_same() {
+        val points = listOf(
+            StrokePoint(x = 1.25f, y = 2f, pressure = 1f, tiltX = -10, tiltY = 20, dt = 0.toUShort()),
+            StrokePoint(x = 3f, y = 4f, pressure = 0f, tiltX = -5, tiltY = 25, dt = 300.toUShort()),
+        )
+        val header = "5342020f0200000000" // "SB", version 2, all four values, 2 points, not compressed
+        val coordinates = "0400000079467d49" + "040000006f4b6f4b" // x, y
+        val values = "ffff0000" + "f6fb" + "1419" + "00002c01" // pressure, tilt x, tilt y, time
+        val encoded = encodeStrokePoints(points)
+        assertEquals(header + coordinates + values, encoded.joinToString("") { "%02x".format(it) })
+        assertEquals(points, decodeStrokePoints(encoded))
+    }
+
+    @Test
+    fun decode_reads_a_stroke_that_an_older_version_stored() {
+        // Compressed by lz4-java 1.15.0.
+        val stored = Base64.getDecoder().decode(
+            "U0ICAfQBAAABvgsAAH/nAwAAP2dFAgD////UAesDL29LAgD////UH/8BAP///9JQ//////8="
+        )
+        val line = List(500) { StrokePoint(x = it.toFloat(), y = it * 2f, pressure = 1f) }
+        assertEquals(line, decodeStrokePoints(stored))
+    }
+
+    @Test
+    fun decode_rejects_a_compressed_stroke_whose_mask_does_not_fit() {
+        fun line(count: Int, pressure: Float?) = encodeStrokePoints(
+            List(count) { StrokePoint(x = it.toFloat(), y = it.toFloat(), pressure = pressure) }
+        )
+        val missing = line(count = 500, pressure = null)
+        assertEquals("fixture must be compressed", 1.toByte(), missing[8])
+        missing[3] = 1 // the mask claims a pressure that is not there
+        // Leaves a longer stroke in the reused buffer, whose data must not pass for the pressure.
+        decodeStrokePoints(line(count = 2000, pressure = 0.5f))
+        assertThrows(IllegalArgumentException::class.java) { decodeStrokePoints(missing) }
+
+        val unnamed = line(count = 500, pressure = 0.5f)
+        unnamed[3] = 0 // the mask does not name the pressure that is there
+        assertThrows(IllegalArgumentException::class.java) { decodeStrokePoints(unnamed) }
     }
 
     @Test(expected = IllegalArgumentException::class)
@@ -249,21 +258,5 @@ class StrokePointConverterTest {
         } catch (e: IllegalArgumentException) {
             assertTrue(e.message!!.contains("pressure"))
         }
-    }
-
-    @Test
-    fun encode_then_decode_preserves_byte_layout_for_header() {
-        // Sanity-check the documented header layout: magic 'S','B', version 2, then mask byte.
-        val points = listOf(
-            StrokePoint(x = 0f, y = 0f, pressure = 0.1f),
-            StrokePoint(x = 1f, y = 1f, pressure = 0.2f),
-        )
-        val encoded = encodeStrokePoints(points)
-        assertArrayEquals(
-            byteArrayOf('S'.code.toByte(), 'B'.code.toByte(), 2.toByte()),
-            encoded.copyOfRange(0, 3)
-        )
-        // Mask byte: pressure bit (bit 0) only.
-        assertEquals(0b0001.toByte(), encoded[3])
     }
 }
