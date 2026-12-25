@@ -37,13 +37,12 @@ fun getCurRefreshModeString(): String {
 private const val DRAWN_MS = 60L
 
 /**
- * Cleans the screen of what earlier pictures left on it: without a flash, or with [UpdateMode.GC] of
- * everything, with one. The firmware repaints the picture it has, so this waits for what was drawn
- * just before.
+ * Cleans the screen of what earlier pictures left on it, without a flash. The firmware repaints the
+ * picture it has, so this waits for what was drawn just before.
  */
-suspend fun refreshScreen(mode: UpdateMode = UpdateMode.REGAL_PLUS) {
+suspend fun refreshScreen() {
     delay(DRAWN_MS.milliseconds)
-    EpdController.repaintEveryThing(mode)
+    EpdController.repaintEveryThing(UpdateMode.REGAL_PLUS)
 }
 
 

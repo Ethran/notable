@@ -34,27 +34,6 @@ fun DebugSettings(
             }
         )
         SettingToggleRow(
-            label = "E-ink: undo, erase and page turns in two pictures (off: as in version 3)",
-            value = settings.twoPictures,
-            onToggle = { isChecked ->
-                onSettingsChange { s -> s.copy(twoPictures = isChecked) }
-            }
-        )
-        SettingToggleRow(
-            label = "E-ink: the app decides when to refresh (off: BOOX does, from the next start on)",
-            value = settings.ownRefreshes,
-            onToggle = { isChecked ->
-                onSettingsChange { s -> s.copy(ownRefreshes = isChecked) }
-            }
-        )
-        SettingToggleRow(
-            label = "E-ink: one flash after scrolling (off: ghosts fade out)",
-            value = settings.flashAfterScroll,
-            onToggle = { isChecked ->
-                onSettingsChange { s -> s.copy(flashAfterScroll = isChecked) }
-            }
-        )
-        SettingToggleRow(
             label = "Use openGL rendering for eraser.",
             value = settings.openGLRendering,
             onToggle = { isChecked ->

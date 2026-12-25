@@ -125,11 +125,6 @@ data class AppSettings(
     val showWelcome: Boolean = true,
     // [system information -- does not have a setting]
     val debugMode: Boolean = false,
-
-    // E-ink choices to compare by eye on a BOOX.
-    val twoPictures: Boolean = true,
-    val flashAfterScroll: Boolean = false,
-    val ownRefreshes: Boolean = true,
     val openGLRendering: Boolean = true,
     val muPdfRendering: Boolean = true,
     val destructiveMigrations: Boolean = false,

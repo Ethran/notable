@@ -7,7 +7,6 @@ import android.graphics.PixelFormat
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
-import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.OpenGLRenderer
@@ -99,13 +98,11 @@ class DrawCanvas(
         },
         penSetup = inputHandler::penSetup,
         postToSurface = { area, preview, force, rough, dots ->
-            surfaceWriter.write(area?.toRect(), preview, force, rough && GlobalAppSettings.current.twoPictures, dots)
+            surfaceWriter.write(area?.toRect(), preview, force, rough, dots)
         },
         keepOld = { surfaceWriter.keepOld(it.toRect()) },
         markNew = { surfaceWriter.markNew(it?.toRect()) },
         timer = ScopeMainTimer(coroutineScope),
-        onHold = { EpdRefreshArbiter.penHolds.value = it },
-        refreshDue = { EpdRefreshArbiter.cleaningDue },
         fastRefresh = { EpdRefreshArbiter.isFast.value },
     )
 

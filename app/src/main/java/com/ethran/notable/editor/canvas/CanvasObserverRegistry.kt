@@ -2,12 +2,12 @@ package com.ethran.notable.editor.canvas
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.snapshotFlow
-import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.ToolbarUiState
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
+import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.ImageHandler
 import com.ethran.notable.editor.utils.cleanAllStrokes
@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
@@ -85,6 +86,7 @@ class CanvasObserverRegistry(
         observeForceUpdate()
         observePageReadiness()
         observeFastRefresh()
+        observePageMoved()
         observePageCut()
         observeClearPage()
         observeRestartAfterConfChange()
@@ -115,19 +117,24 @@ class CanvasObserverRegistry(
     }
 
     /**
-     * What was shown with fast refresh on is rough, so the page is posted once more when it ends, and
-     * the ghosts of what moved fade out. The pen waits for that: once it touches the screen, only ink
-     * gets through, and the page stays rough until the pen rests.
+     * What was shown with fast refresh on is rough, so the page is posted once more when it ends. The
+     * pen waits for that: once it touches the screen, only ink gets through, and the page stays rough
+     * until the pen rests.
      */
     private fun observeFastRefresh() {
         observerScope.launch {
             EpdRefreshArbiter.isFast.drop(1).collect { isFast ->
                 if (isFast) drawCanvas.rawDrawing.drawingWantedChanged()
-                else {
-                    drawCanvas.rawDrawing.pageChanged(null)
-                    if (!GlobalAppSettings.current.flashAfterScroll) drawCanvas.rawDrawing.fadeGhosts()
-                }
+                else drawCanvas.rawDrawing.pageChanged(null)
             }
+        }
+    }
+
+    /** A page that has moved leaves ghosts all over an e-ink screen. */
+    private fun observePageMoved() {
+        if (!DeviceCompat.isOnyxDevice) return
+        observerScope.launch {
+            CanvasEventBus.pageMoving.drop(1).filter { !it }.collect { drawCanvas.rawDrawing.fadeGhosts() }
         }
     }
 
