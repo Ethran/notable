@@ -71,6 +71,9 @@ data class Stroke(
     val updatedAt: Date = Date()
 )
 
+/** How many strokes a page has and how many bytes their points take in the database. */
+data class StoredStrokes(val count: Int, val pointBytes: Long)
+
 // DAO
 @Dao
 interface StrokeDao {
@@ -92,11 +95,10 @@ interface StrokeDao {
     @Query("DELETE FROM stroke WHERE id IN (:ids)")
     suspend fun deleteAll(ids: List<String>)
 
-    // Summed byte size of every stroke's compressed `points` blob for a page. Used to estimate a
-    // page's resident memory cost *before* loading it (cache admission control). LENGTH() on a BLOB
-    // returns its byte count; COALESCE keeps an empty page at 0 instead of null.
-    @Query("SELECT COALESCE(SUM(LENGTH(points)), 0) FROM stroke WHERE pageId = :pageId")
-    suspend fun sumPointsLength(pageId: String): Long
+    // Used to estimate a page's resident memory cost *before* loading it (cache admission control).
+    // LENGTH() on a BLOB returns its byte count; COALESCE keeps an empty page at 0 instead of null.
+    @Query("SELECT COUNT(*) AS count, COALESCE(SUM(LENGTH(points)), 0) AS pointBytes FROM stroke WHERE pageId = :pageId")
+    suspend fun measureStored(pageId: String): StoredStrokes
 
     @Transaction
     @Query("SELECT * FROM stroke WHERE id =:strokeId")
@@ -135,10 +137,8 @@ class StrokeRepository @Inject constructor(
         }
     }
 
-    /** Summed compressed-blob byte size of a page's strokes; for pre-load cache cost estimation. */
-    suspend fun sumPointsLength(pageId: String): Long {
-        return db.sumPointsLength(pageId)
-    }
+    /** What a page's strokes take in the database; for pre-load cache cost estimation. */
+    suspend fun measureStored(pageId: String): StoredStrokes = db.measureStored(pageId)
 
     suspend fun getStrokeWithPointsById(strokeId: String): Stroke {
         return db.getById(strokeId).withNormalizedPressure()

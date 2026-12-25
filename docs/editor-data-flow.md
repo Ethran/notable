@@ -74,7 +74,7 @@ save succeeds. Discard edits to pages deleted in the meantime.
 ## Caching and memory
 
 - **Page data.** [PageCache](../app/src/main/java/com/ethran/notable/data/PageCache.kt)
-  estimates cost from stored stroke size. Evict least recently used pages first,
+  estimates cost from the number of strokes and their stored size. Evict least recently used pages first,
   excluding held and loading pages. The visible page can exceed the budget.
   Hiding the app or receiving a low-memory signal releases unpinned pages.
 - **Screen bitmaps.** Only one view may draw into a bitmap at a time. A page

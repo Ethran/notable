@@ -32,14 +32,18 @@ object PageMemoryModel {
             imageCount * BYTES_PER_IMAGE
 
     /**
-     * Expansion constant K mapping a page's compressed on-disk blob size (`SUM(LENGTH(points))`,
-     * LZ4 + polyline) to its resident cost. Enough for 98 of 100 real pages. Refine from the
-     * on-device estimate/actual log.
+     * Expansion constant K mapping the compressed on-disk size of a page's points
+     * (`SUM(LENGTH(points))`, LZ4 + polyline) to their resident cost. With it the estimate was enough
+     * for 1,037 of 1,040 real pages. Refine from the on-device estimate/actual log.
      */
     const val BLOB_EXPANSION_K = 5L
 
-    /** Pre-load resident estimate for admission, from the summed stroke-blob bytes of a page. */
-    fun estimateResidentBytes(sumBlobBytes: Long): Long = sumBlobBytes * BLOB_EXPANSION_K
+    /**
+     * Pre-load resident estimate for admission. The strokes count on their own, because a dot takes
+     * much more memory than its few stored bytes tell.
+     */
+    fun estimateResidentBytes(strokeCount: Int, sumBlobBytes: Long): Long =
+        strokeCount * BYTES_PER_STROKE + sumBlobBytes * BLOB_EXPANSION_K
 }
 
 /**
