@@ -557,7 +557,7 @@ class PageDataManager @Inject constructor(
 
     /** Pre-load resident estimate for [pageId] from what its strokes take in the database. */
     private suspend fun estimatePageCostBytes(pageId: String): Long {
-        val stored = appRepository.strokeRepository.measureStored(pageId)
+        val stored = appRepository.strokeRepository.measurePageStrokes(pageId)
         return PageMemoryModel.estimateResidentBytes(stored.count, stored.pointBytes)
     }
 

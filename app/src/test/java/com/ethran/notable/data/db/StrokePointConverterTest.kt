@@ -161,7 +161,7 @@ class StrokePointConverterTest {
     @Test
     fun old_json_points_are_read_without_the_fields_nothing_uses() {
         val json = """[{"x":1.5,"y":2.0,"pressure":2048.0,"size":5.0,"tiltX":3,"tiltY":-4,"timestamp":1700000000000}]"""
-        assertEquals(listOf(StrokePoint(1.5f, 2f, 0.5f, 3, -4)), pointsFromOldJson(json, maxPressure = 4096f))
+        assertEquals(listOf(StrokePoint(1.5f, 2f, 0.5f, 3, -4)), decodeLegacyStrokePoints(json, maxPressure = 4096f))
     }
 
     @Test

@@ -20,9 +20,15 @@ class StrokePoints(
 ) : AbstractList<StrokePoint>() {
 
     init {
-        val lengths = listOfNotNull(ys.size, pressures?.size, tiltXs?.size, tiltYs?.size, dts?.size)
-        require(lengths.all { it == size }) { "Arrays of different lengths: $size and $lengths" }
+        requireOnePerPoint(ys.size)
+        if (pressures != null) requireOnePerPoint(pressures.size)
+        if (tiltXs != null) requireOnePerPoint(tiltXs.size)
+        if (tiltYs != null) requireOnePerPoint(tiltYs.size)
+        if (dts != null) requireOnePerPoint(dts.size)
     }
+
+    private fun requireOnePerPoint(length: Int) =
+        require(length == size) { "Arrays of different lengths: $size and $length" }
 
     override val size: Int get() = xs.size
 
@@ -35,13 +41,14 @@ class StrokePoints(
         dt = dts?.get(index)?.toUShort(),
     )
 
-    // Without the field, the pressure is 1 and the tilt and the time are 0.
     fun x(i: Int): Float = xs[i]
     fun y(i: Int): Float = ys[i]
-    fun pressure(i: Int): Float = if (pressures != null) pressures[i] else 1f
-    fun tiltX(i: Int): Int = if (tiltXs != null) tiltXs[i].toInt() else 0
-    fun tiltY(i: Int): Int = if (tiltYs != null) tiltYs[i].toInt() else 0
-    fun dt(i: Int): Int = if (dts != null) dts[i].toUShort().toInt() else 0
+
+    // For drawing, which needs a value also when the stroke has none. [get] gives null then.
+    fun pressureOrOne(i: Int): Float = if (pressures != null) pressures[i] else 1f
+    fun tiltXOrZero(i: Int): Int = if (tiltXs != null) tiltXs[i].toInt() else 0
+    fun tiltYOrZero(i: Int): Int = if (tiltYs != null) tiltYs[i].toInt() else 0
+    fun dtOrZero(i: Int): Int = if (dts != null) dts[i].toUShort().toInt() else 0
 
     // TODO: keep in the stroke where it starts, and the points relative to that. A move will then
     //  change only the stroke.
@@ -65,16 +72,16 @@ fun List<StrokePoint>.toStrokePoints(): StrokePoints {
     return StrokePoints(
         xs = FloatArray(size) { this[it].x },
         ys = FloatArray(size) { this[it].y },
-        pressures = valuesOf("pressure") { it.pressure }?.toFloatArray(),
-        tiltXs = valuesOf("tiltX") { it.tiltX?.toByte() }?.toByteArray(),
-        tiltYs = valuesOf("tiltY") { it.tiltY?.toByte() }?.toByteArray(),
-        dts = valuesOf("dt") { it.dt?.toShort() }?.toShortArray(),
+        pressures = if (allHave("pressure") { it.pressure }) FloatArray(size) { this[it].pressure!! } else null,
+        tiltXs = if (allHave("tiltX") { it.tiltX }) ByteArray(size) { this[it].tiltX!!.toByte() } else null,
+        tiltYs = if (allHave("tiltY") { it.tiltY }) ByteArray(size) { this[it].tiltY!!.toByte() } else null,
+        dts = if (allHave("dt") { it.dt }) ShortArray(size) { this[it].dt!!.toShort() } else null,
     )
 }
 
-/** The [value] of every point, or null if no point has it. */
-private fun <T : Any> List<StrokePoint>.valuesOf(name: String, value: (StrokePoint) -> T?): List<T>? {
-    val values = mapNotNull(value)
-    require(values.isEmpty() || values.size == size) { "Only ${values.size} of $size points have a $name" }
-    return values.ifEmpty { null }
+/** Whether the points have the [value]: true for all, false for none. Throws if only some have it. */
+private inline fun List<StrokePoint>.allHave(name: String, value: (StrokePoint) -> Any?): Boolean {
+    val having = count { value(it) != null }
+    require(having == 0 || having == size) { "Only $having of $size points have a $name" }
+    return having > 0
 }

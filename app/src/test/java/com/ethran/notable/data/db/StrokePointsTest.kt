@@ -37,4 +37,13 @@ class StrokePointsTest {
         assertThrows(IllegalArgumentException::class.java) { (points + bare).toStrokePoints() }
         assertThrows(IllegalArgumentException::class.java) { (listOf(bare) + points).toStrokePoints() }
     }
+
+    @Test
+    fun `a missing pressure draws as full pressure but stays missing when stored`() {
+        val missing = listOf(StrokePoint(x = 1f, y = 2f)).toStrokePoints()
+        val full = listOf(StrokePoint(x = 1f, y = 2f, pressure = 1f)).toStrokePoints()
+        assertEquals(full.pressureOrOne(0), missing.pressureOrOne(0))
+        assertEquals(full, decodeStrokePoints(encodeStrokePoints(full)))
+        assertEquals(missing, decodeStrokePoints(encodeStrokePoints(missing)))
+    }
 }

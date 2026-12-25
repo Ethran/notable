@@ -107,9 +107,9 @@ private fun Stroke.look(): Int {
     for (i in points.indices) {
         hash = 31 * hash + (points.x(i) - left).roundToInt()
         hash = 31 * hash + (points.y(i) - top).roundToInt()
-        hash = 31 * hash + points.pressure(i).hashCode()
-        hash = 31 * hash + points.tiltX(i)
-        hash = 31 * hash + points.tiltY(i)
+        hash = 31 * hash + points.pressureOrOne(i).hashCode()
+        hash = 31 * hash + points.tiltXOrZero(i)
+        hash = 31 * hash + points.tiltYOrZero(i)
     }
     return hash
 }

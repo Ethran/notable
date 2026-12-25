@@ -139,7 +139,8 @@ fun divideStrokesFromCut(
         if (stroke.top > bounds.bottom) strokesUnder.add(stroke)
         else if (stroke.bottom < bounds.top) strokesOver.add(stroke)
         else {
-            if (stroke.points.anyAt { x, y -> cutRegion.contains(x.toInt(), y.toInt()) }) strokesUnder.add(stroke)
+            val isUnder = stroke.points.anyCoordinateMatches { x, y -> cutRegion.contains(x.toInt(), y.toInt()) }
+            if (isUnder) strokesUnder.add(stroke)
             else strokesOver.add(stroke)
         }
     }

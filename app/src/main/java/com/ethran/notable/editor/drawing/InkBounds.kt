@@ -38,6 +38,6 @@ private fun boundsWithShade(stroke: Stroke, shade: Float): Rect =
 
 private fun Stroke.flatness(): Float {
     var flatness = 0f
-    for (i in points.indices) flatness = maxOf(flatness, hypot(points.tiltX(i) / 90f, points.tiltY(i) / 90f))
+    for (i in points.indices) flatness = maxOf(flatness, hypot(points.tiltXOrZero(i) / 90f, points.tiltYOrZero(i) / 90f))
     return flatness.coerceAtMost(1f)
 }

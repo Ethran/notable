@@ -59,10 +59,10 @@ object OnyxStrokeRenderer : StrokeRenderer {
             TouchPoint(
                 points.x(i),
                 points.y(i),
-                points.pressure(i),
+                points.pressureOrOne(i),
                 stroke.size,
-                points.tiltX(i),
-                points.tiltY(i),
+                points.tiltXOrZero(i),
+                points.tiltYOrZero(i),
                 stroke.updatedAt.time
             )
         }

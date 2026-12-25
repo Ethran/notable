@@ -145,7 +145,7 @@ private val TL_ENCODING_BUFFER = object : ThreadLocal<ByteBuffer>() {
         ByteBuffer.allocate(1024).order(ByteOrder.LITTLE_ENDIAN)
 }
 
-fun getReusableBuffer(rawBodySize: Int): ByteBuffer {
+private fun getReusableBuffer(rawBodySize: Int): ByteBuffer {
     var bodyBuffer = TL_ENCODING_BUFFER.get()
     // Resize the buffer if it's smaller than needed
     if (bodyBuffer!!.capacity() < rawBodySize) {
@@ -190,7 +190,7 @@ fun encodeStrokePoints(points: StrokePoints): ByteArray {
     if (mask.hasPressure()) {
         var highest = 0f
         for (i in points.indices) {
-            val pressure = points.pressure(i)
+            val pressure = points.pressureOrOne(i)
             highest = maxOf(highest, pressure)
             bodyBuffer.putShort((pressure.coerceIn(0f, 1f) * PRESSURE_QUANT).roundToInt().toShort())
         }
@@ -201,10 +201,10 @@ fun encodeStrokePoints(points: StrokePoints): ByteArray {
             )
         }
     }
-    if (mask.hasTiltX()) repeat(count) { bodyBuffer.put(points.tiltX(it).toByte()) }
-    if (mask.hasTiltY()) repeat(count) { bodyBuffer.put(points.tiltY(it).toByte()) }
+    if (mask.hasTiltX()) repeat(count) { bodyBuffer.put(points.tiltXOrZero(it).toByte()) }
+    if (mask.hasTiltY()) repeat(count) { bodyBuffer.put(points.tiltYOrZero(it).toByte()) }
     if (mask.hasDeltaTime()) repeat(count) {
-        bodyBuffer.putShort(points.dt(it).coerceAtMost(DT_MAX_VALUE_INT).toShort())
+        bodyBuffer.putShort(points.dtOrZero(it).coerceAtMost(DT_MAX_VALUE_INT).toShort())
     }
     bodyBuffer.flip() // Ready for reading
     val rawBody = ByteArray(bodyBuffer.remaining()) // Extract only valid data
@@ -310,8 +310,8 @@ fun decodeStrokePoints(bytes: ByteArray): StrokePoints {
 
 
     // decode mandatory coordinates
-    val xs = getDecodedFloats(buffer, ENCODING_PRECISION_XY)
-    val ys = getDecodedFloats(buffer, ENCODING_PRECISION_XY)
+    val xs = readCoordinates(buffer, ENCODING_PRECISION_XY)
+    val ys = readCoordinates(buffer, ENCODING_PRECISION_XY)
     require(xs.size == count && ys.size == count) { "Point count mismatch, xs=${xs.size} ys=${ys.size} count=$count, ${ys.contentToString()}" }
 
     // v1 stored raw digitizer pressure (int16); v2 stores normalized [0,1] as uint16
@@ -348,7 +348,8 @@ fun decodeStrokePoints(bytes: ByteArray): StrokePoints {
 }
 
 
-fun getDecodedFloats(buffer: ByteBuffer, precision: Int): FloatArray {
+/** Reads the next coordinates from [buffer], first all x and then all y. */
+private fun readCoordinates(buffer: ByteBuffer, precision: Int): FloatArray {
     val size = buffer.int
     if (size < 0 || buffer.remaining() < size) {
         throw IllegalArgumentException("Truncated coordinates section")

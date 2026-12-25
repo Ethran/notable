@@ -72,7 +72,7 @@ data class Stroke(
 )
 
 /** How many strokes a page has and how many bytes their points take in the database. */
-data class StoredStrokes(val count: Int, val pointBytes: Long)
+data class StoredStrokeStats(val count: Int, val pointBytes: Long)
 
 // DAO
 @Dao
@@ -98,7 +98,7 @@ interface StrokeDao {
     // Used to estimate a page's resident memory cost *before* loading it (cache admission control).
     // LENGTH() on a BLOB returns its byte count; COALESCE keeps an empty page at 0 instead of null.
     @Query("SELECT COUNT(*) AS count, COALESCE(SUM(LENGTH(points)), 0) AS pointBytes FROM stroke WHERE pageId = :pageId")
-    suspend fun measureStored(pageId: String): StoredStrokes
+    suspend fun measurePageStrokes(pageId: String): StoredStrokeStats
 
     @Transaction
     @Query("SELECT * FROM stroke WHERE id =:strokeId")
@@ -138,7 +138,7 @@ class StrokeRepository @Inject constructor(
     }
 
     /** What a page's strokes take in the database; for pre-load cache cost estimation. */
-    suspend fun measureStored(pageId: String): StoredStrokes = db.measureStored(pageId)
+    suspend fun measurePageStrokes(pageId: String): StoredStrokeStats = db.measurePageStrokes(pageId)
 
     suspend fun getStrokeWithPointsById(strokeId: String): Stroke {
         return db.getById(strokeId).withNormalizedPressure()

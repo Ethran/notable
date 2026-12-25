@@ -6,7 +6,7 @@ import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** Whether [test] is true for any point. Unlike `any`, it makes no objects, so that erasing stays cheap. */
-internal inline fun StrokePoints.anyAt(test: (x: Float, y: Float) -> Boolean): Boolean {
+internal inline fun StrokePoints.anyCoordinateMatches(test: (x: Float, y: Float) -> Boolean): Boolean {
     for (i in indices) if (test(x(i), y(i))) return true
     return false
 }
