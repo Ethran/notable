@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.createBitmap
 import androidx.core.net.toUri
+import coil3.compose.SubcomposeAsyncImage
 import com.ethran.notable.R
 import com.ethran.notable.data.copyBackgroundToDatabase
 import com.ethran.notable.data.ensureBackgroundsFolder
@@ -559,48 +560,35 @@ fun ShowImageOption(
                             .fillMaxWidth()
                             .aspectRatio(1f)
                     )
-                } else if (value != "file") {
-                    val bitmap = remember(value) {
-                        BitmapFactory.decodeFile(value)?.asImageBitmap()
-                    }
-
-                    if (bitmap != null) {
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = label,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1f)
-                        )
-                    } else {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .aspectRatio(1f)
-                                .background(Color.Gray),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                label, color = Color.White, fontWeight = FontWeight.Light
-                            )
-                        }
-                    }
+                } else if (value == "file") {
+                    ImageOptionLabel(label)
                 } else {
-                    Box(
-                        Modifier
+                    // A picture can be twice the size of the screen: decoded at the size of its tile.
+                    SubcomposeAsyncImage(
+                        model = File(value),
+                        contentDescription = label,
+                        contentScale = ContentScale.Crop,
+                        error = { ImageOptionLabel(label) },
+                        modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f)
-                            .background(Color.Gray),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            label, color = Color.White, fontWeight = FontWeight.Light
-                        )
-                    }
+                    )
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ImageOptionLabel(label: String) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .aspectRatio(1f)
+            .background(Color.Gray),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(label, color = Color.White, fontWeight = FontWeight.Light)
     }
 }
 
