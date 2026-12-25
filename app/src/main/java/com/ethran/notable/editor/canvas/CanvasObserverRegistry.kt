@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.compose.runtime.snapshotFlow
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.ToolbarUiState
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
@@ -166,9 +167,10 @@ class CanvasObserverRegistry(
 
     private fun observeToolbarState() {
         // Whatever changes in it shows in the toolbar or in a menu, and may turn the pen on or off or
-        // change how it draws.
+        // change how it draws. What it says about the page comes with the page, in one picture.
         observerScope.launch {
-            viewModel.toolbarState.collect { drawCanvas.rawDrawing.uiChanged() }
+            viewModel.toolbarState.map { it.withoutPage() }.distinctUntilChanged()
+                .collect { drawCanvas.rawDrawing.uiChanged() }
         }
         observerScope.launch {
             viewModel.toolbarState
@@ -294,3 +296,8 @@ class CanvasObserverRegistry(
 
 
 }
+
+private fun ToolbarUiState.withoutPage() = copy(
+    pageId = null, pageNumberInfo = "", currentPageNumber = 0,
+    backgroundType = "", backgroundPath = "", backgroundPageNumber = 0,
+)
