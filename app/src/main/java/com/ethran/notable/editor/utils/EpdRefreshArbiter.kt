@@ -39,9 +39,9 @@ private const val QUIET_MS = 1_000L
  * keeps the mode held for the settle period, so a new acquire during
  * that window simply overlaps and no off/on flicker occurs.
  *
- * Fast refresh leaves ghosts of everything black that moved. Where the whole screen moved, one full
- * refresh clears them, with a flash, at the end of a series of scrolls. The few ghosts of a selection
- * are not worth a flash.
+ * Fast refresh leaves ghosts of everything black that moved. The editor fades them out. Or, by a
+ * setting, one full refresh clears them, with a flash, at the end of a series of scrolls. The few
+ * ghosts of a selection are not worth a flash.
  */
 @MainThread
 object EpdRefreshArbiter {

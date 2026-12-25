@@ -128,7 +128,7 @@ data class AppSettings(
 
     // E-ink choices to compare by eye on a BOOX.
     val twoPictures: Boolean = true,
-    val flashAfterScroll: Boolean = true,
+    val flashAfterScroll: Boolean = false,
     val openGLRendering: Boolean = true,
     val muPdfRendering: Boolean = true,
     val destructiveMigrations: Boolean = false,

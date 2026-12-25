@@ -45,9 +45,9 @@ Note Air 4C:
   be left on, as while a selection moves. Lists need nothing: `autoEInkAnimationOnScroll` is around
   the whole app and around each dialog. The firmware's own fast refresh, which starts with every
   vertical swipe and ends with a flash, is kept out (`keepOutFirmwareScrollRefresh`). The ghosts it
-  leaves of everything black that moved are cleared by one full refresh, with a flash, once nothing
-  has moved for a second and the pen rests. A selection moves only a part of the screen
-  (`wholeScreen = false`), which is not worth a flash.
+  leaves of everything black that moved fade out in some seconds, without a flash, once nothing has
+  happened for two (`fadeGhosts`): the panel drives each white pixel to black and back, a sixteenth
+  of them at a time (`FadeDots`).
 
 ## Stroke points
 
@@ -81,7 +81,8 @@ Note Air 4C:
   shown once the pen has been off the screen for a second (`canWait`), or with whatever is shown
   first. So is a picture that was lost because the pen touched the screen too soon after its post.
 - **New page.** A change of the whole page turns the pen off: nobody should write on a page that is
-  not there yet. It comes on once the page has loaded (`PageView.pageReady`) and been posted.
+  not there yet. It comes on once the page has loaded (`PageView.pageReady`) and been posted, rough
+  first and then as it is, for the same reason as above.
 - **Page moving.** During a scroll, pan or zoom (`CanvasEventBus.pageMoving`) the pen stays off, and
   then until fast refresh ends (`EpdRefreshArbiter.isFast`). The page, rough until then, is posted
   once more, and the pen comes back 300 ms later. If the pen touches the screen earlier, the

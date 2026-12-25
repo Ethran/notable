@@ -2,6 +2,7 @@ package com.ethran.notable.editor.canvas
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.snapshotFlow
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.ToolbarUiState
@@ -114,15 +115,18 @@ class CanvasObserverRegistry(
     }
 
     /**
-     * What was shown with fast refresh on is rough, so the page is posted once more when it ends. The
-     * pen waits for that: once it touches the screen, only ink gets through, and the page stays rough
-     * until the pen rests.
+     * What was shown with fast refresh on is rough, so the page is posted once more when it ends, and
+     * the ghosts of what moved fade out. The pen waits for that: once it touches the screen, only ink
+     * gets through, and the page stays rough until the pen rests.
      */
     private fun observeFastRefresh() {
         observerScope.launch {
             EpdRefreshArbiter.isFast.drop(1).collect { isFast ->
                 if (isFast) drawCanvas.rawDrawing.drawingWantedChanged()
-                else drawCanvas.rawDrawing.pageChanged(null)
+                else {
+                    drawCanvas.rawDrawing.pageChanged(null)
+                    if (!GlobalAppSettings.current.flashAfterScroll) drawCanvas.rawDrawing.fadeGhosts()
+                }
             }
         }
     }

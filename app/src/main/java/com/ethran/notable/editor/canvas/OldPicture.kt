@@ -16,7 +16,7 @@ internal class OldPicture {
     private var bitmap: Bitmap? = null
     private val area = Rect()
 
-    /** Where all of the page is new to the panel: what the pen has written. */
+    /** Where all of the page is new to the panel: another page, or what the pen has written. */
     private val new = Rect()
 
     val isEmpty get() = bitmap == null && new.isEmpty
@@ -52,7 +52,7 @@ internal class OldPicture {
     }
 }
 
-private val onlyWhite = paintOpaqueWhere(factor = 255f, offset = -255f * (3 * 255 - 1))
+internal val onlyWhite = paintOpaqueWhere(factor = 255f, offset = -255f * (3 * 255 - 1))
 private val onlyBlack = paintOpaqueWhere(factor = -255f, offset = 255f)
 
 /** Paints red, green and blue each at full strength or not at all, like the firmware's ink. */

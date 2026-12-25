@@ -138,6 +138,9 @@ class PageView(
      */
     var onScreenChanged: (area: Rect?) -> Unit = {}
 
+    /** Called instead when another page has taken the place of the one shown. */
+    var onPageReplaced: () -> Unit = {}
+
     /** Called before an area of the screen bitmap is drawn again, while it still has the old picture. */
     var onScreenChanging: (area: Rect) -> Unit = {}
 
@@ -436,7 +439,7 @@ class PageView(
             // [onPageShown] may have closed the view.
             if (disposed) return null
         }
-        onScreenChanged(null)
+        onPageReplaced()
         markShown(request)
         updateContentHeight()
         return page

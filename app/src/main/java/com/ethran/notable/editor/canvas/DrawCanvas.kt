@@ -12,6 +12,7 @@ import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.OpenGLRenderer
 import com.ethran.notable.editor.state.History
+import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
@@ -97,14 +98,15 @@ class DrawCanvas(
                 !CanvasEventBus.pageMoving.value && !EpdRefreshArbiter.isFast.value
         },
         penSetup = inputHandler::penSetup,
-        postToSurface = { area, preview, force, rough ->
-            surfaceWriter.write(area?.toRect(), preview, force, rough && GlobalAppSettings.current.twoPictures)
+        postToSurface = { area, preview, force, rough, dots ->
+            surfaceWriter.write(area?.toRect(), preview, force, rough && GlobalAppSettings.current.twoPictures, dots)
         },
         keepOld = { surfaceWriter.keepOld(it.toRect()) },
-        markNew = { surfaceWriter.markNew(it.toRect()) },
+        markNew = { surfaceWriter.markNew(it?.toRect()) },
         timer = ScopeMainTimer(coroutineScope),
         onHold = { EpdRefreshArbiter.penHolds.value = it },
         refreshDue = { EpdRefreshArbiter.cleaningDue },
+        fastRefresh = { EpdRefreshArbiter.isFast.value },
     )
 
     private val observers = CanvasObserverRegistry(coroutineScope, this, page, viewModel, history)
@@ -112,6 +114,8 @@ class DrawCanvas(
     fun registerObservers() {
         page.onScreenChanging = { area -> rawDrawing.pageChanging(area.toScreenArea()) }
         page.onScreenChanged = { area -> rawDrawing.pageChanged(area?.toScreenArea()) }
+        // Only on e-ink the page before leaves a ghost.
+        page.onPageReplaced = { if (DeviceCompat.isOnyxDevice) rawDrawing.pageReplaced() else rawDrawing.pageChanged(null) }
         observers.registerAll()
     }
 
