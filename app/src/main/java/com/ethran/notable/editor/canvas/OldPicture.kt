@@ -17,11 +17,9 @@ internal class OldPicture {
     private val area = Rect()
 
     /** Where all of the page is new to the panel: another page, or what the pen has written. */
-    private val new = Rect()
+    private val newToPanel = Rect()
 
-    val isEmpty get() = bitmap == null && new.isEmpty
-
-    fun markNew(area: Rect) = new.union(area)
+    fun markNew(area: Rect) = newToPanel.union(area)
 
     /** [page] is about to change in [changing]. Where it has changed before, the first picture stays. */
     fun keep(page: Bitmap, changing: Rect) {
@@ -30,7 +28,7 @@ internal class OldPicture {
         with(Canvas(copy)) {
             translate(-all.left.toFloat(), -all.top.toFloat())
             drawBitmap(page, 0f, 0f, null)
-            drawBitmap(page, new, new, pureColours)
+            drawBitmap(page, newToPanel, newToPanel, pureColours)
             bitmap?.let { drawBitmap(it, null, area, null) }
         }
         bitmap = copy
@@ -39,7 +37,7 @@ internal class OldPicture {
 
     /** Draws this over [page] on [canvas], and over it what is pure white or black on [page]. */
     fun drawRough(canvas: Canvas, page: Bitmap) {
-        canvas.drawBitmap(page, new, new, pureColours)
+        canvas.drawBitmap(page, newToPanel, newToPanel, pureColours)
         canvas.drawBitmap(bitmap ?: return, null, area, null)
         canvas.drawBitmap(page, area, area, onlyWhite)
         canvas.drawBitmap(page, area, area, onlyBlack)
@@ -48,7 +46,7 @@ internal class OldPicture {
     fun drop() {
         bitmap = null
         area.setEmpty()
-        new.setEmpty()
+        newToPanel.setEmpty()
     }
 }
 

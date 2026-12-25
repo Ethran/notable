@@ -40,28 +40,25 @@ class SurfaceWriter(
     private val old = OldPicture()
     private val fadeDots = FadeDots()
 
-    /** The page is about to be drawn again in [area]: a rough [write] also needs what is there now. */
+    /** The page is about to be drawn again in [area]: a rough picture also needs what is there now. */
     @MainThread
     fun keepOld(area: Rect) = old.keep(page.windowedBitmap, area)
 
-    /** What the page shows in [area] (null: all of it) is new to the panel: a rough [write] shows it without greys. */
+    /** What the page shows in [area] (null: all of it) is new to the panel: a rough picture shows it without greys. */
     @MainThread
     fun markNew(area: Rect?) = old.markNew(area ?: Rect(0, 0, page.viewWidth, page.viewHeight))
 
     /**
-     * Locks the surface over [dirtyRect] (screen coordinates; null: all of it), draws [bitmap]
-     * (null: the page, with the page-cut line in Select mode) there, and posts it. With [force],
-     * the post is forced through to the panel while raw drawing still owns the screen. [rough]: at
-     * once, but in black and white. What is grey or coloured on the page then stays as it was
-     * ([OldPicture]). [dots]: the page with a step of [FadeDots], in black and white too.
-     * Returns whether the requested content was drawn and posted (false when the lock, the draw or
-     * the post failed).
+     * Draws [picture] on the surface over [dirtyRect] (screen coordinates; null: all of it) and posts
+     * it. In Select mode the page has the page-cut line on it. With [force], the post is forced through
+     * to the panel while raw drawing still owns the screen. Returns whether the picture was drawn and
+     * posted: the surface may be gone or locked.
      */
     @MainThread
-    fun write(dirtyRect: Rect?, bitmap: Bitmap?, force: Boolean, rough: Boolean, dots: Int?): Boolean {
+    fun write(dirtyRect: Rect?, picture: Picture<Bitmap>, force: Boolean): Boolean {
         checkMainThread("SurfaceWriter.write")
         val zone = dirtyRect ?: Rect(0, 0, page.viewWidth, page.viewHeight)
-        val source = bitmap ?: page.windowedBitmap
+        val source = if (picture is Picture.Preview) picture.bitmap else page.windowedBitmap
         val start = SystemClock.uptimeMillis()
         val canvas = lock(zone) ?: return false
         if (force) {
@@ -71,18 +68,23 @@ class SurfaceWriter(
             EpdController.enablePost(0)
             EpdController.enablePost(1)
         }
-        val drawn = draw(canvas, zone, source, pageCut = bitmap == null)
-        val inBlackAndWhite = dots != null || rough && (dirtyRect == null || !old.isEmpty)
-        if (dots != null) fadeDots.draw(canvas, source, dots) else fadeDots.drop()
-        if (rough) old.drawRough(canvas, source) else if (bitmap == null) old.drop()
+        val drawn = draw(canvas, zone, source, pageCut = picture !is Picture.Preview)
+        if (picture !is Picture.DottedPage) fadeDots.drop()
+        when (picture) {
+            is Picture.Preview -> Unit
+            Picture.Page -> old.drop()
+            Picture.RoughPage -> old.drawRough(canvas, source)
+            is Picture.DottedPage -> fadeDots.draw(canvas, source, picture.step)
+        }
         val posted = post(canvas) // a locked canvas is always released, drawn or not
         // The firmware picks the mode of a post, another one if a finger has just been lifted. This
-        // shows it in ours, and sooner.
-        if (inBlackAndWhite && posted) EpdController.repaintEveryThing(UpdateMode.DU)
+        // shows it in black and white, and sooner.
+        val blackAndWhite = picture == Picture.RoughPage || picture is Picture.DottedPage
+        if (blackAndWhite && posted) EpdController.repaintEveryThing(UpdateMode.DU)
         val submitted = drawn && posted
         log.d(
-            "write: page=${page.currentPageId}, rect=$zone, bitmap=${source.hashCode()}, force=$force, " +
-                "rough=$rough, dots=$dots, submitted=$submitted, took ${SystemClock.uptimeMillis() - start} ms"
+            "write: $picture, page=${page.currentPageId}, rect=$zone, bitmap=${source.hashCode()}, " +
+                "force=$force, submitted=$submitted, took ${SystemClock.uptimeMillis() - start} ms"
         )
         return submitted
     }

@@ -34,7 +34,10 @@ internal class FadeDots {
         white = null
     }
 
-    /** Every [FADE_STEPS]th pixel, 4 px from the next. The slant lights all colours of a colour panel alike. */
+    /**
+     * Every 16th pixel, 4 px from the next: this pattern needs [FADE_STEPS] to be 16. Its slant lights
+     * all colours of a colour panel alike.
+     */
     private fun tile(turn: Int): Bitmap {
         val dots = IntArray(FADE_STEPS * FADE_STEPS) { i ->
             if ((i % FADE_STEPS + 4 * (i / FADE_STEPS)) % FADE_STEPS == turn) Color.BLACK else Color.TRANSPARENT

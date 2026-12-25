@@ -97,9 +97,7 @@ class DrawCanvas(
                 !CanvasEventBus.pageMoving.value && !EpdRefreshArbiter.isFast.value
         },
         penSetup = inputHandler::penSetup,
-        postToSurface = { area, preview, force, rough, dots ->
-            surfaceWriter.write(area?.toRect(), preview, force, rough, dots)
-        },
+        postToSurface = { area, picture, force -> surfaceWriter.write(area?.toRect(), picture, force) },
         keepOld = { surfaceWriter.keepOld(it.toRect()) },
         markNew = { surfaceWriter.markNew(it?.toRect()) },
         timer = ScopeMainTimer(coroutineScope),

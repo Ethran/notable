@@ -212,7 +212,8 @@ class RawDrawingControllerTest {
         /** The same for the page alone. */
         private var pageUrgent = false
 
-        /** A track as dark as ink is to go. */
+        /** A track of the pen is to go, and whether one is as dark as ink. */
+        private var trackGoes = false
         private var darkTrack = false
 
         /** The pen, off now, has to stay off until this: a picture is on its way to the panel. */
@@ -236,7 +237,10 @@ class RawDrawingControllerTest {
             pen = device,
             drawingWanted = { wanted },
             penSetup = { setup },
-            postToSurface = { area, preview, force, rough, dots ->
+            postToSurface = { area, picture, force ->
+                val preview = (picture as? Picture.Preview)?.bitmap
+                val rough = picture == Picture.RoughPage
+                val dots = (picture as? Picture.DottedPage)?.step
                 writes += Write(timer.now, area, preview, force, rough, dots, surfaceValid, device.input, device.render)
                 assertTrue("write without a session", device.created)
                 assertTrue("write to a destroyed surface", surfaceExists)
@@ -254,14 +258,19 @@ class RawDrawingControllerTest {
                     assertTrue("another page with greys", !replaced || null in markedNew)
                     assertTrue("new ink with greys", ink.all { stroke -> markedNew.any { covers(it, stroke) } })
                 }
-                if (device.input && pageUrgent) assertEquals("rough first, unless ink has to go that the page never had", !darkTrack, rough)
+                if (device.input && (pageUrgent || trackGoes)) assertEquals(
+                    "rough first, unless ink has to go that the page never had", (pageUrgent || dotted) && !darkTrack, rough
+                )
                 assertFalse("a post under a stroke", penDown)
                 // A failed one is retried later.
                 if (surfaceValid) {
                     dotted = dots != null
                     replaced = false
                     posted(area, preview, rough)
-                } else urgent = false
+                } else {
+                    urgent = false
+                    pageUrgent = true // the page has to show all of it now, also where the track was
+                }
                 surfaceValid
             },
             keepOld = { oldKept = true },
@@ -291,6 +300,7 @@ class RawDrawingControllerTest {
             uiUnseen = false
             urgent = false
             pageUrgent = false
+            trackGoes = false
             darkTrack = false
             if (preview != null) return
             if (!rough) markedNew.clear()
@@ -485,22 +495,23 @@ class RawDrawingControllerTest {
         }
 
         /**
-         * The points of an erase, a lasso or a dropped stroke arrive: its [track] is to go. Without
-         * the pen it is gone already.
+         * The points of an erase, a lasso or a dropped stroke arrive: its [track] is to go, and what it
+         * [erased]. Without the pen the track is gone already.
          */
-        fun trackHandled(track: ScreenArea, faint: Boolean = true) = task {
+        fun trackHandled(track: ScreenArea, faint: Boolean = true, erased: ScreenArea? = null) = task {
+            if (erased != null) pageChanged(erased)
             if (controller.enabled) {
                 pending += track
                 urgent = true
-                pageUrgent = true
+                trackGoes = true
                 if (!faint) darkTrack = true
             }
             controller.clearTrack(track, faint)
         }
 
-        fun erase(track: ScreenArea, faint: Boolean = true) {
+        fun erase(track: ScreenArea, faint: Boolean = true, erased: ScreenArea? = track) {
             touch(erasing = true)
-            trackHandled(track, faint)
+            trackHandled(track, faint, erased)
             lift()
         }
 
@@ -591,8 +602,9 @@ class RawDrawingControllerTest {
                 in 11..13 -> {
                     val a = area(random)
                     val faint = random.nextBoolean()
-                    h.erase(a, faint)
-                    "erase($a, faint=$faint)"
+                    val erased = if (random.nextBoolean()) area(random) else null
+                    h.erase(a, faint, erased)
+                    "erase($a, faint=$faint, erased=$erased)"
                 }
                 14, 15 -> { h.openSession(); "openSession" }
                 16 -> { h.closeSession(); "closeSession" }
@@ -899,6 +911,17 @@ class RawDrawingControllerTest {
         val writes = h.writes.size
         h.assertConverged("on the next page")
         assertEquals(writes, h.writes.size)
+    }
+
+    /** Nothing goes but its light dots, which leave no ghost. */
+    @Test
+    fun anEraserThatHitsNothingIsClearedInOnePost() {
+        val h = Harness()
+        h.open()
+        val writes = h.writes.size
+        h.erase(box, erased = null)
+        h.assertConverged("after the eraser")
+        assertTrue(h.writes.drop(writes).single().let { it.area == box && !it.rough })
     }
 
     /** An erase leaves the pen its track's colour. */
