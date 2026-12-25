@@ -37,6 +37,9 @@ Note Air 4C:
 - To show an area, post it. The SDK's `refreshScreenRegion` sends no picture to the panel, and the
   firmware ignores the update mode of a view, so neither helps. `refreshScreen()` cleans the whole
   screen of what earlier pictures left on it, without a flash.
+- **The firmware's own refreshes.** By itself, the firmware redraws the whole screen after every tap
+  and flashes after every 20th. `EpdRefreshArbiter.takeOver()` switches that off each time the app
+  comes to the front.
 - **Fast refresh** (animation mode) is one state for the whole tablet. Hold it with an
   `EpdRefreshArbiter` handle, or for a moment at each step of a drag (`holdForStep`), which cannot
   be left on, as while a selection moves. Lists need nothing: `autoEInkAnimationOnScroll` is around

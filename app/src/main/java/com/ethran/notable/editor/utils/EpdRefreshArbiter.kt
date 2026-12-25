@@ -47,6 +47,23 @@ private const val QUIET_MS = 1_000L
 object EpdRefreshArbiter {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    /**
+     * Shows each picture as soon as the app posts it. By itself, the firmware first waits for 80 ms
+     * without another one. It also redraws the whole screen after every tap, so all ink blinks, and
+     * flashes after every 20th. It starts that anew for the app that comes to the front, so this is
+     * to be called each time. Nothing is saved.
+     */
+    fun takeOver() {
+        if (!DeviceCompat.isOnyxDevice) return
+        // Not in the SDK.
+        runCatching {
+            val int = Int::class.java
+            Class.forName("android.onyx.ViewUpdateHelper")
+                .getMethod("debouncer", Boolean::class.java, int, int, int, int)
+                .invoke(null, false, 0, 0, 0, 0)
+        }.onFailure { log.w("The firmware still decides when the screen refreshes: $it") }
+    }
+
     private var liveHandles = 0
 
     private val _isFast = MutableStateFlow(false)
