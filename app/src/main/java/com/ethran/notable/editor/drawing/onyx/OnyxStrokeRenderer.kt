@@ -32,8 +32,8 @@ private val strokeDrawingLogger = ShipBook.getLogger("OnyxStrokeRenderer")
  */
 object OnyxStrokeRenderer : StrokeRenderer {
 
-    // Charcoal V2 seeds the random numbers of the whole process for each stroke and takes its grains
-    // from them. Two strokes at once would take each other's, and look different every time.
+    // Lets only one charcoal stroke be drawn at a time. If the app's first two are drawn at once,
+    // the pen's setup goes wrong and every charcoal stroke is shaded wrongly until a restart.
     private val charcoalV2Lock = Any()
 
     /**

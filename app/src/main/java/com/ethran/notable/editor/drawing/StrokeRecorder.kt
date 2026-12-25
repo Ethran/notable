@@ -1,6 +1,7 @@
 package com.ethran.notable.editor.drawing
 
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.core.util.lruCache
@@ -72,8 +73,14 @@ internal class StrokeRecorder(
         log.d("Recorded ${missing.size} strokes in ${time.inWholeMilliseconds} ms")
     }
 
-    private fun worthRecording(strokes: List<Stroke>): List<Stroke> =
-        strokes.filter { StrokeStyleRegistry.forPen(it.pen)?.worthRecording == true }
+    /**
+     * Those of slow pens, but no texture in a see-through colour: the Onyx pens draw such a colour
+     * lighter than it is, and a recording of the opacity alone can't show that.
+     */
+    private fun worthRecording(strokes: List<Stroke>): List<Stroke> = strokes.filter {
+        StrokeStyleRegistry.forPen(it.pen)?.worthRecording == true &&
+            (Color.alpha(it.color) == 255 || !it.isTextured)
+    }
 
     /**
      * Which of [strokes] to record now: of those that fit in memory together, chosen from the first
@@ -82,22 +89,21 @@ internal class StrokeRecorder(
      */
     private fun toRecord(strokes: List<Stroke>): List<Stroke> {
         var free = maxBytes.toLong()
-        return strokes
-            .filter { stroke ->
-                val bytes = StrokeRecording.bytesFor(stroke)
-                val fits = bytes <= free
-                if (fits) free -= bytes
-                fits
-            }
-            // Each lookup also marks a recording as in use, so that the new ones don't push it out.
-            .filter { recordingOf(it) == null }
+        return strokes.filter { stroke ->
+            // The lookup also marks a recording as in use, so that the new ones don't push it out.
+            val recording = recordingOf(stroke)
+            val bytes = recording?.bytes?.toLong() ?: StrokeRecording.bytesFor(stroke)
+            val fits = bytes <= free
+            if (fits) free -= bytes else recordings.remove(stroke.id)
+            fits && recording == null
+        }
     }
 
     private fun recordingOf(stroke: Stroke): StrokeRecording? =
         recordings[stroke.id]?.takeIf { it.shows(stroke) }
 
     /**
-     * Records [stroke], unless another thread has done it in the meantime or is at it now. If the pen
+     * Records [stroke], unless another thread has done it in the meantime or is at it now. If this
      * fails, the stroke stays without a recording, so its next draw runs the pen again.
      */
     private fun record(stroke: Stroke) {

@@ -35,8 +35,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
-import kotlin.math.max
-import kotlin.math.min
 
 class OnyxInputHandler(
     private val drawCanvas: DrawCanvas,
@@ -219,7 +217,7 @@ class OnyxInputHandler(
                 )
                 val linePoints = transformToLine(startPoint, endPoint)
 
-                handleDraw(
+                val drawn = handleDraw(
                     drawCanvas.page,
                     pageId,
                     history,
@@ -230,19 +228,7 @@ class OnyxInputHandler(
                 )
 
                 // On screen: the firmware's freehand track and the straight line drawn.
-                val dirtyRect = trackArea(plist).apply {
-                    union(
-                        viewport.toScreen(
-                            Rect(
-                                min(startPoint.x, endPoint.x).toInt(),
-                                min(startPoint.y, endPoint.y).toInt(),
-                                max(startPoint.x, endPoint.x).toInt(),
-                                max(startPoint.y, endPoint.y).toInt()
-                            )
-                        )
-                    )
-                }
-                drawCanvas.refreshUi(dirtyRect)
+                drawCanvas.refreshUi(trackArea(plist).apply { drawn?.let { union(it) } })
             }
 
             Mode.Draw -> commitGesture("Stroke", pageId, plist, startTime) {
@@ -263,7 +249,7 @@ class OnyxInputHandler(
                 if (erasedByScribbleDirtyRect.isNullOrEmpty()) {
                     log.d("Drawing...")
                     // draw the stroke
-                    handleDraw(
+                    val drawn = handleDraw(
                         drawCanvas.page,
                         pageId,
                         history,
@@ -273,7 +259,10 @@ class OnyxInputHandler(
                         scaledPoints
                     )
                     val width = (toolbarState.activePenSetting.strokeSize * viewport.zoom).toInt()
-                    val strokeArea = trackArea(plist).apply { inset(-width, -width) }
+                    val strokeArea = trackArea(plist).apply {
+                        inset(-width, -width)
+                        drawn?.let { union(it) }
+                    }
                     rawDrawing.strokeDrawn(strokeArea.toScreenArea())
                 } else {
                     log.d("Erased by scribble, $erasedByScribbleDirtyRect")
