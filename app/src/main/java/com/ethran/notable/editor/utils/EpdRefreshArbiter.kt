@@ -54,7 +54,8 @@ object EpdRefreshArbiter {
      * to be called each time. Nothing is saved.
      */
     fun takeOver() {
-        if (!DeviceCompat.isOnyxDevice) return
+        // Before the settings are loaded, the switch for comparing is on.
+        if (!DeviceCompat.isOnyxDevice || !GlobalAppSettings.loaded || !GlobalAppSettings.current.ownRefreshes) return
         // Not in the SDK.
         runCatching {
             val int = Int::class.java

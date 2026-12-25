@@ -170,6 +170,7 @@ class MainActivity : ComponentActivity() {
                             .registerComponentCallbacks(this@MainActivity.applicationContext)
                         editorSettingCacheManager.get().init()
                     }
+                    EpdRefreshArbiter.takeOver()
                     restorePeriodicSyncSchedule()
                     // Trigger initial sync on app startup (fails silently if offline)
                     triggerInitialSync()
