@@ -1,5 +1,7 @@
 package com.ethran.notable.data.db
 
+import android.net.Uri
+import androidx.core.net.toUri
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
@@ -43,6 +45,12 @@ data class Image(
     val createdAt: Date = Date(),
     val updatedAt: Date = Date()
 )
+
+/**
+ * The address to open an image's file at. [uri] is one already, except for an image that an older
+ * version downloaded: its row has a path, with the name percent-encoded as in an address.
+ */
+fun imageAddress(uri: String): Uri = (if (uri.startsWith("/")) "file://$uri" else uri).toUri()
 
 // DAO for image operations
 @Dao

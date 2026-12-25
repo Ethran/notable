@@ -12,9 +12,9 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.toRect
 import androidx.core.graphics.withClip
-import androidx.core.net.toUri
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Image
+import com.ethran.notable.data.db.imageAddress
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.utils.imageBounds
@@ -59,7 +59,7 @@ fun drawImage(
 
     // Attempt to load the bitmap
     val imageBitmap = try {
-        uriToBitmap(context, uriString.toUri())?.asImageBitmap()
+        uriToBitmap(context, imageAddress(uriString))?.asImageBitmap()
     } catch (e: Exception) {
         pageDrawingLog.e("Could not load image from: $uriString", e)
         return AppResult.Error(DomainError.DrawingError("System error loading bitmap: ${e.message}"))
