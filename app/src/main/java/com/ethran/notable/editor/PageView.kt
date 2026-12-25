@@ -622,7 +622,7 @@ class PageView(
 
         removeStrokes(strokeIds = previousStrokes.map { it.id })
         addStrokes(movedStrokes)
-        drawAreaScreenCoordinates(strokeBounds(previousStrokes + movedStrokes))
+        drawAreaPageCoordinates(strokeBounds(previousStrokes + movedStrokes))
 
         return PageCutMoveResult(
             previousStrokes = previousStrokes,

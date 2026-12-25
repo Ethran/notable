@@ -50,7 +50,8 @@ uses the bottom of the strokes and images as the content height.
 Queue each `ScreenTransform` for the page where the gesture began. After
 waiting for drawing, check that page again and commit the viewport on the main
 thread without suspending. Pan before scaling around the fingers' center so
-the same page point stays between them. With a page cut open, pans move the cut.
+the same page point stays between them. With a page cut open, the pans add up and
+move the ink below it when the fingers lift.
 
 During a pan, shift the bitmap and draw only exposed strips. Once a pinch
 starts, scale a preview of the original screen. A pause allows a sharper render

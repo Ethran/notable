@@ -82,6 +82,9 @@ class EditorControlTower(
     private val transforms = mutableMapOf<Int, PendingTransform>()
     private var lastTransformToken = 0
 
+    // How far down the fingers have dragged over an open page cut, in screen pixels.
+    private var pageCutDrag = 0f
+
     fun registerObservers() {
         startViewportWork()
         if (changePageObserverJob?.isActive == true) return
@@ -222,8 +225,8 @@ class EditorControlTower(
                         samples += next.transform.let { if (isZoomAllowed()) it else it.copy(scaleFactor = 1f) }
                         i++
                     }
-                    // Over an open page cut the pans move the cut, not the view.
-                    if (movedOpenPageCut(command.pageId, samples)) samples.clear()
+                    // Over an open page cut the pans move the ink below it, not the view.
+                    if (draggedOpenPageCut(samples)) samples.clear()
                     val settle = commands.getOrNull(i) as? ViewportCommand.Settle
                     if (settle?.token == command.token) {
                         renderSettle(settle, samples)
@@ -245,21 +248,31 @@ class EditorControlTower(
     }
 
     /**
-     * With a page cut open, moves it by [samples]' pans, which are then not the view's (zooming is
-     * not allowed over it). Returns whether it did. Dropped if queued on a page left: the cut
-     * belongs to that page.
+     * With a page cut open, adds [samples]' pans to its drag. They are then not the view's (zooming
+     * is not allowed over it). Returns whether a cut is open.
      */
-    private fun movedOpenPageCut(pageId: String, samples: List<ScreenTransform>): Boolean {
+    private fun draggedOpenPageCut(samples: List<ScreenTransform>): Boolean {
         if (!isPageCutOpen()) return false
-        val pan = samples.fold(Offset.Zero) { sum, sample -> sum + sample.pan }
-        // No move (a pinch's samples, their zoom dropped) leaves the cut open, uncommitted.
-        if (pageId == page.currentPageId && pan != Offset.Zero) onOpenPageCut(pan / page.zoom)
+        pageCutDrag += samples.fold(0f) { sum, sample -> sum + sample.pan.y }
         return true
     }
 
+    /**
+     * The fingers lifted: moves the ink below the open page cut by their whole drag, as one edit.
+     * Dropped if the drag was on a page left: the cut belongs to that page. A drag that didn't go
+     * down (a pinch, its zoom dropped) leaves the cut open.
+     */
+    private fun applyPageCutDrag(pageId: String) {
+        val space = pageCutDrag / page.zoom
+        pageCutDrag = 0f
+        if (space > 0f && isPageCutOpen() && pageId == page.currentPageId) onOpenPageCut(Offset(0f, space))
+    }
+
     // Snapped only if it zoomed, and only while zooming is allowed.
-    private suspend fun renderSettle(command: ViewportCommand.Settle, samples: List<ScreenTransform>) =
+    private suspend fun renderSettle(command: ViewportCommand.Settle, samples: List<ScreenTransform>) {
+        applyPageCutDrag(command.pageId)
         page.settleTransform(command.pageId, samples, command.snapPivotPx?.takeIf { isZoomAllowed() })
+    }
 
     /**
      * The transforms [tokens] have settled. Once none is left the page has settled: the controller
