@@ -1,7 +1,7 @@
 [versions]
-activityCompose = "1.13.0"
+activityCompose = "1.13.1"
 agp = "9.5.3"
-coilCompose = "2.7.0"
+coilCompose = "3.7.0"
 commonsCompress = "1.28.0"
 coreKtx = "1.20.0"
 dagger = "2.61"
@@ -22,7 +22,7 @@ kotlinxCoroutines = "1.11.0"
 kotlinxSerializationJson = "1.13.0"
 ktor = "3.6.3"
 lifecycleRuntimeKtx = "2.11.1"
-lz4Java = "1.16.0"
+lz4Java = "1.17.0"
 mockk = "1.14.13"
 material = "1.13.1"
 materialIconsExtended = "1.7.8"
@@ -67,7 +67,7 @@ androidx-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-man
 androidx-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling", version.ref = "ui" }
 androidx-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview", version.ref = "ui" }
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "workRuntimeKtx" }
-coil-compose = { group = "io.coil-kt", name = "coil-compose", version.ref = "coilCompose" }
+coil-compose = { group = "io.coil-kt.coil3", name = "coil-compose", version.ref = "coilCompose" }
 compose-rules-detekt = { group = "io.nlopez.compose.rules", name = "detekt", version.ref = "composeRulesDetekt" }
 commons-compress = { group = "org.apache.commons", name = "commons-compress", version.ref = "commonsCompress" }
 feather = { group = "br.com.devsrsouza.compose.icons.android", name = "feather", version.ref = "feather" }
