@@ -36,4 +36,17 @@ class OldPictureTest {
         // The first pixel has not changed since the picture was kept.
         assertArrayEquals(intArrayOf(Color.GREEN, Color.WHITE, ink, ink, ink, Color.BLACK), pixels(shown))
     }
+
+    /** The panel draws only what changes: a grey in this picture would never get its shade in the next one. */
+    @Test
+    fun whatIsNewHasNoGreysInARoughPicture() {
+        val old = OldPicture()
+        val page = picture(Color.GRAY, Color.DKGRAY, Color.rgb(255, 127, 0), Color.GRAY, Color.GRAY)
+        old.markNew(Rect(0, 0, 4, 1))
+        old.keep(page, Rect(3, 0, 5, 1)) // part of what is new changes, before it was ever shown
+
+        val shown = page.copy(Bitmap.Config.ARGB_8888, true)
+        old.drawRough(Canvas(shown), page)
+        assertArrayEquals(intArrayOf(Color.WHITE, Color.BLACK, Color.RED, Color.WHITE, Color.GRAY), pixels(shown))
+    }
 }

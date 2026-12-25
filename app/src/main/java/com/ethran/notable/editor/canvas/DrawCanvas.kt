@@ -101,6 +101,7 @@ class DrawCanvas(
             surfaceWriter.write(area?.toRect(), preview, force, rough && GlobalAppSettings.current.twoPictures)
         },
         keepOld = { surfaceWriter.keepOld(it.toRect()) },
+        markNew = { surfaceWriter.markNew(it.toRect()) },
         timer = ScopeMainTimer(coroutineScope),
         onHold = { EpdRefreshArbiter.penHolds.value = it },
         refreshDue = { EpdRefreshArbiter.cleaningDue },

@@ -189,6 +189,9 @@ class RawDrawingControllerTest {
         /** The controller has asked to keep what the page shows before it changes. */
         private var oldKept = false
 
+        /** What the controller has called new to the panel: no rough picture shows greys there. */
+        private val markedNew = mutableListOf<ScreenArea>()
+
         /** Strokes only the firmware shows: gone when the panel takes pictures again, unless posted by then. */
         private val ink = mutableListOf<ScreenArea>()
 
@@ -239,6 +242,7 @@ class RawDrawingControllerTest {
                 }
                 assertEquals("forced only through a frozen panel", frozen, force)
                 assertTrue("rough only with the pen on", device.input || !rough)
+                if (rough) assertTrue("new ink with greys", ink.all { stroke -> markedNew.any { covers(it, stroke) } })
                 if (device.input && pageUrgent) assertEquals("rough first, unless ink has to go that the page never had", !darkTrack, rough)
                 assertFalse("a post under a stroke", penDown)
                 // A failed one is retried later.
@@ -246,6 +250,7 @@ class RawDrawingControllerTest {
                 surfaceValid
             },
             keepOld = { oldKept = true },
+            markNew = { markedNew += it },
             timer = timer,
             onHold = { holdsScreen = it },
             refreshDue = { refreshDue },
@@ -274,6 +279,7 @@ class RawDrawingControllerTest {
             pageUrgent = false
             darkTrack = false
             if (preview != null) return
+            if (!rough) markedNew.clear()
             if (rough) this.rough += area else this.rough.removeAll { covers(area, it) }
             if (timer.now >= arrivesAt) onTheWay.clear()
             arrivesAt = timer.now + PICTURE_MS

@@ -43,6 +43,10 @@ class SurfaceWriter(
     @MainThread
     fun keepOld(area: Rect) = old.keep(page.windowedBitmap, area)
 
+    /** What the page shows in [area] is new to the panel: a rough [write] shows it without greys. */
+    @MainThread
+    fun markNew(area: Rect) = old.markNew(area)
+
     /**
      * Locks the surface over [dirtyRect] (screen coordinates; null: all of it), draws [bitmap]
      * (null: the page, with the page-cut line in Select mode) there, and posts it. With [force],

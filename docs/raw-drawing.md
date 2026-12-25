@@ -62,7 +62,8 @@ Note Air 4C:
   firmware shows. That also clears what the page doesn't have, such as an eraser's track. If the pen
   has touched nothing since the last forced post, the area is posted plainly.
   This first post is *rough*: only what is black or white, in the panel's direct mode, and the rest as
-  it was (`OldPicture`). The area follows as it is 150 ms later, or once the pen rests. Shown only as
+  it was (`OldPicture`). A grey there would come out black or white and stay so, as the panel draws
+  only what changes. The area follows as it is 150 ms later, or once the pen rests. Shown only as
   it is, ink that the firmware has drawn and that is now gone leaves a ghost on a BOOX.
 - **Another tool or colour.** How the pen draws and where is one value, `PenSetup`. It is made anew
   for each pass from the tool, the zoom, the sheet and the toolbar. The pen gets another tool while

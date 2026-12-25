@@ -77,6 +77,7 @@ private const val RECOVERY_ATTEMPTS = 5
  *   whether it was posted. Forced: the post reaches the panel while raw drawing owns the screen.
  *   Rough: only what is black or white, the rest stays as it was.
  * @param keepOld keeps what the page shows in an area, for a rough post after it has changed.
+ * @param markNew what the page shows in an area is new to the panel, for a rough post.
  * @param onHold the pen begins or ends to hold the screen, so that the panel takes nothing but ink.
  * @param refreshDue whether a full refresh of the screen waits for that end.
  */
@@ -87,6 +88,7 @@ class RawDrawingController<P : Any>(
     private val penSetup: () -> PenSetup,
     private val postToSurface: (area: ScreenArea?, preview: P?, force: Boolean, rough: Boolean) -> Boolean,
     private val keepOld: (area: ScreenArea) -> Unit,
+    private val markNew: (area: ScreenArea) -> Unit,
     private val timer: MainTimer,
     private val onHold: (Boolean) -> Unit = {},
     private val refreshDue: () -> Boolean = { false },
@@ -248,7 +250,8 @@ class RawDrawingController<P : Any>(
     /** [area] of the page is about to change. */
     fun pageChanging(area: ScreenArea) {
         checkThread()
-        if (enabled && reporting != Change.DRAWN_BY_PEN) keepOld(area)
+        if (!enabled) return
+        if (reporting == Change.DRAWN_BY_PEN) markNew(area) else keepOld(area)
     }
 
     /** [area] of the page (null: all of it) changed: it is shown as soon as the page owns the surface. */
