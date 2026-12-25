@@ -19,6 +19,9 @@ also leave strokes without live ink.
   uses `NoPenDevice` and OpenGL provides live ink.
 - **Saved strokes.** [`StrokeRenderers.current`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRenderer.kt)
   uses `OnyxStrokeRenderer` on every device. Its Canvas drawing works without a live pen.
+  The page on screen is drawn through a [`RecordingStrokeRenderer`](../app/src/main/java/com/ethran/notable/editor/drawing/RecordingStrokeRenderer.kt):
+  a slow pen (`StrokeStyle.worthRecording`) runs once per stroke, and later redraws replay what it
+  drew, as long as there is memory for it.
 - Call `DrawCanvas.refreshUi(dirtyRect)` to show a changed area of the page
   bitmap. Pass the rectangle in [screen coordinates](editor-state-and-view.md#pageview)
   after scroll and zoom, or `null` for the whole page. `OnyxInputHandler` reports

@@ -81,6 +81,10 @@ save succeeds. Discard edits to pages deleted in the meantime.
   can lend a completed frame to the next view through a soft reference.
   Never cache a first paint as a finished page. A second view needs its own
   bitmap if the first is still using one.
+- **Stroke recordings.** Each editor view keeps what slow pens drew, up to its own
+  estimated limit ([RecordingStrokeRenderer](../app/src/main/java/com/ethran/notable/editor/drawing/RecordingStrokeRenderer.kt)).
+  Strokes in view are recorded before the loaded page is drawn, the rest of the
+  page afterward. A recording belongs to one `Stroke` object; an edit makes a new one.
 - **Backgrounds.** Pages sharing a file and PDF page share a separate bitmap
   budget. A replacement from the PDF receiver or file watcher invalidates older
   renders and repaints held pages. After a failed render, a change in file size
