@@ -55,7 +55,7 @@ class Converters {
 
 @Database(
     entities = [Folder::class, Notebook::class, Page::class, Stroke::class, Image::class, Kv::class, NotebookSyncState::class, PageSyncState::class],
-    version = 38,
+    version = 39,
     autoMigrations = [
         AutoMigration(19, 20),
         AutoMigration(20, 21),
@@ -78,6 +78,8 @@ class Converters {
         AutoMigration(36, 37),
         // Renames `Page.scroll` to `positionY`; adds `positionX` and the page / notebook sheet size.
         AutoMigration(37, 38, spec = AutoMigration37to38::class),
+        // Adds the nullable sheet layout; null is a single page.
+        AutoMigration(38, 39),
     ], exportSchema = true
 )
 @TypeConverters(Converters::class)

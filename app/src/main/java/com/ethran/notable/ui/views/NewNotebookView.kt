@@ -43,7 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ethran.notable.R
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.data.model.PageFormat
-import com.ethran.notable.data.model.SheetOrientation
+import com.ethran.notable.data.model.SheetLayout
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.navigation.NavigationDestination
 import com.ethran.notable.ui.components.BreadCrumb
@@ -99,7 +99,7 @@ fun NewNotebookView(
             onCreate = viewModel::create,
             onChangeFolder = { showFolderPicker = true },
             onPageFormatChange = viewModel::setPageFormat,
-            onOrientationChange = viewModel::setOrientation,
+            onSheetLayoutChange = viewModel::setSheetLayout,
             backgroundSelector = {
                 BackgroundSelectorContent(
                     initialPageBackgroundType = state.backgroundType,
@@ -121,7 +121,7 @@ private fun NewNotebookContent(
     onCreate: () -> Unit,
     onChangeFolder: () -> Unit,
     onPageFormatChange: (PageFormat) -> Unit,
-    onOrientationChange: (SheetOrientation) -> Unit,
+    onSheetLayoutChange: (SheetLayout) -> Unit,
     backgroundSelector: @Composable () -> Unit,
 ) {
     val focusManager = LocalFocusManager.current
@@ -187,13 +187,13 @@ private fun NewNotebookContent(
                 )
                 if (state.pageFormat != PageFormat.INFINITE) {
                     SelectorRow(
-                        label = stringResource(R.string.page_orientation),
+                        label = stringResource(R.string.sheet_layout),
                         options = listOf(
-                            SheetOrientation.PORTRAIT to stringResource(R.string.page_orientation_portrait),
-                            SheetOrientation.LANDSCAPE to stringResource(R.string.page_orientation_landscape),
+                            SheetLayout.ENDLESS to stringResource(R.string.sheet_layout_endless),
+                            SheetLayout.PAGED to stringResource(R.string.sheet_layout_paged),
                         ),
-                        value = state.orientation,
-                        onValueChange = onOrientationChange,
+                        value = state.sheetLayout,
+                        onValueChange = onSheetLayoutChange,
                     )
                 }
 
@@ -217,14 +217,14 @@ private fun NewNotebookPreview() {
             backgroundType = BackgroundType.Native.key,
             background = "lined",
             pageFormat = PageFormat.A4,
-            orientation = SheetOrientation.PORTRAIT,
+            sheetLayout = SheetLayout.ENDLESS,
         ),
         breadcrumbFolders = listOf(Folder(title = "Studies")),
         onBack = {},
         onCreate = {},
         onChangeFolder = {},
         onPageFormatChange = {},
-        onOrientationChange = {},
+        onSheetLayoutChange = {},
         backgroundSelector = {
             Box(
                 Modifier

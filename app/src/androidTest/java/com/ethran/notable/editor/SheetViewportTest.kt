@@ -11,6 +11,7 @@ import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
+import com.ethran.notable.data.model.SheetLayout
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.drawing.MARGIN_COLOR
 import com.ethran.notable.testing.A5_SHEET
@@ -75,6 +76,15 @@ class SheetViewportTest {
         val page = open(A5_SHEET, viewWidth, viewHeight = 400)
         onMain { page.moveViewBy(page.currentPageId, Offset(sheetWidth * 2f, 30f)) }
         assertEquals(PageViewport(Offset(sheetWidth - viewWidth / 2f, 30f)), page.viewport.value)
+    }
+
+    @Test(timeout = 60_000)
+    fun aDrag_onAnEndlessSheet_goesOnDownPastItsHeight() = runBlocking {
+        val page = open(ENDLESS_A5, viewWidth = A5_SHEET.width, viewHeight = 400)
+        val down = A5_SHEET.height * 5f
+        onMain { page.moveViewBy(page.currentPageId, Offset(0f, down)) }
+        assertEquals(down, page.scroll.y, 0.01f)
+        assertEquals("the sheet reaches the bottom of the view", 400, page.sheetArea.bottom)
     }
 
     /**
@@ -184,6 +194,25 @@ class SheetViewportTest {
         assertFalse("the one above it is not", inkIn(page, Rect(0, 0, viewWidth, top - 3)))
         assertFalse("the one below it is not", inkIn(page, Rect(0, bottom + 3, viewWidth, viewHeight)))
         assertTrue("the sheet's left edge shows", edgeAt(page, left, (top + bottom) / 2))
+    }
+
+    @Test(timeout = 60_000)
+    fun aStrokeBelowAnEndlessSheetsHeight_isOnTheSheet_pastAPageBreak() = runBlocking {
+        val sheet = ENDLESS_A6
+        val pageId = views.seedPage(sheet)
+        views.data.db.strokeDao().create(listOf(testStroke(pageId, x = 100f, y = sheet.height + 50f)))
+        val viewWidth = sheet.width * 2
+        val viewHeight = sheet.height + 150
+        val page = views.open(pageId, viewWidth, viewHeight)
+        onMain { page.drawAreaScreenCoordinates(Rect(0, 0, viewWidth, viewHeight)) }
+
+        val left = (viewWidth - sheet.width) / 2
+        val right = left + sheet.width
+        assertTrue("the stroke below the height is drawn", inkIn(page, Rect(left, sheet.height + 3, right, viewHeight)))
+        val breakRow = pixels(page, Rect(left + 200, sheet.height, right - 5, sheet.height + 1))
+        // The line is dashed: most of the row, not all, is red.
+        val red = breakRow.count { Color.red(it) > 200 && Color.green(it) < 100 }
+        assertTrue("a page break crosses the sheet at its height ($red of ${breakRow.size} red)", red > breakRow.size / 2)
     }
 
     /**
@@ -352,6 +381,11 @@ class SheetViewportTest {
             bitmap.getPixels(row, 0, row.size, area.left, y, row.size, 1)
             row.any { Color.red(it) in 80..200 && Color.red(it) == Color.blue(it) }
         }
+    }
+
+    private companion object {
+        val ENDLESS_A5 = A5_SHEET.copy(layout = SheetLayout.ENDLESS)
+        val ENDLESS_A6 = A6_SHEET.copy(layout = SheetLayout.ENDLESS)
     }
 
     /** The pixels of [page]'s screen off the sheet: its left strip and the strips above and below, short of the edge lines. */

@@ -8,8 +8,11 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ethran.notable.data.db.AppDatabase
+import com.ethran.notable.data.db.downgradeTo38
+import com.ethran.notable.data.model.SheetLayout
 import com.ethran.notable.data.model.SheetSize
 import junit.framework.TestCase.assertEquals
+import junit.framework.TestCase.assertFalse
 import junit.framework.TestCase.assertNull
 import junit.framework.TestCase.assertTrue
 import kotlinx.coroutines.runBlocking
@@ -313,5 +316,143 @@ class MigrationTest {
         }
 
         roomDb.close()
+    }
+
+    /** 38 -> 39 adds the sheet layout: existing sheets are single pages, infinite pages stay so. */
+    @Test(timeout = 60000)
+    @Throws(IOException::class)
+    fun migrate38To39_leavesEverySheetPaged() {
+        val dbName = "migration-test-39"
+
+        // 1. v38: a sheet page and an infinite one.
+        val oldDb = helper.createDatabase(dbName, 38)
+        oldDb.execSQL(
+            """
+            INSERT INTO Notebook (id, title, pageIds, defaultBackground, defaultBackgroundType,
+                                  createdAt, updatedAt, defaultSheetWidth, defaultSheetHeight)
+            VALUES ('nb1', 'nb', '["sheet","infinite"]', 'blank', 'native', 1620000000000,
+                    1620000000000, 2519, 3564)
+            """.trimIndent()
+        )
+        oldDb.execSQL(
+            """
+            INSERT INTO Page (id, positionX, positionY, notebookId, background, backgroundType,
+                              createdAt, updatedAt, sheetWidth, sheetHeight)
+            VALUES ('sheet', 0, 400, 'nb1', 'blank', 'native', 1620000000000, 1620000000000, 2519, 3564),
+                   ('infinite', 0, 0, 'nb1', 'blank', 'native', 1620000000000, 1620000000000, NULL, NULL)
+            """.trimIndent()
+        )
+        oldDb.execSQL(
+            """
+            INSERT INTO Stroke (id, size, pen, top, bottom, `left`, `right`, points, pageId,
+                                createdAt, updatedAt)
+            VALUES ('stroke1', 3.0, 'BALLPEN', 10.0, 20.0, 10.0, 20.0, x'00', 'sheet',
+                    1620000000000, 1620000000000)
+            """.trimIndent()
+        )
+        oldDb.close()
+
+        // 2. Migrate and validate.
+        helper.runMigrationsAndValidate(dbName, 39, true).close()
+
+        // 3. Sheets read as single pages; an endless one is stored.
+        val roomDb = Room.databaseBuilder(context, AppDatabase::class.java, dbName).build()
+        runBlocking {
+            val sheetPage = roomDb.pageDao().getById("sheet")!!
+            assertEquals(SheetSize(2519, 3564), sheetPage.sheet)
+            assertFalse(sheetPage.sheet!!.isEndless)
+            assertNull(roomDb.pageDao().getById("infinite")!!.sheet)
+            assertEquals(SheetSize(2519, 3564), roomDb.notebookDao().getById("nb1")!!.defaultSheet)
+
+            val endless = SheetSize(2519, 3564, SheetLayout.ENDLESS)
+            roomDb.pageDao().update(sheetPage.copy(sheet = endless))
+            assertEquals(endless, roomDb.pageDao().getById("sheet")!!.sheet)
+        }
+        roomDb.openHelper.writableDatabase.query("SELECT id FROM Stroke WHERE pageId = 'sheet'").use {
+            assertEquals("the page's stroke survives", 1, it.count)
+        }
+        roomDb.close()
+    }
+
+    /**
+     * 39 -> 38, the downgrade: the database is again the version 38 one, as a build at 38 opens it,
+     * with every page, notebook, stroke and foreign key kept; the layouts are gone.
+     */
+    @Test(timeout = 60000)
+    @Throws(IOException::class)
+    fun downgrade39To38_isTheVersion38Database_withEveryRowKept() {
+        val dbName = "migration-test-39-38"
+
+        // 1. A v39 database: an endless notebook with a sheet page and an infinite one, a stroke.
+        val db = helper.createDatabase(dbName, 39)
+        db.execSQL(
+            """
+            INSERT INTO Notebook (id, title, pageIds, defaultBackground, defaultBackgroundType,
+                                  createdAt, updatedAt, defaultSheetWidth, defaultSheetHeight,
+                                  defaultSheetLayout)
+            VALUES ('nb1', 'nb', '["sheet","infinite"]', 'blank', 'native', 1620000000000,
+                    1620000000000, 2519, 3564, 'ENDLESS')
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO Page (id, positionX, positionY, notebookId, background, backgroundType,
+                              createdAt, updatedAt, sheetWidth, sheetHeight, sheetLayout)
+            VALUES ('sheet', 0, 7000, 'nb1', 'blank', 'native', 1620000000000, 1620000000000, 2519, 3564, 'ENDLESS'),
+                   ('infinite', 0, 0, 'nb1', 'blank', 'native', 1620000000000, 1620000000000, NULL, NULL, NULL)
+            """.trimIndent()
+        )
+        db.execSQL(
+            """
+            INSERT INTO Stroke (id, size, pen, top, bottom, `left`, `right`, points, pageId,
+                                createdAt, updatedAt)
+            VALUES ('stroke1', 3.0, 'BALLPEN', 9000.0, 9010.0, 10.0, 20.0, x'00', 'sheet',
+                    1620000000000, 1620000000000)
+            """.trimIndent()
+        )
+
+        // 2. Downgrade.
+        downgradeTo38(db)
+
+        // 3. Version 38, as a build at 38 checks it: version, identity hash, and the v38 columns.
+        assertEquals(38, db.version)
+        db.query("SELECT identity_hash FROM room_master_table WHERE id = 42").use {
+            assertTrue(it.moveToFirst())
+            assertEquals("8452b17bfcecc3be342894dc95067f69", it.getString(0))
+        }
+        for ((table, gone) in listOf("Page" to "sheetLayout", "Notebook" to "defaultSheetLayout")) {
+            db.query("PRAGMA table_info(`$table`)").use {
+                val columns = generateSequence { if (it.moveToNext()) it.getString(1) else null }.toList()
+                assertFalse("$table has no $gone: $columns", gone in columns)
+            }
+        }
+        db.query("SELECT positionY, sheetWidth, sheetHeight FROM Page WHERE id = 'sheet'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(7000, it.getInt(0))
+            assertEquals(2519, it.getInt(1))
+            assertEquals(3564, it.getInt(2))
+        }
+        db.query("SELECT id FROM Page").use { assertEquals("both pages kept", 2, it.count) }
+        db.query("SELECT defaultSheetWidth FROM Notebook WHERE id = 'nb1'").use {
+            assertTrue(it.moveToFirst())
+            assertEquals(2519, it.getInt(0))
+        }
+        db.query("SELECT id FROM Stroke WHERE pageId = 'sheet'").use {
+            assertEquals("the page's stroke survives", 1, it.count)
+        }
+        db.query("PRAGMA foreign_key_check").use {
+            assertEquals("no dangling foreign keys", 0, it.count)
+        }
+        db.query("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('Page', 'Notebook')").use {
+            val indexes = generateSequence { if (it.moveToNext()) it.getString(0) else null }.toSet()
+            assertEquals(
+                setOf("index_Page_notebookId", "index_Page_parentFolderId", "index_Notebook_parentFolderId"),
+                indexes.filterNot { name -> name.startsWith("sqlite_autoindex") }.toSet(),
+            )
+        }
+        db.close()
+
+        // 4. And this version migrates it up again, every sheet paged.
+        helper.runMigrationsAndValidate(dbName, 39, true).close()
     }
 }
