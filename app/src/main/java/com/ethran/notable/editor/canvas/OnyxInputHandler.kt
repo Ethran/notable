@@ -36,10 +36,8 @@ class OnyxInputHandler(
     private var lastStrokeEndTime: Long = 0
 
     /**
-     * The page the pen went down on and the tool it had then. Pen callbacks arrive on the main
-     * thread, as page swaps do, so a page changed in the middle of a gesture is seen when the
-     * gesture's points arrive, and a stroke, erase or selection is dropped. A tool changed meanwhile
-     * is for the next stroke, as for the firmware.
+     * The page and the tool when the pen went down. If the page has changed when the points arrive,
+     * they are dropped. Another tool is for the next stroke.
      */
     private class Gesture(val pageId: String, val tool: ToolbarUiState)
 

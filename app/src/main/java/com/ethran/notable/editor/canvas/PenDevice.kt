@@ -13,12 +13,9 @@ import io.shipbook.shipbooksdk.ShipBook
 private val log = ShipBook.getLogger("RawDrawing")
 
 /**
- * [StrokeStyle.SOFT_ERASER], the pen eraser's track, made of light dots:
- * - its width, the diameter `handleErase` deletes, so the track shows what goes. It comes from here,
- *   not from the pen's stroke width;
- * - the edge: from 0.01 to 0.8 the track changes only slightly;
- * - the share of black in it. A solid track (1) leaves a grey band on the screen after it is gone,
- *   light dots leave next to nothing.
+ * The pen eraser's track, [StrokeStyle.SOFT_ERASER]: its width, which is what `handleErase` deletes,
+ * its edge (makes little difference), and the share of black in it. A solid track (1) leaves a ghost,
+ * light dots leave next to nothing.
  */
 private val SOFT_ERASER_PARAMS = floatArrayOf(ERASER_SWATH_WIDTH, 0.5f, 0.1f)
 

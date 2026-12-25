@@ -14,10 +14,9 @@ import kotlin.time.Duration.Companion.milliseconds
 private val rawDrawingLog = ShipBook.getLogger("RawDrawing")
 
 /**
- * How long the pen stays off after a post, or after the UI changed while it was off. The tap of a pen
- * that closes a menu takes up to 300 ms, and must not leave a mark. A BOOX in colour goes on drawing
- * the picture until 430 to 650 ms after the post: a stroke that begins before that can leave greys a
- * little too light.
+ * How long the pen stays off after a post, or after the UI changed while it was off, so that the tap
+ * which closes a menu leaves no mark. A colour BOOX needs 430 to 650 ms to finish a picture: a stroke
+ * that begins earlier can leave its greys a little too light.
  */
 internal const val PEN_PAUSE_MS = 300L
 

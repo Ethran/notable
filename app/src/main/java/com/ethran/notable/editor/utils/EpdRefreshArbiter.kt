@@ -43,10 +43,9 @@ object EpdRefreshArbiter {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     /**
-     * Shows each picture as soon as the app posts it. By itself, the firmware first waits for 80 ms
-     * without another one. It also redraws the whole screen after every tap, so all ink blinks, and
-     * flashes after every 20th. It starts that anew for the app that comes to the front, so this is
-     * to be called each time. Nothing is saved.
+     * Stops what the firmware does by itself: it redraws the screen after every tap, flashes after
+     * every 20th, and holds each picture back for 80 ms. It starts again for the app that comes to
+     * the front, so call this each time. Nothing is saved.
      */
     fun takeOver() {
         if (!DeviceCompat.isOnyxDevice) return
