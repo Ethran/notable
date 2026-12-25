@@ -155,12 +155,7 @@ fun divideStrokesFromCut(
         if (stroke.top > bounds.bottom) strokesUnder.add(stroke)
         else if (stroke.bottom < bounds.top) strokesOver.add(stroke)
         else {
-            if (stroke.points.any { point ->
-                    cutRegion.contains(
-                        point.x.toInt(),
-                        point.y.toInt()
-                    )
-                }) strokesUnder.add(stroke)
+            if (stroke.points.anyAt { x, y -> cutRegion.contains(x.toInt(), y.toInt()) }) strokesUnder.add(stroke)
             else strokesOver.add(stroke)
         }
     }

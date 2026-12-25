@@ -34,7 +34,7 @@ fun Stroke.withNormalizedPressure(): Stroke {
     if (maxPressure == MAX_PRESSURE_NORMALIZED) return this
     val max = maxPressure.toFloat()
     if (max <= 0f) return copy(maxPressure = MAX_PRESSURE_NORMALIZED)
-    return copy(points = points.withPressureDividedBy(max), maxPressure = MAX_PRESSURE_NORMALIZED)
+    return copy(points = points.withNormalizedPressure(max), maxPressure = MAX_PRESSURE_NORMALIZED)
 }
 
 @Entity(

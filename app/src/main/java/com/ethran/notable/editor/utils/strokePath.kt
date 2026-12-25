@@ -5,11 +5,17 @@ import com.ethran.notable.data.db.StrokePoints
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
+/** Whether [test] is true for any point. Unlike `any`, it makes no objects, so that erasing stays cheap. */
+internal inline fun StrokePoints.anyAt(test: (x: Float, y: Float) -> Boolean): Boolean {
+    for (i in indices) if (test(x(i), y(i))) return true
+    return false
+}
+
 /** Distance along the path from the first point to each point. */
 internal fun StrokePoints.cumulativeDistances(): FloatArray {
     val distances = FloatArray(size)
     for (i in 1 until size) {
-        distances[i] = distances[i - 1] + hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1])
+        distances[i] = distances[i - 1] + hypot(x(i) - x(i - 1), y(i) - y(i - 1))
     }
     return distances
 }

@@ -25,13 +25,14 @@ fun Int.hasTiltX() = (this and TILT_X_MASK) != 0
 fun Int.hasTiltY() = (this and TILT_Y_MASK) != 0
 fun Int.hasDeltaTime() = (this and DT_MASK) != 0
 
-/** The mask of the stored form: which optional fields [points] have. */
+/** The mask of the stored form: which optional fields [points] have. All have the same, so the first tells. */
 fun computeStrokeMask(points: StrokePoints): Int {
+    val p = points.first()
     var m = 0
-    if (points.pressures != null) m = m or PRESSURE_MASK
-    if (points.tiltXs != null) m = m or TILT_X_MASK
-    if (points.tiltYs != null) m = m or TILT_Y_MASK
-    if (points.dts != null) m = m or DT_MASK
+    if (p.pressure != null) m = m or PRESSURE_MASK
+    if (p.tiltX != null) m = m or TILT_X_MASK
+    if (p.tiltY != null) m = m or TILT_Y_MASK
+    if (p.dt != null) m = m or DT_MASK
     return m
 }
 
@@ -160,7 +161,7 @@ fun getReusableBuffer(rawBodySize: Int): ByteBuffer {
 
 fun encodeStrokePoints(points: StrokePoints): ByteArray {
     require(points.isNotEmpty()) { "Empty point list" }
-    val pageHeight = points.ys[0]
+    val pageHeight = points.y(0)
     if (pageHeight > MAX_PAGE_HEIGHT) {
         log.e("Page is too large: y=$pageHeight, max=$MAX_PAGE_HEIGHT")
         throw IllegalArgumentException("Page is too large: y=$pageHeight")
@@ -169,8 +170,8 @@ fun encodeStrokePoints(points: StrokePoints): ByteArray {
     val mask = computeStrokeMask(points)
 
     // encode mandatory data, using Polyline
-    val encodedX = encode(points.xs, precision = ENCODING_PRECISION_XY)
-    val encodedY = encode(points.ys, precision = ENCODING_PRECISION_XY)
+    val encodedX = encode(FloatArray(count, points::x), precision = ENCODING_PRECISION_XY)
+    val encodedY = encode(FloatArray(count, points::y), precision = ENCODING_PRECISION_XY)
 
     // Build raw (uncompressed) body first to optionally compress
     val rawBodySize = 4 + encodedX.size + 4 + encodedY.size +
@@ -186,23 +187,24 @@ fun encodeStrokePoints(points: StrokePoints): ByteArray {
     bodyBuffer.putInt(encodedY.size)
     bodyBuffer.put(encodedY)
 
-    points.pressures?.let { pressures ->
-        val overCount = pressures.count { it > 1f }
-        if (overCount > 0) {
+    if (mask.hasPressure()) {
+        var highest = 0f
+        for (i in points.indices) {
+            val pressure = points.pressure(i)
+            highest = maxOf(highest, pressure)
+            bodyBuffer.putShort((pressure.coerceIn(0f, 1f) * PRESSURE_QUANT).roundToInt().toShort())
+        }
+        if (highest > 1f) {
             log.e(
-                "Encoding stroke with un-normalized pressure (>1); values will be clamped. " +
-                    "Callers must normalize to [0,1] first. " +
-                    "offending=$overCount/$count, maxPressure=${pressures.max()}"
+                "Encoded a stroke with un-normalized pressure (>1); values were clamped. " +
+                    "Callers must normalize to [0,1] first. points=$count, maxPressure=$highest"
             )
         }
-        for (p in pressures) {
-            bodyBuffer.putShort((p.coerceIn(0f, 1f) * PRESSURE_QUANT).roundToInt().toShort())
-        }
     }
-    points.tiltXs?.let(bodyBuffer::put)
-    points.tiltYs?.let(bodyBuffer::put)
-    points.dts?.forEach { dt ->
-        bodyBuffer.putShort(dt.toUShort().toInt().coerceAtMost(DT_MAX_VALUE_INT).toShort())
+    if (mask.hasTiltX()) repeat(count) { bodyBuffer.put(points.tiltX(it).toByte()) }
+    if (mask.hasTiltY()) repeat(count) { bodyBuffer.put(points.tiltY(it).toByte()) }
+    if (mask.hasDeltaTime()) repeat(count) {
+        bodyBuffer.putShort(points.dt(it).coerceAtMost(DT_MAX_VALUE_INT).toShort())
     }
     bodyBuffer.flip() // Ready for reading
     val rawBody = ByteArray(bodyBuffer.remaining()) // Extract only valid data

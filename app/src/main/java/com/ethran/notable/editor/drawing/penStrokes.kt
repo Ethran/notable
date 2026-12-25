@@ -39,11 +39,11 @@ fun drawBallPenStroke(
 /** The line through [points], as the ballpoint and the marker draw it. */
 private fun strokePath(points: StrokePoints): Path {
     val path = Path()
-    path.moveTo(points.xs[0], points.ys[0])
+    path.moveTo(points.x(0), points.y(0))
     // The first step goes to the first point itself, so that a stroke of one point shows as a dot.
     for (i in points.indices) {
         val previous = maxOf(i - 1, 0)
-        path.quadTo(points.xs[previous], points.ys[previous], points.xs[i], points.ys[i])
+        path.quadTo(points.x(previous), points.y(previous), points.x(i), points.y(i))
     }
     return path
 }

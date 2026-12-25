@@ -94,10 +94,10 @@ class Lasso(points: List<SimplePointF>) {
     fun crossings(points: StrokePoints, cumulative: FloatArray): FloatArray {
         var count = 0
         for (i in 1 until points.size) {
-            val aX = points.xs[i - 1]
-            val aY = points.ys[i - 1]
-            val bX = points.xs[i]
-            val bY = points.ys[i]
+            val aX = points.x(i - 1)
+            val aY = points.y(i - 1)
+            val bX = points.x(i)
+            val bY = points.y(i)
             forEachEdgeNear(min(aX, bX), min(aY, bY), max(aX, bX), max(aY, bY)) { e ->
                 val t = crossingFraction(aX, aY, bX, bY, prev(e), e) ?: return@forEachEdgeNear
                 if (count == crossingBuffer.size) crossingBuffer = crossingBuffer.copyOf(count * 2)

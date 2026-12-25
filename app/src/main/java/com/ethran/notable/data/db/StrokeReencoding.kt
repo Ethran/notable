@@ -20,7 +20,7 @@ private val oldJson = Json { ignoreUnknownKeys = true }
 
 /** The points of a row in stroke_old, their raw pressure divided by [maxPressure]. */
 internal fun pointsFromOldJson(json: String, maxPressure: Float): StrokePoints =
-    oldJson.decodeFromString<List<StrokePoint>>(json).toStrokePoints().withPressureDividedBy(maxPressure)
+    oldJson.decodeFromString<List<StrokePoint>>(json).toStrokePoints().withNormalizedPressure(maxPressure)
 
 /**
  * Runtime backfill:

@@ -12,15 +12,23 @@ class StrokePointsTest {
     )
 
     @Test
-    fun `moving and normalizing keep the other values`() {
-        assertEquals(
-            points.map { it.copy(x = it.x + 10f, y = it.y - 1f) },
-            points.toStrokePoints().movedBy(10f, -1f)
+    fun `moving and normalizing keep the other values and the original`() {
+        val original = points.toStrokePoints()
+        assertEquals(points.map { it.copy(x = it.x + 10f, y = it.y - 1f) }, original.movedBy(10f, -1f))
+        assertEquals(points.map { it.copy(pressure = it.pressure!! / 200f) }, original.withNormalizedPressure(200f))
+        assertEquals(points, original)
+    }
+
+    @Test
+    fun `arrays of different lengths are refused`() {
+        fun twoPoints(ys: Int = 2, pressures: Int = 2, tilts: Int = 2, dts: Int = 2) = StrokePoints(
+            FloatArray(2), FloatArray(ys), FloatArray(pressures), ByteArray(tilts), ByteArray(2), ShortArray(dts)
         )
-        assertEquals(
-            points.map { it.copy(pressure = it.pressure!! / 200f) },
-            points.toStrokePoints().withPressureDividedBy(200f)
-        )
+        assertEquals(2, twoPoints().size)
+        assertThrows(IllegalArgumentException::class.java) { twoPoints(ys = 1) }
+        assertThrows(IllegalArgumentException::class.java) { twoPoints(pressures = 1) }
+        assertThrows(IllegalArgumentException::class.java) { twoPoints(tilts = 3) }
+        assertThrows(IllegalArgumentException::class.java) { twoPoints(dts = 0) }
     }
 
     @Test

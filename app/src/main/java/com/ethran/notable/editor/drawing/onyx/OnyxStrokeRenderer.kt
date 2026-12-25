@@ -43,12 +43,12 @@ object OnyxStrokeRenderer : StrokeRenderer {
         val points = stroke.points
         return List(points.size) { i ->
             TouchPoint(
-                points.xs[i],
-                points.ys[i],
-                points.pressures?.get(i) ?: 1f,
+                points.x(i),
+                points.y(i),
+                points.pressure(i),
                 stroke.size,
-                points.tiltXs?.get(i)?.toInt() ?: 0,
-                points.tiltYs?.get(i)?.toInt() ?: 0,
+                points.tiltX(i),
+                points.tiltY(i),
                 stroke.updatedAt.time
             )
         }

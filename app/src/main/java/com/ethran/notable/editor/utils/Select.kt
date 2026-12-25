@@ -52,12 +52,7 @@ fun selectStrokesFromPath(strokes: List<Stroke>, path: Path): List<Stroke> {
     return strokes.filter {
         strokeBounds(it).intersect(bounds)
     }.filter {
-        it.points.any { point ->
-            region.contains(
-                point.x.toInt(),
-                (point.y - bounds.top).toInt()
-            )
-        }
+        it.points.anyAt { x, y -> region.contains(x.toInt(), (y - bounds.top).toInt()) }
     }
 }
 
