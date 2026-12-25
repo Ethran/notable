@@ -32,6 +32,10 @@ private val strokeDrawingLogger = ShipBook.getLogger("OnyxStrokeRenderer")
  */
 object OnyxStrokeRenderer : StrokeRenderer {
 
+    // Charcoal V2 seeds the random numbers of the whole process for each stroke and takes its grains
+    // from them. Two strokes at once would take each other's, and look different every time.
+    private val charcoalV2Lock = Any()
+
     /**
      * Converts pipeline points to Onyx TouchPoints for the Onyx pen wrappers. Fresh objects
      * are created on every call because the SDK wrappers mutate the points they are given
@@ -140,10 +144,11 @@ object OnyxStrokeRenderer : StrokeRenderer {
                             charcoalArgs(canvas, paint, stroke, onyx.tiltEnabled)
                         )
 
-                    is OnyxStrokeStyle.CharcoalV2 ->
+                    is OnyxStrokeStyle.CharcoalV2 -> synchronized(charcoalV2Lock) {
                         NeoCharcoalPenV2Wrapper.drawNormalStroke(
                             charcoalArgs(canvas, paint, stroke, onyx.tiltEnabled)
                         )
+                    }
 
                     is OnyxStrokeStyle.Calligraphy -> {
                         NeoSquarePenWrapper.drawStroke(

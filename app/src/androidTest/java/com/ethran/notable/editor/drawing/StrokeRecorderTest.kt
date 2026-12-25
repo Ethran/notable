@@ -9,6 +9,8 @@ import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
+import androidx.core.graphics.set
+import androidx.core.graphics.withTranslation
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.db.Stroke
@@ -34,6 +36,7 @@ import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import kotlin.math.floor
 import kotlin.math.sin
 
 private const val POINTS = 60
@@ -77,6 +80,10 @@ class StrokeRecorderTest {
         (0 until a.width).maxOf { x -> abs(Color.red(a[x, y]) - Color.red(b[x, y])) }
     }
 
+    private fun differingPixels(a: Bitmap, b: Bitmap): Int = (0 until a.height).sumOf { y ->
+        (0 until a.width).count { x -> abs(Color.red(a[x, y]) - Color.red(b[x, y])) > MAX_DIFFERENCE }
+    }
+
     /** Draws every stroke like a ballpoint, but fails the first [failures] runs. Counts its runs. */
     private class CountingRenderer(
         private val failures: Int = 0,
@@ -102,6 +109,56 @@ class StrokeRecorderTest {
         // The Onyx pens have native code for ARM only, so they don't run on an x86 emulator.
         assumeTrue(Build.SUPPORTED_ABIS.first().startsWith("arm"))
         assertLooksAsDrawnBy(OnyxStrokeRenderer)
+    }
+
+    /** Also shows that these pens can run on several threads. */
+    @Test
+    fun strokesOfEverySlowPen_recordedAtOnce_lookAsDrawn() = runBlocking {
+        assumeTrue(Build.SUPPORTED_ABIS.first().startsWith("arm"))
+        for (pen in Pen.entries.filter { StrokeStyleRegistry.forPen(it)?.worthRecording == true }) {
+            val equalStrokes = List(8) { stroke(pen).tilted() }
+            val recorder = StrokeRecorder(OnyxStrokeRenderer)
+            recorder.recordAhead(equalStrokes, areaInView)
+            val byPen = render { canvas, offset ->
+                OnyxStrokeRenderer.drawStroke(canvas, equalStrokes[0], offset)
+            }
+            val ink = differingPixels(byPen, white)
+            assertTrue("$pen draws", ink > 1000)
+            val different = equalStrokes.count {
+                differingPixels(byPen, recorder.render(listOf(it))) > ink / 100
+            }
+            // Rarely, something else in the process takes a random number meant for the charcoal.
+            assertTrue("$pen: $different are different", different <= 1)
+        }
+    }
+
+    @Test
+    fun recordedTexture_looksAsStamped() {
+        val stroke = stroke(Pen.PENCIL).tilted().copy(color = Color.rgb(40, 90, 200))
+        val byPen = render { canvas, offset -> StampingRenderer.drawStroke(canvas, stroke, offset) }
+        assertTrue("the pen draws", difference(byPen, white) > 200)
+        assertEquals(0, difference(byPen, StrokeRecorder(StampingRenderer).render(listOf(stroke))))
+    }
+
+    private fun Stroke.tilted(): Stroke = copy(points = points.map { it.copy(tiltX = 60, tiltY = 0) })
+
+    /** Stamps small bitmaps, as the textured pens do: beside the points if the pen is tilted. */
+    private object StampingRenderer : StrokeRenderer {
+        override fun drawStroke(
+            canvas: Canvas, stroke: Stroke, offset: Offset
+        ): AppResult<Unit, DomainError> {
+            canvas.withTranslation(offset.x, offset.y) {
+                for (point in stroke.points) {
+                    val stamp = createBitmap(4, 3)
+                    stamp[0, 0] = stroke.color
+                    stamp[2, 1] = stroke.color
+                    val beside = if (point.tiltX == 0) 0f else 3 * stroke.size
+                    drawBitmap(stamp, floor(point.x), floor(point.y) + beside, null)
+                    stamp.recycle()
+                }
+            }
+            return AppResult.Success(Unit)
+        }
     }
 
     private fun assertLooksAsDrawnBy(penRenderer: StrokeRenderer) {
@@ -160,13 +217,15 @@ class StrokeRecorderTest {
     @Test
     fun strokesThatDontFit_dontPushTheOthersOut() = runBlocking {
         val pen = CountingRenderer()
-        val strokes = List(3) { stroke() }
-        val recorder = StrokeRecorder(pen, maxBytes = 2 * StrokeRecording.bytesFor(strokes[0]))
+        // Larger than all the memory.
+        val shading = stroke(Pen.PENCIL).copy(bottom = 9000f)
+        val strokes = listOf(shading) + List(3) { stroke() }
+        val recorder = StrokeRecorder(pen, maxBytes = 2 * StrokeRecording.bytesFor(strokes.last()).toInt())
 
         recorder.recordAhead(strokes, areaInView)
-        assertEquals("the third doesn't fit", 2, pen.runs.getAndSet(0))
+        assertEquals("the shading and the last one don't fit", 2, pen.runs.getAndSet(0))
         repeat(3) { recorder.render(strokes) }
-        assertEquals("only the third runs the pen, at every draw", 3, pen.runs.get())
+        assertEquals("only these two run the pen, at every draw", 6, pen.runs.get())
     }
 
     @Test
@@ -175,7 +234,7 @@ class StrokeRecorderTest {
         val (below, beside, near, inView) =
             listOf(Offset(0f, 3000f), Offset(3000f, 0f), Offset(0f, 300f), Offset.Zero)
                 .map { offsetStroke(stroke(), it) }
-        val recorder = StrokeRecorder(pen, maxBytes = 2 * StrokeRecording.bytesFor(inView))
+        val recorder = StrokeRecorder(pen, maxBytes = 2 * StrokeRecording.bytesFor(inView).toInt())
 
         recorder.recordAhead(listOf(below, beside, near, inView), areaInView)
         recorder.render(listOf(near, inView))

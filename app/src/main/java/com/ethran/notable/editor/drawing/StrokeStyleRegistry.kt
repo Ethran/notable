@@ -21,11 +21,14 @@ sealed interface OnyxStrokeStyle {
     /** Flat band darkening what is under it (drawMarkerStroke). */
     data object Marker : OnyxStrokeStyle
 
+    /** Stamps a texture with many small bitmaps. All the other pens draw shapes. */
+    sealed interface Textured : OnyxStrokeStyle
+
     /** NeoCharcoalPenWrapper — textured pencil (charcoal V1). */
-    data class Charcoal(val tiltEnabled: Boolean) : OnyxStrokeStyle
+    data class Charcoal(val tiltEnabled: Boolean) : Textured
 
     /** NeoCharcoalPenV2Wrapper — charcoal V2 texture. */
-    data class CharcoalV2(val tiltEnabled: Boolean) : OnyxStrokeStyle
+    data class CharcoalV2(val tiltEnabled: Boolean) : Textured
 
     /** NeoSquarePen — chisel/calligraphy nib at a fixed angle (degrees). */
     data class Calligraphy(val angle: Float) : OnyxStrokeStyle
@@ -35,10 +38,10 @@ sealed interface OnyxStrokeStyle {
  * How a persisted stroke becomes pixels, per rendering backend. Currently carries only the Onyx
  * style; the app-backend side (perfect-freehand `OutlineOptions` presets) has no field yet.
  *
- * @property worthRecording Whether the pen is so slow that a view keeps what it drew
- *   ([StrokeRecorder]). Such a pen must be safe to run on several threads, draw a stroke the same
- *   wherever it lies, and draw shapes: bitmaps would take far more memory than
- *   [StrokeRecording.bytesFor] counts.
+ * @property worthRecording Whether running the pen takes so much longer than drawing a
+ *   [StrokeRecording] that a view keeps one of each stroke ([StrokeRecorder]). Such a pen must be
+ *   safe to run on several threads, and draw a stroke the same wherever it lies; only the grains of
+ *   a texture may fall differently.
  */
 data class StrokeStyle(
     val onyx: OnyxStrokeStyle,
@@ -61,11 +64,12 @@ object StrokeStyleRegistry {
         Pen.GREENBALLPEN to StrokeStyle(OnyxStrokeStyle.BallPen),
         Pen.BLUEBALLPEN to StrokeStyle(OnyxStrokeStyle.BallPen),
         Pen.FOUNTAIN to StrokeStyle(OnyxStrokeStyle.Fountain, worthRecording = true),
+        // Slow too, but a recording of it takes nearly as long to draw.
         Pen.BRUSH to StrokeStyle(OnyxStrokeStyle.Brush),
         Pen.MARKER to StrokeStyle(OnyxStrokeStyle.Marker),
-        Pen.PENCIL to StrokeStyle(OnyxStrokeStyle.Charcoal(tiltEnabled = true)),
-        Pen.CHARCOAL to StrokeStyle(OnyxStrokeStyle.CharcoalV2(tiltEnabled = true)),
-        Pen.CALLIGRAPHY to StrokeStyle(OnyxStrokeStyle.Calligraphy(angle = 45f)),
+        Pen.PENCIL to StrokeStyle(OnyxStrokeStyle.Charcoal(tiltEnabled = true), worthRecording = true),
+        Pen.CHARCOAL to StrokeStyle(OnyxStrokeStyle.CharcoalV2(tiltEnabled = true), worthRecording = true),
+        Pen.CALLIGRAPHY to StrokeStyle(OnyxStrokeStyle.Calligraphy(angle = 45f), worthRecording = true),
         // Pen.DASHED intentionally absent: erase-indicator only, never persisted as ink.
     )
 

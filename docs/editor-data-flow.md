@@ -83,6 +83,7 @@ save succeeds. Discard edits to pages deleted in the meantime.
   bitmap if the first is still using one.
 - **Stroke recordings.** Each editor view keeps what slow pens drew, up to an
   estimated 1/8 of the heap limit ([StrokeRecorder](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt)).
+  A texture takes one byte for each pixel of its stroke's area, a shape about 130 for each point.
   Once full, it drops those not drawn for the longest time. Strokes in view are
   recorded before the loaded page is drawn, the rest of the page afterward. A
   recording stays valid when its stroke is moved or its page is loaded again,
