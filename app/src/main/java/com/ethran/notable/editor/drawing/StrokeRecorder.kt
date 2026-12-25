@@ -1,6 +1,7 @@
 package com.ethran.notable.editor.drawing
 
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.core.util.lruCache
@@ -15,7 +16,7 @@ import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.time.measureTime
 
 // The recordings are outside the heap; its limit only tells how much memory the device has to spare.
-// On a Note Air 4C this is 64 MiB, about 3,400 strokes of a fountain pen.
+// On a Note Air 4C this is 64 MiB, about 3,400 strokes of a fountain pen or 1,400 of a pencil.
 private val MAX_BYTES = (Runtime.getRuntime().maxMemory() / 8).toInt()
 
 // The fastest: 300 strokes take 390 ms on a Note Air 4C, with one worker 719 ms, with three 448 ms.
@@ -72,29 +73,34 @@ internal class StrokeRecorder(
         log.d("Recorded ${missing.size} strokes in ${time.inWholeMilliseconds} ms")
     }
 
-    private fun worthRecording(strokes: List<Stroke>): List<Stroke> =
-        strokes.filter { StrokeStyleRegistry.forPen(it.pen)?.worthRecording == true }
+    // Only slow pens. A see-through pencil or charcoal would get a wrong colour from its recording.
+    private fun worthRecording(strokes: List<Stroke>): List<Stroke> = strokes.filter {
+        StrokeStyleRegistry.forPen(it.pen)?.worthRecording == true &&
+            (Color.alpha(it.color) == 255 || !it.pen.isTextured)
+    }
 
     /**
-     * Which of [strokes] to record now: of the first ones that fit in memory together, those without
-     * a recording. Recording more would make them push each other out at every draw.
+     * Which of [strokes] to record now: of those that fit in memory together, chosen from the first
+     * to the last, the ones without a recording. Recording more would make them push each other out
+     * at every draw.
      */
     private fun toRecord(strokes: List<Stroke>): List<Stroke> {
-        var bytes = 0
-        return strokes
-            .takeWhile { stroke ->
-                bytes += StrokeRecording.bytesFor(stroke)
-                bytes <= maxBytes
-            }
-            // Each lookup also marks a recording as in use, so that the new ones don't push it out.
-            .filter { recordingOf(it) == null }
+        var free = maxBytes.toLong()
+        return strokes.filter { stroke ->
+            // The lookup also marks a recording as in use, so that the new ones don't push it out.
+            val recording = recordingOf(stroke)
+            val bytes = recording?.bytes?.toLong() ?: StrokeRecording.bytesFor(stroke)
+            val fits = bytes <= free
+            if (fits) free -= bytes else recordings.remove(stroke.id)
+            fits && recording == null
+        }
     }
 
     private fun recordingOf(stroke: Stroke): StrokeRecording? =
         recordings[stroke.id]?.takeIf { it.shows(stroke) }
 
     /**
-     * Records [stroke], unless another thread has done it in the meantime or is at it now. If the pen
+     * Records [stroke], unless another thread has done it in the meantime or is at it now. If this
      * fails, the stroke stays without a recording, so its next draw runs the pen again.
      */
     private fun record(stroke: Stroke) {

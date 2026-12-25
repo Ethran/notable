@@ -15,6 +15,7 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.drawImage
+import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
@@ -89,7 +90,7 @@ fun selectImagesAndStrokes(
     if (imagesToSelect.isNotEmpty())
         pageBounds.union(imageBoundsInt(imagesToSelect))
     if (strokesToSelect.isNotEmpty())
-        pageBounds.union(strokeBounds(strokesToSelect))
+        pageBounds.union(inkBounds(strokesToSelect))
 
     // padding inside the dashed selection square
     // - if there are strokes selected, add some padding;

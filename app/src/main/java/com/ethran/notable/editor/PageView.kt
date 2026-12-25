@@ -34,10 +34,10 @@ import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.drawing.stripsAround
 import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
+import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.utils.divideStrokesFromCut
 import com.ethran.notable.editor.utils.minus
 import com.ethran.notable.editor.utils.offsetStroke
-import com.ethran.notable.editor.utils.strokeBounds
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.AppResult
@@ -613,7 +613,7 @@ class PageView(
 
         removeStrokes(strokeIds = previousStrokes.map { it.id })
         addStrokes(movedStrokes)
-        drawAreaScreenCoordinates(strokeBounds(previousStrokes + movedStrokes))
+        drawAreaPageCoordinates(inkBounds(previousStrokes + movedStrokes))
 
         return PageCutMoveResult(
             previousStrokes = previousStrokes,

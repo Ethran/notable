@@ -19,7 +19,6 @@ import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.utils.imageBounds
 import com.ethran.notable.editor.utils.plus
-import com.ethran.notable.editor.utils.strokeBounds
 import com.ethran.notable.io.uriToBitmap
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
@@ -193,7 +192,7 @@ fun drawOnCanvasFromPage(
         }
         try {
             val strokesInArea = page.strokes.filter { stroke ->
-                stroke.id !in ignoredStrokes && strokeBounds(stroke).toRect().intersect(pageArea)
+                stroke.id !in ignoredStrokes && largestInkBounds(stroke).intersect(pageArea)
             }
             page.strokeRecorder.drawStrokes(this, strokesInArea, -page.scroll)
         } catch (e: Exception) {

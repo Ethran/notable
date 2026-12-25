@@ -11,6 +11,7 @@ import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Operation
 import io.shipbook.shipbooksdk.Log
@@ -173,7 +174,7 @@ fun handleScribbleToErase(
         // (windowedBitmap) is in screen space — returning page coords here pushed the wrong
         // region whenever scrolled/zoomed. The caller unions this with the scribble track so
         // the firmware ink is cleared in the same post.
-        val effectedArea = page.toScreenCoordinates(strokeBounds(deletedStrokes))
+        val effectedArea = page.toScreenCoordinates(inkBounds(deletedStrokes))
         page.drawAreaScreenCoordinates(screenArea = effectedArea)
         return effectedArea
     }
@@ -207,7 +208,7 @@ fun handleErase(
 
     history.addOperationsToHistory(page.currentPageId, listOf(Operation.AddStroke(deletedStrokes)))
 
-    val effectedArea = page.toScreenCoordinates(strokeBounds(deletedStrokes))
+    val effectedArea = page.toScreenCoordinates(inkBounds(deletedStrokes))
     page.drawAreaScreenCoordinates(screenArea = effectedArea)
     return effectedArea
 }
@@ -247,7 +248,7 @@ private fun handleTrim(page: PageView, history: History, lasso: List<SimplePoint
         page.currentPageId, listOf(Operation.ReplaceStrokes(pieces.map { it.id }, trimmed))
     )
 
-    val effectedArea = page.toScreenCoordinates(strokeBounds(trimmed))
+    val effectedArea = page.toScreenCoordinates(inkBounds(trimmed + pieces))
     page.drawAreaScreenCoordinates(screenArea = effectedArea)
     return effectedArea
 }
@@ -278,7 +279,7 @@ fun cleanAllStrokes(
     page.removeStrokes(deletedStrokeIds)
     history.addOperationsToHistory(page.currentPageId, listOf(Operation.AddStroke(deletedStrokes)))
 
-    val effectedArea = page.toScreenCoordinates(strokeBounds(deletedStrokes))
+    val effectedArea = page.toScreenCoordinates(inkBounds(deletedStrokes))
     page.drawAreaScreenCoordinates(screenArea = effectedArea)
     return effectedArea
 }

@@ -80,22 +80,6 @@ fun imagePoints(image: Image): Array<Point> {
     )
 }
 
-fun strokeBounds(strokes: List<Stroke>): Rect {
-    if (strokes.isEmpty()) return Rect()
-    val stroke = strokes[0]
-    val rect = Rect(
-        stroke.left.toInt(), stroke.top.toInt(), stroke.right.toInt(), stroke.bottom.toInt()
-    )
-    strokes.forEach {
-        rect.union(
-            Rect(
-                it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()
-            )
-        )
-    }
-    return rect
-}
-
 fun imageBoundsInt(image: Image, padding: Int = 0): Rect {
     return Rect(
         image.x + padding,
