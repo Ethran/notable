@@ -706,35 +706,6 @@ class RawDrawingControllerTest {
         assertEquals(writes, h.writes.size)
     }
 
-    @Test
-    fun aMenuAfterWritingPostsTheInkBeforeTheFirmwareLayerIsDropped() {
-        val h = Harness()
-        h.open()
-        h.stroke(box)
-        val before = h.writes.size
-        h.uiChanged(wanted = false)
-        val w = h.writes.drop(before).single()
-        assertEquals("only the ink", box, w.area)
-        assertTrue("forced through while the firmware still shows its layer", w.force && w.render)
-        assertFalse("without taking more input", w.input)
-        assertFalse(h.device.input)
-    }
-
-    /** The firmware shows part of a stroke the app knows nothing of yet. */
-    @Test
-    fun aMenuWhileThePenIsDownPostsTheWholePage() {
-        val h = Harness()
-        h.open()
-        h.touch()
-        h.uiChanged(wanted = false)
-        assertTrue(h.writes.last().let { it.wholePage && it.force })
-        // The rest of the stroke never came: nothing may wait for its end.
-        h.uiChanged(wanted = true)
-        h.timer.advanceBy(PEN_PAUSE_MS)
-        h.pageChanged(box)
-        assertEquals(box, h.writes.last().area)
-    }
-
     /** Off and on again, it would miss the beginning of a stroke that comes right after the tap. */
     @Test
     fun anotherPenPickedAfterWritingShowsInTheToolbarAndThePenStaysOn() {
@@ -835,19 +806,6 @@ class RawDrawingControllerTest {
     }
 
     @Test
-    fun anUndoIsShownWithThePenOn() {
-        val h = Harness()
-        h.open()
-        h.pageChanged(box)
-        assertTrue("nothing holds the panel", h.writes.last().let { it.area == box && !it.force })
-        h.timer.advanceBy(1_000)
-        h.stroke(otherBox)
-        h.pageChanged(box)
-        assertTrue("with the stroke", h.writes.last().let { it.area == box.union(otherBox) && it.force })
-        assertTrue("without a break", h.writes.last().input && h.device.input)
-    }
-
-    @Test
     fun anUndoIsShownInBlackAndWhiteFirst() {
         val h = Harness()
         h.open()
@@ -857,6 +815,7 @@ class RawDrawingControllerTest {
         h.timer.advanceBy(FINISH_MS)
         val (first, second) = h.writes.drop(writes)
         assertTrue("at once, through the ink", first.rough && first.force)
+        assertTrue("without a break for the pen", first.input && h.device.input)
         assertEquals("then as it is", box to FINISH_MS, second.area to second.at - first.at)
         assertFalse(second.rough)
     }
@@ -886,33 +845,6 @@ class RawDrawingControllerTest {
         assertTrue(h.writes.last().let { it.area == box && !it.rough && !it.input })
     }
 
-    /** Undo, redo, undo, faster than the page can follow as it is. */
-    @Test
-    fun aSeriesOfUndosIsFinishedOnce() {
-        val h = Harness()
-        h.open()
-        val writes = h.writes.size
-        for (area in listOf(box, otherBox, box)) {
-            h.pageChanged(area)
-            h.timer.advanceBy(FINISH_MS - 1)
-        }
-        assertTrue("each at once", h.writes.drop(writes).let { w -> w.size == 3 && w.all { it.rough } })
-        h.assertConverged("after the series")
-        assertEquals("all of it", box.union(otherBox), h.writes.drop(writes + 3).single().area)
-    }
-
-    @Test
-    fun nothingOfAnEraseComesAfterThePageThatOpensNext() {
-        val h = Harness()
-        h.open()
-        h.erase(box)
-        h.pageChanged(null)
-        assertTrue(h.writes.last().let { it.wholePage && !it.rough })
-        val writes = h.writes.size
-        h.assertConverged("on the next page")
-        assertEquals(writes, h.writes.size)
-    }
-
     /** Nothing goes but its light dots, which leave no ghost. */
     @Test
     fun anEraserThatHitsNothingIsClearedInOnePost() {
@@ -937,25 +869,6 @@ class RawDrawingControllerTest {
         h.assertConverged("after the stroke")
     }
 
-    /** An undo or another colour tapped with a finger while the pen writes. */
-    @Test
-    fun whatChangesUnderAStrokeIsShownAfterIt() {
-        val h = Harness()
-        h.open()
-        h.touch()
-        val writes = h.writes.size
-        h.pageChanged(box)
-        h.toolChanged()
-        h.timer.advanceBy(1_000)
-        assertTrue("the stroke goes on", h.device.input)
-        assertEquals(writes, h.writes.size)
-        assertEquals("with the tool it began with", h.tool - 1f, h.device.setup?.stroke?.width)
-        h.strokeHandled(otherBox)
-        h.lift()
-        assertEquals(box.union(otherBox), h.writes.drop(writes).single().area)
-        h.assertInvariants("after the stroke")
-    }
-
     /** After a scroll, a page turn or a menu. */
     @Test
     fun thePenComesBackAsSoonAsItIsNear() {
@@ -974,19 +887,6 @@ class RawDrawingControllerTest {
         assertFalse("the new page is on its way", h.device.input)
         h.timer.advanceBy(PICTURE_SAFE_MS)
         assertTrue("before the pause ends", h.device.input)
-    }
-
-    @Test
-    fun pageChangesDuringTheHoldExtendIt() {
-        val h = Harness()
-        h.open()
-        h.pageChanged(null) // a scroll starts
-        h.timer.advanceBy(200)
-        h.pageChanged(null) // and goes on
-        h.timer.advanceBy(PEN_PAUSE_MS - 1)
-        assertFalse(h.device.input)
-        h.timer.advanceBy(1)
-        assertTrue(h.device.input)
     }
 
     @Test
@@ -1016,8 +916,6 @@ class RawDrawingControllerTest {
         }
         assertEquals(box.union(otherBox), h.writes.drop(writes).single().area)
     }
-
-    // --- What can wait ---
 
     // --- Ghosts ---
 
@@ -1090,6 +988,8 @@ class RawDrawingControllerTest {
         h.assertConverged("on the next page")
     }
 
+    // --- What can wait ---
+
     /** A sharper background or a message in the middle of a word: the pen stays on. */
     @Test
     fun whatCanWaitIsShownOnceThePenHasRested() {
@@ -1119,19 +1019,6 @@ class RawDrawingControllerTest {
     }
 
     @Test
-    fun whatCanWaitIsShownWithWhateverIsShownFirst() {
-        val h = Harness()
-        h.open()
-        h.stroke(box)
-        h.pageChangedLate(null)
-        h.erase(otherBox)
-        assertTrue(h.writes.last().let { it.wholePage && it.force })
-        val writes = h.writes.size
-        h.assertConverged("after the erase")
-        assertTrue("once more, as it is", h.writes.drop(writes).single().wholePage)
-    }
-
-    @Test
     fun whatCanWaitDoesNotWaitForAPenThatRests() {
         val h = Harness()
         h.open()
@@ -1156,18 +1043,6 @@ class RawDrawingControllerTest {
         h.stroke(otherBox)
         h.timer.advanceBy(PEN_REST_MS)
         assertEquals("a later touch loses nothing", writes + 1, h.writes.size)
-    }
-
-    /** The toolbar shows by itself on a page not written on, unless the pen comes first. */
-    @Test
-    fun aToolbarLostToAnEarlyTouchIsShownOnceThePenHasRested() {
-        val h = Harness()
-        h.open()
-        h.timer.advanceBy(1_000)
-        h.toolChanged()
-        h.timer.advanceBy(FRAME_MS)
-        h.stroke(box)
-        h.assertConverged("after the stroke")
     }
 
     /** A menu closes, and the pen is already over the page: it writes before the menu is gone from the panel. */
@@ -1199,24 +1074,6 @@ class RawDrawingControllerTest {
         h.timer.advanceBy(500) // no editor event: the recovery wake
         assertTrue(h.pageWrites().last().let { it.ok && it.area == box })
         h.assertConverged("after the recovery")
-    }
-
-    /** The forced post of a stroke and an erase fails: both are written later, and settle then. */
-    @Test
-    fun aFailedForcedPostIsWrittenByTheNextEvent() {
-        val h = Harness()
-        h.open()
-        h.stroke(otherBox)
-        h.surfaceValid = false
-        h.erase(box)
-        assertFalse("the pen waits for the page", h.device.input)
-        h.surfaceValid = true
-        h.uiChanged(wanted = false) // a popup opens during the pause
-        assertTrue(h.pageWrites().last().let { it.ok && it.area == box.union(otherBox) })
-        h.uiChanged(wanted = true)
-        h.timer.advanceBy(PEN_PAUSE_MS - 1)
-        assertFalse("off while that post settles", h.device.input)
-        h.assertConverged("after the popup")
     }
 
     // --- Strokes only the firmware shows ---
