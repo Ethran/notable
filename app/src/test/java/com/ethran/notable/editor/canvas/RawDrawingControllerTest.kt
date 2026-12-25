@@ -74,7 +74,7 @@ class RawDrawingControllerTest {
             timesConfigured++
         }
 
-        override fun setStrokeColor(color: Int) {
+        override fun setTrackColor(color: Int) {
             setup = setup?.let { it.copy(stroke = it.stroke.copy(color = color)) }
         }
 

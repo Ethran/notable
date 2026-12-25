@@ -69,7 +69,7 @@ interface PenDevice {
      * `setStrokeColor`: the colour alone, until the next [configure]. An eraser's track has no colour of
      * its own, the firmware paints it in this one.
      */
-    fun setStrokeColor(color: Int)
+    fun setTrackColor(color: Int)
 
     /**
      * Binds the host view, then opens a session over [area]; render and input start off. Works the
@@ -88,7 +88,7 @@ object NoPenDevice : PenDevice {
     override fun setInputEnabled(enabled: Boolean) = Unit
     override fun resetPenDefaults() = Unit
     override fun configure(setup: PenSetup) = Unit
-    override fun setStrokeColor(color: Int) = Unit
+    override fun setTrackColor(color: Int) = Unit
     override fun openSession(area: PenArea) = Unit
     override fun closeSession() = Unit
 }
@@ -161,7 +161,7 @@ class TouchHelperPenDevice(
     private fun enableEraserTrack(eraser: Eraser) =
         timed("enableEraserTrack($eraser)") { enableNativeEraser(helper, eraser) }
 
-    override fun setStrokeColor(color: Int) =
+    override fun setTrackColor(color: Int) =
         timed("setStrokeColor(${Integer.toHexString(color)})") { helper.setStrokeColor(color) }
 }
 

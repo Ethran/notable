@@ -376,7 +376,7 @@ class RawDrawingController<P : Any>(
             if (enabled && mustEndPen(wanted)) endPen()
             if (enabled) showUnderPen(wanted)
             if (!enabled) writeSurface()
-            if (!enabled && penAllowed() && (pageShown() || failures > RECOVERY_ATTEMPTS)) turnPenOn(wanted)
+            if (!enabled && canStartPen()) turnPenOn(wanted)
             fadeStep()
             wake = scheduleWake()
         }
@@ -389,6 +389,9 @@ class RawDrawingController<P : Any>(
     private fun mustEndPen(wanted: PenSetup) =
         !penAllowed() || wanted.area != setup?.area || pageStale == Stale.Whole
 
+    /** The page is there to write on, or the surface has given no hope of showing it. */
+    private fun canStartPen() = penAllowed() && (pageShown() || failures > RECOVERY_ATTEMPTS)
+
     private fun penAllowed() = preview == null && now >= penOffUntil && drawingWanted()
 
     /** All of the page is on the panel as it is. */
@@ -396,6 +399,10 @@ class RawDrawingController<P : Any>(
 
     /** All that the panel shows of the page has to go: another page, or the dots of [ghosts]. */
     private fun allGoes() = (replaced || ghosts.dotted) && !fastRefresh()
+
+    /** With the pen on, there is something to post now. */
+    private fun somethingDue() =
+        pageStale != null || track != null || uiDue == Due.NOW || somethingLate() && now >= lateFrom
 
     private fun somethingLate() = pageLate != null || uiDue == Due.LATE || touched && ghosts.active
 
@@ -416,8 +423,7 @@ class RawDrawingController<P : Any>(
     private fun showUnderPen(wanted: PenSetup) {
         if (down) return
         if (wanted != setup) setUpPen(wanted)
-        val lateDue = somethingLate() && now >= lateFrom
-        if (pageStale == null && track == null && uiDue != Due.NOW && !lateDue) return
+        if (!somethingDue()) return
         // A dark track would stay in a rough picture, wherever the page is grey or coloured.
         val rough = (allGoes() || pageStale != null) && track != Track.DARK
         // A surface that takes no posts is retried with the pen off.
@@ -492,7 +498,7 @@ class RawDrawingController<P : Any>(
      * own back after the erase, as its [setup] is no longer the wanted one.
      */
     private fun takeTrackColor() {
-        pen.setStrokeColor(ERASER_TRACK_COLOR)
+        pen.setTrackColor(ERASER_TRACK_COLOR)
         setup = setup?.let { it.copy(stroke = it.stroke.copy(color = ERASER_TRACK_COLOR)) }
     }
 
