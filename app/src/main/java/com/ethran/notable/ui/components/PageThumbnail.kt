@@ -1,6 +1,5 @@
 package com.ethran.notable.ui.components
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -13,8 +12,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
-import coil.compose.rememberAsyncImagePainter
-import coil.request.ImageRequest
+import coil3.compose.AsyncImage
+import coil3.request.ImageRequest
 import com.ethran.notable.io.ThumbnailQueueEntryPoint
 import dagger.hilt.EntryPoints
 
@@ -40,14 +39,10 @@ fun PageThumbnail(modifier: Modifier = Modifier, pageId: String) {
                 ImageRequest.Builder(context).data(it.file).memoryCacheKey("${it.file.path}#${it.version}").build()
             }
         }
-        val painter = rememberAsyncImagePainter(
+        AsyncImage(
             model = request,
-            onError = { if (shown != null) queue.repair(pageId, shown) }
-        )
-
-        Image(
-            painter = painter,
             contentDescription = "Page thumbnail",
+            onError = { if (shown != null) queue.repair(pageId, shown) },
             contentScale = ContentScale.FillWidth,
             modifier = modifier.background(Color.LightGray)
         )
