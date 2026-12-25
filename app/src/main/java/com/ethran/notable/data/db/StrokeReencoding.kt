@@ -15,6 +15,13 @@ import javax.inject.Inject
 
 private val log = ShipBook.getLogger("StrokeReencode")
 
+// The old points also have a "timestamp" and a "size", which nothing uses.
+private val oldJson = Json { ignoreUnknownKeys = true }
+
+/** The points of a row in stroke_old, their raw pressure divided by [maxPressure]. */
+internal fun pointsFromOldJson(json: String, maxPressure: Float): StrokePoints =
+    oldJson.decodeFromString<List<StrokePoint>>(json).toStrokePoints().withPressureDividedBy(maxPressure)
+
 /**
  * Runtime backfill:
  *  - Reads rows from stroke_old (JSON points)
@@ -120,13 +127,7 @@ class StrokeMigrationHelper @Inject constructor(
                     val updatedAt = cursor.getLong(updatedIdx)
 
                     try {
-                        val pointsList = Json.decodeFromString<List<StrokePoint>>(pointsJson)
-                            .map { p ->
-                                if (p.pressure == null) p
-                                else p.copy(pressure = (p.pressure / rawMaxPressure).coerceIn(0f, 1f))
-                            }
-                        val mask = computeStrokeMask(pointsList)
-                        val blob = encodeStrokePoints(pointsList, mask)
+                        val blob = encodeStrokePoints(pointsFromOldJson(pointsJson, rawMaxPressure))
 
                         insertStmt.clearBindings()
                         insertStmt.bindString(1, id)

@@ -1,14 +1,15 @@
 package com.ethran.notable.editor.utils
 
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.StrokePoints
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
 /** Distance along the path from the first point to each point. */
-internal fun List<StrokePoint>.cumulativeDistances(): FloatArray {
+internal fun StrokePoints.cumulativeDistances(): FloatArray {
     val distances = FloatArray(size)
     for (i in 1 until size) {
-        distances[i] = distances[i - 1] + hypot(this[i].x - this[i - 1].x, this[i].y - this[i - 1].y)
+        distances[i] = distances[i - 1] + hypot(xs[i] - xs[i - 1], ys[i] - ys[i - 1])
     }
     return distances
 }

@@ -10,8 +10,7 @@ import android.graphics.PointF
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import com.ethran.notable.data.db.StrokePoint
-import com.ethran.notable.data.model.SimplePointF
-import com.ethran.notable.editor.utils.pointsToPath
+import com.ethran.notable.data.db.StrokePoints
 import io.shipbook.shipbooksdk.ShipBook
 import kotlin.math.roundToInt
 
@@ -19,7 +18,7 @@ private val penStrokesLog = ShipBook.getLogger("PenStrokesLog")
 
 
 fun drawBallPenStroke(
-    canvas: Canvas, paint: Paint, strokeSize: Float, points: List<StrokePoint>
+    canvas: Canvas, paint: Paint, strokeSize: Float, points: StrokePoints
 ) {
     val copyPaint = Paint(paint).apply {
         this.strokeWidth = strokeSize
@@ -30,20 +29,23 @@ fun drawBallPenStroke(
         this.isAntiAlias = true
     }
 
-    val path = Path()
-    val prePoint = PointF(points[0].x, points[0].y)
-    path.moveTo(prePoint.x, prePoint.y)
-
-    for (point in points) {
-        path.quadTo(prePoint.x, prePoint.y, point.x, point.y)
-        prePoint.x = point.x
-        prePoint.y = point.y
-    }
     try {
-        canvas.drawPath(path, copyPaint)
+        canvas.drawPath(strokePath(points), copyPaint)
     } catch (e: Exception) {
         penStrokesLog.e("Exception during draw", e)
     }
+}
+
+/** The line through [points], as the ballpoint and the marker draw it. */
+private fun strokePath(points: StrokePoints): Path {
+    val path = Path()
+    path.moveTo(points.xs[0], points.ys[0])
+    // The first step goes to the first point itself, so that a stroke of one point shows as a dot.
+    for (i in points.indices) {
+        val previous = maxOf(i - 1, 0)
+        path.quadTo(points.xs[previous], points.ys[previous], points.xs[i], points.ys[i])
+    }
+    return path
 }
 
 val eraserPaint = Paint().apply {
@@ -97,7 +99,7 @@ internal object MarkerTint {
  * under it stays as dark as it was, and a band drawn over the same colour does not get darker.
  */
 fun drawMarkerStroke(
-    canvas: Canvas, paint: Paint, strokeSize: Float, points: List<StrokePoint>
+    canvas: Canvas, paint: Paint, strokeSize: Float, points: StrokePoints
 ) {
     val copyPaint = Paint(paint).apply {
         this.strokeWidth = strokeSize
@@ -109,9 +111,7 @@ fun drawMarkerStroke(
         this.blendMode = BlendMode.DARKEN
     }
 
-    val path = pointsToPath(points.map { SimplePointF(it.x, it.y) })
-
-    canvas.drawPath(path, copyPaint)
+    canvas.drawPath(strokePath(points), copyPaint)
 }
 
 val selectPaint = Paint().apply {

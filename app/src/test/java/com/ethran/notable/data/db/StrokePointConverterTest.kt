@@ -40,7 +40,7 @@ class StrokePointConverterTest {
             StrokePoint(x = 0f, y = 0f),
             StrokePoint(x = 10.25f, y = 20.5f),
             StrokePoint(x = 100.75f, y = 50.0f),
-        )
+        ).toStrokePoints()
         val mask = computeStrokeMask(points)
         assertEquals(0, mask)
 
@@ -54,7 +54,7 @@ class StrokePointConverterTest {
         val points = listOf(
             StrokePoint(x = 0f, y = 0f, pressure = 0.25f),
             StrokePoint(x = 1f, y = 1f, pressure = 0.75f),
-        )
+        ).toStrokePoints()
         val encoded = encodeStrokePoints(points)
         val decoded = decodeStrokePoints(encoded)
         assertPointsApproxEqual(points, decoded)
@@ -72,7 +72,7 @@ class StrokePointConverterTest {
         val points = listOf(
             StrokePoint(x = 0f, y = 0f, pressure = 4096f),
             StrokePoint(x = 1f, y = 1f, pressure = -1f),
-        )
+        ).toStrokePoints()
         val decoded = decodeStrokePoints(encodeStrokePoints(points))
         assertEquals(1f, decoded[0].pressure!!, 1e-4f)
         assertEquals(0f, decoded[1].pressure!!, 1e-4f)
@@ -87,7 +87,7 @@ class StrokePointConverterTest {
         val points = listOf(
             StrokePoint(x = 0f, y = 0f, pressure = 0f),
             StrokePoint(x = 1f, y = 1f, pressure = 0f),
-        )
+        ).toStrokePoints()
         val encoded = encodeStrokePoints(points)
         assertEquals("fixture must be uncompressed", 0.toByte(), encoded[8])
         encoded[2] = 1 // version byte -> v1
@@ -107,7 +107,7 @@ class StrokePointConverterTest {
     fun header_mask_matches_computed_mask() {
         val points = listOf(
             StrokePoint(x = 0f, y = 0f, pressure = 100f, tiltY = 5),
-        )
+        ).toStrokePoints()
         val expectedMask = computeStrokeMask(points)
         val encoded = encodeStrokePoints(points)
         assertEquals(expectedMask, getStrokeMask(encoded))
@@ -127,7 +127,7 @@ class StrokePointConverterTest {
                 tiltY = (it % 41) - 20,
                 dt = (it % 50).toUShort(),
             )
-        }
+        }.toStrokePoints()
         val encoded = encodeStrokePoints(points)
         assertEquals("fixture must be compressed", 1.toByte(), encoded[8])
         val decoded = decodeStrokePoints(encoded)
@@ -139,7 +139,7 @@ class StrokePointConverterTest {
         val points = listOf(
             StrokePoint(x = 1.25f, y = 2f, pressure = 1f, tiltX = -10, tiltY = 20, dt = 0.toUShort()),
             StrokePoint(x = 3f, y = 4f, pressure = 0f, tiltX = -5, tiltY = 25, dt = 300.toUShort()),
-        )
+        ).toStrokePoints()
         val header = "5342020f0200000000" // "SB", version 2, all four values, 2 points, not compressed
         val coordinates = "0400000079467d49" + "040000006f4b6f4b" // x, y
         val values = "ffff0000" + "f6fb" + "1419" + "00002c01" // pressure, tilt x, tilt y, time
@@ -159,9 +159,15 @@ class StrokePointConverterTest {
     }
 
     @Test
+    fun old_json_points_are_read_without_the_fields_nothing_uses() {
+        val json = """[{"x":1.5,"y":2.0,"pressure":2048.0,"size":5.0,"tiltX":3,"tiltY":-4,"timestamp":1700000000000}]"""
+        assertEquals(listOf(StrokePoint(1.5f, 2f, 0.5f, 3, -4)), pointsFromOldJson(json, maxPressure = 4096f))
+    }
+
+    @Test
     fun decode_rejects_a_compressed_stroke_whose_mask_does_not_fit() {
         fun line(count: Int, pressure: Float?) = encodeStrokePoints(
-            List(count) { StrokePoint(x = it.toFloat(), y = it.toFloat(), pressure = pressure) }
+            List(count) { StrokePoint(x = it.toFloat(), y = it.toFloat(), pressure = pressure) }.toStrokePoints()
         )
         val missing = line(count = 500, pressure = null)
         assertEquals("fixture must be compressed", 1.toByte(), missing[8])
@@ -183,7 +189,7 @@ class StrokePointConverterTest {
     @Test
     fun decode_rejects_bad_magic() {
         val encoded = encodeStrokePoints(
-            listOf(StrokePoint(x = 0f, y = 0f), StrokePoint(x = 1f, y = 1f))
+            listOf(StrokePoint(x = 0f, y = 0f), StrokePoint(x = 1f, y = 1f)).toStrokePoints()
         )
         encoded[0] = 'X'.code.toByte()
         try {
@@ -197,7 +203,7 @@ class StrokePointConverterTest {
     @Test
     fun decode_rejects_future_version() {
         val encoded = encodeStrokePoints(
-            listOf(StrokePoint(x = 0f, y = 0f), StrokePoint(x = 1f, y = 1f))
+            listOf(StrokePoint(x = 0f, y = 0f), StrokePoint(x = 1f, y = 1f)).toStrokePoints()
         )
         encoded[2] = 99.toByte() // version byte
         try {
@@ -227,36 +233,6 @@ class StrokePointConverterTest {
 
     @Test(expected = IllegalArgumentException::class)
     fun encode_rejects_empty_points() {
-        encodeStrokePoints(emptyList())
-    }
-
-    @Test
-    fun encode_rejects_non_uniform_pressure() {
-        // First point has pressure (mask bit set), second is null → validateUniform must fail.
-        val points = listOf(
-            StrokePoint(x = 0f, y = 0f, pressure = 100f),
-            StrokePoint(x = 1f, y = 1f, pressure = null),
-        )
-        try {
-            encodeStrokePoints(points)
-            fail("expected IllegalArgumentException for non-uniform pressure")
-        } catch (e: IllegalArgumentException) {
-            assertTrue(e.message!!.contains("pressure"))
-        }
-    }
-
-    @Test
-    fun encode_rejects_non_uniform_when_first_lacks_field() {
-        // First point lacks pressure (mask bit clear), but a later point has it.
-        val points = listOf(
-            StrokePoint(x = 0f, y = 0f, pressure = null),
-            StrokePoint(x = 1f, y = 1f, pressure = 100f),
-        )
-        try {
-            encodeStrokePoints(points)
-            fail("expected IllegalArgumentException for non-uniform pressure (extra)")
-        } catch (e: IllegalArgumentException) {
-            assertTrue(e.message!!.contains("pressure"))
-        }
+        encodeStrokePoints(emptyList<StrokePoint>().toStrokePoints())
     }
 }

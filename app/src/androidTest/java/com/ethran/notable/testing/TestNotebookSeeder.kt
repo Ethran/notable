@@ -5,6 +5,7 @@ import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.editor.utils.Pen
 import java.util.Date
 import java.util.UUID
@@ -100,7 +101,7 @@ object TestNotebookSeeder {
                 bottom = ys.maxOrNull() ?: 0f,
                 left = xs.minOrNull() ?: 0f,
                 right = xs.maxOrNull() ?: 0f,
-                points = points,
+                points = points.toStrokePoints(),
                 pageId = pageId,
             )
         }

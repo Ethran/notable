@@ -4,6 +4,7 @@ import androidx.core.graphics.toRect
 import com.ethran.notable.data.db.MAX_PRESSURE_NORMALIZED
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.state.History
 import io.shipbook.shipbooksdk.ShipBook
@@ -45,7 +46,7 @@ fun handleDraw(
             bottom = boundingBox.bottom,
             left = boundingBox.left,
             right = boundingBox.right,
-            points = touchPoints,
+            points = touchPoints.toStrokePoints(),
             color = color,
             // Pressure is normalized to [0,1] at capture (TouchPoint.toStrokePoint).
             maxPressure = MAX_PRESSURE_NORMALIZED

@@ -170,7 +170,7 @@ fun divideStrokesFromCut(
 
 fun offsetStroke(stroke: Stroke, offset: Offset): Stroke {
     return stroke.copy(
-        points = stroke.points.map { p -> p.copy(x = p.x + offset.x, y = p.y + offset.y) },
+        points = stroke.points.movedBy(offset.x, offset.y),
         top = stroke.top + offset.y,
         bottom = stroke.bottom + offset.y,
         left = stroke.left + offset.x,

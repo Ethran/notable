@@ -3,6 +3,7 @@ package com.ethran.notable.editor.drawing.onyx
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import androidx.annotation.VisibleForTesting
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.withTranslation
 import com.ethran.notable.data.db.Stroke
@@ -37,15 +38,17 @@ object OnyxStrokeRenderer : StrokeRenderer {
      * are created on every call because the SDK wrappers mutate the points they are given
      * (e.g. NeoPenUtils.computeStrokePoints divides pressure in place).
      */
-    private fun strokeToTouchPoints(stroke: Stroke): List<TouchPoint> {
-        return stroke.points.map {
+    @VisibleForTesting
+    internal fun strokeToTouchPoints(stroke: Stroke): List<TouchPoint> {
+        val points = stroke.points
+        return List(points.size) { i ->
             TouchPoint(
-                it.x,
-                it.y,
-                it.pressure ?: 1f,
+                points.xs[i],
+                points.ys[i],
+                points.pressures?.get(i) ?: 1f,
                 stroke.size,
-                it.tiltX ?: 0,
-                it.tiltY ?: 0,
+                points.tiltXs?.get(i)?.toInt() ?: 0,
+                points.tiltYs?.get(i)?.toInt() ?: 0,
                 stroke.updatedAt.time
             )
         }

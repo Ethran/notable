@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.ui.geometry.Offset
 import androidx.room.*
 import com.ethran.notable.editor.utils.Pen
-import kotlinx.serialization.SerialName
 import java.util.Date
 import java.util.UUID
 import javax.inject.Inject
@@ -24,8 +23,6 @@ data class StrokePoint(
     val tiltX: Int? = null,         // tilt values in degrees, -90 to 90
     val tiltY: Int? = null,
     val dt: UShort? = null,         // delta time in milliseconds, from first point in stroke, not used yet.
-    @SerialName("timestamp") private val legacyTimestamp: Long? = null,
-    @SerialName("size") private val legacySize: Float? = null,
 )
 
 /**
@@ -37,13 +34,7 @@ fun Stroke.withNormalizedPressure(): Stroke {
     if (maxPressure == MAX_PRESSURE_NORMALIZED) return this
     val max = maxPressure.toFloat()
     if (max <= 0f) return copy(maxPressure = MAX_PRESSURE_NORMALIZED)
-    return copy(
-        points = points.map { p ->
-            if (p.pressure == null) p
-            else p.copy(pressure = (p.pressure / max).coerceIn(0f, 1f))
-        },
-        maxPressure = MAX_PRESSURE_NORMALIZED
-    )
+    return copy(points = points.withPressureDividedBy(max), maxPressure = MAX_PRESSURE_NORMALIZED)
 }
 
 @Entity(
@@ -71,7 +62,7 @@ data class Stroke(
     val left: Float,
     val right: Float,
 
-    val points: List<StrokePoint>,
+    val points: StrokePoints,
 
     @ColumnInfo(index = true)
     val pageId: String,

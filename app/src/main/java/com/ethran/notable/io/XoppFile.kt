@@ -18,6 +18,7 @@ import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.db.imageAddress
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.data.ensureImagesFolder
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
@@ -591,7 +592,7 @@ class XoppFile @Inject constructor(
             bottom = boundingBox.bottom,
             left = boundingBox.left,
             right = boundingBox.right,
-            points = points,
+            points = points.toStrokePoints(),
             color = android.graphics.Color.argb(
                 (color.alpha * 255).toInt(),
                 (color.red * 255).toInt(),

@@ -10,10 +10,10 @@ fun strokeTouchesRect(stroke: Stroke, left: Float, top: Float, right: Float, bot
         val p = points[0]
         return p.x in left..right && p.y in top..bottom
     }
+    val xs = points.xs
+    val ys = points.ys
     for (i in 1 until points.size) {
-        val a = points[i - 1]
-        val b = points[i]
-        if (segmentTouchesRect(a.x, a.y, b.x, b.y, left, top, right, bottom)) return true
+        if (segmentTouchesRect(xs[i - 1], ys[i - 1], xs[i], ys[i], left, top, right, bottom)) return true
     }
     return false
 }

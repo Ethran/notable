@@ -25,48 +25,14 @@ fun Int.hasTiltX() = (this and TILT_X_MASK) != 0
 fun Int.hasTiltY() = (this and TILT_Y_MASK) != 0
 fun Int.hasDeltaTime() = (this and DT_MASK) != 0
 
-/**
- * Compute mask strictly from the first point.
- * SB invariant: if a bit is set, ALL points must have that field non-null;
- * if a bit is clear, ALL points must have that field null.
- * Validation is performed separately to produce a clear error message.
- */
-fun computeStrokeMask(points: List<StrokePoint>): Int {
-    require(points.isNotEmpty()) { "Empty point list" }
-    val p = points[0]
+/** The mask of the stored form: which optional fields [points] have. */
+fun computeStrokeMask(points: StrokePoints): Int {
     var m = 0
-    if (p.pressure != null) m = m or PRESSURE_MASK
-    if (p.tiltX != null) m = m or TILT_X_MASK
-    if (p.tiltY != null) m = m or TILT_Y_MASK
-    if (p.dt != null) m = m or DT_MASK
+    if (points.pressures != null) m = m or PRESSURE_MASK
+    if (points.tiltXs != null) m = m or TILT_X_MASK
+    if (points.tiltYs != null) m = m or TILT_Y_MASK
+    if (points.dts != null) m = m or DT_MASK
     return m
-}
-
-/**
- * Validates that presence/absence of each optional field is UNIFORM across the stroke,
- * matching the mask derived from the first point.
- */
-private fun validateUniform(mask: Int, points: List<StrokePoint>) {
-    if (mask.hasPressure()) {
-        require(points.all { it.pressure != null }) { "Mask indicates pressure present for all points, but a null was found." }
-    } else {
-        require(points.all { it.pressure == null }) { "Mask indicates no pressure, but a non-null value was found." }
-    }
-    if (mask.hasTiltX()) {
-        require(points.all { it.tiltX != null }) { "Mask indicates tiltX present for all points, but a null was found." }
-    } else {
-        require(points.all { it.tiltX == null }) { "Mask indicates no tiltX, but a non-null value was found." }
-    }
-    if (mask.hasTiltY()) {
-        require(points.all { it.tiltY != null }) { "Mask indicates tiltY present for all points, but a null was found." }
-    } else {
-        require(points.all { it.tiltY == null }) { "Mask indicates no tiltY, but a non-null value was found." }
-    }
-    if (mask.hasDeltaTime()) {
-        require(points.all { it.dt != null }) { "Mask indicates dt present for all points, but a null was found." }
-    } else {
-        require(points.all { it.dt == null }) { "Mask indicates no dt, but a non-null value was found." }
-    }
 }
 
 /* ------------------ SB Encoding ------------------ *//*
@@ -192,31 +158,26 @@ fun getReusableBuffer(rawBodySize: Int): ByteBuffer {
 }
 
 
-fun encodeStrokePoints(
-    points: List<StrokePoint>, mask: Int = computeStrokeMask(points)
-): ByteArray {
-    if (points.first().y > MAX_PAGE_HEIGHT) {
-        val pageHeight = points.first().y
+fun encodeStrokePoints(points: StrokePoints): ByteArray {
+    require(points.isNotEmpty()) { "Empty point list" }
+    val pageHeight = points.ys[0]
+    if (pageHeight > MAX_PAGE_HEIGHT) {
         log.e("Page is too large: y=$pageHeight, max=$MAX_PAGE_HEIGHT")
         throw IllegalArgumentException("Page is too large: y=$pageHeight")
     }
     val count = points.size
-    require(count > 0) { "Empty point list" }
-    // Enforce SB invariant before writing.
-    validateUniform(mask, points)
+    val mask = computeStrokeMask(points)
 
     // encode mandatory data, using Polyline
-    val encodedX = encode(FloatArray(count) { points[it].x }, precision = ENCODING_PRECISION_XY)
-    val encodedY = encode(FloatArray(count) { points[it].y }, precision = ENCODING_PRECISION_XY)
-
-    val hasP = mask.hasPressure()
-    val hasTX = mask.hasTiltX()
-    val hasTY = mask.hasTiltY()
-    val hasDT = mask.hasDeltaTime()
+    val encodedX = encode(points.xs, precision = ENCODING_PRECISION_XY)
+    val encodedY = encode(points.ys, precision = ENCODING_PRECISION_XY)
 
     // Build raw (uncompressed) body first to optionally compress
-    val rawBodySize =
-        4 + encodedX.size + 4 + encodedY.size + (if (hasP) count * 2 else 0) + (if (hasTX) count * 1 else 0) + (if (hasTY) count * 1 else 0) + (if (hasDT) count * 2 else 0)
+    val rawBodySize = 4 + encodedX.size + 4 + encodedY.size +
+        (if (mask.hasPressure()) count * 2 else 0) +
+        (if (mask.hasTiltX()) count else 0) +
+        (if (mask.hasTiltY()) count else 0) +
+        (if (mask.hasDeltaTime()) count * 2 else 0)
 
     val bodyBuffer = getReusableBuffer(rawBodySize)
     // Body layout
@@ -225,31 +186,23 @@ fun encodeStrokePoints(
     bodyBuffer.putInt(encodedY.size)
     bodyBuffer.put(encodedY)
 
-    if (hasP) {
-        val overCount = points.count { it.pressure!! > 1f }
+    points.pressures?.let { pressures ->
+        val overCount = pressures.count { it > 1f }
         if (overCount > 0) {
             log.e(
                 "Encoding stroke with un-normalized pressure (>1); values will be clamped. " +
                     "Callers must normalize to [0,1] first. " +
-                    "offending=$overCount/${points.size}, maxPressure=${points.maxOf { it.pressure!! }}"
+                    "offending=$overCount/$count, maxPressure=${pressures.max()}"
             )
         }
-        for (p in points) {
-            val q = (p.pressure!!.coerceIn(0f, 1f) * PRESSURE_QUANT).roundToInt()
-            bodyBuffer.putShort(q.toShort())
+        for (p in pressures) {
+            bodyBuffer.putShort((p.coerceIn(0f, 1f) * PRESSURE_QUANT).roundToInt().toShort())
         }
     }
-    if (hasTX) {
-        for (p in points) bodyBuffer.put(p.tiltX!!.toByte())
-    }
-    if (hasTY) {
-        for (p in points) bodyBuffer.put(p.tiltY!!.toByte())
-    }
-    if (hasDT) {
-        for (p in points) {
-            val v = p.dt!!.toInt().coerceIn(0, DT_MAX_VALUE_INT)
-            bodyBuffer.putShort(v.toShort())
-        }
+    points.tiltXs?.let(bodyBuffer::put)
+    points.tiltYs?.let(bodyBuffer::put)
+    points.dts?.forEach { dt ->
+        bodyBuffer.putShort(dt.toUShort().toInt().coerceAtMost(DT_MAX_VALUE_INT).toShort())
     }
     bodyBuffer.flip() // Ready for reading
     val rawBody = ByteArray(bodyBuffer.remaining()) // Extract only valid data
@@ -305,7 +258,7 @@ fun getStrokeMask(bytes: ByteArray): Int {
  * The mask applies to every point. When the dt channel is present, 0xFFFF decodes
  * as 65535. Only an absent channel yields null.
  */
-fun decodeStrokePoints(bytes: ByteArray): List<StrokePoint> {
+fun decodeStrokePoints(bytes: ByteArray): StrokePoints {
     if (bytes.size < HEADER_SIZE + 8) {
         throw IllegalArgumentException("Buffer too small for SB header (need $HEADER_SIZE bytes)")
     }
@@ -386,24 +339,10 @@ fun decodeStrokePoints(bytes: ByteArray): List<StrokePoint> {
         ShortArray(count) { buffer.short }
     } else null
 
-    @Suppress("KotlinConstantConditions")
-    val points = List(count) { i ->
-        StrokePoint(
-            x = xs[i],
-            y = ys[i],
-            pressure = pressures?.getOrNull(i),
-            tiltX = tiltXs?.getOrNull(i)?.toInt(),
-            tiltY = tiltYs?.getOrNull(i)?.toInt(),
-            dt = dts?.getOrNull(i)?.toUShort(),
-            legacyTimestamp = null,
-            legacySize = null
-        )
-    }
     if (buffer.hasRemaining()) {
         throw IllegalArgumentException("Trailing bytes after decoding stroke")
     }
-    return points
-
+    return StrokePoints(xs, ys, pressures, tiltXs, tiltYs, dts)
 }
 
 

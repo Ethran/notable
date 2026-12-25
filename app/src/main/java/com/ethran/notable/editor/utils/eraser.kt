@@ -8,6 +8,7 @@ import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.MAX_PRESSURE_NORMALIZED
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.state.History
@@ -160,7 +161,7 @@ fun handleScribbleToErase(
             bottom = scribbleBox.bottom,
             left = scribbleBox.left,
             right = scribbleBox.right,
-            points = touchPoints,
+            points = touchPoints.toStrokePoints(),
             color = color,
             // Pressure is normalized to [0,1] at capture (TouchPoint.toStrokePoint).
             maxPressure = MAX_PRESSURE_NORMALIZED
@@ -256,7 +257,7 @@ private fun strokePiece(stroke: Stroke, points: List<StrokePoint>): Stroke {
     box.inset(-stroke.size, -stroke.size)
     return stroke.copy(
         id = UUID.randomUUID().toString(),
-        points = points,
+        points = points.toStrokePoints(),
         top = box.top,
         bottom = box.bottom,
         left = box.left,
