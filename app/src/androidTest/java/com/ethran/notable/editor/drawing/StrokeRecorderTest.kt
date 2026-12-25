@@ -107,13 +107,34 @@ class StrokeRecorderTest {
     private fun assertLooksAsDrawnBy(penRenderer: StrokeRenderer) {
         val recorder = StrokeRecorder(penRenderer)
         val written = stroke()
-        val thicker = written.copy(size = 14f)
-        for (stroke in listOf(written, thicker)) {
+        // A Float holds these fractions exactly: rounding could shade a pixel at the edge differently.
+        val moved = offsetStroke(written, Offset(20.25f, 30.5f))
+        val upsideDown = moved.copy(
+            points = moved.points.map { it.copy(y = moved.top + moved.bottom - it.y) }
+        )
+        val thicker = upsideDown.copy(size = 14f)
+        val grey = thicker.copy(color = Color.rgb(40, 40, 40))
+        val edits = listOf(
+            "written" to written, "moved" to moved, "upside down" to upsideDown,
+            "thicker" to thicker, "grey" to grey,
+        )
+        for ((edit, stroke) in edits) {
             val byPen = render { canvas, offset -> penRenderer.drawStroke(canvas, stroke, offset) }
             assertTrue("the pen draws", difference(byPen, white) > 200)
             val difference = difference(byPen, recorder.render(listOf(stroke)))
-            assertTrue("size ${stroke.size}: $difference", difference <= MAX_DIFFERENCE)
+            assertTrue("$edit: $difference", difference <= MAX_DIFFERENCE)
         }
+    }
+
+    @Test
+    fun strokeMovedAndBack_isNotRecordedAgain() {
+        val pen = CountingRenderer()
+        val recorder = StrokeRecorder(pen)
+        val written = stroke()
+        // Rounds the coordinates, as most moves do.
+        val moved = offsetStroke(written, Offset(20.3f, 30.7f))
+        for (stroke in listOf(written, moved, written)) recorder.render(listOf(stroke))
+        assertEquals(1, pen.runs.get())
     }
 
     @Test

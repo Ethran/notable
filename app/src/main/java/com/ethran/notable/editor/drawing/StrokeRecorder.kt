@@ -47,7 +47,7 @@ internal class StrokeRecorder(
         toRecord(worthRecording(strokes)).forEach(::record)
         for (stroke in strokes) {
             val recording = recordingOf(stroke)
-            if (recording != null) recording.draw(canvas, offset)
+            if (recording != null) recording.draw(canvas, stroke, offset)
             else penRenderer.drawStroke(canvas, stroke, offset)
         }
     }
@@ -91,7 +91,7 @@ internal class StrokeRecorder(
     }
 
     private fun recordingOf(stroke: Stroke): StrokeRecording? =
-        recordings[stroke.id]?.takeIf { it.isOf(stroke) }
+        recordings[stroke.id]?.takeIf { it.shows(stroke) }
 
     /**
      * Records [stroke], unless another thread has done it in the meantime or is at it now. If the pen
