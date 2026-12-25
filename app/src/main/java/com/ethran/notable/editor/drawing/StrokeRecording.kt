@@ -11,6 +11,7 @@ import androidx.core.graphics.withTranslation
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.utils.strokeBounds
 import com.ethran.notable.editor.utils.takeTopLeftCornel
+import com.ethran.notable.utils.onFailure
 import java.lang.ref.WeakReference
 
 // A Picture can't tell its size, so it is estimated: a fixed part, even for a dot, and the outline.
@@ -43,12 +44,12 @@ internal class StrokeRecording private constructor(
         canvas.withTranslation(offset.x + area.left, offset.y + area.top) { drawPicture(picture) }
 
     companion object {
-        /** Runs the pen for [stroke] and records what it draws. Returns null if the pen failed. */
+        /** Runs the pen for [stroke] and records what it draws. Returns null if the pen fails. */
         fun record(stroke: Stroke, penRenderer: StrokeRenderer): StrokeRecording? {
             val area = strokeBounds(stroke).toRect()
             val picture = Picture().record(area.width(), area.height()) {
-                val drawn = penRenderer.drawStroke(this, stroke, -area.takeTopLeftCornel().toOffset())
-                if (!drawn) return null
+                penRenderer.drawStroke(this, stroke, -area.takeTopLeftCornel().toOffset())
+                    .onFailure { return null }
             }
             return StrokeRecording(stroke, area, picture)
         }

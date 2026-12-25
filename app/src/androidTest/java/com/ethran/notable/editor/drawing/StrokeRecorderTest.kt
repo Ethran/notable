@@ -19,6 +19,8 @@ import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.testing.SheetPageViews
 import com.ethran.notable.testing.onMain
 import com.ethran.notable.testing.testStroke
+import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
 import io.mockk.every
 import io.mockk.mockkObject
 import kotlinx.coroutines.Dispatchers
@@ -82,10 +84,13 @@ class StrokeRecorderTest {
     ) : StrokeRenderer {
         val runs = AtomicInteger()
 
-        override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): Boolean {
+        override fun drawStroke(
+            canvas: Canvas, stroke: Stroke, offset: Offset
+        ): AppResult<Unit, DomainError> {
             val run = runs.incrementAndGet()
             onRun()
-            return run > failures && AppStrokeRenderer.drawStroke(canvas, stroke, offset)
+            if (run <= failures) return AppResult.Error(DomainError.DrawingError("No pen"))
+            return AppStrokeRenderer.drawStroke(canvas, stroke, offset)
         }
     }
 
@@ -186,7 +191,7 @@ class StrokeRecorderTest {
         mockkObject(OnyxStrokeRenderer) {
             every { OnyxStrokeRenderer.drawStroke(any(), any(), any()) } answers {
                 (if (Looper.getMainLooper().isCurrentThread) runsOnMain else runsInBackground).incrementAndGet()
-                true
+                AppResult.Success(Unit)
             }
             SheetPageViews(ApplicationProvider.getApplicationContext()).use { views ->
                 val pageId = views.seedPage(sheet = null)
