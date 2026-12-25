@@ -43,7 +43,7 @@ private const val MAX_DIFFERENCE = 16
 
 /** A stroke drawn from its recording looks as its pen draws it, and the slow pen runs only once. */
 @RunWith(AndroidJUnit4::class)
-class RecordingStrokeRendererTest {
+class StrokeRecorderTest {
 
     private val areaInView = Rect(990, 2000, 1351, 2241)
     private val white = createBitmap(300, 200).apply { eraseColor(Color.WHITE) }
@@ -68,7 +68,7 @@ class RecordingStrokeRendererTest {
         draw(canvas, Offset(-990.4f, -2000.7f))
     }
 
-    private fun RecordingStrokeRenderer.render(strokes: List<Stroke>): Bitmap =
+    private fun StrokeRecorder.render(strokes: List<Stroke>): Bitmap =
         render { canvas, offset -> drawStrokes(canvas, strokes, offset) }
 
     private fun difference(a: Bitmap, b: Bitmap): Int = (0 until a.height).maxOf { y ->
@@ -97,13 +97,13 @@ class RecordingStrokeRendererTest {
     }
 
     private fun assertLooksAsDrawnBy(penRenderer: StrokeRenderer) {
-        val renderer = RecordingStrokeRenderer(penRenderer)
+        val recorder = StrokeRecorder(penRenderer)
         val written = stroke()
         val thicker = written.copy(size = 14f)
         for (stroke in listOf(written, thicker)) {
             val byPen = render { canvas, offset -> penRenderer.drawStroke(canvas, stroke, offset) }
             assertTrue("the pen draws", difference(byPen, white) > 200)
-            val difference = difference(byPen, renderer.render(listOf(stroke)))
+            val difference = difference(byPen, recorder.render(listOf(stroke)))
             assertTrue("size ${stroke.size}: $difference", difference <= MAX_DIFFERENCE)
         }
     }
@@ -111,9 +111,9 @@ class RecordingStrokeRendererTest {
     @Test
     fun quickPen_runsAtEveryDraw() {
         val pen = CountingRenderer()
-        val renderer = RecordingStrokeRenderer(pen)
+        val recorder = StrokeRecorder(pen)
         val strokes = listOf(stroke(Pen.BALLPEN))
-        repeat(3) { renderer.render(strokes) }
+        repeat(3) { recorder.render(strokes) }
         assertEquals(3, pen.runs.get())
     }
 
@@ -121,11 +121,11 @@ class RecordingStrokeRendererTest {
     fun strokesThatDontFit_dontPushTheOthersOut() = runBlocking {
         val pen = CountingRenderer()
         val strokes = List(3) { stroke() }
-        val renderer = RecordingStrokeRenderer(pen, maxBytes = 2 * StrokeRecording.bytesFor(strokes[0]))
+        val recorder = StrokeRecorder(pen, maxBytes = 2 * StrokeRecording.bytesFor(strokes[0]))
 
-        renderer.recordAhead(strokes, areaInView)
+        recorder.recordAhead(strokes, areaInView)
         assertEquals("the third doesn't fit", 2, pen.runs.getAndSet(0))
-        repeat(3) { renderer.render(strokes) }
+        repeat(3) { recorder.render(strokes) }
         assertEquals("only the third runs the pen, at every draw", 3, pen.runs.get())
     }
 
@@ -133,10 +133,10 @@ class RecordingStrokeRendererTest {
     fun recordAhead_startsWithTheNearestStrokes() = runBlocking {
         val pen = CountingRenderer()
         val (far, near, inView) = listOf(3000f, 300f, 0f).map { offsetStroke(stroke(), Offset(0f, it)) }
-        val renderer = RecordingStrokeRenderer(pen, maxBytes = 2 * StrokeRecording.bytesFor(inView))
+        val recorder = StrokeRecorder(pen, maxBytes = 2 * StrokeRecording.bytesFor(inView))
 
-        renderer.recordAhead(listOf(far, near, inView), areaInView)
-        renderer.render(listOf(near, inView))
+        recorder.recordAhead(listOf(far, near, inView), areaInView)
+        recorder.render(listOf(near, inView))
         assertEquals("no run beyond the two ahead", 2, pen.runs.get())
     }
 
@@ -151,12 +151,12 @@ class RecordingStrokeRendererTest {
                 lastDrawn.await()
             }
         })
-        val renderer = RecordingStrokeRenderer(pen)
+        val recorder = StrokeRecorder(pen)
         val strokes = List(5) { stroke() }
 
-        val ahead = launch(Dispatchers.Default) { renderer.recordAhead(strokes, areaInView) }
+        val ahead = launch(Dispatchers.Default) { recorder.recordAhead(strokes, areaInView) }
         recording.await()
-        renderer.render(strokes.takeLast(1))
+        recorder.render(strokes.takeLast(1))
         lastDrawn.countDown()
         ahead.join()
         assertEquals("each stroke once", strokes.size, pen.runs.get())

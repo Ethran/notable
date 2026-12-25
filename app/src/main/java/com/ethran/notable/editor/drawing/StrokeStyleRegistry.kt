@@ -36,7 +36,7 @@ sealed interface OnyxStrokeStyle {
  * style; the app-backend side (perfect-freehand `OutlineOptions` presets) has no field yet.
  *
  * @property worthRecording Whether the pen is so slow that a view keeps what it drew
- *   ([RecordingStrokeRenderer]). Such a pen must be safe to run on several threads, and draw shapes:
+ *   ([StrokeRecorder]). Such a pen must be safe to run on several threads, and draw shapes:
  *   bitmaps would take far more memory than [StrokeRecording.bytesFor] counts.
  */
 data class StrokeStyle(

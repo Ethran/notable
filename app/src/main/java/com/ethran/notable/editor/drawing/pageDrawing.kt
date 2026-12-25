@@ -195,7 +195,7 @@ fun drawOnCanvasFromPage(
             val strokesInArea = page.strokes.filter { stroke ->
                 stroke.id !in ignoredStrokes && strokeBounds(stroke).toRect().intersect(pageArea)
             }
-            page.strokeRenderer.drawStrokes(this, strokesInArea, -page.scroll)
+            page.strokeRecorder.drawStrokes(this, strokesInArea, -page.scroll)
         } catch (e: Exception) {
             val error = DomainError.DrawingError("Strokes failed: ${e.message ?: e.toString()}")
             pageDrawingLog.e("PageView.kt: ${error.userMessage}", e)

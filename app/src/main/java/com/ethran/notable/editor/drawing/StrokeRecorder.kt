@@ -14,26 +14,26 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.time.measureTime
 
-// About 4,000 strokes of a fountain pen.
-private const val MAX_BYTES = 32 * 1024 * 1024
+// The recordings are outside the heap; its limit only tells how much memory the device has to spare.
+// On a Note Air 4C this is 32 MiB, about 4,000 strokes of a fountain pen.
+private val MAX_BYTES = (Runtime.getRuntime().maxMemory() / 16).toInt()
 
-// Only two: loading and saving pages need the processor too.
+// The fastest: 300 strokes take 390 ms on a Note Air 4C, with one worker 719 ms, with three 448 ms.
 private const val WORKERS = 2
 
 /**
- * Draws the strokes of a view, which shows the same ones again and again. A slow pen
- * ([StrokeStyle.worthRecording]) runs once for each stroke; after that its [StrokeRecording] is
- * drawn, as long as there is memory for it. The other pens run every time. Can be used from any
- * thread.
+ * Draws the strokes of a view and records those of slow pens ([StrokeStyle.worthRecording]): such a
+ * pen runs once for each stroke, and after that the [StrokeRecording] is drawn, as long as there is
+ * memory for it. The other pens run every time. Can be used from any thread.
  *
  * @property penRenderer Runs the pens.
  * @property maxBytes About how much memory the recordings may take together.
  */
-internal class RecordingStrokeRenderer(
+internal class StrokeRecorder(
     private val penRenderer: StrokeRenderer,
     private val maxBytes: Int = MAX_BYTES,
 ) {
-    private val log = ShipBook.getLogger("RecordingStrokeRenderer")
+    private val log = ShipBook.getLogger("StrokeRecorder")
 
     // By stroke id. Once it is full, those not drawn for the longest time are dropped.
     private val recordings =

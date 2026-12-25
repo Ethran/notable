@@ -28,7 +28,7 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
 import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
-import com.ethran.notable.editor.drawing.RecordingStrokeRenderer
+import com.ethran.notable.editor.drawing.StrokeRecorder
 import com.ethran.notable.editor.drawing.StrokeRenderers
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawStrips
@@ -255,7 +255,7 @@ class PageView(
     private val firstPaint = FirstPaint(context, pageDataManager, pageBackground)
 
     /** Draws the strokes of the pages this view shows. Its recordings are freed with the view. */
-    internal val strokeRenderer = RecordingStrokeRenderer(StrokeRenderers.current)
+    internal val strokeRecorder = StrokeRecorder(StrokeRenderers.current)
 
     init {
         coroutineScope.launch(Dispatchers.IO) {
@@ -521,7 +521,7 @@ class PageView(
             // A job of its own: [resetView] waits for the load and needn't wait for this.
             recordingJob = coroutineScope.launch(Dispatchers.Default) {
                 loading.join()
-                strokeRenderer.recordAhead(pageDataManager.getStrokes(pageId), pageAreaInView)
+                strokeRecorder.recordAhead(pageDataManager.getStrokes(pageId), pageAreaInView)
             }
         }
     }
@@ -547,11 +547,13 @@ class PageView(
                     pageDataManager.renderBackground(pageId, shown.backgroundName, filePage,
                         backgroundRenderWidth(shown.sheet, viewport.value.zoom))
                 }
+                // The slow pens run here, off Main, so that the redraw below only replays them. A page
+                // already shown with its ink skips this, to take input sooner: [loadPage] records its
+                // strokes afterwards.
                 if (redraw) {
-                    // The slow pens run here, off Main, so that the redraw below only replays them.
                     val area = pageAreaInView
                     val strokes = pageDataManager.getStrokesInRectangle(area, pageId, byBounds = true)
-                    strokeRenderer.recordAhead(strokes.orEmpty(), area)
+                    strokeRecorder.recordAhead(strokes.orEmpty(), area)
                 }
                 withContext(Dispatchers.Main) { finishPageLoad(shown, redraw) }
             }
