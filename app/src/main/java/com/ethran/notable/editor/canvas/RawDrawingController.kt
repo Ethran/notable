@@ -126,8 +126,8 @@ class RawDrawingController<P : Any>(
     /** The pen is on the screen. */
     private var down = false
 
-    /** From when on the pen rests, once it is lifted: what is late is shown then. */
-    private var restsFrom = 0L
+    /** What is late ([pageLate], [uiLate]) is shown from then on. */
+    private var lateFrom = 0L
 
     // --- What the surface should show, and what is still to write ---
 
@@ -149,7 +149,7 @@ class RawDrawingController<P : Any>(
     /** The UI around the page changed while the pen held the screen. */
     private var uiStale = false
 
-    /** Page area that changed with the pen on, and can wait. null: none. */
+    /** Page area to show from [lateFrom] on: it can wait, or is shown rough so far. null: none. */
     private var pageLate: Stale? = null
 
     /** The same for the UI. */
@@ -171,9 +171,6 @@ class RawDrawingController<P : Any>(
 
     /** The pen stays off until this: a post is on its way to the panel. */
     private var penOffUntil = 0L
-
-    /** Another page is on the surface, rough so far: then it follows as it is. null: none. */
-    private var finishFrom: Long? = null
 
     /** The next step of fading ghosts out comes then at the earliest. */
     private var fadeFrom = 0L
@@ -272,7 +269,7 @@ class RawDrawingController<P : Any>(
     fun penLifted() {
         checkThread()
         down = false
-        restsFrom = timer.nowMillis + PEN_REST_MS
+        if (enabled) lateFrom = timer.nowMillis + PEN_REST_MS
         // What came while it was down.
         requestPass("pen lifted")
     }
@@ -416,7 +413,7 @@ class RawDrawingController<P : Any>(
             if (!enabled) writeContent()
             // The page is on the panel, or recovery gave up on it (the pen should not stay off).
             val pageReadyOrRetriesExhausted =
-                pageStale == null && finishFrom == null || failures > RECOVERY_ATTEMPTS
+                pageStale == null && pageLate == null || failures > RECOVERY_ATTEMPTS
             if (!enabled && penAllowed() && pageReadyOrRetriesExhausted) turnPenOn(wanted)
             fade()
             wake = scheduleWake()
@@ -437,15 +434,10 @@ class RawDrawingController<P : Any>(
     /** Exits raw drawing, after a forced post of what is to show if the pen has touched the screen. */
     private fun endPen() {
         // Under a preview the page is not written; the end of the preview shows all of it.
+        lateIsDue()
         if (touched && preview == null) {
             pen.setInputEnabled(false)
-            if (replaced || dotted) {
-                pageLate = null
-                markPage(Stale.Whole)
-                writePage(force = true)
-            } else {
-                val _ = push(rough = false) // if it fails, it is tried again with the pen off
-            }
+            val _ = push(rough = wholeIsRoughFirst()) // if it fails, it is tried again with the pen off
             holdPen()
         }
         turnPenOff()
@@ -458,7 +450,7 @@ class RawDrawingController<P : Any>(
     private fun showUnderPen(wanted: PenSetup) {
         if (down) return
         if (wanted != setup || colorTaken) setUpPen(wanted)
-        val lateDue = (pageLate != null || uiLate) && timer.nowMillis >= restsFrom
+        val lateDue = (pageLate != null || uiLate) && timer.nowMillis >= lateFrom
         if (pageStale == null && !uiStale && !lateDue) return
         // A surface that takes no posts is retried with the pen off.
         if (!push(rough = (pageStale != null || dotted) && !darkTrack)) turnPenOff()
@@ -471,7 +463,7 @@ class RawDrawingController<P : Any>(
      * as it is. Returns whether it was posted.
      */
     private fun push(rough: Boolean): Boolean {
-        pageLate?.let { markPage(it) }
+        lateIsDue()
         // Nothing known to show (the pen is down now): its track is somewhere on the page.
         val lacking = firmwareInk?.let { pageStale with it } ?: pageStale ?: Stale.Whole
         val pushed = write(lacking.area, null, force = touched, rough)
@@ -481,14 +473,13 @@ class RawDrawingController<P : Any>(
         if (pushed) nothingHidden()
         if (pushed && rough) {
             pageLate = lacking
-            restsFrom = timer.nowMillis + FINISH_MS
+            lateFrom = timer.nowMillis + FINISH_MS
         }
         return pushed
     }
 
     /** Drops the firmware's layer, and what only that shows; the screen takes posts again. */
     private fun turnPenOff() {
-        pageLate?.let { markPage(it) }
         if (enabled) steps += "pen off"
         pen.setDrawingEnabled(false)
         enabled = false
@@ -502,7 +493,6 @@ class RawDrawingController<P : Any>(
         firmwareInk = null
         darkTrack = false
         uiStale = false
-        pageLate = null
         uiLate = false
     }
 
@@ -534,36 +524,32 @@ class RawDrawingController<P : Any>(
         }
     }
 
-    /**
-     * Posts the stale page area. Another page, or this one without the dots, comes rough, and
-     * [FINISH_MS] after its last change as it is.
-     */
-    private fun writePage(force: Boolean = false) {
-        val finish = finishFrom?.let { timer.nowMillis >= it } == true
-        if (finish) markPage(Stale.Whole)
-        val stale = pageStale ?: return
-        val rough = !fastRefresh() && (replaced || dotted || finishFrom != null && !finish)
-        if (!write(stale.area, null, force, rough)) {
-            steps += "page post FAILED ${stale.area ?: "whole"}"
-            return
-        }
-        pageStale = null
-        finishFrom = if (rough) timer.nowMillis + FINISH_MS else null
-        holdPen()
-        steps += "page posted${if (rough) ", rough" else ""} ${stale.area ?: "whole"}"
+    /** Posts the stale page area; rough if another page or dots go, or if it is rough still. */
+    private fun writePage() {
+        val stillRough = pageLate != null && timer.nowMillis < lateFrom
+        if (pageStale == null && (pageLate == null || stillRough)) return
+        if (push(rough = wholeIsRoughFirst() || stillRough && !fastRefresh())) holdPen()
+    }
+
+    private fun wholeIsRoughFirst() = (replaced || dotted) && !fastRefresh()
+
+    /** What could wait is shown with what is shown now. */
+    private fun lateIsDue() {
+        pageLate?.let { markPage(it) }
+        pageLate = null
     }
 
     /** Something happens: ghosts fade on only once it is quiet again, and the dots there are go now. */
     private fun putOffFade() {
         fadeFrom = timer.nowMillis + FADE_QUIET_MS
         if (!dotted) return
-        if (enabled) pageLate = Stale.Whole else markPage(Stale.Whole)
-        restsFrom = timer.nowMillis
+        pageLate = Stale.Whole
+        lateFrom = timer.nowMillis
     }
 
     /** There are ghosts, and nothing else to show. */
     private fun canFade() = fadeStep != null && !down && preview == null && pageStale == null &&
-        finishFrom == null && pageLate == null && !uiLate && !fastRefresh()
+        pageLate == null && !uiLate && !fastRefresh()
 
     /** The next step of fading ghosts out, if it is due. After the last one the dots go. */
     private fun fade() {
@@ -600,7 +586,7 @@ class RawDrawingController<P : Any>(
         failures = 0
         fadeStep = null
         dotted = false
-        finishFrom = null
+        pageLate = null
         markPage(Stale.Whole)
     }
 
@@ -635,10 +621,9 @@ class RawDrawingController<P : Any>(
         val lacking = pageStale != null || preview?.shown == false
         val pauseEnd = penOffUntil.takeIf { it > now }
         val retryAt = (now + RECOVERY_MS).takeIf { lacking && failures in 1..RECOVERY_ATTEMPTS }
-        val rested = restsFrom.takeIf { enabled && !down && (pageLate != null || uiLate) }
-        val finish = finishFrom?.takeIf { it > now && preview == null }
+        val late = lateFrom.takeIf { !down && preview == null && (pageLate != null || uiLate) }
         val fading = fadeFrom.takeIf { canFade() }
-        val next = listOfNotNull(pauseEnd, retryAt, rested, finish, fading).minOrNull() ?: return null
+        val next = listOfNotNull(pauseEnd, retryAt, late, fading).minOrNull() ?: return null
         cancelWake = timer.schedule(next - now) {
             cancelWake = null
             triggers += "timer"
