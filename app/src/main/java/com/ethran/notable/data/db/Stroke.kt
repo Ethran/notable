@@ -19,7 +19,7 @@ const val MAX_PRESSURE_NORMALIZED = 1
 @kotlinx.serialization.Serializable
 data class StrokePoint(
     val x: Float,                   // with scroll
-    var y: Float,                   // with scroll
+    val y: Float,                   // with scroll
     val pressure: Float? = null,    // normalized to [0, 1] in memory; raw digitizer scale in stored rows
     val tiltX: Int? = null,         // tilt values in degrees, -90 to 90
     val tiltY: Int? = null,
@@ -66,10 +66,10 @@ data class Stroke(
     @ColumnInfo(defaultValue = "4096")
     val maxPressure: Int = 4096, // In SB2 is set to 1. In SB1 it was set to max pressure of the device.
 
-    var top: Float,
-    var bottom: Float,
-    var left: Float,
-    var right: Float,
+    val top: Float,
+    val bottom: Float,
+    val left: Float,
+    val right: Float,
 
     val points: List<StrokePoint>,
 

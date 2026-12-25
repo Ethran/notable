@@ -9,6 +9,7 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Operation
 import io.shipbook.shipbooksdk.Log
@@ -165,7 +166,7 @@ fun handleScribbleToErase(
         )
         history.addOperationsToHistory(page.currentPageId, listOf(Operation.DeleteStroke(listOf(scribbleStroke.id))))
         history.addOperationsToHistory(page.currentPageId, listOf(Operation.AddStroke(deletedStrokes + scribbleStroke)))
-        page.drawAreaPageCoordinates(strokeBounds(deletedStrokes))
+        page.drawAreaPageCoordinates(inkBounds(deletedStrokes))
         return true
     }
     return false
@@ -198,7 +199,7 @@ fun handleErase(
 
     history.addOperationsToHistory(page.currentPageId, listOf(Operation.AddStroke(deletedStrokes)))
 
-    page.drawAreaPageCoordinates(strokeBounds(deletedStrokes))
+    page.drawAreaPageCoordinates(inkBounds(deletedStrokes))
 }
 
 
@@ -236,7 +237,7 @@ private fun handleTrim(page: PageView, history: History, lasso: List<SimplePoint
         page.currentPageId, listOf(Operation.ReplaceStrokes(pieces.map { it.id }, trimmed))
     )
 
-    page.drawAreaPageCoordinates(strokeBounds(trimmed))
+    page.drawAreaPageCoordinates(inkBounds(trimmed + pieces))
 }
 
 private fun strokePiece(stroke: Stroke, points: List<StrokePoint>): Stroke {
@@ -264,5 +265,5 @@ fun cleanAllStrokes(
     page.removeStrokes(deletedStrokeIds)
     history.addOperationsToHistory(page.currentPageId, listOf(Operation.AddStroke(deletedStrokes)))
 
-    page.drawAreaPageCoordinates(strokeBounds(deletedStrokes))
+    page.drawAreaPageCoordinates(inkBounds(deletedStrokes))
 }

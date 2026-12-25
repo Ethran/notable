@@ -27,6 +27,13 @@ Note Air 4C:
   uses `NoPenDevice` and OpenGL provides live ink.
 - **Saved strokes.** [`StrokeRenderers.current`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRenderer.kt)
   uses `OnyxStrokeRenderer` on every device. Its Canvas drawing works without a live pen.
+  The page on screen and the picture of a selection are drawn through a [`StrokeRecorder`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt):
+  a slow pen (`StrokeStyle.worthRecording`) runs once per stroke, and later redraws replay what it
+  drew, as long as there is memory for it. While a stroke has no recording, its pen draws it directly.
+  Shapes are recorded as shapes, the texture of a pencil or charcoal as one bitmap.
+- **Tilted pens.** A tilted pencil or charcoal shades outside its stroke's bounds. Use
+  [`inkBounds`](../app/src/main/java/com/ethran/notable/editor/drawing/InkBounds.kt) for the area to draw again, and the
+  bounds only to find the stroke. The firmware's ink reaches as far: `penTrackArea` in `OnyxInputHandler`.
 - **Showing a change.** Draw it through [`PageView`](editor-state-and-view.md#pageview). Each draw
   into its screen bitmap reports the area before and after it (`PageView.ScreenListener`), and the
   controller shows it. There is no refresh to ask for, and changes of one main-thread task make one

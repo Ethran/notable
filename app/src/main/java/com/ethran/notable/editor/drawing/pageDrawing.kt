@@ -19,7 +19,6 @@ import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.utils.imageBounds
 import com.ethran.notable.editor.utils.plus
-import com.ethran.notable.editor.utils.strokeBounds
 import com.ethran.notable.io.uriToBitmap
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
@@ -192,14 +191,10 @@ fun drawOnCanvasFromPage(
             persistentError = persistentError?.let { it + error } ?: error
         }
         try {
-            page.strokes.forEach { stroke ->
-                if (stroke.id in ignoredStrokes) return@forEach
-                val bounds = strokeBounds(stroke)
-                // if stroke is not inside page section
-                if (!bounds.toRect().intersect(pageArea)) return@forEach
-
-                StrokeRenderers.current.drawStroke(this, stroke, -page.scroll)
+            val strokesInArea = page.strokes.filter { stroke ->
+                stroke.id !in ignoredStrokes && largestInkBounds(stroke).intersect(pageArea)
             }
+            page.strokeRecorder.drawStrokes(this, strokesInArea, -page.scroll)
         } catch (e: Exception) {
             val error = DomainError.DrawingError("Strokes failed: ${e.message ?: e.toString()}")
             pageDrawingLog.e("PageView.kt: ${error.userMessage}", e)

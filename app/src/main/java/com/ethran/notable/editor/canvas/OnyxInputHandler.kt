@@ -7,6 +7,7 @@ import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.ToolbarUiState
+import com.ethran.notable.editor.drawing.largestShade
 import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
@@ -131,7 +132,7 @@ class OnyxInputHandler(
 
         when (tool.mode) {
             Mode.Erase -> onRawErasingList(plist, gesture)
-            Mode.Select -> commitGesture("Selection", pageId, plist) {
+            Mode.Select -> commitGesture("Selection", gesture, plist) {
                 val viewport = page.viewport.value
                 val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
                 handleSelect(
@@ -142,7 +143,7 @@ class OnyxInputHandler(
                 rawDrawing.clearTrack(trackArea(plist))
             }
 
-            Mode.Line -> commitGesture("Line", pageId, plist) {
+            Mode.Line -> commitGesture("Line", gesture, plist) {
                 val viewport = page.viewport.value
                 val (startPoint, endPoint) = getModifiedStrokeEndpoints(
                     plist.points,
@@ -151,7 +152,7 @@ class OnyxInputHandler(
                 )
                 val linePoints = transformToLine(startPoint, endPoint)
 
-                handleDraw(
+                val _ = handleDraw(
                     drawCanvas.page,
                     pageId,
                     history,
@@ -162,10 +163,10 @@ class OnyxInputHandler(
                 )
 
                 // The firmware drew it freehand.
-                rawDrawing.clearTrack(trackArea(plist))
+                rawDrawing.clearTrack(penTrackArea(plist, tool))
             }
 
-            Mode.Draw -> commitGesture("Stroke", pageId, plist) {
+            Mode.Draw -> commitGesture("Stroke", gesture, plist) {
                 val viewport = page.viewport.value
                 val scaledPoints =
                     copyInput(plist.points, viewport.scroll, viewport.zoom)
@@ -183,11 +184,11 @@ class OnyxInputHandler(
                 if (erased) {
                     // The scribble is not in the page, its track goes with the strokes.
                     log.d("Erased by scribble")
-                    rawDrawing.clearTrack(trackArea(plist))
+                    rawDrawing.clearTrack(penTrackArea(plist, tool))
                 } else {
                     log.d("Drawing...")
                     rawDrawing.drawnByPen {
-                        handleDraw(
+                        val _ = handleDraw(
                             drawCanvas.page,
                             pageId,
                             history,
@@ -203,13 +204,13 @@ class OnyxInputHandler(
     }
 
     /**
-     * Runs [commit] if [pageId] is still shown and loaded. Otherwise the gesture is dropped and only
-     * the firmware's ink is cleared.
+     * Runs [commit] if the page of [gesture] is still shown and loaded. Otherwise the gesture is
+     * dropped and only the firmware's ink is cleared.
      */
-    private fun commitGesture(what: String, pageId: String, plist: TouchPointList, commit: () -> Unit) {
-        if (takesInput(pageId)) return commit()
-        log.i("$what made on page $pageId dropped, it is not shown or not loaded")
-        rawDrawing.clearTrack(trackArea(plist))
+    private fun commitGesture(what: String, gesture: Gesture, plist: TouchPointList, commit: () -> Unit) {
+        if (takesInput(gesture.pageId)) return commit()
+        log.i("$what made on page ${gesture.pageId} dropped, it is not shown or not loaded")
+        rawDrawing.clearTrack(penTrackArea(plist, gesture.tool))
     }
 
     // The screen area the firmware drew [plist]'s track over.
@@ -222,6 +223,13 @@ class OnyxInputHandler(
             boundingBox.right + padding,
             boundingBox.bottom + padding
         )
+    }
+
+    // The same for a track of the pen of [tool]. A tilted pencil or charcoal shades far beside it.
+    private fun penTrackArea(plist: TouchPointList, tool: ToolbarUiState): ScreenArea {
+        val width = tool.activePenSetting.strokeSize * page.zoom
+        val reach = (width + largestShade(tool.pen, width)).toInt()
+        return trackArea(plist).let { ScreenArea(it.left - reach, it.top - reach, it.right + reach, it.bottom + reach) }
     }
 
     private fun onRawErasingList(plist: TouchPointList?, gesture: Gesture) {

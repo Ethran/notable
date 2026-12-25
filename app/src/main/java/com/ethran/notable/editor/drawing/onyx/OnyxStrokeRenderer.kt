@@ -11,11 +11,15 @@ import com.ethran.notable.editor.drawing.StrokeRenderer
 import com.ethran.notable.editor.drawing.StrokeStyleRegistry
 import com.ethran.notable.editor.drawing.drawBallPenStroke
 import com.ethran.notable.editor.drawing.drawMarkerStroke
+import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
 import com.onyx.android.sdk.data.note.ShapeCreateArgs
 import com.onyx.android.sdk.data.note.TouchPoint
 import com.onyx.android.sdk.pen.NeoBrushPenWrapper
+import com.onyx.android.sdk.pen.NeoCharcoalPenV2
 import com.onyx.android.sdk.pen.NeoCharcoalPenV2Wrapper
 import com.onyx.android.sdk.pen.NeoCharcoalPenWrapper
+import com.onyx.android.sdk.pen.NeoPenConfig
 import com.onyx.android.sdk.pen.PenRenderArgs
 import io.shipbook.shipbooksdk.ShipBook
 
@@ -29,6 +33,18 @@ private val strokeDrawingLogger = ShipBook.getLogger("OnyxStrokeRenderer")
  * the style it is handed.
  */
 object OnyxStrokeRenderer : StrokeRenderer {
+
+    /**
+     * The charcoal pen. The first one created sets up what all of them share, and two threads doing that
+     * at once would break the shading until a restart. So one is created here, before any stroke.
+     */
+    private object CharcoalV2 {
+        init {
+            NeoCharcoalPenV2.create(NeoPenConfig())?.destroy()
+        }
+
+        fun draw(args: PenRenderArgs) = NeoCharcoalPenV2Wrapper.drawNormalStroke(args)
+    }
 
     /**
      * Converts pipeline points to Onyx TouchPoints for the Onyx pen wrappers. Fresh objects
@@ -77,11 +93,13 @@ object OnyxStrokeRenderer : StrokeRenderer {
             .setScreenMatrix(Matrix())
     }
 
-    override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset) {
+    override fun drawStroke(
+        canvas: Canvas, stroke: Stroke, offset: Offset
+    ): AppResult<Unit, DomainError> {
         val style = StrokeStyleRegistry.forPen(stroke.pen)
         if (style == null) {
             strokeDrawingLogger.e("No stroke style for pen: ${stroke.pen}")
-            return
+            return AppResult.Error(DomainError.NotFound("Stroke style of ${stroke.pen}"))
         }
 
         val paint = Paint().apply {
@@ -137,9 +155,7 @@ object OnyxStrokeRenderer : StrokeRenderer {
                         )
 
                     is OnyxStrokeStyle.CharcoalV2 ->
-                        NeoCharcoalPenV2Wrapper.drawNormalStroke(
-                            charcoalArgs(canvas, paint, stroke, onyx.tiltEnabled)
-                        )
+                        CharcoalV2.draw(charcoalArgs(canvas, paint, stroke, onyx.tiltEnabled))
 
                     is OnyxStrokeStyle.Calligraphy -> {
                         NeoSquarePenWrapper.drawStroke(
@@ -153,8 +169,11 @@ object OnyxStrokeRenderer : StrokeRenderer {
                     }
                 }
             } catch (e: Exception) {
-                strokeDrawingLogger.e("Drawing strokes failed: ${e.message}")
+                val error = DomainError.DrawingError("Drawing strokes failed: ${e.message}")
+                strokeDrawingLogger.e(error.userMessage)
+                return AppResult.Error(error)
             }
         }
+        return AppResult.Success(Unit)
     }
 }
