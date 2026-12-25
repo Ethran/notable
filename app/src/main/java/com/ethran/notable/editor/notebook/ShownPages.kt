@@ -1,9 +1,11 @@
 package com.ethran.notable.editor.notebook
 
 import androidx.compose.ui.unit.IntRect
+import androidx.core.graphics.toRectF
 import com.ethran.notable.data.Ink
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageViewport
+import com.ethran.notable.editor.drawing.inkBounds
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
@@ -66,7 +68,10 @@ class ShownPages private constructor(
             right = max(right, (itemRight - scroll.x) * zoom)
             bottom = max(bottom, (itemBottom - scroll.y) * zoom)
         }
-        for (stroke in ink.strokes) add(stroke.pageId, stroke.left, stroke.top, stroke.right, stroke.bottom)
+        for (stroke in ink.strokes) {
+            val area = inkBounds(stroke).toRectF()
+            add(stroke.pageId, area.left, area.top, area.right, area.bottom)
+        }
         for (image in ink.images) image.run {
             add(pageId, x.toFloat(), y.toFloat(), (x + width).toFloat(), (y + height).toFloat())
         }

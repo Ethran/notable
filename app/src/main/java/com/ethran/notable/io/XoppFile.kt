@@ -8,7 +8,6 @@ import android.util.Xml
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.graphics.toColorInt
-import androidx.core.net.toUri
 import com.ethran.notable.BuildConfig
 import com.ethran.notable.data.datastore.A4_WIDTH
 import com.ethran.notable.data.db.BookRepository
@@ -18,6 +17,7 @@ import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.imageAddress
 import com.ethran.notable.data.ensureImagesFolder
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
@@ -322,7 +322,7 @@ class XoppFile @Inject constructor(
 
     private fun writeImageBase64ToWriter(uri: String, writer: BufferedWriter): Boolean {
         return try {
-            context.contentResolver.openInputStream(uri.toUri())?.use { inputStream ->
+            context.contentResolver.openInputStream(imageAddress(uri))?.use { inputStream ->
                 val buffer = ByteArray(DEFAULT_IMAGE_CHUNK_SIZE)
                 val tail = ByteArray(3)
                 var tailSize = 0

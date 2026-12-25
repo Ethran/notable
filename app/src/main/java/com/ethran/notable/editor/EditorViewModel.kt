@@ -837,6 +837,7 @@ class EditorViewModel @Inject constructor(
     /** Has the loads around it, and the notebook's stored open page, follow [pageId], shown or in focus now. */
     private fun followPage(pageId: String, notebookId: String?) {
         shownPageId.value = pageId
+        appRepository.recordLastOpenedPage(pageId)
         if (notebookId == null) return
         val logFailure = CoroutineExceptionHandler { _, error -> log.e("Failed to save open page $pageId", error) }
         // Enter the repository's write queue in show order. The application scope drains it after close.

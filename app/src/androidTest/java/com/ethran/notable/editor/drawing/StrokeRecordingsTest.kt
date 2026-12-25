@@ -11,6 +11,8 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.editor.drawing.onyx.OnyxStrokeRenderer
 import com.ethran.notable.editor.utils.Pen
+import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -69,9 +71,10 @@ class StrokeRecordingsTest {
         var works = false
         val recordings = StrokeRecordings(object : StrokeRenderer {
             override fun recordedSize(stroke: Stroke) = 100
-            override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): Boolean {
+            override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): AppResult<Unit, DomainError> {
                 runs++
-                return works && AppStrokeRenderer.drawStroke(canvas, stroke, offset)
+                return if (works) AppStrokeRenderer.drawStroke(canvas, stroke, offset)
+                else AppResult.Error(DomainError.DrawingError("test"))
             }
         })
         val stroke = stroke(Pen.BALLPEN)

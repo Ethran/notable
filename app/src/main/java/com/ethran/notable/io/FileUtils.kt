@@ -23,8 +23,12 @@ import com.onyx.android.sdk.utils.UriUtils.getDataColumn
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.delay
 import java.io.File
-import java.io.FileOutputStream
+import java.io.FileNotFoundException
+import java.io.IOException
 import java.io.InputStream
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
 import kotlin.math.max
@@ -61,20 +65,58 @@ fun isReceivedFile(path: String): Boolean {
 }
 
 
-fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): File {
-    val fileName = getFileNameFromUri(context, fileUri)
-    val destFile = File(outputDir, fileName)
+/** Hex digits of the content hash in a copied file's name. */
+private const val NAME_HASH_LENGTH = 12
 
+/** The hash [saveNamedByContent] puts at the end of a name, before the extension. */
+private val NAME_HASH = Regex("-[0-9a-f]{$NAME_HASH_LENGTH}$")
 
+/** [name] without the hash [saveNamedByContent] adds, for showing it: `scan-1a2b3c4d5e6f` → `scan`. */
+fun withoutContentHash(name: String): String = name.replace(NAME_HASH, "")
+
+/**
+ * Saves [content], changed by [edit], in [outputDir] as [fileName] with a hash of the saved bytes:
+ * `scan-1a2b3c4d5e6f.pdf`. Files that share a name but not their bytes get different names, so they
+ * never replace each other, here or on another device after sync, which finds images by name. The
+ * same file gets the same name, so importing it again makes no second copy.
+ */
+internal fun saveNamedByContent(
+    content: InputStream, fileName: String, outputDir: File, edit: (File) -> Unit = {}
+): File {
+    // Beside [outputDir], not in it: the background pickers list all its files.
+    val temp = File.createTempFile("import", null, outputDir.absoluteFile.parentFile)
+    try {
+        temp.outputStream().use { content.copyTo(it) }
+        edit(temp)
+        val digest = MessageDigest.getInstance("SHA-256")
+        temp.forEachBlock { buffer, bytesRead -> digest.update(buffer, 0, bytesRead) }
+        val hash = digest.digest().toHexString().take(NAME_HASH_LENGTH)
+        val dot = fileName.lastIndexOf('.').takeIf { it > 0 } ?: fileName.length
+        val file = File(outputDir, "${fileName.take(dot)}-$hash${fileName.drop(dot)}")
+        // With a new date, a copy that is there would make the thumbnails of its pages outdated.
+        if (!file.exists()) Files.move(temp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE)
+        return file
+    } finally {
+        temp.delete()
+    }
+}
+
+/** Copies the image [fileUri] into [outputDir] like [createFileFromContentUri], a large one scaled down. */
+fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): File =
+    createFileFromContentUri(context, fileUri, outputDir, ::scaleDown)
+
+/** Scales the image in [file] down to twice the screen. What can't be decoded stays as it is. */
+private fun scaleDown(file: File) {
     // Decide max allowed pixel dimensions
     val minDimension = 2048
     val allowedW = max(SCREEN_WIDTH * 2, minDimension)
     val allowedH = max(SCREEN_HEIGHT * 2, minDimension)
 
-    try {
+    var mime = ""
+    val resizedBitmap = try {
         // Use ImageDecoder so we can set target size during decoding (avoids decoding huge bitmap)
-        val source = ImageDecoder.createSource(context.contentResolver, fileUri)
-        val resizedBitmap: Bitmap = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+        ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+            mime = info.mimeType
             val origW = info.size.width
             val origH = info.size.height
 
@@ -87,50 +129,31 @@ fun saveImageFromContentUri(context: Context, fileUri: Uri, outputDir: File): Fi
             decoder.setTargetSize(targetW, targetH)
             decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
         }
+    } catch (e: Throwable) {
+        fileUtilsLog.e("Could not scale an image down, keeping it as it is: ${e.message}", e)
+        return
+    }
 
-        val mime = context.contentResolver.getType(fileUri) ?: ""
+    // Decide output format: preserve PNG and WebP, otherwise JPEG
+    val outputFormat = when (mime) {
+        "image/png" -> Bitmap.CompressFormat.PNG
 
-        // Decide output format: preserve PNG if possible, otherwise JPEG
-        val outputFormat = when {
-            mime.equals("image/png", ignoreCase = true) || destFile.extension.equals(
-                "png",
-                true
-            ) -> Bitmap.CompressFormat.PNG
-
-            mime.equals("image/webp", ignoreCase = true) || destFile.extension.equals(
-                "webp", true
-            ) -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    Bitmap.CompressFormat.WEBP_LOSSY
-                } else {
-                    @Suppress("DEPRECATION")
-                    Bitmap.CompressFormat.WEBP
-                }
+        "image/webp" ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                Bitmap.CompressFormat.WEBP_LOSSY
+            } else {
+                @Suppress("DEPRECATION")
+                Bitmap.CompressFormat.WEBP
             }
 
-            else -> Bitmap.CompressFormat.JPEG
-        }
-
-        // Save resized bitmap to destFile
-        destFile.outputStream().use { out ->
-            val quality = if (outputFormat == Bitmap.CompressFormat.PNG) 100 else 90
-            resizedBitmap.compress(outputFormat, quality, out)
-            out.flush()
-        }
-
-        // Recycle to free memory
-        if (!resizedBitmap.isRecycled) resizedBitmap.recycle()
-
-        return destFile
-    } catch (e: Throwable) {
-        // If anything goes wrong, fallback to copying the original
-        try {
-            return createFileFromContentUri(context, fileUri, outputDir)
-        } catch (_: Throwable) {
-            // as last resort, rethrow the original detailed error
-            throw e
-        }
+        else -> Bitmap.CompressFormat.JPEG
     }
+
+    val quality = if (outputFormat == Bitmap.CompressFormat.PNG) 100 else 90
+    val saved = file.outputStream().use { resizedBitmap.compress(outputFormat, quality, it) }
+    // Recycle to free memory
+    resizedBitmap.recycle()
+    if (!saved) throw IOException("Could not save the scaled image")
 }
 
 fun isImageUri(context: Context, uri: Uri): Boolean {
@@ -139,19 +162,13 @@ fun isImageUri(context: Context, uri: Uri): Boolean {
 }
 
 
-// adapted from:
-// https://stackoverflow.com/questions/71241337/copy-image-from-uri-in-another-folder-with-another-name-in-kotlin-android
-fun createFileFromContentUri(context: Context, fileUri: Uri, outputDir: File): File {
-    val fileName = getFileNameFromUri(context, fileUri)
-    val outputFile = File(outputDir, fileName)
-
-
-    val iStream: InputStream = context.contentResolver.openInputStream(fileUri)!!
-
-    // Copy the input stream to the output file
-    copyStreamToFile(iStream, outputFile)
-    iStream.close()
-    return outputFile
+/** Copies [fileUri] into [outputDir] with [saveNamedByContent]. */
+fun createFileFromContentUri(
+    context: Context, fileUri: Uri, outputDir: File, edit: (File) -> Unit = {}
+): File {
+    val content = context.contentResolver.openInputStream(fileUri)
+        ?: throw FileNotFoundException("Could not open $fileUri")
+    return content.use { saveNamedByContent(it, getFileNameFromUri(context, fileUri), outputDir, edit) }
 }
 
 /**
@@ -196,7 +213,7 @@ fun getFileNameFromUri(
             "image/jpeg" -> ".jpg"
             else -> ""
         }
-        fileName = "file_${System.currentTimeMillis()}${ext}"
+        fileName = "file$ext"
     }
 
     // Sanitize filename
@@ -245,20 +262,6 @@ fun sanitizeFileName(raw: String, maxLen: Int = MAX_FILE_NAME_LENGTH): String {
         name = "notable-export"
     }
     return name
-}
-
-fun copyStreamToFile(inputStream: InputStream, outputFile: File) {
-    inputStream.use { input ->
-        FileOutputStream(outputFile).use { output ->
-            val buffer = ByteArray(4 * 1024) // buffer size
-            while (true) {
-                val byteCount = input.read(buffer)
-                if (byteCount < 0) break
-                output.write(buffer, 0, byteCount)
-            }
-            output.flush()
-        }
-    }
 }
 
 /** [path] resolved, so `/sdcard/…` and `/storage/emulated/0/…` name a file the same way. */

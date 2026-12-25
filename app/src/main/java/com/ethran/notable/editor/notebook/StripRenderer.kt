@@ -99,7 +99,11 @@ internal class StripRenderer(
         )
         var error: DomainError? = null
         canvas.withClip(shown) {
-            withScale(zoom, zoom) { error = drawInk(context, this, ink, scroll, onPage, strokes) }
+            withScale(zoom, zoom) {
+                error = drawInk(context, this, ink, scroll, onPage) { onto, inArea, offset ->
+                    inArea.forEach { strokes.drawStroke(onto, it, offset) }
+                }
+            }
         }
         return error
     }

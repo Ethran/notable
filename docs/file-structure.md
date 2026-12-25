@@ -34,7 +34,7 @@ com.ethran.notable/
         - CanvasObserverRegistry.kt — The flows the canvas reacts to (ViewModel state, CanvasEventBus).
         - CanvasEventBus.kt — App-wide canvas signals (redraw, refresh, resumed/focus state).
         - QuickNavScrubs.kt — QuickNav scrubs and their page previews; each scrub has its own id (`CanvasEventBus.quickNav`).
-    - drawing/ — Rendering: page drawing (pageDrawing.kt), backgrounds (backgrounds.kt), dry-stroke renderers (StrokeRenderer.kt, AppStrokeRenderer.kt, onyx/ with the Onyx pen wrappers), strokes recorded once and played back (StrokeRecordings.kt, StrokeCache.kt), pen styles (StrokeStyleRegistry.kt, penStrokes.kt), OpenGLRenderer/LineRenderer (front-buffered drawing on non-Onyx devices).
+    - drawing/ — Rendering: page drawing (pageDrawing.kt), backgrounds (backgrounds.kt), dry-stroke renderers (StrokeRenderer.kt, AppStrokeRenderer.kt, onyx/ with the Onyx pen wrappers), what slow pens drew, kept for later redraws (StrokeRecorder.kt, StrokeRecording.kt; for a strip StrokeRecordings.kt, StrokeCache.kt), where strokes have ink (InkBounds.kt), pen styles (StrokeStyleRegistry.kt, penStrokes.kt), OpenGLRenderer/LineRenderer (front-buffered drawing on non-Onyx devices).
     - notebook/ — A notebook shown as one vertical strip (see `docs/editor-state-and-view.md`):
         - NotebookLayout.kt — Where the pages lie along the strip.
         - StripViewport.kt — The strip as a view shows it: each page's viewport and place on the screen.
@@ -81,7 +81,7 @@ com.ethran.notable/
 
 - ui/ — General application UI (Compose-based)
     - views/ — Main screen destinations (Home/library, Pages, Settings with SyncSettingsTab, Welcome, NewNotebook, bug report (LogView), SystemInformation).
-    - viewmodels/ — Logic for the main screens.
+    - viewmodels/ — Logic for the screens and the pop-ups that change data.
     - components/ — Reusable UI widgets (NotableApp root, QuickNav, NotebookCard, PageCard, settings tabs, EInkButton, scaled dialogs/popups).
     - dialogs/ — Modals for configuration and confirmation.
     - theme/ — App styling (Colors, Type, Shape, Theme).

@@ -1,6 +1,5 @@
 package com.ethran.notable.ui.components
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -13,12 +12,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
-import coil.compose.rememberAsyncImagePainter
-import coil.request.ImageRequest
+import coil3.annotation.ExperimentalCoilApi
+import coil3.compose.AsyncImage
+import coil3.compose.useExistingImageAsPlaceholder
+import coil3.request.ImageRequest
 import com.ethran.notable.io.ThumbnailQueueEntryPoint
 import dagger.hilt.EntryPoints
 
 /** Shows the thumbnail of [pageId], and has it rendered if it is missing or out of date. */
+@OptIn(ExperimentalCoilApi::class)
 @Composable
 fun PageThumbnail(modifier: Modifier = Modifier, pageId: String) {
     if (LocalInspectionMode.current) {
@@ -37,17 +39,18 @@ fun PageThumbnail(modifier: Modifier = Modifier, pageId: String) {
         val shown = thumbnail
         val request = remember(shown) {
             shown?.let {
-                ImageRequest.Builder(context).data(it.file).memoryCacheKey("${it.file.path}#${it.version}").build()
+                ImageRequest.Builder(context)
+                    .data(it.file)
+                    .memoryCacheKey("${it.file.path}#${it.version}")
+                    // Keeps the old thumbnail up until the new one is decoded, instead of a grey box.
+                    .useExistingImageAsPlaceholder(true)
+                    .build()
             }
         }
-        val painter = rememberAsyncImagePainter(
+        AsyncImage(
             model = request,
-            onError = { if (shown != null) queue.repair(pageId, shown) }
-        )
-
-        Image(
-            painter = painter,
             contentDescription = "Page thumbnail",
+            onError = { if (shown != null) queue.repair(pageId, shown) },
             contentScale = ContentScale.FillWidth,
             modifier = modifier.background(Color.LightGray)
         )

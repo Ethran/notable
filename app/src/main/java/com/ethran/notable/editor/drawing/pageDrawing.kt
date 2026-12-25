@@ -12,15 +12,15 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.toRect
 import androidx.core.graphics.withClip
-import androidx.core.net.toUri
 import com.ethran.notable.data.Ink
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Image
+import com.ethran.notable.data.db.Stroke
+import com.ethran.notable.data.db.imageAddress
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.utils.imageBounds
 import com.ethran.notable.editor.utils.plus
-import com.ethran.notable.editor.utils.strokeBounds
 import com.ethran.notable.io.uriToBitmap
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
@@ -60,7 +60,7 @@ fun drawImage(
 
     // Attempt to load the bitmap
     val imageBitmap = try {
-        uriToBitmap(context, uriString.toUri())?.asImageBitmap()
+        uriToBitmap(context, imageAddress(uriString))?.asImageBitmap()
     } catch (e: Exception) {
         pageDrawingLog.e("Could not load image from: $uriString", e)
         return AppResult.Error(DomainError.DrawingError("System error loading bitmap: ${e.message}"))
@@ -168,7 +168,7 @@ fun drawOnCanvasFromPage(
         if (GlobalAppSettings.current.debugMode) {
             drawDebugRectWithLabels(canvas, RectF(canvasClipBounds), Color.BLACK)
         }
-        persistentError = drawInk(page.context, this, ink, page.scroll, pageArea)
+        persistentError = drawInk(page.context, this, ink, page.scroll, pageArea, page.strokeRecorder::drawStrokes)
     }
     pageDrawingLog.d(
         "drawOnCanvasFromPage, finished drawing to canvas: ${canvas.hashCode()}"
@@ -179,11 +179,11 @@ fun drawOnCanvasFromPage(
 /**
  * Draws what of a page's [ink] lies in [pageArea] into [canvas], which is scaled to page pixels and has
  * the page point [scroll] at its top left corner: the images, and over them the strokes, with
- * [strokeRenderer]. Returns what went wrong, or null; the rest is drawn all the same.
+ * [drawStrokes]. Returns what went wrong, or null; the rest is drawn all the same.
  */
 fun drawInk(
     context: Context, canvas: Canvas, ink: Ink, scroll: Offset, pageArea: Rect,
-    strokeRenderer: StrokeRenderer = StrokeRenderers.current,
+    drawStrokes: (Canvas, List<Stroke>, Offset) -> Unit,
 ): DomainError? {
     var persistentError: DomainError? = null
     try {
@@ -205,10 +205,7 @@ fun drawInk(
         persistentError = persistentError?.let { it + error } ?: error
     }
     try {
-        ink.strokes.forEach { stroke ->
-            if (!strokeBounds(stroke).toRect().intersect(pageArea)) return@forEach
-            strokeRenderer.drawStroke(canvas, stroke, -scroll)
-        }
+        drawStrokes(canvas, ink.strokes.filter { largestInkBounds(it).intersect(pageArea) }, -scroll)
     } catch (e: Exception) {
         val error = DomainError.DrawingError("Strokes failed: ${e.message ?: e.toString()}")
         pageDrawingLog.e(error.userMessage, e)

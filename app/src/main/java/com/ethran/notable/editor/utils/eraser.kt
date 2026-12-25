@@ -11,6 +11,7 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.state.History
 import io.shipbook.shipbooksdk.Log
 import java.util.Date

@@ -29,6 +29,8 @@ import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
 import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
+import com.ethran.notable.editor.drawing.StrokeRecorder
+import com.ethran.notable.editor.drawing.StrokeRenderers
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.drawing.stripsAround
@@ -127,6 +129,7 @@ class PageView(
     private val logCache = ShipBook.getLogger("PageViewCache")
 
     private var loadingJob: Job? = null
+    private var recordingJob: Job? = null
 
     @Volatile
     private var windowedBackground: BackgroundFrame? = null
@@ -280,6 +283,8 @@ class PageView(
 
     // Held while another page is put in the view, or its strip again: one change at a time.
     private val switching = Mutex()
+    /** Draws the strokes of the pages this view shows. Its recordings are freed with the view. */
+    internal val strokeRecorder = StrokeRecorder(StrokeRenderers.current)
 
     init {
         coroutineScope.launch(Dispatchers.IO) {
@@ -775,16 +780,24 @@ class PageView(
     /**
      * Loads [page]'s strokes and images, and stops waiting for the page shown before. Once they are
      * in, it draws the page again if [redraw] or the background improved, otherwise only its margins.
+     * After that it records the page's strokes, so that scrolling to them doesn't wait for slow pens.
      */
     private fun loadPage(page: OpenPage, redraw: Boolean) {
         // Only the wait is cancelled; [PageDataManager] decides whether the load itself goes on.
         loadingJob?.cancel()
+        recordingJob?.cancel()
         val pageId = page.pageId
         logCache.i("Init from persist layer, pageId: $pageId")
         synchronized(pageLock) {
             // Nothing would cancel a wait started after [disposeOldPage], so none starts then.
             if (disposed) return
-            loadingJob = coroutineScope.launch(Dispatchers.IO) { awaitPageData(pageId, redraw) }
+            val loading = coroutineScope.launch(Dispatchers.IO) { awaitPageData(pageId, redraw) }
+            loadingJob = loading
+            // A job of its own: [resetView] waits for the load and needn't wait for this.
+            recordingJob = coroutineScope.launch(Dispatchers.Default) {
+                loading.join()
+                strokeRecorder.recordAhead(pageDataManager.getStrokes(pageId), pageAreaInView)
+            }
         }
     }
 
@@ -808,6 +821,14 @@ class PageView(
                 shown.backgroundFilePage?.let { filePage ->
                     pageDataManager.renderBackground(pageId, shown.backgroundName, filePage,
                         backgroundRenderWidth(shown.sheet, viewport.value.zoom))
+                }
+                // The slow pens run here, off Main, so that the redraw below only replays them. A page
+                // already shown with its ink skips this, to take input sooner: [loadPage] records its
+                // strokes afterwards.
+                if (redraw) {
+                    val area = pageAreaInView
+                    val strokes = pageDataManager.getStrokesInRectangle(area, pageId, byBounds = true)
+                    strokeRecorder.recordAhead(strokes.orEmpty(), area)
                 }
                 withContext(Dispatchers.Main) { finishPageLoad(shown, redraw) }
             }
@@ -893,6 +914,7 @@ class PageView(
         pageDataManager.cancelLoadingPage(pageId = currentPageId)
         //ensure that snack is canceled, even on dispose of the page.
         loadingJob?.cancel()
+        recordingJob?.cancel()
     }
 
 
@@ -1431,6 +1453,10 @@ class PageView(
     fun toScreenCoordinates(rect: Rect): Rect = viewport.value.toScreen(rect)
 
     private fun toPageCoordinates(rect: Rect): Rect = viewport.value.toPage(rect)
+
+    /** The part of the page that the view shows now, in page coordinates. */
+    private val pageAreaInView: Rect
+        get() = toPageCoordinates(Rect(0, 0, viewWidth, viewHeight))
 
     suspend fun waitForDrawingWithSnack() {
         if (drawingInProgress.isLocked) {

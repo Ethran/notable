@@ -17,7 +17,7 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.drawImage
-import com.ethran.notable.editor.drawing.StrokeRenderers
+import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
 import io.shipbook.shipbooksdk.ShipBook
@@ -102,7 +102,7 @@ fun selectImagesAndStrokes(
     if (imagesToSelect.isNotEmpty())
         pageBounds.union(imageBoundsInt(imagesToSelect))
     if (strokesToSelect.isNotEmpty())
-        pageBounds.union(strokeBounds(strokesToSelect))
+        pageBounds.union(inkBounds(strokesToSelect))
 
     // padding inside the dashed selection square
     // - if there are strokes selected, add some padding;
@@ -127,13 +127,9 @@ fun selectImagesAndStrokes(
             -pageBounds.takeTopLeftCornel().toOffset()
         )
     }
-    strokesToSelect.forEach {
-        StrokeRenderers.current.drawStroke(
-            selectedCanvas,
-            it,
-            -pageBounds.takeTopLeftCornel().toOffset()
-        )
-    }
+    page.strokeRecorder.drawStrokes(
+        selectedCanvas, strokesToSelect, -pageBounds.takeTopLeftCornel().toOffset()
+    )
 
     // An open page cut is over: its line is in the coordinates of the page it was made on.
     viewModel.selectionState.firstPageCut = null

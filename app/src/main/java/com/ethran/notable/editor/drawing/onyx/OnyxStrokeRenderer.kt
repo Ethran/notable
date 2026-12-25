@@ -11,11 +11,15 @@ import com.ethran.notable.editor.drawing.StrokeRenderer
 import com.ethran.notable.editor.drawing.StrokeStyleRegistry
 import com.ethran.notable.editor.drawing.drawBallPenStroke
 import com.ethran.notable.editor.drawing.drawMarkerStroke
+import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
 import com.onyx.android.sdk.data.note.ShapeCreateArgs
 import com.onyx.android.sdk.data.note.TouchPoint
 import com.onyx.android.sdk.pen.NeoBrushPenWrapper
+import com.onyx.android.sdk.pen.NeoCharcoalPenV2
 import com.onyx.android.sdk.pen.NeoCharcoalPenV2Wrapper
 import com.onyx.android.sdk.pen.NeoCharcoalPenWrapper
+import com.onyx.android.sdk.pen.NeoPenConfig
 import com.onyx.android.sdk.pen.PenRenderArgs
 import io.shipbook.shipbooksdk.ShipBook
 
@@ -29,6 +33,18 @@ private val strokeDrawingLogger = ShipBook.getLogger("OnyxStrokeRenderer")
  * the style it is handed.
  */
 object OnyxStrokeRenderer : StrokeRenderer {
+
+    /**
+     * The charcoal pen. The first one created sets up what all of them share, and two threads doing that
+     * at once would break the shading until a restart. So one is created here, before any stroke.
+     */
+    private object CharcoalV2 {
+        init {
+            NeoCharcoalPenV2.create(NeoPenConfig())?.destroy()
+        }
+
+        fun draw(args: PenRenderArgs) = NeoCharcoalPenV2Wrapper.drawNormalStroke(args)
+    }
 
     /**
      * Converts pipeline points to Onyx TouchPoints for the Onyx pen wrappers. Fresh objects
@@ -78,18 +94,19 @@ object OnyxStrokeRenderer : StrokeRenderer {
     }
 
     // The two pens that take long and draw an outline: about 60 bytes for each point, measured. The
-    // pencils draw a bitmap for every dab and don't report a failure; the others would gain little.
+    // pencils draw a bitmap for every dab; the others would gain little.
     override fun recordedSize(stroke: Stroke): Int? = when (StrokeStyleRegistry.forPen(stroke.pen)?.onyx) {
         OnyxStrokeStyle.Fountain, is OnyxStrokeStyle.Calligraphy -> 60 * stroke.points.size
         else -> null
     }
 
-    @IgnorableReturnValue
-    override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): Boolean {
+    override fun drawStroke(
+        canvas: Canvas, stroke: Stroke, offset: Offset
+    ): AppResult<Unit, DomainError> {
         val style = StrokeStyleRegistry.forPen(stroke.pen)
         if (style == null) {
             strokeDrawingLogger.e("No stroke style for pen: ${stroke.pen}")
-            return false
+            return AppResult.Error(DomainError.NotFound("Stroke style of ${stroke.pen}"))
         }
 
         val paint = Paint().apply {
@@ -102,7 +119,6 @@ object OnyxStrokeRenderer : StrokeRenderer {
         // via canvas.drawPath at point coordinates, so they honour this transform — same
         // pixels, but zero per-frame per-point allocation on a page that may hold thousands
         // of strokes.
-        var drawn = true
         canvas.withTranslation(offset.x, offset.y) {
             // Trying to find what throws error when drawing quickly
             try {
@@ -115,7 +131,7 @@ object OnyxStrokeRenderer : StrokeRenderer {
                         drawBallPenStroke(canvas, paint, stroke.size, stroke.points)
 
                     OnyxStrokeStyle.Fountain -> {
-                        drawn = NeoFountainPenV2Wrapper.drawStroke(
+                        NeoFountainPenV2Wrapper.drawStroke(
                             /* canvas = */ canvas,
                             /* paint = */ paint,
                             /* points = */ strokeToTouchPoints(stroke),
@@ -146,12 +162,10 @@ object OnyxStrokeRenderer : StrokeRenderer {
                         )
 
                     is OnyxStrokeStyle.CharcoalV2 ->
-                        NeoCharcoalPenV2Wrapper.drawNormalStroke(
-                            charcoalArgs(canvas, paint, stroke, onyx.tiltEnabled)
-                        )
+                        CharcoalV2.draw(charcoalArgs(canvas, paint, stroke, onyx.tiltEnabled))
 
                     is OnyxStrokeStyle.Calligraphy -> {
-                        drawn = NeoSquarePenWrapper.drawStroke(
+                        NeoSquarePenWrapper.drawStroke(
                             canvas,
                             paint,
                             strokeToTouchPoints(stroke),
@@ -162,10 +176,11 @@ object OnyxStrokeRenderer : StrokeRenderer {
                     }
                 }
             } catch (e: Exception) {
-                strokeDrawingLogger.e("Drawing strokes failed: ${e.message}")
-                drawn = false
+                val error = DomainError.DrawingError("Drawing strokes failed: ${e.message}")
+                strokeDrawingLogger.e(error.userMessage)
+                return AppResult.Error(error)
             }
         }
-        return drawn
+        return AppResult.Success(Unit)
     }
 }

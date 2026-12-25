@@ -15,17 +15,16 @@ private data class FountainKey(val width: Float)
 
 object NeoFountainPenV2Wrapper {
 
-    /** Returns whether the pen ran. */
     fun drawStroke(
         canvas: Canvas,
         paint: Paint,
         points: List<TouchPoint>,
         strokeWidth: Float,
         maxTouchPressure: Float,
-    ): Boolean {
+    ) {
         if (points.size < 2) {
             logger.e("Drawing strokes failed: Not enough points")
-            return false
+            return
         }
 
         // Fountain V2 produces closed (filled) paths. The pressure must be in [0, 1];
@@ -58,8 +57,7 @@ object NeoFountainPenV2Wrapper {
             // the trailing prediction segment; this is required for complete stroke coverage.
             NeoPenRender(neoPen).render(canvas, paint, renderPoints)
         }
-        if (rendered == null) logger.e("Drawing strokes failed: Pen creation failed")
-        return rendered != null
+        checkNotNull(rendered) { "Pen creation failed" }
     }
 
 }

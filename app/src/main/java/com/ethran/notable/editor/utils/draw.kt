@@ -1,9 +1,11 @@
 package com.ethran.notable.editor.utils
 
+import android.graphics.Rect
 import com.ethran.notable.data.db.MAX_PRESSURE_NORMALIZED
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.state.History
 import io.shipbook.shipbooksdk.ShipBook
 
@@ -12,10 +14,9 @@ private val log = ShipBook.getLogger("draw")
 
 /**
  * Adds a stroke through [touchPoints], in the coordinates of the page [page] shows, through [history],
- * which draws it: to that page, or in a notebook's strip to the page it lies on. Returns false if drawing
- * failed, which is logged here.
+ * which draws it: to that page, or in a notebook's strip to the page it lies on. Returns the screen area
+ * of its ink, or null if drawing failed, which is logged here.
  */
-@IgnorableReturnValue
 fun handleDraw(
     page: PageView,
     history: History,
@@ -23,15 +24,14 @@ fun handleDraw(
     color: Int,
     pen: Pen,
     touchPoints: List<StrokePoint>
-): Boolean {
-    try {
+): Rect? {
+    return try {
         // this is causing lagging and crushing, neo pens are not good
         history.commitDrawn(strokeThrough(page.currentPageId, touchPoints, strokeSize, color, pen))
     } catch (e: Exception) {
         log.e("Handle Draw: An error occurred while handling the drawing: ${e.message}")
-        return false
+        null
     }
-    return true
 }
 
 /** The stroke [pen] draws through [points], in the coordinates of page [pageId]. */

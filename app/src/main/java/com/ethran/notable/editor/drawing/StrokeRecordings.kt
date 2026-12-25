@@ -5,6 +5,8 @@ import android.graphics.Picture
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.withTranslation
 import com.ethran.notable.data.db.Stroke
+import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -39,13 +41,13 @@ class StrokeRecordings(private val renderer: StrokeRenderer = StrokeRenderers.cu
     private val recordings = StrokeCache<Recording>(MAX_BYTES)
 
     @IgnorableReturnValue
-    override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): Boolean {
+    override fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): AppResult<Unit, DomainError> {
         val recording = recordings[stroke] ?: newRecording(stroke)
             ?: return renderer.drawStroke(canvas, stroke, offset)
         canvas.withTranslation(offset.x + recording.left, offset.y + recording.top) {
             drawPicture(recording.picture)
         }
-        return true
+        return AppResult.Success(Unit)
     }
 
     /**
@@ -88,6 +90,6 @@ class StrokeRecordings(private val renderer: StrokeRenderer = StrokeRenderers.cu
         )
         val drawn = renderer.drawStroke(canvas, stroke, Offset(-left.toFloat(), -top.toFloat()))
         picture.endRecording()
-        return if (drawn) Recording(picture, left, top).also { recordings.put(stroke, it, size) } else null
+        return if (drawn is AppResult.Success) Recording(picture, left, top).also { recordings.put(stroke, it, size) } else null
     }
 }

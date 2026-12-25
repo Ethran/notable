@@ -43,10 +43,10 @@ class History @AssistedInject constructor(
         make(edit.placed(pageView.shownPages::placed)).also { steps.add(pageView.undoScope, it) }
 
     /** As [commit], for a [stroke] just drawn: a word written quickly is undone at once. */
-    fun commitDrawn(stroke: Stroke) {
+    fun commitDrawn(stroke: Stroke): Rect {
         val made = make(InkEdit(added = pageView.shownPages.placed(Ink(listOf(stroke)))))
         steps.addDrawn(pageView.undoScope, made, clock())
-        pageView.drawEdited(made)
+        return pageView.drawEdited(made)
     }
 
     /** Takes [edit] as a step of its own, without making or drawing it. */
