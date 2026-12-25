@@ -6,6 +6,7 @@ import androidx.core.graphics.toRect
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.drawing.largestShade
 import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
@@ -228,7 +229,7 @@ class OnyxInputHandler(
                 )
 
                 // On screen: the firmware's freehand track and the straight line drawn.
-                drawCanvas.refreshUi(trackArea(plist).apply { drawn?.let { union(it) } })
+                drawCanvas.refreshUi(penTrackArea(plist).apply { drawn?.let { union(it) } })
             }
 
             Mode.Draw -> commitGesture("Stroke", pageId, plist, startTime) {
@@ -258,11 +259,7 @@ class OnyxInputHandler(
                         toolbarState.pen,
                         scaledPoints
                     )
-                    val width = (toolbarState.activePenSetting.strokeSize * viewport.zoom).toInt()
-                    val strokeArea = trackArea(plist).apply {
-                        inset(-width, -width)
-                        drawn?.let { union(it) }
-                    }
+                    val strokeArea = penTrackArea(plist).apply { drawn?.let { union(it) } }
                     rawDrawing.strokeDrawn(strokeArea.toScreenArea())
                 } else {
                     log.d("Erased by scribble, $erasedByScribbleDirtyRect")
@@ -270,7 +267,7 @@ class OnyxInputHandler(
                     // strokes' bounds so commitErase overwrites both in one pass while
                     // still frozen. Scribble is not drawn into the page bitmap — we only
                     // need the region to cover the firmware's live track.
-                    val dirty = trackArea(plist).apply { union(erasedByScribbleDirtyRect) }
+                    val dirty = penTrackArea(plist).apply { union(erasedByScribbleDirtyRect) }
                     // Use areaErase=true for the longer 500ms settle (scribble is a large gesture).
                     rawDrawing.commitErase(dirty.toScreenArea(), areaErase = true)
                 }
@@ -296,7 +293,7 @@ class OnyxInputHandler(
             }
             if (!admitted) {
                 log.i("$what made on page $pageId dropped, it is not shown or not loaded")
-                drawCanvas.refreshUi(trackArea(plist))
+                drawCanvas.refreshUi(penTrackArea(plist))
             }
         }
     }
@@ -311,6 +308,13 @@ class OnyxInputHandler(
             boundingBox.right + padding,
             boundingBox.bottom + padding
         )
+    }
+
+    // The same for a track of the current pen. A tilted pencil or charcoal shades far beside it.
+    private fun penTrackArea(plist: TouchPointList): Rect {
+        val width = toolbarState.activePenSetting.strokeSize * page.zoom
+        val reach = (width + largestShade(toolbarState.pen, width)).toInt()
+        return trackArea(plist).apply { inset(-reach, -reach) }
     }
 
     private fun onRawErasingList(plist: TouchPointList?, pageId: String) {

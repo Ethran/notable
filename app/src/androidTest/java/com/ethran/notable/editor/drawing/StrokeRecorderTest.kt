@@ -108,8 +108,9 @@ class StrokeRecorderTest {
 
     private fun Bitmap.pixels() = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
 
-    /** Draws every stroke like a ballpoint, but fails the first [failures] runs. Counts its runs. */
+    /** Draws every stroke like a ballpoint or [pen], but fails the first [failures] runs. Counts its runs. */
     private class CountingRenderer(
+        private val pen: StrokeRenderer = AppStrokeRenderer,
         private val failures: Int = 0,
         private val onRun: () -> Unit = {},
     ) : StrokeRenderer {
@@ -121,7 +122,7 @@ class StrokeRecorderTest {
             val run = runs.incrementAndGet()
             onRun()
             if (run <= failures) return AppResult.Error(DomainError.DrawingError("No pen"))
-            return AppStrokeRenderer.drawStroke(canvas, stroke, offset)
+            return pen.drawStroke(canvas, stroke, offset)
         }
     }
 
@@ -149,11 +150,10 @@ class StrokeRecorderTest {
             }
             val ink = differingPixels(byPen, white)
             assertTrue("$pen draws", ink > 1000)
-            val different = equalStrokes.count {
-                differingPixels(byPen, recorder.render(listOf(it))) > ink / 100
-            }
-            // Rarely, something else in the process takes a random number meant for the charcoal.
-            assertTrue("$pen: $different are different", different <= 1)
+            val different = equalStrokes.maxOf { differingPixels(byPen, recorder.render(listOf(it))) }
+            // Charcoal strokes drawn at once have some of their grains elsewhere, but the same shading.
+            val allowed = if (pen == Pen.CHARCOAL) ink / 4 else ink / 100
+            assertTrue("$pen: $different of $ink pixels differ", different <= allowed)
         }
     }
 
@@ -163,7 +163,10 @@ class StrokeRecorderTest {
             val stroke = stroke(Pen.PENCIL, tilt = 60).copy(color = color)
             val byPen = render { canvas, offset -> StampingRenderer.drawStroke(canvas, stroke, offset) }
             assertTrue("the pen draws", difference(byPen, white) > 100)
-            assertEquals(0, difference(byPen, StrokeRecorder(StampingRenderer).render(listOf(stroke))))
+            val pen = CountingRenderer(StampingRenderer)
+            val recorder = StrokeRecorder(pen)
+            repeat(2) { assertEquals(0, difference(byPen, recorder.render(listOf(stroke)))) }
+            assertEquals("runs of the pen", if (color == OPAQUE) 1 else 2, pen.runs.get())
         }
     }
 

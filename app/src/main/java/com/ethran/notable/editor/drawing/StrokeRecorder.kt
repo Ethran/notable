@@ -73,13 +73,10 @@ internal class StrokeRecorder(
         log.d("Recorded ${missing.size} strokes in ${time.inWholeMilliseconds} ms")
     }
 
-    /**
-     * Those of slow pens, but no texture in a see-through colour: the Onyx pens draw such a colour
-     * lighter than it is, and a recording of the opacity alone can't show that.
-     */
+    // Only slow pens. A see-through pencil or charcoal would get a wrong colour from its recording.
     private fun worthRecording(strokes: List<Stroke>): List<Stroke> = strokes.filter {
         StrokeStyleRegistry.forPen(it.pen)?.worthRecording == true &&
-            (Color.alpha(it.color) == 255 || !it.isTextured)
+            (Color.alpha(it.color) == 255 || !it.pen.isTextured)
     }
 
     /**

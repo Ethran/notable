@@ -25,7 +25,7 @@ also leave strokes without live ink.
   Shapes are recorded as shapes, the texture of a pencil or charcoal as one bitmap.
 - **Tilted pens.** A tilted pencil or charcoal shades outside its stroke's bounds. Use
   [`inkBounds`](../app/src/main/java/com/ethran/notable/editor/drawing/InkBounds.kt) for the area to draw again, and the
-  bounds only to find the stroke.
+  bounds only to find the stroke. The firmware's ink reaches as far: `penTrackArea` in `OnyxInputHandler`.
 - Call `DrawCanvas.refreshUi(dirtyRect)` to show a changed area of the page
   bitmap. Pass the rectangle in [screen coordinates](editor-state-and-view.md#pageview)
   after scroll and zoom, or `null` for the whole page. `OnyxInputHandler` reports

@@ -67,8 +67,8 @@ internal class StrokeRecording private constructor(
             val area = inkBounds(stroke)
             val corner = area.takeTopLeftCornel().toOffset()
             val picture = Picture().record(area.width(), area.height()) {
-                if (stroke.isTextured) {
-                    // Only the opacity: all the ink has the stroke's colour.
+                if (stroke.pen.isTextured) {
+                    // Where the ink is, one byte per pixel. The paint adds the stroke's full colour.
                     val texture = try {
                         createBitmap(area.width(), area.height(), Bitmap.Config.ALPHA_8)
                     } catch (_: OutOfMemoryError) {
@@ -87,7 +87,7 @@ internal class StrokeRecording private constructor(
 
         /** About how much memory a recording of [stroke] takes. */
         fun bytesFor(stroke: Stroke): Long = BYTES_PER_STROKE +
-            if (stroke.isTextured) inkBounds(stroke).let { it.width().toLong() * it.height() }
+            if (stroke.pen.isTextured) inkBounds(stroke).let { it.width().toLong() * it.height() }
             else BYTES_PER_POINT * stroke.points.size
     }
 }

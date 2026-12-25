@@ -247,7 +247,7 @@ private fun handleTrim(page: PageView, history: History, lasso: List<SimplePoint
         page.currentPageId, listOf(Operation.ReplaceStrokes(pieces.map { it.id }, trimmed))
     )
 
-    val effectedArea = page.toScreenCoordinates(inkBounds(trimmed))
+    val effectedArea = page.toScreenCoordinates(inkBounds(trimmed + pieces))
     page.drawAreaScreenCoordinates(screenArea = effectedArea)
     return effectedArea
 }

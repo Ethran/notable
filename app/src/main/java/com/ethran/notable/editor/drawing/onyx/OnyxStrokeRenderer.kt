@@ -16,8 +16,10 @@ import com.ethran.notable.utils.DomainError
 import com.onyx.android.sdk.data.note.ShapeCreateArgs
 import com.onyx.android.sdk.data.note.TouchPoint
 import com.onyx.android.sdk.pen.NeoBrushPenWrapper
+import com.onyx.android.sdk.pen.NeoCharcoalPenV2
 import com.onyx.android.sdk.pen.NeoCharcoalPenV2Wrapper
 import com.onyx.android.sdk.pen.NeoCharcoalPenWrapper
+import com.onyx.android.sdk.pen.NeoPenConfig
 import com.onyx.android.sdk.pen.PenRenderArgs
 import io.shipbook.shipbooksdk.ShipBook
 
@@ -32,9 +34,17 @@ private val strokeDrawingLogger = ShipBook.getLogger("OnyxStrokeRenderer")
  */
 object OnyxStrokeRenderer : StrokeRenderer {
 
-    // Lets only one charcoal stroke be drawn at a time. If the app's first two are drawn at once,
-    // the pen's setup goes wrong and every charcoal stroke is shaded wrongly until a restart.
-    private val charcoalV2Lock = Any()
+    /**
+     * The charcoal pen. The first one created sets up what all of them share, and two threads doing that
+     * at once would break the shading until a restart. So one is created here, before any stroke.
+     */
+    private object CharcoalV2 {
+        init {
+            NeoCharcoalPenV2.create(NeoPenConfig())?.destroy()
+        }
+
+        fun draw(args: PenRenderArgs) = NeoCharcoalPenV2Wrapper.drawNormalStroke(args)
+    }
 
     /**
      * Converts pipeline points to Onyx TouchPoints for the Onyx pen wrappers. Fresh objects
@@ -144,11 +154,8 @@ object OnyxStrokeRenderer : StrokeRenderer {
                             charcoalArgs(canvas, paint, stroke, onyx.tiltEnabled)
                         )
 
-                    is OnyxStrokeStyle.CharcoalV2 -> synchronized(charcoalV2Lock) {
-                        NeoCharcoalPenV2Wrapper.drawNormalStroke(
-                            charcoalArgs(canvas, paint, stroke, onyx.tiltEnabled)
-                        )
-                    }
+                    is OnyxStrokeStyle.CharcoalV2 ->
+                        CharcoalV2.draw(charcoalArgs(canvas, paint, stroke, onyx.tiltEnabled))
 
                     is OnyxStrokeStyle.Calligraphy -> {
                         NeoSquarePenWrapper.drawStroke(
