@@ -3,6 +3,8 @@ package com.ethran.notable.editor.state
 import com.ethran.notable.data.Ink
 import com.ethran.notable.data.InkEdit
 import com.ethran.notable.data.db.Stroke
+import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.editor.utils.Pen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -10,10 +12,11 @@ import org.junit.Test
 
 class UndoStepsTest {
     private val steps = UndoSteps()
+    private val noPoints = emptyList<StrokePoint>().toStrokePoints()
     private val pages = mutableSetOf("A", "B", "C", "D")
 
     private fun ink(vararg ids: String, page: String = "A") = Ink(ids.map {
-        Stroke(id = it, size = 1f, pen = Pen.BALLPEN, top = 0f, bottom = 1f, left = 0f, right = 1f, points = emptyList(), pageId = page)
+        Stroke(id = it, size = 1f, pen = Pen.BALLPEN, top = 0f, bottom = 1f, left = 0f, right = 1f, points = noPoints, pageId = page)
     })
 
     private fun drawn(vararg ids: String, page: String = "A") = InkEdit(added = ink(*ids, page = page))

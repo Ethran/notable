@@ -4,8 +4,8 @@ import android.graphics.Rect
 import com.ethran.notable.data.db.MAX_PRESSURE_NORMALIZED
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.state.History
 import io.shipbook.shipbooksdk.ShipBook
 
@@ -49,7 +49,7 @@ fun strokeThrough(pageId: String, points: List<StrokePoint>, strokeSize: Float, 
         bottom = boundingBox.bottom,
         left = boundingBox.left,
         right = boundingBox.right,
-        points = points,
+        points = points.toStrokePoints(),
         color = color,
         // Pressure is normalized to [0,1] at capture (TouchPoint.toStrokePoint).
         maxPressure = MAX_PRESSURE_NORMALIZED

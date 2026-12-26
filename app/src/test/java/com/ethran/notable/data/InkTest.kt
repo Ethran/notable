@@ -2,6 +2,8 @@ package com.ethran.notable.data
 
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
+import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.editor.utils.Pen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -10,7 +12,7 @@ import org.junit.Test
 class InkTest {
     private fun stroke(id: String, page: String = "A", top: Float = 0f) = Stroke(
         id = id, size = 1f, pen = Pen.BALLPEN, top = top, bottom = top + 1, left = 0f, right = 1f,
-        points = emptyList(), pageId = page,
+        points = emptyList<StrokePoint>().toStrokePoints(), pageId = page,
     )
 
     private fun edited(items: List<Stroke>, removed: List<Stroke> = emptyList(), added: List<Stroke> = emptyList()) =

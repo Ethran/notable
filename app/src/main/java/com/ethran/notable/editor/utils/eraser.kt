@@ -9,9 +9,9 @@ import com.ethran.notable.data.InkEdit
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.state.History
 import io.shipbook.shipbooksdk.Log
 import java.util.Date
@@ -229,7 +229,7 @@ private fun strokePiece(stroke: Stroke, points: List<StrokePoint>): Stroke {
     box.inset(-stroke.size, -stroke.size)
     return stroke.copy(
         id = UUID.randomUUID().toString(),
-        points = points,
+        points = points.toStrokePoints(),
         top = box.top,
         bottom = box.bottom,
         left = box.left,

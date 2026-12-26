@@ -25,6 +25,7 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokeDao
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.db.StrokeRepository
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.data.events.DefaultAppEventBus
 import com.ethran.notable.editor.utils.Pen
 import java.util.UUID
@@ -159,14 +160,14 @@ internal fun testStroke(pageId: String, x: Float = 100f, y: Float = 100f): Strok
         bottom = points.maxOf { it.y },
         left = points.minOf { it.x },
         right = points.maxOf { it.x },
-        points = points,
+        points = points.toStrokePoints(),
         pageId = pageId,
     )
 }
 
 /** This stroke moved down by [dy], under the same id, as a selection move or page cut does. */
 internal fun Stroke.movedDown(dy: Float): Stroke = copy(
-    points = points.map { it.copy(y = it.y + dy) },
+    points = points.movedBy(0f, dy),
     top = top + dy,
     bottom = bottom + dy,
 )

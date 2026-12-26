@@ -6,6 +6,7 @@ import com.ethran.notable.data.Ink
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.utils.Pen
@@ -66,7 +67,7 @@ class NotebookLayoutTest {
 
     private fun stroke(page: String, left: Float, top: Float, bottom: Float) = Stroke(
         id = "$page $top", size = 1f, pen = Pen.BALLPEN, top = top, bottom = bottom, left = left, right = left + 10,
-        points = listOf(StrokePoint(left, top), StrokePoint(left + 10, bottom)), pageId = page,
+        points = listOf(StrokePoint(left, top), StrokePoint(left + 10, bottom)).toStrokePoints(), pageId = page,
         createdAt = Date(0), updatedAt = Date(0),
     )
 
