@@ -91,9 +91,14 @@ class SelectionController(
         }
     }
 
-    /** Selects [images] and [strokes]. What is selected now is put down first. */
+    /** Whether another page was asked for: the one still shown takes no new selection, which would be lost with it. */
+    private val isPageLeaving: Boolean
+        get() = viewModel.pageRequest.value.let { it != null && it.pageId != page.currentPageId }
+
+    /** Selects [images] and [strokes], unless another page is opening. What is selected now is put down first. */
     fun select(images: List<Image>, strokes: List<Stroke>, mode: PlacementMode = PlacementMode.Move) {
         log.v("select: images=${images.size}, strokes=${strokes.size}, mode=$mode")
+        if (isPageLeaving) return
         val bounds = selectionBounds(images, strokes)
         open(Selection(images, strokes, mode, bounds, selectionBitmap(page, bounds, images, strokes)))
         page.drawAreaPageCoordinates(bounds)
@@ -112,7 +117,7 @@ class SelectionController(
     }
 
     fun paste() {
-        if (!page.pageReady) {
+        if (isPageLeaving || !page.pageReady) {
             viewModel.showHint("The page is still loading")
             return
         }

@@ -22,6 +22,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -131,6 +132,16 @@ class SelectionUndoTest {
         assertTrue("undone", waitForCondition(5000) { looks() == original })
         onMain { tower.dropSelection() }
         assertEquals("closed", original, looks())
+    }
+
+    @Test(timeout = 60000)
+    fun whileAnotherPageOpens_nothingIsSelected() = runBlocking {
+        onMain {
+            tower.dropSelection()
+            viewModel.changePage("another page")
+            selection.select(emptyList(), view.strokes)
+            assertNull("selected on the page being left", selection.state.selection)
+        }
     }
 
     @Test(timeout = 60000)
