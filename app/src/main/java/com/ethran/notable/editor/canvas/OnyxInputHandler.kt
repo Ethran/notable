@@ -37,6 +37,15 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
+// The fountain pen draws this much wider than asked: in page pixels once a stroke is finished, in
+// screen pixels while it is written.
+private const val FOUNTAIN_EXTRA_WIDTH = 3f
+
+/** The width to ask of the firmware, so that a stroke is as wide while it is written as once finished. */
+private fun liveWidth(pen: Pen, size: Float, zoom: Float): Float =
+    if (pen != Pen.FOUNTAIN) size * zoom
+    else ((size + FOUNTAIN_EXTRA_WIDTH) * zoom - FOUNTAIN_EXTRA_WIDTH).coerceAtLeast(0.1f)
+
 class OnyxInputHandler(
     private val drawCanvas: DrawCanvas,
     private val page: PageView,
@@ -134,7 +143,8 @@ class OnyxInputHandler(
         when (toolbarState.mode) {
             // we need to change size according to zoom level before drawing on screen
             Mode.Draw, Mode.Line -> {
-                val scaledWidth = toolbarState.activePenSetting.strokeSize * page.zoom
+                val scaledWidth =
+                    liveWidth(toolbarState.pen, toolbarState.activePenSetting.strokeSize, page.zoom)
                 pen.setStroke(
                     penToStroke(toolbarState.pen), scaledWidth, toolbarState.activePenSetting.color
                 )
