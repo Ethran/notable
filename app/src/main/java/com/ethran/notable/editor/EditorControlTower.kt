@@ -4,14 +4,15 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
+import com.ethran.notable.data.Ink
+import com.ethran.notable.data.InkEdit
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
-import com.ethran.notable.editor.state.Operation
-import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.state.SelectionState
+import com.ethran.notable.editor.utils.divideStrokesFromCut
 import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.editor.utils.refreshScreen
 import com.ethran.notable.editor.utils.selectImagesAndStrokes
@@ -92,7 +93,7 @@ class EditorControlTower(
 
                 // Switch to Main thread for Compose state mutations
                 withContext(Dispatchers.Main) {
-                    viewModel.changePage(request.pageId, request.number)
+                    viewModel.changePage(request, inStrip = page.showsStrip)
                 }
                 // no need for this, we are listening for change of current page,
                 // in EditorView
@@ -142,8 +143,8 @@ class EditorControlTower(
 
     override fun requestTransform(token: Int, pan: Offset, scaleFactor: Float, zoomPivotPx: Offset) {
         val transform = transforms[token] ?: return
-        // A transform moves only the page it began on: left meanwhile, the rest of it is dropped.
-        if (transform.pageId != page.currentPageId || !page.isTransformationAllowed) return
+        // A transform moves only the page or strip it began on: left meanwhile, the rest is dropped.
+        if (!page.shows(transform.pageId) || !page.isTransformationAllowed) return
         val factor = if (isZoomAllowed()) scaleFactor else 1f
         if (pan == Offset.Zero && factor == 1f) return
         viewModel.onViewportMoved()
@@ -163,8 +164,10 @@ class EditorControlTower(
 
     // Zooming under an active selection (floating bitmap, in-progress page cut) would desync the
     // screen-space overlay from the strokes below it; with the select tool merely armed, zooming is fine.
-    private fun isZoomAllowed(): Boolean =
-        !viewModel.selectionState.isNonEmpty() && viewModel.selectionState.firstPageCut == null
+    private fun isZoomAllowed(): Boolean = !isSelecting
+
+    private val isSelecting: Boolean
+        get() = viewModel.selectionState.isSelecting
 
     /**
      * Single consumer that drains [pendingWork] and renders it, in order. Draining atomically
@@ -179,7 +182,12 @@ class EditorControlTower(
                 if (commands.isEmpty()) continue
                 // New input: the fingers are not resting, a pending render would only slow them.
                 refineJob?.cancel()
-                val settled = viewportMutex.withLock { render(commands) }
+                val settled = viewportMutex.withLock {
+                    render(commands).also { settled ->
+                        val atRest = pendingWork.isEmpty() && settled.containsAll(transforms.keys)
+                        if (atRest) page.focusAtCentre()
+                    }
+                }
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
                 (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
@@ -253,7 +261,7 @@ class EditorControlTower(
         if (!isPageCutOpen()) return false
         val pan = samples.fold(Offset.Zero) { sum, sample -> sum + sample.pan }
         // No move (a pinch's samples, their zoom dropped) leaves the cut open, uncommitted.
-        if (pageId == page.currentPageId && pan != Offset.Zero) onOpenPageCut(pan / page.zoom)
+        if (page.shows(pageId) && pan != Offset.Zero) onOpenPageCut(pan / page.zoom)
         return true
     }
 
@@ -303,19 +311,17 @@ class EditorControlTower(
         viewModel.goToPreviousPage()
     }
 
-    override fun undo() {
-        scope.launch {
-            logEditorControlTower.i("Undo called")
-            history.undo()
-//            CanvasEventBus.refreshUi.emit(Unit)
-        }
-    }
+    override fun undo() = moveHistory("Undo", history::undo)
 
-    override fun redo() {
+    override fun redo() = moveHistory("Redo", history::redo)
+
+    private fun moveHistory(what: String, move: () -> Boolean) {
         scope.launch {
-            logEditorControlTower.i("Redo called")
-            history.redo()
-//            CanvasEventBus.refreshUi.emit(Unit)
+            logEditorControlTower.i("$what called")
+            // Its move is the last step then, and the step may change the ink it was lifted from.
+            val putDown = isSelecting
+            if (putDown) viewModel.selectionState.applySelectionDisplace(page, history)
+            if (move() || putDown) CanvasEventBus.refreshUi.emit(Unit)
         }
     }
 
@@ -339,33 +345,28 @@ class EditorControlTower(
         }
     }
 
+    /** Moves what is below the open cut by [offset], down or to the right, and closes the cut. */
     private fun onOpenPageCut(offset: Offset) {
         val cutLine = viewModel.selectionState.firstPageCut ?: return
-        val result = page.applyPageCutOffset(cutLine, offset) ?: return
-
-        // commit to history
-        history.addOperationsToHistory(
-            page.currentPageId,
-            listOf(
-                Operation.DeleteStroke(result.movedStrokes.map { it.id }),
-                Operation.AddStroke(result.previousStrokes)
-            )
-        )
-
+        val pageId = viewModel.selectionState.pageId ?: return
+        if (offset.x < 0 || offset.y < 0) return
+        val (_, below) = divideStrokesFromCut(page.pageDataManager.getStrokes(pageId), cutLine)
+        if (below.isEmpty()) return
+        history.commit(InkEdit(removed = Ink(below), added = Ink(below.map { offsetStroke(it, offset) })))
         viewModel.selectionState.reset()
     }
 
 
-    // when selection is moved, we need to redraw canvas
+    /** Puts the selection down where it was moved to, and ends it. */
     fun applySelectionDisplace() {
-        val _ = viewModel.selectionState.applySelectionDisplaceAndCommit(page, history)
+        viewModel.selectionState.applySelectionDisplace(page, history)
         scope.launch {
             CanvasEventBus.refreshUi.emit(Unit)
         }
     }
 
     fun deleteSelection() {
-        viewModel.selectionState.deleteSelectionAndCommit(page, history)
+        viewModel.selectionState.deleteSelection(page, history)
         scope.launch {
             CanvasEventBus.refreshUi.emit(Unit)
         }
@@ -387,20 +388,20 @@ class EditorControlTower(
     }
 
     fun duplicateSelection() {
-        // finish ongoing movement
-        applySelectionDisplace()
-        viewModel.selectionState.duplicateSelection()
-
+        viewModel.selectionState.duplicateSelection(page, history)
+        scope.launch {
+            CanvasEventBus.refreshUi.emit(Unit)
+        }
     }
 
     fun cutSelectionToClipboard(context: Context) {
-        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page.scroll, context))
+        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page, context))
         deleteSelection()
         showHint("Content cut to clipboard")
     }
 
     fun copySelectionToClipboard(context: Context) {
-        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page.scroll, context))
+        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page, context))
     }
 
 
@@ -409,10 +410,9 @@ class EditorControlTower(
             showHint("The page is still loading")
             return
         }
-        // finish ongoing movement
-        applySelectionDisplace()
-
         val (strokes, images) = clipboardStore.get() ?: return
+        // finish ongoing movement; the paste posts it
+        viewModel.selectionState.applySelectionDisplace(page, history)
 
         val now = Date()
         val scrollPos = page.scroll
@@ -447,10 +447,9 @@ class EditorControlTower(
             scope = scope,
             page = page,
             viewModel = viewModel,
-            imagesToSelect = pastedImages,
-            strokesToSelect = pastedStrokes
+            ink = Ink(pastedStrokes, pastedImages),
+            lifted = Ink(),
         )
-        viewModel.selectionState.placementMode = PlacementMode.Paste
 
         showHint("Pasted content from clipboard")
     }

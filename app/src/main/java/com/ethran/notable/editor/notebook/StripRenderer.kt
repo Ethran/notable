@@ -1,0 +1,113 @@
+package com.ethran.notable.editor.notebook
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import androidx.compose.ui.graphics.toAndroidRect
+import androidx.core.graphics.withClip
+import androidx.core.graphics.withScale
+import com.ethran.notable.data.Ink
+import com.ethran.notable.editor.OpenPage
+import com.ethran.notable.editor.PageViewport
+import com.ethran.notable.editor.drawing.SHEET_EDGE
+import com.ethran.notable.editor.drawing.StrokeRecorder
+import com.ethran.notable.editor.drawing.drawDesk
+import com.ethran.notable.editor.drawing.drawInk
+import com.ethran.notable.editor.drawing.drawSheetEdge
+import com.ethran.notable.utils.DomainError
+import com.ethran.notable.utils.plus
+import io.shipbook.shipbooksdk.ShipBook
+import kotlin.math.ceil
+import kotlin.math.floor
+
+/**
+ * Draws a [NotebookStrip] as a [StripViewport] shows it: the desk, then every page's paper, then every
+ * page's ink, so that ink running over the edge of its page can show on the page next to it
+ * ([StripViewport.inkArea]). A page with a preview is drawn as that, both at once, and one that isn't ready
+ * and has none as its paper alone.
+ *
+ * Everything moves with the pages, the desk's dots too. So after a scroll only the part of the
+ * screen it exposed needs drawing, and that part comes out as in a drawing of the whole screen.
+ *
+ * @param inkOf a page's ink, what of it is to be drawn.
+ * @param strokeRecorder draws the strokes.
+ * @param paper draws a page's background, in page units.
+ * @param previewOf what stands in for a page, or null.
+ * @param isReady whether a page's ink can be drawn.
+ */
+internal class StripRenderer(
+    private val context: Context,
+    private val inkOf: (pageId: String) -> Ink,
+    private val strokeRecorder: StrokeRecorder,
+    private val paper: (canvas: Canvas, page: OpenPage, viewport: PageViewport) -> Unit,
+    private val previewOf: (pageId: String) -> Bitmap?,
+    private val isReady: (pageId: String) -> Boolean,
+) {
+    private val log = ShipBook.getLogger("StripRenderer")
+    private val previewPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
+    /**
+     * Draws [area] of the screen into [canvas], which is scaled by the view's zoom. Returns what went wrong,
+     * or null.
+     */
+    fun draw(canvas: Canvas, strip: NotebookStrip, view: StripViewport, area: Rect): DomainError? {
+        val zoom = view.viewport.zoom
+        val start = System.nanoTime()
+        var error: DomainError? = null
+        val previewed = HashSet<String>()
+        // In screen pixels, as the pages' places on the screen are.
+        canvas.withScale(1f / zoom, 1f / zoom) {
+            withClip(area) {
+                drawDesk(this, area, view.origin)
+                // A page's edge is drawn just outside its sheet.
+                for (page in view.pagesBetween(area.top - SHEET_EDGE, area.bottom + SHEET_EDGE)) {
+                    val sheet = view.onScreen(page).toAndroidRect()
+                    val preview = previewOf(page.pageId)
+                    if (preview != null) {
+                        drawBitmap(preview, null, sheet, previewPaint)
+                        previewed += page.pageId
+                    } else withClip(sheet) {
+                        drawColor(Color.WHITE)
+                        withScale(zoom, zoom) { paper(this, strip.page(page.pageId), view.viewportOf(page)) }
+                    }
+                    drawSheetEdge(this, sheet)
+                }
+                val room = strokeRecorder.Room()
+                for (page in view.pagesReaching(area.top, area.bottom)) {
+                    if (page.pageId in previewed || !isReady(page.pageId)) continue
+                    val shown = view.inkArea(page).toAndroidRect()
+                    if (!shown.intersect(area)) continue
+                    drawPageInk(this, inkOf(page.pageId), view.viewportOf(page), shown, room)
+                        ?.let { new -> error = error?.let { it + new } ?: new }
+                }
+            }
+        }
+        log.d("Drew $area in ${(System.nanoTime() - start) / 1_000_000} ms")
+        return error
+    }
+
+    /** Draws the [ink] of a page at [viewport] into the part [shown] of the screen. */
+    private fun drawPageInk(
+        canvas: Canvas, ink: Ink, viewport: PageViewport, shown: Rect, room: StrokeRecorder.Room,
+    ): DomainError? {
+        val (scroll, zoom) = viewport
+        val onPage = Rect(
+            floor(shown.left / zoom + scroll.x).toInt(),
+            floor(shown.top / zoom + scroll.y).toInt(),
+            ceil(shown.right / zoom + scroll.x).toInt(),
+            ceil(shown.bottom / zoom + scroll.y).toInt(),
+        )
+        var error: DomainError? = null
+        canvas.withClip(shown) {
+            withScale(zoom, zoom) {
+                error = drawInk(context, this, ink, scroll, onPage) { onto, strokes, offset ->
+                    strokeRecorder.drawStrokes(onto, strokes, offset, room)
+                }
+            }
+        }
+        return error
+    }
+}

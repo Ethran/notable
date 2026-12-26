@@ -305,6 +305,8 @@ class RawDrawingController<P : Any>(
     }
 
     private fun turnPenOn() {
+        // The page has moved while the pen was off, or the tool has changed.
+        pen.updateArea()
         pen.resetPenDefaults()
         configurePen()
         pen.setInputEnabled(true)

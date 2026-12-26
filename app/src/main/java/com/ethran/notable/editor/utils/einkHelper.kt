@@ -81,27 +81,24 @@ fun onSurfaceChanged(view: View) {
 }
 
 
-/** Where raw drawing works ([limit]) and where it must not ([exclude], the toolbar). */
-data class RawDrawingArea(val limit: Rect, val exclude: Rect)
+/** Where raw drawing works ([limits]) and where it must not ([exclude], the toolbar). */
+data class RawDrawingArea(val limits: List<Rect>, val exclude: Rect)
 
 /**
- * Where raw drawing works on [view]: the [penArea] (the sheet's area, or the whole view), but not
- * the toolbar.
+ * Where raw drawing works on [view]: the [penArea] (the sheet's area, each page's in a strip, or the
+ * whole view), but not the toolbar.
  */
-fun rawDrawingArea(view: View, toolbarHeight: Int, penArea: IntRect): RawDrawingArea {
-    val viewWidth = view.width
-    val viewHeight = view.height
-    return if (GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top) {
-        RawDrawingArea(
-            limit = Rect(penArea.left, max(penArea.top, toolbarHeight), penArea.right, penArea.bottom),
-            exclude = Rect(0, 0, viewWidth, toolbarHeight),
-        )
-    } else {
-        RawDrawingArea(
-            limit = Rect(penArea.left, penArea.top, penArea.right, min(penArea.bottom, viewHeight - toolbarHeight)),
-            exclude = Rect(0, viewHeight - toolbarHeight, viewWidth, viewHeight),
-        )
-    }
+fun rawDrawingArea(view: View, toolbarHeight: Int, penArea: List<IntRect>): RawDrawingArea {
+    val isToolbarOnTop = GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top
+    val top = if (isToolbarOnTop) toolbarHeight else 0
+    val bottom = if (isToolbarOnTop) view.height else view.height - toolbarHeight
+    val limits = penArea.map { Rect(it.left, max(it.top, top), it.right, min(it.bottom, bottom)) }
+    return RawDrawingArea(
+        // The SDK ignores an empty list and keeps the area it has.
+        limits = limits.filterNot { it.isEmpty }.ifEmpty { listOf(limits.firstOrNull() ?: Rect()) },
+        exclude = if (isToolbarOnTop) Rect(0, 0, view.width, toolbarHeight)
+        else Rect(0, bottom, view.width, view.height),
+    )
 }
 
 fun refreshScreenRegion(view: View, dirtyRect: Rect) {

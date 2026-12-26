@@ -19,8 +19,8 @@ class RawDrawingControllerTest {
 
     /**
      * Behaves like TouchHelper in onyxsdk-pen 1.5.9 (see [PenDevice]), and fails on the call orders
-     * that misbehave on a panel: input on before the pen is configured, the render on without
-     * input (a frozen screen), the pen defaults reset with input on.
+     * that misbehave on a panel: input on before the pen is configured or over an area the page has
+     * moved from, the render on without input (a frozen screen), the pen defaults reset with input on.
      */
     private class FakePenDevice : PenDevice {
         var created = false
@@ -29,6 +29,10 @@ class RawDrawingControllerTest {
 
         /** The pen style was set after the last [resetPenDefaults]. */
         var armed = false
+
+        /** The drawing area as it is now, and as the SDK was last told. */
+        var area = 0
+        private var areaSet = -1
 
         /** Called before input changes, with the new value. */
         var beforeInputChange: (Boolean) -> Unit = {}
@@ -48,6 +52,7 @@ class RawDrawingControllerTest {
         override fun setInputEnabled(enabled: Boolean) {
             if (!created || input == enabled) return
             if (enabled) assertTrue("input on before the pen is configured", armed)
+            if (enabled) assertEquals("input on over an old area", area, areaSet)
             beforeInputChange(enabled)
             input = enabled
         }
@@ -61,6 +66,12 @@ class RawDrawingControllerTest {
             render = false
             input = false
             created = true
+            areaSet = area
+        }
+
+        override fun updateArea() {
+            assertFalse("area moved under the pen", input && created)
+            areaSet = area
         }
 
         override fun closeSession() {
@@ -195,7 +206,7 @@ class RawDrawingControllerTest {
 
         fun pageMoving(moving: Boolean) {
             this.moving = moving
-            if (!moving) pending += null
+            if (moving) device.area++ else pending += null
             controller.pageMoving(moving)
         }
 

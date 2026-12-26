@@ -20,6 +20,7 @@ import com.ethran.notable.editor.utils.handleDraw
 import com.ethran.notable.editor.utils.handleErase
 import com.ethran.notable.editor.utils.handleScribbleToErase
 import com.ethran.notable.editor.utils.handleSelect
+import com.ethran.notable.editor.utils.liveStroke
 import com.ethran.notable.editor.utils.onSurfaceInit
 import com.ethran.notable.editor.utils.penToStroke
 import com.ethran.notable.editor.utils.rawDrawingArea
@@ -46,18 +47,24 @@ class OnyxInputHandler(
 ) {
     private var lastStrokeEndTime: Long = 0
 
-    // The page the pen went down on, for the gesture under way. Pen callbacks arrive on the main
-    // thread, as page swaps do, so a page changed in the middle of a gesture is seen when the
-    // gesture's points arrive, and a stroke, erase or selection is dropped.
-    private var penDownPageId: String? = null
+    // Which showing of a page or strip the pen went down on, for the gesture under way. Pen
+    // callbacks arrive on the main thread, as page swaps do, so a page changed in the middle of a
+    // gesture is seen when the gesture's points arrive, and a stroke, erase or selection is dropped.
+    private var penDownShowing: Long? = null
 
-    // Taken once per gesture, when its points arrive; without a recorded pen-down, the page shown.
-    private fun takeGesturePageId(): String =
-        (penDownPageId ?: page.currentPageId).also { penDownPageId = null }
+    // Taken once per gesture, when its points arrive; without a recorded pen-down, what is shown.
+    private fun takeGestureShowing(): Long =
+        (penDownShowing ?: page.currentShowing).also { penDownShowing = null }
 
-    // The pen is turned off once the page shown is not loaded, but only after the post that a swap
-    // makes; a gesture committed in between is dropped here.
-    private fun takesInput(pageId: String) = pageId == page.currentPageId && page.pageReady
+    /**
+     * Whether [gesture], begun during [showing], may be committed: what it was made on is still
+     * shown, and loaded.
+     */
+    private fun admits(showing: Long, gesture: TouchPointList): Boolean =
+        // The pen is turned off once the page shown is not loaded, but only after the post that a
+        // swap makes; a gesture committed in between is dropped here.
+        showing == page.currentShowing && page.pageReady && gesture.points.isNotEmpty()
+
     private val log = ShipBook.getLogger("DrawCanvas")
     private val toolbarState get() = viewModel.toolbarState.value
 
@@ -70,7 +77,7 @@ class OnyxInputHandler(
         // - erase :  `onBeginRawErasing()` -> `onRawErasingTouchPointMoveReceived()` -> `onRawErasingTouchPointListReceived()` -> `onEndRawErasing()`
 
         override fun onBeginRawDrawing(p0: Boolean, p1: TouchPoint?) {
-            penDownPageId = page.currentPageId
+            penDownShowing = page.currentShowing
         }
 
         override fun onEndRawDrawing(p0: Boolean, p1: TouchPoint?) {
@@ -85,7 +92,7 @@ class OnyxInputHandler(
 
         // Handle button/eraser tip of the pen:
         override fun onBeginRawErasing(p0: Boolean, p1: TouchPoint?) {
-            penDownPageId = page.currentPageId
+            penDownShowing = page.currentShowing
             val pen = this@OnyxInputHandler.pen ?: return
             // Set again at each erase start. configurePen already set it when the pen came on;
             // whether this second call is needed has not been tested. It costs about 1 ms.
@@ -99,7 +106,7 @@ class OnyxInputHandler(
         }
 
         override fun onRawErasingTouchPointListReceived(plist: TouchPointList?) =
-            onRawErasingList(plist, takeGesturePageId())
+            onRawErasingList(plist, takeGestureShowing())
 
         override fun onRawErasingTouchPointMoveReceived(p0: TouchPoint?) {
         }
@@ -110,7 +117,8 @@ class OnyxInputHandler(
         TouchHelperPenDevice(helper, drawCanvas, inputCallback) {
             val toolbarHeight = if (toolbarState.isToolbarOpen)
                 convertDpToPixel(TOOLBAR_HEIGHT, drawCanvas.context).toInt() else 0
-            rawDrawingArea(drawCanvas, toolbarHeight, page.penArea)
+            val writes = toolbarState.mode == Mode.Draw || toolbarState.mode == Mode.Line
+            rawDrawingArea(drawCanvas, toolbarHeight, page.penArea(writes))
         }
     }
 
@@ -134,14 +142,13 @@ class OnyxInputHandler(
         when (toolbarState.mode) {
             // we need to change size according to zoom level before drawing on screen
             Mode.Draw, Mode.Line -> {
-                val scaledWidth = toolbarState.activePenSetting.strokeSize * page.zoom
-                pen.setStroke(
-                    penToStroke(toolbarState.pen), scaledWidth, toolbarState.activePenSetting.color
-                )
+                val (size, color) = toolbarState.activePenSetting
+                val (style, width) = liveStroke(toolbarState.pen, size, page.zoom)
+                pen.setStroke(style, width, color)
                 // Match the live square-pen nib angle to the dry render (+45°) so the calligraphy
                 // stroke doesn't rotate on pen-up.
                 if (toolbarState.pen == Pen.CALLIGRAPHY) {
-                    pen.setCalligraphyAngle(angleDegrees = 45f, strokeWidth = scaledWidth)
+                    pen.setCalligraphyAngle(angleDegrees = 45f, strokeWidth = width)
                 }
             }
 
@@ -192,24 +199,22 @@ class OnyxInputHandler(
         val currentLastStrokeEndTime = lastStrokeEndTime
         lastStrokeEndTime = System.currentTimeMillis()
         val startTime = System.currentTimeMillis()
-        val pageId = takeGesturePageId()
+        val showing = takeGestureShowing()
 
         when (toolbarState.mode) {
-            Mode.Erase -> onRawErasingList(plist, pageId)
+            Mode.Erase -> onRawErasingList(plist, showing)
             // On the main thread, as drawing is: selecting draws into the page's screen bitmap.
-            Mode.Select -> commitGesture("Selection", pageId, plist, startTime) {
-                val viewport = page.viewport.value
-                val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
+            Mode.Select -> commitGesture("Selection", showing, plist, startTime) {
                 handleSelect(
                     scope = coroutineScope,
                     page = drawCanvas.page,
                     viewModel = viewModel,
-                    points = points
+                    track = copyInputToSimplePointF(plist.points)
                 )
                 drawCanvas.refreshUi(trackArea(plist))
             }
 
-            Mode.Line -> commitGesture("Line", pageId, plist, startTime) {
+            Mode.Line -> commitGesture("Line", showing, plist, startTime) {
                 val viewport = page.viewport.value
                 val (startPoint, endPoint) = getModifiedStrokeEndpoints(
                     plist.points,
@@ -220,7 +225,6 @@ class OnyxInputHandler(
 
                 val drawn = handleDraw(
                     drawCanvas.page,
-                    pageId,
                     history,
                     toolbarState.activePenSetting.strokeSize,
                     toolbarState.activePenSetting.color,
@@ -232,7 +236,7 @@ class OnyxInputHandler(
                 drawCanvas.refreshUi(penTrackArea(plist).apply { drawn?.let { union(it) } })
             }
 
-            Mode.Draw -> commitGesture("Stroke", pageId, plist, startTime) {
+            Mode.Draw -> commitGesture("Stroke", showing, plist, startTime) {
                 val viewport = page.viewport.value
                 val scaledPoints =
                     copyInput(plist.points, viewport.scroll, viewport.zoom)
@@ -252,7 +256,6 @@ class OnyxInputHandler(
                     // draw the stroke
                     val drawn = handleDraw(
                         drawCanvas.page,
-                        pageId,
                         history,
                         toolbarState.activePenSetting.strokeSize,
                         toolbarState.activePenSetting.color,
@@ -276,12 +279,13 @@ class OnyxInputHandler(
     }
 
     /**
-     * Runs [commit] on the main thread under the drawing lock, if [pageId] is still shown and
-     * loaded by then. Otherwise the gesture is dropped and only the firmware's ink is cleared.
+     * Runs [commit] on the main thread under the drawing lock, if by then the page or strip the
+     * gesture was made on still takes it ([admits]). Otherwise the gesture is dropped and only the
+     * firmware's ink is cleared.
      */
     private fun commitGesture(
         what: String,
-        pageId: String,
+        showing: Long,
         plist: TouchPointList,
         startTime: Long,
         commit: () -> Unit,
@@ -289,10 +293,10 @@ class OnyxInputHandler(
         coroutineScope.launch(Dispatchers.Main.immediate) {
             val admitted = CanvasEventBus.drawingInProgress.withLock {
                 log.d("lock obtained in ${System.currentTimeMillis() - startTime} ms")
-                takesInput(pageId).also { if (it) commit() }
+                admits(showing, plist).also { if (it) commit() }
             }
             if (!admitted) {
-                log.i("$what made on page $pageId dropped, it is not shown or not loaded")
+                log.i("$what dropped: the page it was made on is not shown or not loaded")
                 drawCanvas.refreshUi(penTrackArea(plist))
             }
         }
@@ -317,34 +321,26 @@ class OnyxInputHandler(
         return trackArea(plist).apply { inset(-reach, -reach) }
     }
 
-    private fun onRawErasingList(plist: TouchPointList?, pageId: String) {
+    private fun onRawErasingList(plist: TouchPointList?, showing: Long) {
         if (plist == null) return
         val strokeArea = trackArea(plist)
-        if (!takesInput(pageId)) {
+        if (!admits(showing, plist)) {
             // Made on a page no longer shown, or not loaded yet: only the eraser track is cleared.
-            log.i("Erasing made on page $pageId dropped, it is not shown or not loaded")
+            log.i("Erasing dropped: the page it was made on is not shown or not loaded")
             rawDrawing.commitErase(
                 strokeArea.toScreenArea(), areaErase = toolbarState.eraser.isLasso
             )
             return
         }
-        val viewport = page.viewport.value
-        val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
-
-        val zoneEffected = handleErase(
-            drawCanvas.page,
-            history,
-            points,
-            eraser = toolbarState.eraser
-        )
+        val dirty = Rect(strokeArea)
+        handleErase(drawCanvas.page, history, copyInputToSimplePointF(plist.points), eraser = toolbarState.eraser)
+            ?.let { dirty.union(it) }
 
         // Single atomic commit of the whole touched region: the native eraser indicator
-        // track spans strokeArea, the erased strokes' bounds are zoneEffected, so repainting
+        // track spans strokeArea, the erased strokes' bounds are added to it, so repainting
         // their union both wipes the indicator and shows the erased result in one pass.
         // commitErase blocks input, draws synchronously, then drops the firmware overlay so
         // indicator + strokes disappear together (no double refresh, no gap to draw into).
-        val dirty = Rect(strokeArea)
-        if (zoneEffected != null) dirty.union(zoneEffected)
         // Area (lasso/select) erase needs the longer 500ms settle; the
         // pen/marker erase uses the 150ms stroke settle.
         rawDrawing.commitErase(

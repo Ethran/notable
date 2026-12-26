@@ -41,6 +41,12 @@ fun GeneralSettings(
             onToggle = { isChecked ->
                 onSettingsChange { s -> s.copy(writeBesideSheet = isChecked) }
             })
+        SettingToggleRow(
+            label = stringResource(R.string.vertical_notebooks),
+            value = settings.verticalNotebooks,
+            onToggle = { isChecked ->
+                onSettingsChange { s -> s.copy(verticalNotebooks = isChecked) }
+            })
         SelectorRow(
             label = stringResource(R.string.toolbar_position), options = listOf(
                 AppSettings.Position.Top to stringResource(R.string.toolbar_position_top),

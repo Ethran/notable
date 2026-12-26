@@ -68,6 +68,27 @@ fun penToStroke(pen: Pen): Int {
     }
 }
 
+/** What the firmware draws a stroke with while it is written: one of its styles, [width] screen pixels wide. */
+data class LiveStroke(val style: Int, val width: Float)
+
+// A fountain pen's stroke is this much wider than its size: in screen pixels while the firmware draws
+// it, in page pixels once it is drawn finished, and so scaled with the page.
+private const val FOUNTAIN_EXTRA_WIDTH = 3f
+
+/**
+ * What shows a stroke of [pen], [size] page pixels wide, at [zoom] while it is written, as wide as it
+ * is drawn finished.
+ *
+ * The firmware's fountain pen is never thinner than [FOUNTAIN_EXTRA_WIDTH]. Zoomed out further than
+ * that, a ballpoint stands in for it, half as wide: so wide is most of a fountain pen's stroke.
+ */
+fun liveStroke(pen: Pen, size: Float, zoom: Float): LiveStroke {
+    if (pen != Pen.FOUNTAIN) return LiveStroke(penToStroke(pen), size * zoom)
+    val width = (size + FOUNTAIN_EXTRA_WIDTH) * zoom
+    return if (width > FOUNTAIN_EXTRA_WIDTH) LiveStroke(penToStroke(pen), width - FOUNTAIN_EXTRA_WIDTH)
+    else LiveStroke(penToStroke(Pen.BALLPEN), (width / 2).coerceAtLeast(1f))
+}
+
 
 @Serializable
 data class PenSetting(

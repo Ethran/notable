@@ -8,7 +8,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.ui.SnackConf
@@ -73,9 +72,8 @@ class ImageHandler(
             drawImage(
                 context, page.windowedCanvas, imageToSave, -page.scroll
             )
-            selectImage(coroutineScope, page, viewModel,  imageToSave)
             // image will be added to database when released, the same as with paste element.
-            viewModel.selectionState.placementMode = PlacementMode.Paste
+            selectNewImage(coroutineScope, page, viewModel, imageToSave)
             // make sure, that after regaining focus, we wont go back to drawing mode
         } else {
             // Handle cases where the bitmap could not be created

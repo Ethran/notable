@@ -7,6 +7,7 @@ import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.data.db.Page
+import com.ethran.notable.editor.PageMove
 import com.ethran.notable.editor.PageRequest
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.io.ThumbnailQueue
@@ -165,7 +166,7 @@ class QuickNavViewModel @Inject constructor(
         if (repeated) log.e("Events can be send multiple times, really")
         if (targetPageId != null) lastScrubEndTargetPageId = targetPageId
         // Numbered at the release: the preview's hand-over and the page change are the same request.
-        val request = targetPageId?.takeIf { !repeated }?.let { PageRequest.to(it) }
+        val request = targetPageId?.takeIf { !repeated }?.let { PageRequest.to(it, PageMove.PICK) }
         // Ends the preview (CanvasObserverRegistry): at once if no page change is asked for, or
         // else once the request, asked for below, is shown.
         ended?.let { CanvasEventBus.quickNav.end(it, chosen = request) }
@@ -179,7 +180,7 @@ class QuickNavViewModel @Inject constructor(
                 SnackConf(text = "Can't go back, QuickNav wasn't opened in this notebook", duration = 4000)
             )
         } else {
-            CanvasEventBus.changePage.tryEmit(PageRequest.to(quickNavSourcePageId))
+            CanvasEventBus.changePage.tryEmit(PageRequest.to(quickNavSourcePageId, PageMove.RETURN))
         }
     }
 

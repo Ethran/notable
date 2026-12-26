@@ -14,10 +14,14 @@ drawing immediately. See [editor concurrency](editor-concurrency.md) for timer
 and page-switch rules.
 
 `EditorControlTower` handles finger gestures and coordinates selection,
-clipboard operations and undo. Record each operation in the history of the
-page it changed. [History](../app/src/main/java/com/ethran/notable/editor/state/History.kt)
-groups strokes drawn less than 150 ms apart and retains the three most recently
-edited or undone pages. Preserve the order of undo commands.
+clipboard operations and undo. A change of strokes and images is one
+[InkEdit](../app/src/main/java/com/ethran/notable/data/Ink.kt): what goes and what
+comes, on however many pages. Give the edit of a gesture to `commit` of
+[History](../app/src/main/java/com/ethran/notable/editor/state/History.kt). It makes
+the edit, draws it into the view and keeps it as one undo step. Then post the
+area it returns, once for the gesture. `History` joins strokes drawn less than
+150 ms apart, and keeps the steps of the three pages (a strip counts as one) last
+edited or undone. Preserve the order of undo commands.
 
 ## PageView
 
@@ -62,6 +66,81 @@ One-finger scrolling and two-finger gestures hold the pen off through the
 final post. Each gesture has a token so settling one cannot re-enable ink
 during another. Tapping a scroll strip moves the page in one step
 (`requestScroll`) without holding the pen off.
+
+## A notebook as one strip
+
+With the experimental `verticalNotebooks` setting, `PageView` shows a notebook
+whose pages all have a sheet as one vertical strip. A notebook with an infinite
+page or a cover, and a page outside a notebook, are still shown page by page.
+
+One page of the strip has the focus: the one at the middle of the view, once a
+pan, zoom or undo rests (`PageView.focusAtCentre`). `openPage`, the viewport and
+page coordinates are that page's, and page commands act on it.
+[StripViewport](../app/src/main/java/com/ethran/notable/editor/notebook/StripViewport.kt)
+places the other pages around it. Nothing on the screen moves with the focus.
+
+Writing, erasing, selecting and undoing don't go by the focus:
+
+- **A stroke or image belongs to the page at the middle of its height**
+  (`NotebookLayout.placed`). `History.commit` puts it there each time it is written,
+  moved or pasted. It is never cut, so it may run over the edge of its page. When it
+  changes page it gets a new id, because rows are deleted by id alone.
+- **A tool works on the ink it touches, on any page.** Ask
+  [ShownPages](../app/src/main/java/com/ethran/notable/editor/notebook/ShownPages.kt)
+  for the pages under an area (`PageView.shownPages.under`). It answers the same way
+  for a page by itself, so a tool doesn't need to know what is shown.
+- **A selection names its page** (`SelectionState.pageId`): its coordinates are that
+  page's, wherever its ink lies. The ink stays in the data of its pages while it is
+  lifted, and `PageView` leaves it out of every drawing (`liftedIds`).
+- **A gesture is one undo step,** on all the pages it touched. A strip has one line of
+  steps, in the order of the edits. A step is undone at once, also on pages that
+  aren't in memory, and the strip then scrolls to it. A step with ink on a page that
+  was deleted ends the undoing, as the steps before it may be about the same ink.
+
+`writeBesideSheet` only decides where the pen writes in a strip. If it is off, that is
+on the pages and not in the gaps between them, so a line drawn over a page break
+becomes one stroke on each page. If it is on, the pen writes anywhere and the line
+stays whole. A page's ink always shows: beside the pages, and over the page above
+and below its own, no further.
+
+[StripRenderer](../app/src/main/java/com/ethran/notable/editor/notebook/StripRenderer.kt)
+draws the paper of every page first and then the ink. Pages lie on whole screen
+pixels, and the dots around them move with them. So after a pan only the exposed
+part is drawn, and it has to look the same as in a drawing of the whole screen.
+
+[NearbyPages](../app/src/main/java/com/ethran/notable/editor/notebook/NearbyPages.kt)
+leases and loads the pages on the screen, those next to them and the page in
+focus. Until a page has loaded it shows its thumbnail, if that is current. The pen
+stays off until every page on the screen has loaded. Zoomed out so far that more
+than eight pages fit on the screen where they are lowest (`StripViewport.isOverview`),
+pages that come near show only as their thumbnails, unless they have edits that aren't
+saved yet, and the pen stays off. That goes by the zoom alone, so a scroll doesn't
+change it.
+
+The strokes of loaded pages are recorded before they scroll into view, the nearest
+first ([StrokeRecorder](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt)),
+so a pan plays them back and doesn't run the pens again. All pages share the memory for
+this, so pages drawn together also count it together (`StrokeRecorder.Room`). For the
+same reason a page keeps its thumbnail until all that the view shows of it by then is
+recorded. A strip doesn't use the bitmap shelf.
+[VerticalNotebook](../app/src/main/java/com/ethran/notable/editor/notebook/VerticalNotebook.kt)
+holds all this together for `PageView`.
+
+The strip follows the notebook's list of pages (`PageView.followNotebook`). QuickNav can
+delete a page that the strip shows, and a sync can add and delete pages. Ink put on a
+deleted page would be lost. Pages added at the end join the strip without disturbing a
+stroke or a selection under way. After any other change the strip is shown anew, as by a
+page turn: with the view where it was, or on the nearest page if the one in focus is
+gone. A page that isn't in the database any more takes no ink, so the pen stays off if
+no page is left.
+
+Where a request for a page goes depends on its `PageMove`
+([StripMoves](../app/src/main/java/com/ethran/notable/editor/notebook/StripMoves.kt)):
+
+- a page turn shows the page from its top at the zoom there is;
+- a page picked in QuickNav shows from its top too, fitted to the view. QuickNav
+  previews that same view, also for the page in focus;
+- QuickNav's return button brings back the view QuickNav was opened on.
 
 ## Drawing and closing the editor
 

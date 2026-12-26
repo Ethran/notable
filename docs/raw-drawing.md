@@ -17,6 +17,17 @@ also leave strokes without live ink.
 - **Live ink.** `DeviceCompat.isOnyxDevice` gates `TouchHelper` creation.
   Creation can fail even on BOOX. When `inputHandler.pen` is null, the controller
   uses `NoPenDevice` and OpenGL provides live ink.
+- **Live width.** The firmware's fountain pen draws 3 screen pixels wider than asked,
+  and the saved stroke is 3 page pixels wider than its size. `liveStroke`
+  ([pen.kt](../app/src/main/java/com/ethran/notable/editor/utils/pen.kt)) sets a width
+  that matches at every zoom. Zoomed out so far that the stroke is thinner than those
+  3 pixels, the live ink is a ballpoint's.
+- **Drawing area.** `PageView.penArea` says where the pen works: the sheet, the
+  whole view, or in a notebook's strip a rectangle for each page. The firmware ends a
+  stroke at the edge of a rectangle and begins a new one in the next, so a lasso and an
+  eraser get one rectangle over the whole strip. The area moves
+  each time the pen comes on (`PenDevice.updateArea`), without a new session. The SDK
+  ignores an empty list and keeps the area it had.
 - **Saved strokes.** [`StrokeRenderers.current`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRenderer.kt)
   uses `OnyxStrokeRenderer` on every device. Its Canvas drawing works without a live pen.
   The page on screen and the picture of a selection are drawn through a [`StrokeRecorder`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt):
@@ -60,7 +71,7 @@ also leave strokes without live ink.
   an area erase or scribble-to-erase.
 - **QuickNav.** A preview owns the surface for its scrub. Page redraws wait and
   the pen stays off. The preview shows what the page opens with. When the scrub
-  ends on another page, the preview stays until that page is shown (at most
+  ends on another page (in a strip, on any), the preview stays until it is shown (at most
   3 s), then a full page redraw is requested. Ending a scrub also ends a
   preview an earlier scrub kept up.
 - **Write failure.** The requested content stays pending. The idle canvas can

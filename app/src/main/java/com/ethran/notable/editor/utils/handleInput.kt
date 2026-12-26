@@ -28,19 +28,9 @@ fun copyInput(touchPoints: List<TouchPoint>, scroll: Offset, scale: Float): List
 }
 
 
-fun copyInputToSimplePointF(
-    touchPoints: List<TouchPoint>,
-    scroll: Offset,
-    scale: Float
-): List<SimplePointF> {
-    val points = touchPoints.map {
-        SimplePointF(
-            x = it.x / scale + scroll.x,
-            y = (it.y / scale + scroll.y),
-        )
-    }
-    return points
-}
+/** The track of [touchPoints] on the screen. */
+fun copyInputToSimplePointF(touchPoints: List<TouchPoint>): List<SimplePointF> =
+    touchPoints.map { SimplePointF(it.x, it.y) }
 
 
 /*

@@ -21,7 +21,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -109,18 +109,16 @@ class PageScopedInputTest {
         }
 
         var n = 0
-        // A stroke with the pen put down on [pageId]. Returns its id, or null if it was dropped
-        // because another page is shown by then.
+        // A stroke on [pageId], the page shown. Returns its id, or null if drawing it failed.
         suspend fun draw(pageId: String): String? {
             n++
             val points = testStroke(pageId, x = 40f + n * 25, y = 300f + n * 25).points
             var id: String? = null
             expect("drawing on $pageId", added = { setOfNotNull(id) }) {
-                val before = strokeIds(view.currentPageId)
-                if (handleDraw(view, pageId, history, 5f, Color.BLACK, Pen.BALLPEN, points) != null)
-                    id = (strokeIds(view.currentPageId) - before).single()
+                val before = strokeIds(pageId)
+                if (handleDraw(view, history, 5f, Color.BLACK, Pen.BALLPEN, points) != null)
+                    id = (strokeIds(pageId) - before).single()
             }
-            assertEquals("stroke on $pageId kept", pageId == view.currentPageId, id != null)
             return id
         }
 
@@ -137,12 +135,14 @@ class PageScopedInputTest {
         redo(added = setOf(s1, s2))
         expect("erasing all of $a", removed = strokeIds(a)) { cleanAllStrokes(view, history) }
 
-        // Edits made on a are neither undone on b nor put on it.
+        // A stroke the pen began on a just before b was shown is told by this, and dropped.
+        val showing = view.currentShowing
         view.showAndWait(b)
+        assertNotEquals(showing, view.currentShowing)
+
+        // Edits made on a are neither undone on b nor put on it.
         undo()
         redo()
-        // The pen went down on a just before b was shown.
-        assertNull(draw(a))
         val t1 = draw(b)!!
         undo(removed = setOf(t1))
         undo()

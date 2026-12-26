@@ -12,8 +12,10 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.toRect
 import androidx.core.graphics.withClip
+import com.ethran.notable.data.Ink
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Image
+import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.imageAddress
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.editor.PageView
@@ -136,8 +138,8 @@ fun drawDebugRectWithLabels(
 
 
 /**
- * Draws [page]'s content in [pageArea], within [canvasClipBounds] of the scaled [canvas], over its
- * background within [backgroundClipBounds] (none if null).
+ * Draws the content of the page shown in [page] in [pageArea], within [canvasClipBounds] of the scaled
+ * [canvas], over its background within [backgroundClipBounds] (none if null).
  */
 fun drawOnCanvasFromPage(
     page: PageView,
@@ -145,16 +147,13 @@ fun drawOnCanvasFromPage(
     canvasClipBounds: Rect,
     backgroundClipBounds: Rect?,
     pageArea: Rect,
-    ignoredStrokeIds: List<String> = listOf(),
-    ignoredImageIds: List<String> = listOf(),
 ): AppResult<Unit, DomainError> {
     val zoomLevel = page.zoom
     val shown = page.openPage
     val backgroundType = shown.backgroundType ?: BackgroundType.Native
     val background = shown.backgroundName
     pageDrawingLog.d("drawOnCanvasFromPage, zoom: $zoomLevel, background: $background, type: $backgroundType")
-    val ignoredStrokes = ignoredStrokeIds.toHashSet()
-    val ignoredImages = ignoredImageIds.toHashSet()
+    val ink = page.inkToDraw(shown.pageId)
 
     var persistentError: DomainError? = null
 
@@ -169,40 +168,48 @@ fun drawOnCanvasFromPage(
         if (GlobalAppSettings.current.debugMode) {
             drawDebugRectWithLabels(canvas, RectF(canvasClipBounds), Color.BLACK)
         }
-        try {
-            page.images.forEach { image ->
-                if (image.id in ignoredImages) return@forEach
-                pageDrawingLog.i("PageView.kt: drawing image!")
-                val bounds = imageBounds(image)
-                // if stroke is not inside page section
-                if (!bounds.toRect().intersect(pageArea)) return@forEach
-                drawImage(page.context, this, image, -page.scroll).onError { error ->
-                    pageDrawingLog.e("Individual image failed: ${error.userMessage}")
-                    persistentError = persistentError?.let { it + error } ?: error
-                }
-            }
-        } catch (e: Exception) {
-            pageDrawingLog.e("PageView.kt(${page.currentPageId}): Images failed", e)
-            val error = if (e.message?.contains("permission") == true) {
-                DomainError.DrawingError("Permission denied: Unable to access image.")
-            } else {
-                DomainError.DrawingError("Failed to load images.")
-            }
-            persistentError = persistentError?.let { it + error } ?: error
-        }
-        try {
-            val strokesInArea = page.strokes.filter { stroke ->
-                stroke.id !in ignoredStrokes && largestInkBounds(stroke).intersect(pageArea)
-            }
-            page.strokeRecorder.drawStrokes(this, strokesInArea, -page.scroll)
-        } catch (e: Exception) {
-            val error = DomainError.DrawingError("Strokes failed: ${e.message ?: e.toString()}")
-            pageDrawingLog.e("PageView.kt: ${error.userMessage}", e)
-            persistentError = persistentError?.let { it + error } ?: error
-        }
+        persistentError = drawInk(page.context, this, ink, page.scroll, pageArea, page.strokeRecorder::drawStrokes)
     }
     pageDrawingLog.d(
         "drawOnCanvasFromPage, finished drawing to canvas: ${canvas.hashCode()}"
     )
     return persistentError?.let { AppResult.Error(it) } ?: AppResult.Success(Unit)
+}
+
+/**
+ * Draws what of a page's [ink] lies in [pageArea] into [canvas], which is scaled to page pixels and has
+ * the page point [scroll] at its top left corner: the images, and over them the strokes, with
+ * [drawStrokes]. Returns what went wrong, or null; the rest is drawn all the same.
+ */
+fun drawInk(
+    context: Context, canvas: Canvas, ink: Ink, scroll: Offset, pageArea: Rect,
+    drawStrokes: (Canvas, List<Stroke>, Offset) -> Unit,
+): DomainError? {
+    var persistentError: DomainError? = null
+    try {
+        ink.images.forEach { image ->
+            // Skip an image outside the area.
+            if (!imageBounds(image).toRect().intersect(pageArea)) return@forEach
+            drawImage(context, canvas, image, -scroll).onError { error ->
+                pageDrawingLog.e("Individual image failed: ${error.userMessage}")
+                persistentError = persistentError?.let { it + error } ?: error
+            }
+        }
+    } catch (e: Exception) {
+        pageDrawingLog.e("Drawing images failed", e)
+        val error = if (e.message?.contains("permission") == true) {
+            DomainError.DrawingError("Permission denied: Unable to access image.")
+        } else {
+            DomainError.DrawingError("Failed to load images.")
+        }
+        persistentError = persistentError?.let { it + error } ?: error
+    }
+    try {
+        drawStrokes(canvas, ink.strokes.filter { largestInkBounds(it).intersect(pageArea) }, -scroll)
+    } catch (e: Exception) {
+        val error = DomainError.DrawingError("Strokes failed: ${e.message ?: e.toString()}")
+        pageDrawingLog.e(error.userMessage, e)
+        persistentError = persistentError?.let { it + error } ?: error
+    }
+    return persistentError
 }

@@ -4,12 +4,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.db.Image
-import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
+import com.ethran.notable.testing.add
 import com.ethran.notable.testing.imageRows
+import com.ethran.notable.testing.move
 import com.ethran.notable.testing.movedDown
 import com.ethran.notable.testing.row
 import com.ethran.notable.testing.rows
@@ -28,6 +29,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.IOException
 import java.util.Date
 import kotlin.random.Random
 
@@ -62,120 +64,102 @@ class PageSaverTest {
 
     @Test(timeout = 60000)
     fun randomEditsSavesAndReloads_keepTheCacheAndTheDatabaseAsEdited() = runBlocking {
-        val pageId = seedLoadedPage(strokes = 40)
+        val pages = List(2) { seedLoadedPage(strokes = 20) }
         val random = Random(7)
-        // What the page should hold, kept apart from the code under test.
-        val expectedStrokes = pageDataManager.getStrokes(pageId).associateByTo(HashMap()) { it.id }
-        val expectedImages = HashMap<String, Image>()
-        val erasedStrokes = mutableListOf<Stroke>()
-        val removedImages = mutableListOf<Image>()
+        // What the pages should hold, kept apart from the code under test.
+        val strokes = pages.flatMap { pageDataManager.getStrokes(it) }.associateByTo(HashMap()) { it.id }
+        val images = HashMap<String, Image>()
+        val made = ArrayDeque<InkEdit>()
 
-        fun <T> Collection<T>.pick(max: Int): List<T> =
-            shuffled(random).take(random.nextInt(1, max + 1))
-
-        fun addStrokes(strokes: List<Stroke>) {
-            pageDataManager.addStrokes(pageId, strokes)
-            strokes.forEach { expectedStrokes[it.id] = it }
+        fun make(edit: InkEdit): InkEdit {
+            edit.removed.strokes.forEach { strokes -= it.id }
+            edit.added.strokes.forEach { strokes[it.id] = it }
+            edit.removed.images.forEach { images -= it.id }
+            edit.added.images.forEach { images[it.id] = it }
+            return pageDataManager.edit(edit)
         }
 
-        fun removeStrokes(strokes: List<Stroke>) {
-            pageDataManager.removeStrokes(pageId, strokes.map { it.id })
-            strokes.forEach { expectedStrokes.remove(it.id) }
-        }
-
-        fun addImages(images: List<Image>) {
-            pageDataManager.addImages(pageId, images)
-            images.forEach { expectedImages[it.id] = it }
-        }
+        fun <T> Collection<T>.pick(max: Int): List<T> = shuffled(random).take(random.nextInt(1, max + 1))
 
         repeat(300) { step ->
-            when (random.nextInt(11)) {
-                0 -> addStrokes(listOf(testStroke(pageId, x = random.nextFloat() * 800, y = step * 5f)))
+            val some = Ink(strokes.values.pick(5), images.values.pick(2))
+            when (random.nextInt(8)) {
+                0, 1 -> testStroke(pages.random(random), x = random.nextFloat() * 800, y = step * 5f)
+                    .let { made += make(InkEdit(added = Ink(listOf(it)))) }
 
-                1 -> if (expectedStrokes.isNotEmpty()) expectedStrokes.values.pick(3).let {
-                    removeStrokes(it)
-                    erasedStrokes += it
-                }
+                2 -> testImage(pages.random(random), y = step * 3)
+                    .let { made += make(InkEdit(added = Ink(images = listOf(it)))) }
 
-                2 -> if (expectedStrokes.isNotEmpty()) expectedStrokes.values.pick(5)
-                    .map { it.movedDown(random.nextFloat() * 50) }
-                    .let { moved ->
-                        pageDataManager.updateStrokes(pageId, moved)
-                        moved.forEach { expectedStrokes[it.id] = it }
-                    }
+                3 -> made += make(InkEdit(removed = some))
 
-                // A page cut: strokes removed and added back moved, under the same ids.
-                3 -> if (expectedStrokes.isNotEmpty()) expectedStrokes.values.pick(8).let { cut ->
-                    removeStrokes(cut)
-                    addStrokes(cut.map { it.movedDown(300f) })
-                }
+                4 -> Ink(
+                    some.strokes.map { it.movedDown(random.nextFloat() * 50).copy(pageId = pages.random(random)) },
+                    some.images.map { it.copy(y = it.y + 40, pageId = pages.random(random)) },
+                ).let { moved -> made += make(InkEdit(some, moved).placed { it }) }
 
-                // Undo of an erase: the stroke comes back under its old id.
-                4 -> erasedStrokes.removeLastOrNull()?.let { addStrokes(listOf(it)) }
+                5 -> made.removeLastOrNull()?.let { make(it.inverse) }
 
-                // A move of a stroke the page no longer has changes nothing.
-                5 -> erasedStrokes.lastOrNull()?.let {
-                    pageDataManager.updateStrokes(pageId, listOf(it.movedDown(30f)))
-                }
-
-                6 -> addImages(listOf(testImage(pageId, y = step * 3)))
-
-                7 -> if (expectedImages.isNotEmpty()) expectedImages.values.pick(2).let { removed ->
-                    pageDataManager.removeImages(pageId, removed.map { it.id })
-                    removed.forEach { expectedImages.remove(it.id) }
-                    removedImages += removed
-                }
-
-                8 -> if (expectedImages.isNotEmpty()) expectedImages.values.pick(2)
-                    .map { it.copy(y = it.y + 40) }
-                    .let { moved ->
-                        pageDataManager.updateImages(pageId, moved)
-                        moved.forEach { expectedImages[it.id] = it }
-                    }
-                else removedImages.removeLastOrNull()?.let { addImages(listOf(it)) }
-
-                9 -> {
+                6 -> {
                     assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
-                    assertEquals(expectedStrokes.values.toList().rows(), data.storedStrokes(pageId).rows())
-                    assertEquals(expectedImages.values.toList().imageRows(), data.storedImages(pageId).imageRows())
+                    for (pageId in pages) {
+                        assertEquals(strokes.values.filter { it.pageId == pageId }.rows(), data.storedStrokes(pageId).rows())
+                        assertEquals(images.values.filter { it.pageId == pageId }.imageRows(), data.storedImages(pageId).imageRows())
+                    }
                 }
 
-                10 -> {
-                    assertTrue(pageDataManager.removePage(pageId))
-                    pageDataManager.requestPageLoadJoin(pageId)
+                7 -> pages.random(random).let {
+                    assertTrue(pageDataManager.removePage(it))
+                    pageDataManager.requestPageLoadJoin(it)
                 }
             }
-            assertEquals("step $step", expectedStrokes.values.toList().rows(), pageDataManager.getStrokes(pageId).rows())
-            assertEquals("step $step", expectedImages.values.toList().imageRows(), pageDataManager.getImages(pageId).imageRows())
+            for (pageId in pages) {
+                assertEquals("step $step", strokes.values.filter { it.pageId == pageId }.rows(), pageDataManager.getStrokes(pageId).rows())
+                assertEquals("step $step", images.values.filter { it.pageId == pageId }.imageRows(), pageDataManager.getImages(pageId).imageRows())
+            }
         }
-
-        assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
-        assertEquals(expectedStrokes.values.toList().rows(), data.storedStrokes(pageId).rows())
-        assertEquals(expectedImages.values.toList().imageRows(), data.storedImages(pageId).imageRows())
     }
 
     @Test(timeout = 30000)
     fun failedSave_keepsItsChangesUnderThoseMadeMeanwhile_andStoresTheNewestLater() = runBlocking {
-        val pageId = seedLoadedPage(strokes = 5)
-        // A stroke whose row can't be written yet: it refers to a page not in the database.
-        val pageCreatedLater = "page-created-later"
-        val stroke = testStroke(pageCreatedLater)
-        pageDataManager.addStrokes(pageId, listOf(stroke))
-        // Moved while the save is writing it.
+        val pageId = seedLoadedPage(strokes = 1)
+        val stroke = testStroke(pageId)
+        pageDataManager.add(stroke)
+        // Moved while the save is writing it, which then fails.
         val newer = stroke.movedDown(100f)
         data.beforeStrokeWrite = {
-            data.beforeStrokeWrite = {}
-            pageDataManager.updateStrokes(pageId, listOf(newer))
+            pageDataManager.move(stroke, newer)
+            throw IOException("not now")
         }
         assertTrue(pageSaver.saveAll() is AppResult.Error)
 
-        data.db.pageDao().create(Page(id = pageCreatedLater))
+        data.beforeStrokeWrite = {}
         assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
 
-        assertEquals(listOf(newer.row()), data.storedStrokes(pageCreatedLater).map { it.row() })
+        assertEquals(newer.row(), data.storedStrokes(pageId).single { it.id == stroke.id }.row())
     }
 
-    /** Edits that can't be saved keep a warning up, so they never go unnoticed, until they are saved. */
+    /** Were only its old page saved, the ink would be on neither if the app ended before the next save. */
+    @Test(timeout = 30000)
+    fun inkMovedToAPageThatCannotBeSaved_isStillStoredOnItsOldOne_andOtherPagesAreSaved() = runBlocking {
+        val (from, over, to) = List(3) { seedLoadedPage(strokes = 1) }
+        val other = seedLoadedPage(strokes = 1)
+        val ink = pageDataManager.getStrokes(from).single()
+        fun moveTo(pageId: String, stroke: Stroke) = pageDataManager.move(stroke, stroke.copy(pageId = pageId)).added.strokes.single()
+        val moved = moveTo(to, moveTo(over, ink))
+        pageDataManager.add(testStroke(other))
+        data.beforeStrokeWrite = { strokes -> if (strokes.any { it.pageId == to }) throw IOException("not now") }
+
+        assertTrue(pageSaver.saveAll() is AppResult.Error)
+        assertEquals(listOf(ink.id), data.storedStrokes(from).map { it.id })
+        assertEquals(2, data.storedStrokes(other).size)
+
+        data.beforeStrokeWrite = {}
+        assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
+        assertEquals(emptyList<Stroke>(), data.storedStrokes(from))
+        assertEquals(1, data.storedStrokes(over).size)
+        assertEquals(1, data.storedStrokes(to).count { it.id == moved.id })
+    }
+
     @Test(timeout = 30000)
     fun warningStaysUp_whileEditsCannotBeSaved() = runBlocking {
         val warnings = mutableListOf<AppEvent>()
@@ -187,15 +171,13 @@ class PageSaverTest {
         }
         fun lastWarning() = synchronized(warnings) { warnings.lastOrNull() }
         try {
-            val pageId = seedLoadedPage(strokes = 1)
-            // A stroke whose row can't be written yet: it refers to a page not in the database.
-            val pageCreatedLater = "page-created-later"
-            pageDataManager.addStrokes(pageId, listOf(testStroke(pageCreatedLater)))
+            pageDataManager.add(testStroke(seedLoadedPage(strokes = 1)))
+            data.beforeStrokeWrite = { throw IOException("not now") }
 
             assertTrue(pageSaver.saveAll() is AppResult.Error)
             assertTrue(waitForCondition(5000) { lastWarning() is AppEvent.EditsNotSaved })
 
-            data.db.pageDao().create(Page(id = pageCreatedLater))
+            data.beforeStrokeWrite = {}
             assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
             assertTrue(waitForCondition(5000) { lastWarning() is AppEvent.DismissMessage })
         } finally {
@@ -210,9 +192,8 @@ class PageSaverTest {
         ).pageIds
         pageDataManager.requestPageLoadJoin(deletedPage)
         pageDataManager.requestPageLoadJoin(keptPage)
-        pageDataManager.addStrokes(deletedPage, listOf(testStroke(deletedPage)))
         val kept = testStroke(keptPage)
-        pageDataManager.addStrokes(keptPage, listOf(kept))
+        pageDataManager.add(testStroke(deletedPage), kept)
 
         data.db.pageDao().delete(deletedPage)
         assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
@@ -244,7 +225,7 @@ class PageSaverTest {
         assertEquals(longAgo, notebookUpdatedAt(notebook.notebookId))
 
         val beforeEdit = System.currentTimeMillis()
-        pageDataManager.addStrokes(pageId, listOf(testStroke(pageId)))
+        pageDataManager.add(testStroke(pageId))
         val afterEdit = System.currentTimeMillis()
         delay(50)
         assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
@@ -261,7 +242,7 @@ class PageSaverTest {
     @Test(timeout = 30000)
     fun savedEdit_movesItsPageTimestampPastAnyStampedMeanwhile() = runBlocking {
         val pageId = seedLoadedPage(strokes = 5)
-        pageDataManager.addStrokes(pageId, listOf(testStroke(pageId)))
+        pageDataManager.add(testStroke(pageId))
         // Stamped after the edit by something else, e.g. a background change, then uploaded.
         val uploaded = Date(System.currentTimeMillis() + 60_000)
         data.db.pageDao().update(data.db.pageDao().getById(pageId)!!.copy(updatedAt = uploaded))

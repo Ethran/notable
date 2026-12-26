@@ -1,6 +1,7 @@
 package com.ethran.notable.testing
 
 import android.content.Context
+import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.PageLeases
@@ -12,6 +13,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
+import java.util.Date
 
 /** An A6-proportioned sheet. */
 internal val A6_SHEET = SheetSize(600, 849)
@@ -31,6 +33,17 @@ internal class SheetPageViews(private val context: Context) : AutoCloseable {
 
     /** A page with [sheet] (null: an infinite page), in no notebook; returns its id. */
     suspend fun seedPage(sheet: SheetSize?): String = Page(sheet = sheet).also { data.db.pageDao().create(it) }.id
+
+    /** A notebook of empty pages with [sheets]; returns the ids of the pages. */
+    suspend fun seedNotebook(vararg sheets: SheetSize): List<String> {
+        val notebook = Notebook(title = "Sheets")
+        data.db.notebookDao().create(notebook)
+        val pageIds = sheets.map { sheet ->
+            Page(notebookId = notebook.id, sheet = sheet).also { data.db.pageDao().create(it) }.id
+        }
+        data.db.notebookDao().setPageIds(notebook.id, pageIds, Date())
+        return pageIds
+    }
 
     /** A view [width] x [height] of [pageId], returned once it shows the page loaded. */
     fun open(pageId: String, width: Int, height: Int): PageView {

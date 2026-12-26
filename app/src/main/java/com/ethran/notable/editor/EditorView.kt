@@ -97,6 +97,8 @@ fun EditorView(
                 snackManager = snackManager,
                 onPageShown = { viewModel.onPageShown(it, bookId) },
                 onPageLeft = viewModel::onPageLeft,
+                onFocusMoved = { viewModel.onFocusMoved(it, bookId) },
+                liftedIds = { viewModel.selectionState.liftedIds },
             )
         }
 
@@ -195,7 +197,7 @@ fun EditorView(
 
         DisposableEffect(Unit) {
             onDispose {
-                viewModel.onDispose(page)
+                viewModel.onDispose(page, history)
             }
         }
 

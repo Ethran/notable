@@ -14,11 +14,3 @@ enum class Mode {
 enum class Shape {
     LINE
 }
-
-/**
- * Placement mode for selection operations.
- * If state is Move then applySelectionDisplace() will delete original strokes and images.
- */
-enum class PlacementMode {
-    Move, Paste
-}

@@ -5,7 +5,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ethran.notable.data.db.AppDatabase
-import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.testing.TestDatabaseFactory
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.createEditorViewModelForTest
@@ -52,7 +51,6 @@ class EditorSelectionThreadSafetyTests {
 
         runOnMain {
             viewModel.selectionState.selectedStrokes = listOf(dummyStroke(pageId = seeded.pageIds.first()))
-            viewModel.selectionState.placementMode = PlacementMode.Move
         }
 
         val violations = observeOffMainThreadWrites(viewModel.selectionState)

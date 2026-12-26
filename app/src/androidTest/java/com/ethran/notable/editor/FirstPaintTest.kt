@@ -23,6 +23,7 @@ import com.ethran.notable.io.thumbnailFile
 import com.ethran.notable.io.thumbnailKeyFor
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.ScreenSizeRule
+import com.ethran.notable.testing.add
 import com.ethran.notable.testing.testStroke
 import io.mockk.coEvery
 import io.mockk.every
@@ -90,7 +91,7 @@ class FirstPaintTest {
 
         // The harness's saver is not started, so the edit stays unsaved until saveAll below.
         data.pageDataManager.requestPageLoadJoin(page.id)
-        data.pageDataManager.addStrokes(page.id, listOf(testStroke(page.id)))
+        data.pageDataManager.add(testStroke(page.id))
         // As PageView reads them: the unsaved state, then the record, before the save commits.
         val edited = data.pageDataManager.hasUnsavedEdits(page.id)
         val record = checkNotNull(data.pageDataManager.getPageRecord(page.id))

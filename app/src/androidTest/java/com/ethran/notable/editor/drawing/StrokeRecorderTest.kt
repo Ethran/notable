@@ -264,15 +264,30 @@ class StrokeRecorderTest {
     }
 
     @Test
-    fun recordAhead_startsWithTheNearestStrokes() = runBlocking {
+    fun pagesDrawnTogether_dontPushEachOthersStrokesOut() {
         val pen = CountingRenderer()
-        val (below, beside, near, inView) =
-            listOf(Offset(0f, 3000f), Offset(3000f, 0f), Offset(0f, 300f), Offset.Zero)
+        val pages = List(2) { List(2) { stroke() } }
+        val recorder = StrokeRecorder(pen, maxBytes = 3 * StrokeRecording.bytesFor(stroke()).toInt())
+        val runs = List(3) {
+            val room = recorder.Room()
+            for (strokes in pages) render { canvas, offset -> recorder.drawStrokes(canvas, strokes, offset, room) }
+            pen.runs.getAndSet(0)
+        }
+        assertEquals("then only the one that doesn't fit", listOf(4, 1, 1), runs)
+    }
+
+    @Test
+    fun recordAhead_startsWithTheNearestStrokes_onWhicheverPage() = runBlocking {
+        val pen = CountingRenderer()
+        // The second page's coordinates are 5000 off those of the first.
+        val (below, beside, inView, nearOnNext) =
+            listOf(Offset(0f, 3000f), Offset(3000f, 0f), Offset.Zero, Offset(0f, 5300f))
                 .map { offsetStroke(stroke(), it) }
+        val areaOnNext = Rect(areaInView).apply { offset(0, 5000) }
         val recorder = StrokeRecorder(pen, maxBytes = 2 * StrokeRecording.bytesFor(inView).toInt())
 
-        recorder.recordAhead(listOf(below, beside, near, inView), areaInView)
-        recorder.render(listOf(near, inView))
+        recorder.recordAhead(listOf(listOf(below, beside, inView) to areaInView, listOf(nearOnNext) to areaOnNext))
+        recorder.render(listOf(nearOnNext, inView))
         assertEquals("no run beyond the two ahead", 2, pen.runs.get())
     }
 
@@ -314,7 +329,7 @@ class StrokeRecorderTest {
                 fun shown() = page.windowedBitmap.copy(Bitmap.Config.ARGB_8888, false)
                 onMain {
                     val empty = shown()
-                    val drawn = handleDraw(page, pageId, history, stroke.size, stroke.color, stroke.pen, stroke.points)
+                    val drawn = handleDraw(page, history, stroke.size, stroke.color, stroke.pen, stroke.points)
                     val withStroke = shown()
                     assertTrue("the area to post reaches below the stroke", drawn!!.bottom > belowIt.top)
                     assertTrue(page.redrawIfLoaded())

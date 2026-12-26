@@ -54,7 +54,7 @@ private const val SQUARE_PEN_STYLE = 7
  * - [openSession] clears both flags; after [closeSession] every setter is a no-op;
  * - [closeSession] also drops the pen manager's host view (`EpdPenManager.quitDrawing`), and
  *   `openRawDrawing` does not restore it, so [openSession] binds the host view again first.
- * The style setters apply whether input and render are on or not.
+ * The style setters apply whether input and render are on or not, and so does [updateArea].
  *
  * Only [RawDrawingController] calls these, and only [TouchHelperPenDevice] calls the SDK.
  */
@@ -77,6 +77,12 @@ interface PenDevice {
      */
     fun openSession()
 
+    /**
+     * Moves the open session to the current drawing area, if that is another one by now. Quicker than
+     * a new session, and nothing has to be posted again. With the pen off: it takes effect at once.
+     */
+    fun updateArea()
+
     /** `closeRawDrawing`: every setter is a no-op until the next [openSession]. */
     fun closeSession()
 }
@@ -88,6 +94,7 @@ object NoPenDevice : PenDevice {
     override fun setInputEnabled(enabled: Boolean) = Unit
     override fun resetPenDefaults() = Unit
     override fun openSession() = Unit
+    override fun updateArea() = Unit
     override fun closeSession() = Unit
 }
 
@@ -101,7 +108,7 @@ object NoPenDevice : PenDevice {
  *
  * @param hostView and [callback]: what the helper was created with, bound again on every
  *   [openSession] (as Onyx's pen demo does before each `openRawDrawing`).
- * @param area the drawing area for a new session.
+ * @param area the drawing area as it is now.
  */
 class TouchHelperPenDevice(
     private val helper: TouchHelper,
@@ -109,6 +116,9 @@ class TouchHelperPenDevice(
     private val callback: RawInputCallback,
     private val area: () -> RawDrawingArea,
 ) : PenDevice {
+    // What the SDK was last told.
+    private var areaSet: RawDrawingArea? = null
+
     override fun setDrawingEnabled(enabled: Boolean) =
         timed("setRawDrawingEnabled($enabled)") { helper.setRawDrawingEnabled(enabled) }
 
@@ -125,15 +135,27 @@ class TouchHelperPenDevice(
 
     override fun openSession() {
         val area = area()
-        timed("openRawDrawing(limit=${area.limit}, exclude=${area.exclude})") {
+        timed("openRawDrawing(limits=${area.limits}, exclude=${area.exclude})") {
             helper.debugLog(false)
-            // closeRawDrawing cleared the pen manager's host view; the limit rect set here
-            // replaces the visible rect bindHostView sets.
+            // closeRawDrawing cleared the pen manager's host view; the limit rects set here
+            // replace the visible rect bindHostView sets.
             helper.bindHostView(hostView, callback)
-            helper.setLimitRect(mutableListOf(area.limit))
-                .setExcludeRect(listOf(area.exclude))
-                .openRawDrawing()
+            setArea(area)
+            helper.openRawDrawing()
         }
+    }
+
+    override fun updateArea() {
+        val area = area()
+        if (area == areaSet) return
+        timed("setLimitRect(${area.limits}), setExcludeRect(${area.exclude})") { setArea(area) }
+    }
+
+    private fun setArea(area: RawDrawingArea) {
+        // A stroke that leaves one page's area ends there, and goes on as a new one on the next page.
+        if (area.limits.size > 1) helper.setMultiRegionMode()
+        helper.setLimitRect(area.limits).setExcludeRect(listOf(area.exclude))
+        areaSet = area
     }
 
     override fun closeSession() = timed("closeRawDrawing") { helper.closeRawDrawing() }

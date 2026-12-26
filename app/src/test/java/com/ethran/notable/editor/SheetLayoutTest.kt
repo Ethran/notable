@@ -14,13 +14,13 @@ class SheetLayoutTest {
     private val wholeView = IntRect(0, 0, viewWidth, viewHeight)
 
     private fun area(sheet: SheetSize?, scroll: Offset, zoom: Float = 1f) =
-        sheetAreaFor(sheet, PageViewport(scroll, zoom), viewWidth, viewHeight)
+        areaOnView(sheet?.area, PageViewport(scroll, zoom), viewWidth, viewHeight)
 
     private fun fitted(sheet: SheetSize?, scroll: Offset, zoom: Float = 1f): Offset =
-        fittedToSheet(PageViewport(scroll, zoom), sheet, viewWidth, viewHeight).scroll
+        fittedToArea(PageViewport(scroll, zoom), sheet?.area, viewWidth, viewHeight).scroll
 
     private fun framed(sheet: SheetSize?, scroll: Offset, zoom: Float = 1f): Offset =
-        framedOnSheet(PageViewport(scroll, zoom), sheet, viewWidth, viewHeight).scroll
+        framedOnArea(PageViewport(scroll, zoom), sheet?.area, viewWidth, viewHeight).scroll
 
     @Test
     fun theSheetsArea_isWhereTheViewportPutsIt_cutToTheView() {

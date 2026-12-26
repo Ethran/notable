@@ -9,6 +9,10 @@ import java.io.OutputStream
 
 private val log = ShipBook.getLogger("ThumbnailBitmaps")
 
+// How many times wider than it shows a thumbnail is read. Reading one smaller skips pixels, which breaks
+// up lines about as thin as what is skipped.
+private const val READ_WIDER = 4
+
 private val colourTable by lazy { nearestColours(COLOUR_PALETTE, byLightness = false) }
 private val greyTable by lazy { nearestColours(GREY_PALETTE, byLightness = true) }
 
@@ -19,14 +23,20 @@ fun storedThumbnailWidth(file: File): Int? {
     return options.outWidth.takeIf { it > 0 }
 }
 
-internal fun decodeThumbnail(file: File, onFailure: () -> Unit): Bitmap? {
+/**
+ * Decodes the thumbnail in [file]; null if that fails. With [width], one stored wider is made smaller, by a
+ * power of two, but at least that wide.
+ */
+internal fun decodeThumbnail(file: File, width: Int? = null, onFailure: () -> Unit): Bitmap? {
     if (file.length() == 0L) {
         log.w("decodeThumbnail: file is zero bytes: ${file.name}")
         onFailure()
         return null
     }
+    val options = BitmapFactory.Options()
+    if (width != null) options.inSampleSize = thumbnailSampleSize(storedThumbnailWidth(file) ?: 0, width)
     val bitmap = try {
-        BitmapFactory.decodeFile(file.absolutePath)
+        BitmapFactory.decodeFile(file.absolutePath, options)
     } catch (e: Exception) {
         log.e("decodeThumbnail: Exception while loading bitmap: ${e.message}")
         null
@@ -37,7 +47,22 @@ internal fun decodeThumbnail(file: File, onFailure: () -> Unit): Bitmap? {
     } else {
         log.d("decodeThumbnail: loaded '${file.name}'")
     }
-    return bitmap
+    return if (bitmap != null && width != null) halvedTo(width.coerceAtLeast(1), bitmap) else bitmap
+}
+
+/** The `inSampleSize` to read a thumbnail [stored] pixels wide with, to show it [width] wide. */
+internal fun thumbnailSampleSize(stored: Int, width: Int): Int =
+    (stored / (width * READ_WIDER).coerceAtLeast(1)).takeHighestOneBit().coerceAtLeast(1)
+
+/** [bitmap] halved for as long as it stays [width] wide. Filtered, that averages its pixels. */
+private fun halvedTo(width: Int, bitmap: Bitmap): Bitmap {
+    var smaller = bitmap
+    while (smaller.width / 2 >= width) {
+        val half = Bitmap.createScaledBitmap(smaller, smaller.width / 2, (smaller.height / 2).coerceAtLeast(1), true)
+        smaller.recycle()
+        smaller = half
+    }
+    return smaller
 }
 
 /**
