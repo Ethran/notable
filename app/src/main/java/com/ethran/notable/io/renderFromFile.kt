@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.net.Uri
+import android.util.Size
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.ethran.notable.data.datastore.GlobalAppSettings
@@ -22,17 +23,22 @@ private val log = ShipBook.getLogger("renderFromFile")
  *
  * @param context The context used to access the content resolver.
  * @param uri The URI of the image to be converted to a Bitmap.
+ * @param setUp Changes how it is decoded, knowing the size of the image in its file.
  * @return The Bitmap representation of the image, or null if conversion fails.
  * https://medium.com/@munbonecci/how-to-display-an-image-loaded-from-the-gallery-using-pick-visual-media-in-jetpack-compose-df83c78a66bf
  */
-fun uriToBitmap(context: Context, uri: Uri): Bitmap? {
+fun uriToBitmap(context: Context, uri: Uri, setUp: ImageDecoder.(Size) -> Unit = {}): Bitmap? {
     return try {
         // Obtain the content resolver from the context
         val contentResolver: ContentResolver = context.contentResolver
 
         // Since the minimum SDK is 29, we can directly use ImageDecoder to decode the Bitmap
         val source = ImageDecoder.createSource(contentResolver, uri)
-        ImageDecoder.decodeBitmap(source)
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            // Pages are drawn in software, which can't use a bitmap in graphics memory.
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.setUp(info.size)
+        }
     } catch (e: SecurityException) {
         log.e("SecurityException: ${e.message}", e)
         null

@@ -109,9 +109,9 @@ fun selectImagesAndStrokes(
 
     imagesToSelect.forEach {
         drawImage(
-            page.context,
             selectedCanvas,
             it,
+            page.imageCache.bitmapOf(it, viewport.zoom),
             -pageBounds.takeTopLeftCornel().toOffset()
         )
     }

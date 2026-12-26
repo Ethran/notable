@@ -189,7 +189,8 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         // 3. The Loop
         selectedImagesCopy.forEach { image ->
             drawImage(
-                page.context, selectedCanvas, image, Offset(-image.x.toFloat(), -image.y.toFloat())
+                selectedCanvas, image, page.imageCache.bitmapOf(image, zoom = 1f),
+                Offset(-image.x.toFloat(), -image.y.toFloat())
             ).onError { error ->
                 accumulatedError = accumulatedError?.let { it + error } ?: error
             }

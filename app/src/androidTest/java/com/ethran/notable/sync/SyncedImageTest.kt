@@ -12,6 +12,7 @@ import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.ensureImagesFolder
+import com.ethran.notable.editor.drawing.ImageCache
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.io.sanitizeFileName
 import com.ethran.notable.testing.TestDatabaseFactory
@@ -93,7 +94,7 @@ class SyncedImageTest {
 
             val image = databases[1].pageDao().getPageWithDataById(pageId)!!.images.single()
             val page = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
-            val drawn = drawImage(context, Canvas(page), image, Offset.Zero)
+            val drawn = drawImage(Canvas(page), image, ImageCache(context).bitmapOf(image, zoom = 1f), Offset.Zero)
             assertTrue("$drawn", drawn is AppResult.Success)
             assertEquals(Color.RED, page.getPixel(1, 1))
         } finally {
