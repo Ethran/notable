@@ -207,12 +207,9 @@ private fun JavaHeapSection(snap: MemorySnapshot) {
     )
     Caption("page entries ${mb(snap.entryBytes)} · other ${mb(snap.untrackedHeapBytes)}")
     if (snap.heapOverAccounted) {
-        // PageMemoryModel over-estimates on purpose (evict rather than OOM), so this is a magnitude
-        // readout, not a defect report: past 100% the margin has stopped being a safety margin.
         Caption(
             "Modelled entry bytes are ${pctOf(snap.entryBytes, snap.usedHeapBytes)} of measured " +
-                "heap use. The model over-estimates by design, but above 100% it cannot be " +
-                "calibrated from here and \"other\" is clamped to zero."
+                "heap use, so the model counts too much. \"Other\" is clamped to zero."
         )
     }
 

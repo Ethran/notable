@@ -37,6 +37,7 @@ import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
 import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.utils.divideStrokesFromCut
 import com.ethran.notable.editor.utils.minus
+import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.AppResult
@@ -608,17 +609,7 @@ class PageView(
         val (_, previousStrokes) = divideStrokesFromCut(strokes, cutLine)
         if (previousStrokes.isEmpty()) return null
 
-        val movedStrokes = previousStrokes.map { stroke ->
-            stroke.copy(
-                points = stroke.points.map { point ->
-                    point.copy(x = point.x + offset.x, y = point.y + offset.y)
-                },
-                top = stroke.top + offset.y,
-                bottom = stroke.bottom + offset.y,
-                left = stroke.left + offset.x,
-                right = stroke.right + offset.x
-            )
-        }
+        val movedStrokes = previousStrokes.map { offsetStroke(it, offset) }
 
         removeStrokes(strokeIds = previousStrokes.map { it.id })
         addStrokes(movedStrokes)

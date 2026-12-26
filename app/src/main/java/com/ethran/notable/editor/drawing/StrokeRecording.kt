@@ -104,12 +104,12 @@ internal class StrokeRecording private constructor(
  */
 private fun Stroke.look(): Int {
     var hash = 31 * (31 * pen.hashCode() + size.hashCode()) + color
-    for (point in points) {
-        hash = 31 * hash + (point.x - left).roundToInt()
-        hash = 31 * hash + (point.y - top).roundToInt()
-        hash = 31 * hash + point.pressure.hashCode()
-        hash = 31 * hash + point.tiltX.hashCode()
-        hash = 31 * hash + point.tiltY.hashCode()
+    for (i in points.indices) {
+        hash = 31 * hash + (points.x(i) - left).roundToInt()
+        hash = 31 * hash + (points.y(i) - top).roundToInt()
+        hash = 31 * hash + points.pressureOrOne(i).hashCode()
+        hash = 31 * hash + points.tiltXOrZero(i)
+        hash = 31 * hash + points.tiltYOrZero(i)
     }
     return hash
 }

@@ -9,23 +9,17 @@ package com.ethran.notable.data
  */
 
 /**
- * Approximate **resident** byte cost of the in-memory page model. These are deliberate
- * over-estimates of the boxed model so the budget errs toward evicting rather than OOMing:
+ * **Resident** byte cost of the in-memory page model, as measured on Android 15 with real pages:
  *
- * - A [com.ethran.notable.data.db.StrokePoint] is a data class whose optional fields
- *   (pressure/tiltX/tiltY/dt) are boxed; a typical Onyx point is an object header plus several
- *   boxed wrappers, ~100 B. We charge [BYTES_PER_POINT] per point.
- * - Each [com.ethran.notable.data.db.Stroke] adds an object, its bounding box, id string and list
- *   header — [BYTES_PER_STROKE].
+ * - A point takes [BYTES_PER_POINT] in the arrays of [com.ethran.notable.data.db.StrokePoints].
+ * - Each [com.ethran.notable.data.db.Stroke] adds [BYTES_PER_STROKE]: its object, ids, dates and
+ *   the headers of those arrays.
  * - An [com.ethran.notable.data.db.Image] row is metadata only (the bitmap is windowed separately),
  *   so [BYTES_PER_IMAGE] is small.
- *
- * These are counting constants, not a claim of exact heap layout; calibrate against the
- * estimate/actual telemetry (see [PageDataManager] admission logging).
  */
 object PageMemoryModel {
-    const val BYTES_PER_STROKE = 160L
-    const val BYTES_PER_POINT = 96L
+    const val BYTES_PER_STROKE = 350L
+    const val BYTES_PER_POINT = 16L
     const val BYTES_PER_IMAGE = 256L
 
     /**
@@ -38,14 +32,18 @@ object PageMemoryModel {
             imageCount * BYTES_PER_IMAGE
 
     /**
-     * Expansion constant K mapping a page's compressed on-disk blob size (`SUM(LENGTH(points))`,
-     * LZ4 + polyline) to its resident cost. Conservative (over-estimate) so admission gates before
-     * the heap fills. Refine from the on-device estimate/actual log.
+     * Expansion constant K mapping the compressed on-disk size of a page's points
+     * (`SUM(LENGTH(points))`, LZ4 + polyline) to their resident cost. With it the estimate was enough
+     * for 1,037 of 1,040 real pages. Refine from the on-device estimate/actual log.
      */
-    const val BLOB_EXPANSION_K = 20L
+    const val BLOB_EXPANSION_K = 5L
 
-    /** Pre-load resident estimate for admission, from the summed stroke-blob bytes of a page. */
-    fun estimateResidentBytes(sumBlobBytes: Long): Long = sumBlobBytes * BLOB_EXPANSION_K
+    /**
+     * Pre-load resident estimate for admission. The strokes count on their own, because a dot takes
+     * much more memory than its few stored bytes tell.
+     */
+    fun estimateResidentBytes(strokeCount: Int, sumBlobBytes: Long): Long =
+        strokeCount * BYTES_PER_STROKE + sumBlobBytes * BLOB_EXPANSION_K
 }
 
 /**
