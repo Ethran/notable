@@ -11,23 +11,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 
 // Bitmaps are outside the heap; its limit only tells how much memory the device has to spare.
 // On a Note Air 4C this is 64 MiB, about three photos that fill the screen.
 private val MAX_BYTES = (Runtime.getRuntime().maxMemory() / 8).toInt()
 
+private const val BYTES_PER_PIXEL = 4
+
 /**
  * The bitmaps of a view's images, kept between draws as long as there is memory for them. A bitmap
- * has only the pixels it needs at the zoom it is shown at. Can be used from any thread.
+ * has as many pixels as it is shown with, or fewer if its file has no more. Can be used from any thread.
  *
- * @property maxBytes How much memory the bitmaps may take together. A larger one is read from its
- *   file at every draw.
+ * @property maxBytes How much memory the bitmaps may take together.
  */
 internal class ImageCache(private val context: Context, private val maxBytes: Int = MAX_BYTES) {
 
-    /** @property isWhole Whether [bitmap] has all the pixels of its file. */
-    private class Decoded(val bitmap: Bitmap, val isWhole: Boolean) {
+    /** @property isBest Whether [bitmap] can't be sharper: it has all the pixels of its file, or all that fit in memory. */
+    private class Decoded(val bitmap: Bitmap, val isBest: Boolean) {
         val bytes = bitmap.allocationByteCount
     }
 
@@ -40,38 +43,47 @@ internal class ImageCache(private val context: Context, private val maxBytes: In
         (keptFor(image, zoom) ?: decode(image, zoom)?.also { keep(image, it) })?.bitmap
 
     /**
-     * Reads [images] in the background, as many as fit in memory, so that drawing them at [zoom]
-     * doesn't wait for their files. Those nearest to [areaInView] come first.
+     * Reads [images] in the background, as many as fit in memory together, so that drawing them at
+     * [zoom] doesn't wait for their files. Those nearest to [areaInView] come first.
      */
     suspend fun decodeAhead(images: List<Image>, zoom: Float, areaInView: Rect) = withContext(Dispatchers.IO) {
-        var free = maxBytes
-        for (image in images.sortedBy { abs(it.y + it.height / 2 - areaInView.centerY()) }) {
-            ensureActive()
-            val decoded = keptFor(image, zoom) ?: decode(image, zoom) ?: continue
-            free -= decoded.bytes
-            // One more would push out those nearer to the view.
-            if (free < 0) break
-            keep(image, decoded)
-        }
+        var free = maxBytes.toLong()
+        images.sortedBy { abs(it.y + it.height / 2 - areaInView.centerY()) }
+            .distinctBy { it.uri }
+            // More would push each other out.
+            .filter { image ->
+                val bytes = keptFor(image, zoom)?.bytes?.toLong() ?: mostBytes(image, zoom)
+                (bytes <= free).also { fits -> if (fits) free -= bytes }
+            }
+            .forEach { image ->
+                ensureActive()
+                val _ = bitmapOf(image, zoom)
+            }
     }
 
+    // A bitmap's size is rounded down, so it can be a pixel short.
     private fun keptFor(image: Image, zoom: Float): Decoded? = image.uri?.let { kept[it] }?.takeIf {
-        it.isWhole || it.bitmap.width >= (image.width * zoom).toInt() && it.bitmap.height >= (image.height * zoom).toInt()
+        it.isBest || it.bitmap.width + 1 >= image.width * zoom && it.bitmap.height + 1 >= image.height * zoom
     }
+
+    private fun mostBytes(image: Image, zoom: Float): Long =
+        (image.width * zoom * image.height * zoom * BYTES_PER_PIXEL).toLong().coerceAtMost(maxBytes.toLong())
 
     private fun keep(image: Image, decoded: Decoded) {
         if (decoded.bytes <= maxBytes) kept.put(image.uri, decoded)
     }
 
-    /** Reads [image] in full size, or in a half, a quarter and so on if that is still sharp at [zoom]. */
     private fun decode(image: Image, zoom: Float): Decoded? {
         val uri = image.uri ?: return null
-        var shrink = 1
+        var isBest = false
         val bitmap = uriToBitmap(context, imageAddress(uri)) { size ->
-            val timesTooLarge = min(size.width / (image.width * zoom), size.height / (image.height * zoom))
-            shrink = timesTooLarge.toInt().coerceAtLeast(1).takeHighestOneBit()
-            setTargetSampleSize(shrink)
+            // As parts of the file's width and height.
+            val shown = max(image.width * zoom / size.width, image.height * zoom / size.height)
+            val most = min(1f, sqrt(maxBytes.toFloat() / BYTES_PER_PIXEL / size.width / size.height))
+            isBest = shown >= most
+            val scale = min(shown, most)
+            setTargetSize((size.width * scale).toInt().coerceAtLeast(1), (size.height * scale).toInt().coerceAtLeast(1))
         }
-        return bitmap?.let { Decoded(it, isWhole = shrink == 1) }
+        return bitmap?.let { Decoded(it, isBest) }
     }
 }

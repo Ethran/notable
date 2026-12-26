@@ -81,6 +81,9 @@ save succeeds. Discard edits to pages deleted in the meantime.
   can lend a completed frame to the next view through a soft reference.
   Never cache a first paint as a finished page. A second view needs its own
   bitmap if the first is still using one.
+- **Images.** Each editor view keeps the bitmaps of images, up to 1/8 of the heap limit
+  ([ImageCache](../app/src/main/java/com/ethran/notable/editor/drawing/ImageCache.kt)), as large as they are
+  shown. Zooming in reads an image again. Those in view are read before the loaded page is drawn, the others afterward.
 - **Stroke recordings.** Each editor view keeps what slow pens drew, up to an
   estimated 1/8 of the heap limit ([StrokeRecorder](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt)).
   A texture takes one byte for each pixel of its stroke's area, a shape about 130 for each point.

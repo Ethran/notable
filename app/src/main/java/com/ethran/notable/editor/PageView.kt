@@ -527,7 +527,7 @@ class PageView(
             // A job of its own: [resetView] waits for the load and needn't wait for this.
             recordingJob = coroutineScope.launch(Dispatchers.Default) {
                 loading.join()
-                imageCache.decodeAhead(pageDataManager.getImages(pageId), viewport.value.zoom, pageAreaInView)
+                launch { imageCache.decodeAhead(pageDataManager.getImages(pageId), viewport.value.zoom, pageAreaInView) }
                 strokeRecorder.recordAhead(pageDataManager.getStrokes(pageId), pageAreaInView)
             }
         }
