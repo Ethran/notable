@@ -40,7 +40,7 @@ import com.ethran.notable.data.db.StrokeMigrationHelper
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
-import com.ethran.notable.editor.utils.keepOutFirmwareScrollRefresh
+import com.ethran.notable.editor.utils.disableFirmwareScrollRefresh
 import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkResolver
 import com.ethran.notable.navigation.NavRequests
@@ -119,7 +119,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        keepOutFirmwareScrollRefresh(window)
+        disableFirmwareScrollRefresh(window)
         enableFullScreen()
         ShipBook.start(
             this.application, BuildConfig.SHIPBOOK_APP_ID, BuildConfig.SHIPBOOK_APP_KEY

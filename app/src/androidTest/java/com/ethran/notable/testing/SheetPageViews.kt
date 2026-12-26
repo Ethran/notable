@@ -32,8 +32,8 @@ internal class SheetPageViews(private val context: Context) : AutoCloseable {
     /** A page with [sheet] (null: an infinite page), in no notebook; returns its id. */
     suspend fun seedPage(sheet: SheetSize?): String = Page(sheet = sheet).also { data.db.pageDao().create(it) }.id
 
-    /** A view [width] x [height] of [pageId], returned once it shows the page loaded. */
-    fun open(pageId: String, width: Int, height: Int): PageView {
+    /** A view [width] x [height] of [pageId], without the ink in [liftedIds], returned once it shows the page loaded. */
+    fun open(pageId: String, width: Int, height: Int, liftedIds: () -> Set<String> = { emptySet() }): PageView {
         val view = PageView(
             context = context,
             coroutineScope = scope,
@@ -45,6 +45,7 @@ internal class SheetPageViews(private val context: Context) : AutoCloseable {
             viewHeight = height,
             snackManager = SnackState(),
             onPageShown = {},
+            liftedIds = liftedIds,
         )
         views += view
         awaitShown(view, pageId)

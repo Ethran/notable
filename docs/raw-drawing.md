@@ -52,8 +52,10 @@ Note Air 4C:
 - **Fast refresh** (animation mode) is one state for the whole tablet. Hold it with an
   `EpdRefreshArbiter` handle, or for a moment at each step of a drag (`holdForStep`), which cannot
   be left on, as while a selection moves. Lists need nothing: `autoEInkAnimationOnScroll` is around
-  the whole app and around each dialog. The firmware's own fast refresh, which starts with every
-  vertical swipe and ends with a flash, is kept out (`keepOutFirmwareScrollRefresh`).
+  the whole app and around each `ScaledDialog`.
+- The firmware's own fast refresh starts with every vertical swipe and ends ours with a flash.
+  `disableFirmwareScrollRefresh` keeps it out of the main window and each `ScaledDialog` on BOOX
+  with Android 12 and later. Because of it, long screenshots of the app show one screen only.
 - **Ghosts.** A page that moves with fast refresh on leaves ghosts of everything black. Once it rests,
   thin black lines pass over the paper and take them away, in 0.8 s and without a flash (`GhostWiper`).
   A selection that moves leaves only a few, and doesn't start this.

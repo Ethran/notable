@@ -137,7 +137,7 @@ fun drawDebugRectWithLabels(
 
 /**
  * Draws [page]'s content in [pageArea], within [canvasClipBounds] of the scaled [canvas], over its
- * background within [backgroundClipBounds] (none if null).
+ * background within [backgroundClipBounds] (none if null). Ink with an id in [liftedIds] is left out.
  */
 fun drawOnCanvasFromPage(
     page: PageView,
@@ -145,16 +145,13 @@ fun drawOnCanvasFromPage(
     canvasClipBounds: Rect,
     backgroundClipBounds: Rect?,
     pageArea: Rect,
-    ignoredStrokeIds: List<String> = listOf(),
-    ignoredImageIds: List<String> = listOf(),
+    liftedIds: Set<String> = emptySet(),
 ): AppResult<Unit, DomainError> {
     val zoomLevel = page.zoom
     val shown = page.openPage
     val backgroundType = shown.backgroundType ?: BackgroundType.Native
     val background = shown.backgroundName
     pageDrawingLog.d("drawOnCanvasFromPage, zoom: $zoomLevel, background: $background, type: $backgroundType")
-    val ignoredStrokes = ignoredStrokeIds.toHashSet()
-    val ignoredImages = ignoredImageIds.toHashSet()
 
     var persistentError: DomainError? = null
 
@@ -171,7 +168,7 @@ fun drawOnCanvasFromPage(
         }
         try {
             page.images.forEach { image ->
-                if (image.id in ignoredImages) return@forEach
+                if (image.id in liftedIds) return@forEach
                 pageDrawingLog.i("PageView.kt: drawing image!")
                 val bounds = imageBounds(image)
                 // if stroke is not inside page section
@@ -192,7 +189,7 @@ fun drawOnCanvasFromPage(
         }
         try {
             val strokesInArea = page.strokes.filter { stroke ->
-                stroke.id !in ignoredStrokes && largestInkBounds(stroke).intersect(pageArea)
+                stroke.id !in liftedIds && largestInkBounds(stroke).intersect(pageArea)
             }
             page.strokeRecorder.drawStrokes(this, strokesInArea, -page.scroll)
         } catch (e: Exception) {

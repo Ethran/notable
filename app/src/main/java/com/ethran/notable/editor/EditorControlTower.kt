@@ -1,7 +1,5 @@
 package com.ethran.notable.editor
 
-import android.content.Context
-import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
 import com.ethran.notable.data.model.FitMode
@@ -10,14 +8,8 @@ import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.state.Operation
-import com.ethran.notable.editor.state.PlacementMode
-import com.ethran.notable.editor.state.SelectionState
-import com.ethran.notable.editor.utils.offsetStroke
-import com.ethran.notable.editor.utils.selectImagesAndStrokes
 import com.ethran.notable.editor.utils.selectContentInRectangle
 import com.ethran.notable.gestures.GestureActions
-import com.ethran.notable.ui.SnackConf
-import com.ethran.notable.utils.onError
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -26,8 +18,6 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Date
-import java.util.UUID
 
 /** How long the fingers rest during a zoom before its preview is rendered properly. */
 private const val PREVIEW_REFINE_DELAY_MS = 250L
@@ -37,8 +27,10 @@ class EditorControlTower(
     val page: PageView,
     private var history: History,
     private val viewModel: EditorViewModel,
-    private val clipboardStore: ClipboardStore,
+    clipboardStore: ClipboardStore,
 ) : GestureActions {
+    val selection = SelectionController(page, history, viewModel, clipboardStore)
+
     private val logEditorControlTower = ShipBook.getLogger("EditorControlTower")
     private var changePageObserverJob: Job? = null
 
@@ -153,10 +145,8 @@ class EditorControlTower(
     private fun isPageCutOpen(): Boolean =
         viewModel.toolbarState.value.mode == Mode.Select && viewModel.selectionState.firstPageCut != null
 
-    // Zooming under an active selection (floating bitmap, in-progress page cut) would desync the
-    // screen-space overlay from the strokes below it; with the select tool merely armed, zooming is fine.
-    private fun isZoomAllowed(): Boolean =
-        !viewModel.selectionState.isNonEmpty() && viewModel.selectionState.firstPageCut == null
+    // An open page cut is moved by the fingers, not zoomed. A selection lies on its page and zooms with it.
+    private fun isZoomAllowed(): Boolean = viewModel.selectionState.firstPageCut == null
 
     /**
      * Single consumer that drains [pendingWork] and renders it, in order: input that came while the
@@ -172,6 +162,7 @@ class EditorControlTower(
                 refineJob?.cancel()
                 releaseTransforms(render(commands))
                 (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
+                if (transforms.isEmpty() && pendingWork.isEmpty()) selection.redrawPictureForZoom()
             }
         }
     }
@@ -203,7 +194,6 @@ class EditorControlTower(
                     while (i < commands.size) {
                         val next = commands[i] as? ViewportCommand.Sample ?: break
                         if (next.token != command.token) break
-                        // Rechecked now: a selection may have come since the sample.
                         samples += next.transform.let { if (isZoomAllowed()) it else it.copy(scaleFactor = 1f) }
                         i++
                     }
@@ -264,14 +254,6 @@ class EditorControlTower(
         viewModel.onToolbarAction(ToolbarAction.ToggleToolbar)
     }
 
-    fun getSnapshotOfSelectionState(): SelectionState {
-        return viewModel.selectionState
-    }
-
-    fun getSelectedBitmap(): Bitmap {
-        return requireNotNull(viewModel.selectionState.selectedBitmap)
-    }
-
     override fun goToNextPage() {
         logEditorControlTower.i("Going to next page")
         viewModel.goToNextPage()
@@ -283,6 +265,7 @@ class EditorControlTower(
     }
 
     override fun undo() {
+        dropSelection()
         scope.launch {
             logEditorControlTower.i("Undo called")
             history.undo()
@@ -290,6 +273,7 @@ class EditorControlTower(
     }
 
     override fun redo() {
+        dropSelection()
         scope.launch {
             logEditorControlTower.i("Redo called")
             history.redo()
@@ -298,14 +282,20 @@ class EditorControlTower(
 
     fun resetZoomAndScroll() {
         val pageId = page.currentPageId
-        scope.launch { page.resetView(pageId) }
+        scope.launch {
+            page.resetView(pageId)
+            selection.redrawPictureForZoom()
+        }
     }
 
     /** Saves [fit] as this device's fit for the view's orientation, and takes the shown page to it. */
     fun setFit(fit: FitMode) {
         val pageId = page.currentPageId
         viewModel.saveFit(page.isLandscape, fit)
-        scope.launch { page.refit(pageId) }
+        scope.launch {
+            page.refit(pageId)
+            selection.redrawPictureForZoom()
+        }
     }
 
     private fun onOpenPageCut(offset: Offset) {
@@ -324,95 +314,6 @@ class EditorControlTower(
         viewModel.selectionState.reset()
     }
 
-
-    // when selection is moved, we need to redraw canvas
-    fun applySelectionDisplace() {
-        val _ = viewModel.selectionState.applySelectionDisplaceAndCommit(page, history)
-    }
-
-    fun deleteSelection() {
-        viewModel.selectionState.deleteSelectionAndCommit(page, history)
-    }
-
-    fun changeSizeOfSelection(scale: Int) {
-        if (!viewModel.selectionState.selectedImages.isNullOrEmpty()) {
-            viewModel.selectionState.resizeImages(scale, page).onError {
-                logEditorControlTower.w("Resizing images failed: ${it.userMessage}")
-                viewModel.snackDispatcher.showOrUpdateSnack(SnackConf(text = it.userMessage, duration = 3000))
-            }
-        }
-        if (!viewModel.selectionState.selectedStrokes.isNullOrEmpty())
-            viewModel.selectionState.resizeStrokes(scale, page)
-    }
-
-    fun duplicateSelection() {
-        // finish ongoing movement
-        applySelectionDisplace()
-        viewModel.selectionState.duplicateSelection()
-
-    }
-
-    fun cutSelectionToClipboard(context: Context) {
-        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page.scroll, context))
-        deleteSelection()
-        showHint("Content cut to clipboard")
-    }
-
-    fun copySelectionToClipboard(context: Context) {
-        clipboardStore.set(viewModel.selectionState.selectionToClipboard(page.scroll, context))
-    }
-
-
-    fun pasteFromClipboard() {
-        if (!page.pageReady) {
-            showHint("The page is still loading")
-            return
-        }
-        // finish ongoing movement
-        applySelectionDisplace()
-
-        val (strokes, images) = clipboardStore.get() ?: return
-
-        val now = Date()
-        val scrollPos = page.scroll
-
-        val pastedStrokes = strokes.map {
-            offsetStroke(it, offset = scrollPos).copy(
-                // change the pasted strokes' ids - it's a copy
-                id = UUID
-                    .randomUUID()
-                    .toString(),
-                createdAt = now,
-                // set the pageId to the current page
-                pageId = this.page.currentPageId
-            )
-        }
-
-        val pastedImages = images.map {
-            it.copy(
-                // change the pasted images' ids - it's a copy
-                id = UUID
-                    .randomUUID()
-                    .toString(),
-                x = it.x + scrollPos.x.toInt(),
-                y = it.y + scrollPos.y.toInt(),
-                createdAt = now,
-                // set the pageId to the current page
-                pageId = this.page.currentPageId
-            )
-        }
-
-        selectImagesAndStrokes(
-            page = page,
-            viewModel = viewModel,
-            imagesToSelect = pastedImages,
-            strokesToSelect = pastedStrokes
-        )
-        viewModel.selectionState.placementMode = PlacementMode.Paste
-
-        showHint("Pasted content from clipboard")
-    }
-
     override val isPageReady: Boolean
         get() = page.pageReady
 
@@ -422,6 +323,12 @@ class EditorControlTower(
      * Selects synchronously, so the selection is active before the gesture clears its own flag
      * and the pen never turns on in between.
      */
-    override fun selectRectangle(rect: Rect) = selectContentInRectangle(page, viewModel, rect)
+    override fun selectRectangle(rect: Rect) {
+        dropSelection()
+        selectContentInRectangle(page, selection, viewModel, rect)
+    }
+
+    @IgnorableReturnValue
+    override fun dropSelection(): Boolean = selection.drop()
 
 }

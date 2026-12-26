@@ -14,20 +14,24 @@ import androidx.compose.material.ProvideTextStyle
 import androidx.compose.material.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.ethran.notable.editor.utils.autoEInkAnimationOnScroll
+import com.ethran.notable.editor.utils.disableFirmwareScrollRefresh
 
 // Dialog and Popup open in their own window, which resets LocalDensity to the device density.
-// These wrappers carry the caller's (UI-scaled) density into the window. A dialog's lists also hold
-// fast refresh while they scroll: the app's own [autoEInkAnimationOnScroll] doesn't reach them.
+// These wrappers carry the caller's (UI-scaled) density into the window. Fast refresh for scrolling
+// is also set up per window, so a dialog repeats what the app's main window does.
 
 @Composable
 fun ScaledDialog(
@@ -37,6 +41,8 @@ fun ScaledDialog(
 ) {
     val density = LocalDensity.current
     Dialog(onDismissRequest = onDismissRequest, properties = properties) {
+        val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { dialogWindow?.let(::disableFirmwareScrollRefresh) }
         CompositionLocalProvider(LocalDensity provides density) {
             Box(Modifier.autoEInkAnimationOnScroll()) { content() }
         }

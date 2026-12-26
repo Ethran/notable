@@ -9,12 +9,12 @@ decides when the surface and pen can safely reflect those choices.
 [Toolbar actions](toolbar-architecture.md) update `ToolbarUiState` through
 `EditorViewModel.onToolbarAction`. `CanvasCommand` carries drawing commands
 and `EditorUiEvent` carries navigation. `SelectionState` owns selection activity.
+`SelectionController` opens a selection, changes it (`SelectionAction`) and writes it back to the page.
 Derive `isDrawing` from the current snapshot so a menu or selection blocks
 drawing immediately. See [editor concurrency](editor-concurrency.md) for timer
 and page-switch rules.
 
-`EditorControlTower` handles finger gestures and coordinates selection,
-clipboard operations and undo. Record each operation in the history of the
+`EditorControlTower` handles finger gestures and undo. Record each operation in the history of the
 page it changed. [History](../app/src/main/java/com/ethran/notable/editor/state/History.kt)
 groups strokes drawn less than 150 ms apart and retains the three most recently
 edited or undone pages. Preserve the order of undo commands.

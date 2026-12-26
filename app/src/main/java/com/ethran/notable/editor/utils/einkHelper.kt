@@ -52,7 +52,8 @@ suspend fun refreshScreen() {
  * Compose scrollable (Lazy*, scrollable()) reports its moves up to here. What scrolls without nested
  * scroll, such as the page in the editor, holds fast refresh itself.
  */
-fun Modifier.autoEInkAnimationOnScroll(): Modifier = nestedScroll(ScrollRefresh)
+fun Modifier.autoEInkAnimationOnScroll(): Modifier =
+    if (DeviceCompat.isOnyxDevice) nestedScroll(ScrollRefresh) else this
 
 /**
  * Each move holds fast refresh a while longer, so it ends by itself however the scroll ends: a
@@ -66,12 +67,10 @@ private object ScrollRefresh : NestedScrollConnection {
 }
 
 /**
- * Keeps out the fast refresh the firmware starts by itself on every vertical swipe in [window]: it
- * would end ours a second after the finger lifts, with a full flash. Measured on a BOOX: a window
- * with Android's hint against long screenshots is left alone (and those show one screen). Call it
- * before the window's first layout; Android 12 and later.
+ * Keeps out the system's own fast refresh, which ends ours 1 s after a swipe, with a flash: a window that opts out of
+ * long screenshots doesn't get it. Call before [window]'s first layout. Android 12 and later.
  */
-fun keepOutFirmwareScrollRefresh(window: Window) {
+fun disableFirmwareScrollRefresh(window: Window) {
     if (!DeviceCompat.isOnyxDevice || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
     window.decorView.scrollCaptureHint = View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
 }

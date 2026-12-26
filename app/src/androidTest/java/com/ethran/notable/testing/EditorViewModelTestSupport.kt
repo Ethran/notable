@@ -1,8 +1,10 @@
 package com.ethran.notable.testing
 
 import android.content.Context
+import android.graphics.Rect
 import android.os.Looper
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.core.graphics.createBitmap
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.datastore.EditorSettingCacheManager
@@ -14,6 +16,8 @@ import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.state.History
+import com.ethran.notable.editor.state.PlacementMode
+import com.ethran.notable.editor.state.Selection
 import com.ethran.notable.editor.state.SelectionState
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.io.ExportEngine
@@ -85,6 +89,15 @@ internal fun dummyStroke(pageId: String): Stroke {
     )
 }
 
+/** A selection of one stroke. */
+internal fun dummySelection(pageId: String) = Selection(
+    images = emptyList(),
+    strokes = listOf(dummyStroke(pageId)),
+    mode = PlacementMode.Move,
+    bounds = Rect(10, 10, 30, 14),
+    picture = createBitmap(20, 4),
+)
+
 /** Records every write to one of [SelectionState]'s snapshot delegates that happens off the main thread. */
 internal class OffMainThreadWriteObserver(
     val queue: ConcurrentLinkedQueue<String>,
@@ -119,13 +132,7 @@ internal fun SelectionState.snapshotDelegateStatesForTest(): Set<Any> {
     return setOf(
         delegate("firstPageCut\$delegate"),
         delegate("secondPageCut\$delegate"),
-        delegate("strokes\$delegate"),
-        delegate("images\$delegate"),
-        delegate("selectedBitmap\$delegate"),
-        delegate("selectionStartOffset\$delegate"),
-        delegate("selectionDisplaceOffset\$delegate"),
-        delegate("selectionRect\$delegate"),
-        delegate("placementMode\$delegate"),
+        delegate("selection\$delegate"),
     ).filterNotNull().toSet()
 }
 

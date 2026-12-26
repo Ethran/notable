@@ -137,7 +137,8 @@ class OnyxInputHandler(
                 val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
                 handleSelect(
                     page = drawCanvas.page,
-                    viewModel = viewModel,
+                    selection = drawCanvas.selection,
+                    lassoMode = tool.lassoMode,
                     points = points
                 )
                 rawDrawing.clearTrack(trackArea(plist))
