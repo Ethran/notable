@@ -1,10 +1,13 @@
 package com.ethran.notable.editor.ui.toolbar.model
 
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.ToolbarUiState
 import com.ethran.notable.editor.state.Mode
+import com.ethran.notable.editor.ui.toolbar.iconColorOn
 import com.ethran.notable.editor.utils.Pen
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -12,6 +15,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import android.graphics.Color as AndroidColor
 
 class ToolbarElementsTest {
 
@@ -129,6 +133,20 @@ class ToolbarElementsTest {
         }
         assertFalse(Pen.DASHED in ToolbarPen.BASE_TYPES)
         assertFalse(Pen.REDBALLPEN in ToolbarPen.BASE_TYPES)
+    }
+
+    @Test
+    fun `a pen offers the color it has, also one that is no default`() {
+        val pen = ToolbarPen("p", Pen.MARKER, AndroidColor.LTGRAY, 40f)
+        assertTrue(pen.color in pen.effectiveColorOptions())
+    }
+
+    @Test
+    fun `an icon can be seen on every color a pen can have`() {
+        for (color in ToolbarPen.COLOR_CANDIDATES.map(::Color)) {
+            val (dark, light) = listOf(color, iconColorOn(color)).map { it.luminance() + 0.05f }.sorted()
+            assertTrue("$color", light / dark > 4.5f)
+        }
     }
 
     @Test

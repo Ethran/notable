@@ -2,31 +2,18 @@ package com.ethran.notable.editor.canvas
 
 import android.net.Uri
 import com.ethran.notable.editor.PageRequest
-import io.shipbook.shipbooksdk.Log
-import kotlinx.coroutines.channels.BufferOverflow
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.system.measureTimeMillis
 
 object CanvasEventBus {
-    /** Redraw the whole page into its bitmap and show it. */
+    /** The background of the page shown changed, or a sharper one is ready: draw the page again. */
     val forceUpdate = MutableSharedFlow<Unit>()
-    val refreshUi = MutableSharedFlow<Unit>()
-    val refreshUiImmediately = MutableSharedFlow<Unit>(
-        replay = 1, extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
     val reinitSignal = MutableSharedFlow<Unit>()
 
-    /**
-     * A scroll, pan or zoom starts moving the page (true) or has settled (false), in order: the
-     * raw drawing controller keeps the pen off meanwhile and posts the settled page itself.
-     */
-    val pageMoving = MutableSharedFlow<Boolean>(extraBufferCapacity = 16)
+    /** A scroll, pan or zoom moves the page: the pen is off. Written only by EditorControlTower. */
+    val pageMoving = MutableStateFlow(false)
     val reloadFromDb = MutableSharedFlow<Unit>()
 
 
@@ -55,8 +42,6 @@ object CanvasEventBus {
     // There is probably better way
     val addImageByUri = MutableStateFlow<Uri?>(null)
 
-    val drawingInProgress = Mutex()
-
     // For cleaning whole page, activated from toolbar menu
     val clearPageSignal = MutableSharedFlow<Unit>()
 
@@ -65,35 +50,5 @@ object CanvasEventBus {
 
     /** Page changes asked for outside the editor's view model (QuickNav). */
     val changePage = MutableSharedFlow<PageRequest>(extraBufferCapacity = 1)
-
-
-    suspend fun waitForDrawing() {
-        Log.d(
-            "DrawCanvas.waitForDrawing", "waiting"
-        )
-        val elapsed = measureTimeMillis {
-            withTimeoutOrNull(3000) {
-                // Just to make sure wait 1ms before checking lock.
-                delay(1)
-                // Wait until drawingInProgress is unlocked before proceeding
-                while (drawingInProgress.isLocked) {
-                    delay(5)
-                }
-            } ?: Log.e(
-                "DrawCanvas.waitForDrawing",
-                "Timeout while waiting for drawing lock. Potential deadlock."
-            )
-
-        }
-        when {
-            elapsed > 3000 -> Log.e(
-                "DrawCanvas.waitForDrawing", "Exceeded timeout ($elapsed ms)"
-            )
-
-            elapsed > 100 -> Log.w("DrawCanvas.waitForDrawing", "Took too long: $elapsed ms")
-            else -> Log.d("DrawCanvas.waitForDrawing", "Finished waiting in $elapsed ms")
-        }
-
-    }
 
 }

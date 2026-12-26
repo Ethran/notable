@@ -18,7 +18,7 @@ Choose the check according to the work.
 | --- | --- | --- |
 | Save an accepted edit | Edited page ID | Save to that page even if the user has left it. |
 | Read several properties of the visible page | One `PageView.openPage` snapshot | Use its ID, record and position together. `OpenPage.withLoaded` rejects a record for another page. |
-| Pan or zoom | Page ID at gesture start | After waiting for drawing, `commitViewport` checks the page on the main thread. |
+| Pan or zoom | Page ID at gesture start | `commitViewport` checks the page on the main thread, in the task that draws. |
 | Change pages | Numbered `PageRequest` | A later request can supersede an earlier one, even if both target A. Use `shownRequests` to follow progress. |
 
 [PageView](../app/src/main/java/com/ethran/notable/editor/PageView.kt) collects
@@ -47,7 +47,7 @@ the page moves or a post settles.
 Consider a redraw followed by a menu opening before the panel settles.
 An unconditional delayed enable would let the pen draw through the menu.
 [RawDrawingController](../app/src/main/java/com/ethran/notable/editor/canvas/RawDrawingController.kt)
-extends `penOffUntil` when needed. The timer calls `applyState` again, so the
+extends `penOffUntil` when needed. The timer runs another `pass()`, so the
 open menu still blocks drawing. Keep deadlines, retries and pen transitions
 in that controller. Cancel screen-specific observers when their owner goes away.
 

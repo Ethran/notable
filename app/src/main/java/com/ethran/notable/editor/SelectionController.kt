@@ -8,7 +8,6 @@ import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toOffset
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
-import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardContent
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
@@ -16,6 +15,7 @@ import com.ethran.notable.editor.state.Operation
 import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.state.Selection
 import com.ethran.notable.editor.state.SelectionState
+import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.imageBoundsInt
 import com.ethran.notable.editor.utils.offsetImage
 import com.ethran.notable.editor.utils.offsetStroke
@@ -27,8 +27,6 @@ import com.ethran.notable.io.copyBitmapToClipboard
 import com.ethran.notable.io.shareBitmap
 import com.ethran.notable.utils.checkMainThread
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import java.util.Date
 import java.util.UUID
 
@@ -58,7 +56,6 @@ sealed interface SelectionAction {
  */
 @MainThread
 class SelectionController(
-    private val scope: CoroutineScope,
     val page: PageView,
     private val history: History,
     private val viewModel: EditorViewModel,
@@ -75,6 +72,7 @@ class SelectionController(
                 screenDisplacement = page.applyZoom(state.selection?.displacement ?: IntOffset.Zero).toOffset()
 
             is SelectionAction.Drag -> {
+                EpdRefreshArbiter.holdForStep("selection")
                 screenDisplacement += action.by
                 state.update { it.copy(displacement = page.removeZoom(screenDisplacement.round())) }
             }
@@ -105,7 +103,6 @@ class SelectionController(
         val bounds = selectionBounds(images, strokes)
         open(Selection(images, strokes, mode, bounds, selectionBitmap(page, bounds, images, strokes)))
         page.drawAreaPageCoordinates(bounds)
-        refreshPage()
     }
 
     /** Puts the open selection down where it is. Returns whether there was one. */
@@ -115,7 +112,6 @@ class SelectionController(
         state.returnInk()
         write(selection)
         state.reset()
-        refreshIfPenStaysOff()
         return true
     }
 
@@ -166,7 +162,6 @@ class SelectionController(
         }
         history.addOperationsToHistory(page.currentPageId, undo)
         state.reset()
-        refreshIfPenStaysOff()
     }
 
     private fun resize(percent: Int) {
@@ -188,7 +183,6 @@ class SelectionController(
             return
         }
         state.update { resized }
-        refreshPage()
     }
 
     private fun duplicate() {
@@ -202,7 +196,6 @@ class SelectionController(
                 displacement = selection.displacement + IntOffset(DUPLICATE_SHIFT, DUPLICATE_SHIFT),
             )
         )
-        refreshPage()
     }
 
     private fun copyToClipboard() {
@@ -217,7 +210,7 @@ class SelectionController(
         )
     }
 
-    /** Opens [new]. The selection open before is put down where it is; the screen stays on fast refresh. */
+    /** Opens [new]. The selection open before is put down where it is. */
     private fun open(new: Selection) {
         val before = state.selection
         // First, so that the page is drawn with the ink of the one before and without the new one's.
@@ -263,16 +256,4 @@ class SelectionController(
     private fun Selection.withPictureRedrawn() = copy(picture = selectionBitmap(page, bounds, images, strokes))
 
     private fun newId() = UUID.randomUUID().toString()
-
-    /**
-     * Shows the page once a selection is gone. If the pen may draw again, the canvas shows the page as it turns it on:
-     * another refresh then would turn it off again until the screen has settled.
-     */
-    private fun refreshIfPenStaysOff() {
-        if (!viewModel.toolbarState.value.isDrawing) refreshPage()
-    }
-
-    private fun refreshPage() {
-        scope.launch { CanvasEventBus.refreshUi.emit(Unit) }
-    }
 }

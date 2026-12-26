@@ -9,7 +9,6 @@ import androidx.compose.ui.unit.IntOffset
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.model.SimplePointF
-import com.ethran.notable.editor.utils.EpdRefreshArbiter
 
 /**
  * Images and strokes that float over the page until they are put down, in page coordinates. A move or a resize makes a
@@ -58,16 +57,12 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     var liftedIds: Set<String> = emptySet()
         private set
 
-    // Keeps EPD animation mode on while a selection is open, so moving it stays on fast refresh.
-    private var refreshHandle: EpdRefreshArbiter.Handle? = null
-
     /** Opens [new] in place of the selection open now, if any. */
     fun open(new: Selection) {
         // A page cut left open would take the next drag, and drop the selection with it.
         firstPageCut = null
         secondPageCut = null
         liftedIds = (new.images.map { it.id } + new.strokes.map { it.id }).toSet()
-        if (refreshHandle == null) refreshHandle = EpdRefreshArbiter.acquire("selection")
         show(new)
     }
 
@@ -87,8 +82,6 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         firstPageCut = null
         secondPageCut = null
         show(null)
-        refreshHandle?.release()
-        refreshHandle = null
     }
 
     private fun show(new: Selection?) {

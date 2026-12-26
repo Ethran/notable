@@ -198,7 +198,7 @@ fun EditorView(
 
         DisposableEffect(Unit) {
             onDispose {
-                // Before the page closes: puts an open selection down, and ends its fast refresh.
+                // Before the page closes: puts an open selection down.
                 editorControlTower.dropSelection()
                 viewModel.onDispose(page)
             }

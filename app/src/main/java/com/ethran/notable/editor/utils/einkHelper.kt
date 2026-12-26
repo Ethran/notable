@@ -1,8 +1,6 @@
 package com.ethran.notable.editor.utils
 
-import android.graphics.Rect
 import android.os.Build
-import android.os.SystemClock
 import android.view.View
 import android.view.Window
 import androidx.compose.ui.Modifier
@@ -10,19 +8,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.unit.IntRect
-import com.ethran.notable.data.datastore.AppSettings
-import com.ethran.notable.data.datastore.GlobalAppSettings
-import com.ethran.notable.gestures.GESTURE_REFRESH_SETTLE_MS
-import com.ethran.notable.utils.logCallStack
 import com.onyx.android.sdk.api.device.epd.EpdController
 import com.onyx.android.sdk.api.device.epd.UpdateMode
 import com.onyx.android.sdk.api.device.epd.UpdateOption
 import com.onyx.android.sdk.device.Device
 import com.onyx.android.sdk.utils.DeviceInfoUtil
 import io.shipbook.shipbooksdk.ShipBook
-import kotlin.math.max
-import kotlin.math.min
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
 private val log = ShipBook.getLogger("einkHelper")
 
@@ -40,82 +33,15 @@ fun getCurRefreshModeString(): String {
     return (Device.currentDevice().appScopeRefreshMode).toString()
 }
 
-/**
- * Attempts to set the refresh mode for a view using the Onyx EPDController.
- * Catches and logs exceptions to prevent crashes on unsupported devices or update modes.
- * Returns true if successful, false otherwise.
- * This is necessary because the Onyx library is unstable and unreliable.
- */
-@IgnorableReturnValue
-private fun tryToSetRefreshMode(view: View, mode: UpdateMode): Boolean {
-    return try {
-        EpdController.setViewDefaultUpdateMode(view, mode)
-        log.d("Set update mode $mode")
-        true
-    } catch (e: NullPointerException) {
-        log.d("Device does not support update mode $mode (NullPointerException): ${e.message}")
-        false
-    } catch (e: IllegalArgumentException) {
-        log.d("Device does not support update mode $mode (IllegalArgumentException): ${e.message}")
-        false
-    } catch (e: Exception) {
-        log.e("Unexpected error when setting update mode $mode: ${e.message}", e)
-        false
-    }
-}
-
-fun onSurfaceInit(view: View) {
-    log.v("onSurfaceInit, (${view.left}, ${view.top} - ${view.right}, ${view.bottom})")
-    if (!tryToSetRefreshMode(view, UpdateMode.HAND_WRITING_REPAINT_MODE))
-        tryToSetRefreshMode(view, UpdateMode.REGAL)
-    EpdController.enablePost(1)
-}
-
-fun onSurfaceChanged(view: View) {
-    EpdController.enablePost(view, 1)
-
-}
-
-
-/** Where raw drawing works ([limit]) and where it must not ([exclude], the toolbar). */
-data class RawDrawingArea(val limit: Rect, val exclude: Rect)
+/** How long something drawn now takes to be in the picture the firmware repaints. */
+private const val DRAWN_MS = 60L
 
 /**
- * Where raw drawing works on [view]: the [penArea] (the sheet's area, or the whole view), but not
- * the toolbar.
+ * Cleans the screen of what earlier pictures left on it, without a flash. The firmware repaints the
+ * picture it has, so this waits for what was drawn just before.
  */
-fun rawDrawingArea(view: View, toolbarHeight: Int, penArea: IntRect): RawDrawingArea {
-    val viewWidth = view.width
-    val viewHeight = view.height
-    return if (GlobalAppSettings.current.toolbarPosition == AppSettings.Position.Top) {
-        RawDrawingArea(
-            limit = Rect(penArea.left, max(penArea.top, toolbarHeight), penArea.right, penArea.bottom),
-            exclude = Rect(0, 0, viewWidth, toolbarHeight),
-        )
-    } else {
-        RawDrawingArea(
-            limit = Rect(penArea.left, penArea.top, penArea.right, min(penArea.bottom, viewHeight - toolbarHeight)),
-            exclude = Rect(0, viewHeight - toolbarHeight, viewWidth, viewHeight),
-        )
-    }
-}
-
-fun refreshScreenRegion(view: View, dirtyRect: Rect) {
-    if (!view.isAttachedToWindow) {
-        log.e("View is not attached to window")
-        logCallStack("refreshScreenRegion")
-    }
-    EpdController.refreshScreenRegion(
-        view,
-        dirtyRect.left,
-        dirtyRect.top,
-        dirtyRect.width(),
-        dirtyRect.height(),
-        UpdateMode.ANIMATION_MONO
-    )
-}
-
-fun refreshScreen() {
+suspend fun refreshScreen() {
+    delay(DRAWN_MS.milliseconds)
     EpdController.repaintEveryThing(UpdateMode.REGAL_PLUS)
 }
 
@@ -130,21 +56,12 @@ fun Modifier.autoEInkAnimationOnScroll(): Modifier =
     if (DeviceCompat.isOnyxDevice) nestedScroll(ScrollRefresh) else this
 
 /**
- * Holds fast refresh during a scroll. Each hold runs out by itself, because a list that goes away
- * in the middle of a fling reports no end.
+ * Each move holds fast refresh a while longer, so it ends by itself however the scroll ends: a
+ * list that goes away in the middle of a fling reports no end.
  */
 private object ScrollRefresh : NestedScrollConnection {
-    // A fling has dozens of moves a second, so the hold is renewed only this often. It lasts that
-    // much longer than the settle time, so the last move always gets the whole settle time.
-    private const val RENEW_EVERY_MS = 250L
-    private var nextRenewalUptimeMs = 0L
-
     override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-        val now = SystemClock.uptimeMillis()
-        if (consumed != Offset.Zero && now >= nextRenewalUptimeMs) {
-            nextRenewalUptimeMs = now + RENEW_EVERY_MS
-            EpdRefreshArbiter.acquire("scroll-ui").releaseAfterMillis(RENEW_EVERY_MS + GESTURE_REFRESH_SETTLE_MS)
-        }
+        if (consumed != Offset.Zero) EpdRefreshArbiter.holdForStep("scroll-ui")
         return Offset.Zero
     }
 }
@@ -190,16 +107,4 @@ object DeviceCompat {
             false
         }
     }
-
-    /**
-     * How long a post needs to reach the panel before the pen comes back on: 500ms color, 300ms
-     * monochrome. With less, the post is lost along with the firmware's ink (measured on a BOOX).
-     */
-    fun postSettleMillis(): Long = if (isColorDevice()) 500 else 300
-
-    /**
-     * How long the pen stays off after an erase commit: 150ms for a stroke erase, 500ms for an
-     * area (lasso) erase and for scribble-to-erase (150ms was too short after a large scribble).
-     */
-    fun eraseSettleMillis(areaErase: Boolean): Long = if (areaErase) 500 else 150
 }

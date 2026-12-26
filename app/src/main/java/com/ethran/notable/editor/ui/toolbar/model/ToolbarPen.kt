@@ -25,7 +25,7 @@ data class ToolbarPen(
     val size: Float,
     /**
      * Which colors this pen's StrokeMenu offers, user-picked in the toolbar settings.
-     * Null (also for pre-existing persisted presets) → [DEFAULT_COLOR_OPTIONS].
+     * Null (also for pre-existing persisted presets) → [DEFAULT_COLOR_OPTIONS] and [color].
      */
     val colorOptions: List<Int>? = null,
     /** Which sizes this pen's StrokeMenu offers. Null → the base type's default set. */
@@ -37,7 +37,12 @@ data class ToolbarPen(
     /** How this preset is referenced from [ToolbarLayout] lists. */
     val layoutEntry: String get() = "$LAYOUT_PREFIX$id"
 
-    fun effectiveColorOptions(): List<Int> = colorOptions ?: DEFAULT_COLOR_OPTIONS
+    /**
+     * With the color the pen has, even if it isn't one of the defaults. The settings replace a color
+     * that isn't offered, so changing only the sizes of a light grey marker turned it red.
+     */
+    fun effectiveColorOptions(): List<Int> =
+        colorOptions ?: (DEFAULT_COLOR_OPTIONS + color).distinct()
 
     fun effectiveSizeOptions(): List<Float> =
         sizeOptions ?: if (pen == Pen.MARKER) DEFAULT_MARKER_SIZES else DEFAULT_STROKE_SIZES
@@ -45,20 +50,27 @@ data class ToolbarPen(
     companion object {
         const val LAYOUT_PREFIX = "PEN:"
 
-        /** Matches the historical hardcoded StrokeMenu palette (compose defaults). */
+        /**
+         * Of [COLOR_CANDIDATES], the nine that differ most from each other on a color BOOX (measured
+         * on a Note Air 4C). Dark grey isn't one of them: a line in it looks black there.
+         */
         val DEFAULT_COLOR_OPTIONS: List<Int> = listOf(
             AndroidColor.RED, AndroidColor.GREEN, AndroidColor.BLUE, AndroidColor.CYAN,
-            AndroidColor.MAGENTA, AndroidColor.YELLOW, AndroidColor.GRAY,
-            AndroidColor.DKGRAY, AndroidColor.BLACK,
+            AndroidColor.MAGENTA, AndroidColor.YELLOW,
+            0xFF8B4513.toInt(), // brown
+            AndroidColor.GRAY, AndroidColor.BLACK,
         )
 
         /** Everything the settings editor offers for inclusion in [colorOptions]. */
         val COLOR_CANDIDATES: List<Int> = DEFAULT_COLOR_OPTIONS + listOf(
+            AndroidColor.DKGRAY,
             AndroidColor.LTGRAY,
             0xFFFFA500.toInt(), // orange
             0xFF800080.toInt(), // purple
-            0xFF8B4513.toInt(), // brown
         )
+
+        /** Light grey, the default before, can hardly be seen as a highlighter on a color BOOX. */
+        const val DEFAULT_MARKER_COLOR = AndroidColor.YELLOW
 
         val DEFAULT_STROKE_SIZES = listOf(3f, 5f, 10f, 20f)
         val DEFAULT_MARKER_SIZES = listOf(25f, 40f, 60f, 80f)
@@ -91,7 +103,7 @@ data class ToolbarPen(
             ToolbarPen("pencil", Pen.PENCIL, AndroidColor.BLACK, 5f),
             ToolbarPen("brush", Pen.BRUSH, AndroidColor.BLACK, 5f),
             ToolbarPen("fountain", Pen.FOUNTAIN, AndroidColor.BLACK, 5f),
-            ToolbarPen("marker", Pen.MARKER, AndroidColor.LTGRAY, 40f),
+            ToolbarPen("marker", Pen.MARKER, DEFAULT_MARKER_COLOR, 40f),
         )
 
         /**

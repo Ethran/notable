@@ -57,6 +57,7 @@ import androidx.compose.ui.zIndex
 import com.ethran.notable.R
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.editor.ui.toolbar.ToolbarButton
+import com.ethran.notable.editor.ui.toolbar.iconColorOn
 import com.ethran.notable.editor.ui.toolbar.model.IconRef
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarElementId
 import com.ethran.notable.editor.ui.toolbar.model.ToolbarElements
@@ -269,7 +270,7 @@ fun ToolbarSettings(
                 val preset = ToolbarPen(
                     id = ToolbarPen.newId(),
                     pen = pen,
-                    color = if (pen == Pen.MARKER) AndroidColor.LTGRAY else AndroidColor.BLACK,
+                    color = if (pen == Pen.MARKER) ToolbarPen.DEFAULT_MARKER_COLOR else AndroidColor.BLACK,
                     size = if (pen == Pen.MARKER) 40f else 5f,
                 )
                 commit { l, p -> l.copy(scrollable = l.scrollable + preset.layoutEntry) to p + preset }
@@ -565,8 +566,7 @@ private fun SectionHeaderRow(zone: Zone) {
  */
 @Composable
 private fun ToolIcon(icon: IconRef?, penColor: Color? = null, onClick: (() -> Unit)? = null) {
-    val tint =
-        if (penColor == Color.Black || penColor == Color.DarkGray) Color.White else Color.Black
+    val tint = penColor?.let(::iconColorOn) ?: Color.Black
     Box(
         modifier = Modifier
             .size(28.dp)
@@ -694,9 +694,7 @@ private fun ToolbarPreview(layout: ToolbarLayout, pens: List<ToolbarPen>) {
     ) {
         @Composable
         fun previewIcon(icon: IconRef, background: Color? = null) {
-            val tint =
-                if (background == Color.Black || background == Color.DarkGray) Color.White
-                else Color.Black
+            val tint = background?.let(::iconColorOn) ?: Color.Black
             Box(
                 modifier = Modifier
                     .padding(1.dp)
@@ -886,10 +884,7 @@ private fun PenEditDialog(
                             if (included) Icon(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = null,
-                                tint = if (colorInt == AndroidColor.BLACK ||
-                                    colorInt == AndroidColor.DKGRAY ||
-                                    colorInt == AndroidColor.BLUE
-                                ) Color.White else Color.Black,
+                                tint = iconColorOn(Color(colorInt)),
                                 modifier = Modifier.size(18.dp),
                             )
                         }

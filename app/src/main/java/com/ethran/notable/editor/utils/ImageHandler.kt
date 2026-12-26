@@ -11,7 +11,6 @@ import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
-import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.io.uriToBitmap
 
@@ -71,9 +70,6 @@ class ImageHandler(
                 width = imageWidth,
                 uri = imageUri.toString(),
                 pageId = page.currentPageId
-            )
-            drawImage(
-                context, page.windowedCanvas, imageToSave, -page.scroll
             )
             // image will be added to database when released, the same as with paste element.
             selection.select(images = listOf(imageToSave), strokes = emptyList(), mode = PlacementMode.Paste)

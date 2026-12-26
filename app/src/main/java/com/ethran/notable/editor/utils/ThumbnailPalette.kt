@@ -5,8 +5,8 @@ import com.ethran.notable.editor.ui.toolbar.model.ToolbarPen
 import android.graphics.Color as AndroidColor
 
 // The colours of a thumbnail on a colour screen: white paper, every colour a pen can be given but
-// purple, and the tints of the three commonest highlighters (the default one, light grey, would
-// otherwise come out as white). Ink keeps its exact colour; purple ink comes out dark grey, and
+// purple, and the tints of the three commonest highlighters (light grey, which was the default,
+// would otherwise come out as white). Ink keeps its exact colour; purple ink comes out dark grey, and
 // anything else (a PDF's colours, other highlighters) as the nearest of these. Each PNG carries its
 // own palette, so changing this list leaves older thumbnails readable, in the colours they were
 // written with.

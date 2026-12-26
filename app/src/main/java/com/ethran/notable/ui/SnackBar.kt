@@ -98,18 +98,6 @@ class SnackState {
         }
     }
 
-    suspend fun runWithSnack(
-        textDuring: String, resultDurationMs: Int = 2000, block: suspend () -> String
-    ): String {
-        val message = showSnackDuring(text = textDuring) { block() }
-        if (resultDurationMs > 0) showOrUpdateSnack(
-            SnackConf(
-                text = message,
-                duration = resultDurationMs
-            )
-        )
-        return message
-    }
 }
 
 @Composable
