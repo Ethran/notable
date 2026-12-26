@@ -34,6 +34,9 @@ class RawDrawingControllerTest {
         /** Set after the last [resetPenDefaults]. */
         var setup: PenSetup? = null
 
+        /** After an erase, the firmware goes on with its eraser until the next [configure]. */
+        var hasEraser = false
+
         /** Calls of [configure]: each takes some 8 ms. */
         var timesConfigured = 0
 
@@ -71,11 +74,13 @@ class RawDrawingControllerTest {
         override fun configure(setup: PenSetup) {
             if (input) assertEquals("the area moved with the pen on", this.setup?.area, setup.area)
             this.setup = setup
+            hasEraser = false
             timesConfigured++
         }
 
         override fun setTrackColor(color: Int) {
-            setup = setup?.let { it.copy(stroke = it.stroke.copy(color = color)) }
+            assertEquals("the track's colour", ERASER_TRACK_COLOR, color)
+            hasEraser = true
         }
 
         override fun openSession(area: PenArea) {
@@ -156,7 +161,8 @@ class RawDrawingControllerTest {
         private var toolbarHeight = 5
         private val setup
             get() = PenSetup(
-                LiveStroke(0, tool.toFloat(), 0), Eraser.PEN,
+                // Black, as an eraser's track is.
+                LiveStroke(0, tool.toFloat(), ERASER_TRACK_COLOR), Eraser.PEN,
                 PenArea(ScreenArea(0, toolbarHeight, 100, 100), ScreenArea(0, 0, 100, toolbarHeight)),
             )
 
@@ -463,7 +469,7 @@ class RawDrawingControllerTest {
         /** The pen goes down, to draw or with its eraser. */
         fun touch(erasing: Boolean = false) = task {
             if (device.input) {
-                if (!toolDue && !penDown) assertEquals("the pen draws as another tool", setup, device.setup)
+                if (!toolDue && !penDown) assertPenIsSetUp("at a touch")
                 frozen = true
                 penDown = true
                 if (timer.now < pageArrivesAt) pending += onTheWay
@@ -472,7 +478,7 @@ class RawDrawingControllerTest {
                 arrivesAt = 0
             }
             controller.penTouched(erasing)
-            if (device.input && erasing) assertEquals("the track's colour", ERASER_TRACK_COLOR, device.setup?.stroke?.color)
+            if (device.input && erasing) assertTrue("the track's colour is set", device.hasEraser)
         }
 
         fun lift() = task {
@@ -546,8 +552,13 @@ class RawDrawingControllerTest {
         fun assertInvariants(step: String) {
             assertEquals("$step: input and render together", device.input, device.render)
             assertEquals("$step: record matches the device", device.input, controller.enabled)
-            if (device.input && !penDown) assertEquals("$step: the pen draws as another tool", setup, device.setup)
+            if (device.input && !penDown) assertPenIsSetUp(step)
             if (preview != null) assertFalse("$step: pen on over a preview", device.input)
+        }
+
+        private fun assertPenIsSetUp(step: String) {
+            assertEquals("$step: the pen draws as another tool", setup, device.setup)
+            assertFalse("$step: the pen still erases", device.hasEraser)
         }
 
         fun assertConverged(step: String) {
@@ -856,15 +867,15 @@ class RawDrawingControllerTest {
         assertTrue(h.writes.drop(writes).single().let { it.area == box && !it.rough })
     }
 
-    /** An erase leaves the pen its track's colour. */
+    /** An erase leaves the firmware its eraser. */
     @Test
-    fun aStrokeRightAfterAnEraseIsDrawnInThePensOwnColour() {
+    fun aStrokeRightAfterAnEraseIsDrawnByThePen() {
         val h = Harness()
         h.open()
         h.erase(box)
         assertTrue(h.device.input)
         val configured = h.device.timesConfigured
-        h.stroke(otherBox) // the harness checks the colour
+        h.stroke(otherBox) // the harness checks what draws it
         assertEquals("not after each stroke", configured, h.device.timesConfigured)
         h.assertConverged("after the stroke")
     }

@@ -83,7 +83,7 @@ class OnyxInputHandler(
             gesture = newGesture()
         }
 
-        override fun onEndRawErasing(p0: Boolean, p1: TouchPoint?) = rawDrawing.penLifted()
+        override fun onEndRawErasing(p0: Boolean, p1: TouchPoint?) = rawDrawing.penLifted(erasing = true)
 
         override fun onRawErasingTouchPointListReceived(plist: TouchPointList?) =
             onRawErasingList(plist, takeGesture())

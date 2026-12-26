@@ -96,8 +96,11 @@ class RawDrawingController<P : Any>(
     private var newSurface = false
     private var sessionOpen = false
 
-    /** What the pen has: the last setup, or that in the colour of an eraser's track. */
+    /** What the pen was last set up with. */
     private var setup: PenSetup? = null
+
+    /** The firmware has erased, and goes on with its eraser until the pen is set up again. */
+    private var hasEraser = false
 
     /** The pen draws: input and render are on, always together. */
     var enabled = false
@@ -226,17 +229,25 @@ class RawDrawingController<P : Any>(
         if (!enabled) return
         touched = true
         down = true
-        if (erasing) takeTrackColor()
+        if (erasing) {
+            // The firmware draws the eraser's track in the colour of the pen.
+            pen.setTrackColor(ERASER_TRACK_COLOR)
+            hasEraser = true
+        }
         // What was still on its way is lost.
         if (now < pictureSafeFrom) pageLate = Stale.Whole
         if (now < uiSafeFrom) uiDue = maxOf(uiDue, Due.LATE)
         putOffFade()
     }
 
-    /** The pen left the screen, and what it did is in the page. */
-    fun penLifted() {
+    /**
+     * The pen left the screen, and what it did is in the page. It may have become an eraser in the
+     * middle of its stroke, with only the end reported as [erasing].
+     */
+    fun penLifted(erasing: Boolean = false) {
         checkThread()
         down = false
+        if (erasing) hasEraser = true
         if (enabled) lateFrom = now + PEN_REST_MS
         requestPass("pen lifted")
     }
@@ -421,7 +432,7 @@ class RawDrawingController<P : Any>(
     /** With the pen on, all that is to happen waits only for the end of a stroke. */
     private fun showUnderPen(wanted: PenSetup) {
         if (down) return
-        if (wanted != setup) setUpPen(wanted)
+        if (wanted != setup || hasEraser) setUpPen(wanted)
         if (!somethingDue()) return
         // A dark track would stay in a rough picture, wherever the page is grey or coloured.
         val rough = (allGoes() || pageStale != null) && track != Track.DARK
@@ -489,16 +500,8 @@ class RawDrawingController<P : Any>(
     private fun setUpPen(wanted: PenSetup) {
         pen.configure(wanted)
         setup = wanted
+        hasEraser = false
         steps += "pen set up"
-    }
-
-    /**
-     * The firmware draws the track of the pen's other end in the colour of the pen. The pen gets its
-     * own back after the erase, as its [setup] is no longer the wanted one.
-     */
-    private fun takeTrackColor() {
-        pen.setTrackColor(ERASER_TRACK_COLOR)
-        setup = setup?.let { it.copy(stroke = it.stroke.copy(color = ERASER_TRACK_COLOR)) }
     }
 
     /** Keeps the pen off until what was just posted, or is about to be, is on the panel. */
