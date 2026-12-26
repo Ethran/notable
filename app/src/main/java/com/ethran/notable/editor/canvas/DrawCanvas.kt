@@ -32,13 +32,18 @@ class DrawCanvas(
 
     private var selectionOpenAtPenDown = false
 
-    /** A tap or stroke of the pen beside an open selection puts it down; the next one writes. */
-    private fun dropSelectionOnPenUp(event: MotionEvent) {
-        when (event.actionMasked) {
-            // Only one open by now: a lasso drawn with this stroke opens one, which has to stay.
-            MotionEvent.ACTION_DOWN -> selectionOpenAtPenDown = selection.state.selection != null
-            MotionEvent.ACTION_UP -> if (selectionOpenAtPenDown) selection.drop()
-        }
+    /**
+     * A tap or stroke of the pen beside an open selection only puts it down; the next one writes. Returns whether
+     * [event] is part of such a stroke.
+     */
+    private fun putsSelectionDown(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        // Checked before the stroke: if it is a lasso, the selection it opens has to stay.
+        if (action == MotionEvent.ACTION_DOWN) selectionOpenAtPenDown = selection.state.selection != null
+        val putsDown = selectionOpenAtPenDown
+        if (putsDown && action == MotionEvent.ACTION_UP) selection.drop()
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) selectionOpenAtPenDown = false
+        return putsDown
     }
 
     private fun isStylusOrEraser(toolType: Int): Boolean =
@@ -59,8 +64,7 @@ class DrawCanvas(
         if (hasAnyStylusPointer(event)) {
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
-            dropSelectionOnPenUp(event)
-
+            if (putsSelectionDown(event)) return true
 
             // With an Onyx pen the firmware renders pen and eraser strokes; without one (another
             // device, or TouchHelper failed to start) the OpenGL front-buffer renderer does.
