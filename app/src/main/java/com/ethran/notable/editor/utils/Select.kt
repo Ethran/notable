@@ -5,7 +5,6 @@ import android.graphics.Canvas
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toOffset
@@ -15,15 +14,12 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.canvas.CanvasEventBus
+import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.editor.drawing.inkBounds
-import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -114,59 +110,6 @@ fun selectionBitmap(page: PageView, pageBounds: Rect, images: List<Image>, strok
     return bitmap
 }
 
-/** Selects [imagesToSelect] and [strokesToSelect], in place of what was selected before: that is not saved here. */
-fun selectImagesAndStrokes(
-    scope: CoroutineScope,
-    page: PageView,
-    viewModel: EditorViewModel,
-    imagesToSelect: List<Image>,
-    strokesToSelect: List<Stroke>
-) {
-    log.v("selectImagesAndStrokes: images=${imagesToSelect.size}, strokes=${strokesToSelect.size}")
-    val pageBounds = selectionBounds(imagesToSelect, strokesToSelect)
-
-    // A page cut left open would take the next drag, and drop the selection with it.
-    viewModel.selectionState.firstPageCut = null
-    viewModel.selectionState.secondPageCut = null
-    viewModel.selectionState.selectedImages = imagesToSelect
-    viewModel.selectionState.selectedStrokes = strokesToSelect
-    // Pre-edit originals for the undo baseline (see SelectionState.initialSelected*). Captured
-    // before any resize mutates selectedImages/Strokes, so undo of a resize restores the size.
-    viewModel.selectionState.initialSelectedImages = imagesToSelect
-    viewModel.selectionState.initialSelectedStrokes = strokesToSelect
-    viewModel.selectionState.selectionRect = pageBounds
-    viewModel.selectionState.liftedIds = (imagesToSelect.map { it.id } + strokesToSelect.map { it.id }).toSet()
-    viewModel.selectionState.drawPicture(page)
-    viewModel.selectionState.selectionDisplaceOffset = IntOffset(0, 0)
-    viewModel.selectionState.placementMode = PlacementMode.Move
-    viewModel.selectionState.holdRefresh()
-    page.drawAreaPageCoordinates(pageBounds)
-
-    scope.launch {
-        CanvasEventBus.refreshUi.emit(Unit)
-    }
-}
-
-
-/**
- * Selects a single image (and deselects all strokes) on the page.
- */
-fun selectImage(
-    scope: CoroutineScope,
-    page: PageView,
-    viewModel: EditorViewModel,
-    imageToSelect: Image
-) {
-    selectImagesAndStrokes(
-        scope = scope,
-        page = page,
-        viewModel = viewModel,
-        imagesToSelect = listOf(imageToSelect),
-        strokesToSelect = emptyList()
-    )
-}
-
-
 /** Written by GPT:
  * Handles selection of strokes and areas on a page, enabling either lasso selection or
  * page-cut-based selection for further manipulation or operations.
@@ -196,18 +139,18 @@ fun selectImage(
  * 3. **UI Refresh**:
  *    - Notifies the UI to refresh and disables the drawing mode.
  *
- * @param scope The `CoroutineScope` used to perform asynchronous operations, such as UI refresh.
  * @param page The `PageView` object representing the current page, including its strokes and dimensions.
+ * @param selection opens what is found as a selection.
  * @param points A list of `SimplePointF` objects defining the user's selection path in page coordinates.
  * points is in page coordinates
  */
 fun handleSelect(
-    scope: CoroutineScope,
     page: PageView,
-    viewModel: EditorViewModel,
+    selection: SelectionController,
+    lassoMode: LassoMode,
     points: List<SimplePointF>
 ) {
-    val state = viewModel.selectionState
+    val state = selection.state
 
     val firstPointPosition =
         if (points.first().x < 50) SelectPointPosition.LEFT else if (points.first().x > page.viewWidth - 50) SelectPointPosition.RIGHT else SelectPointPosition.CENTER
@@ -239,7 +182,7 @@ fun handleSelect(
             // let's get stroke selection from that
             val (_, after) = divideStrokesFromCut(page.strokes, state.firstPageCut!!)
             val (middle, _) = divideStrokesFromCut(after, state.secondPageCut!!)
-            if (middle.isNotEmpty()) selectImagesAndStrokes(scope, page, viewModel, emptyList(), middle)
+            if (middle.isNotEmpty()) selection.select(images = emptyList(), strokes = middle)
         }
     } else {
         // lasso selection
@@ -249,20 +192,12 @@ fun handleSelect(
         selectionPath.close()
 
         // get the selected strokes and images
-        val selectedStrokes = selectStrokesInLasso(page.strokes, points, viewModel.toolbarState.value.lassoMode)
+        val selectedStrokes = selectStrokesInLasso(page.strokes, points, lassoMode)
         val selectedImages = selectImagesFromPath(page.images, selectionPath)
 
         if (selectedStrokes.isEmpty() && selectedImages.isEmpty()) return
 
-        selectImagesAndStrokes(
-            scope = scope,
-            page = page,
-            viewModel = viewModel,
-            imagesToSelect = selectedImages,
-            strokesToSelect = selectedStrokes
-        )
-
-        // TODO collocate with control tower ?
+        selection.select(selectedImages, selectedStrokes)
     }
 }
 
@@ -272,7 +207,7 @@ fun handleSelect(
  */
 fun selectContentInRectangle(
     page: PageView,
-    coroutineScope: CoroutineScope,
+    selection: SelectionController,
     viewModel: EditorViewModel,
     rectToSelect: Rect
 ) {
@@ -287,15 +222,8 @@ fun selectContentInRectangle(
         page.pageDataManager.getStrokesInRectangle(inPageCoordinates, page.currentPageId, byBounds)
     if (imagesToSelect != null && strokesToSelect != null) {
         if (imagesToSelect.isNotEmpty() || strokesToSelect.isNotEmpty()) {
-            selectImagesAndStrokes(
-                scope = coroutineScope,
-                page = page,
-                viewModel = viewModel,
-                imagesToSelect = imagesToSelect,
-                strokesToSelect = strokesToSelect
-            )
+            selection.select(imagesToSelect, strokesToSelect)
         } else {
-            viewModel.selectionState.releaseRefresh()
             viewModel.snackDispatcher.showOrUpdateSnack(
                 SnackConf(
                     text = "There isn't anything.",
@@ -304,7 +232,6 @@ fun selectContentInRectangle(
             )
         }
     } else {
-        viewModel.selectionState.releaseRefresh()
         viewModel.snackDispatcher.showOrUpdateSnack( // Show or update!!
             SnackConf(
                 text = "Page is empty!",

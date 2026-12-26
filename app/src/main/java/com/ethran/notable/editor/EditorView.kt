@@ -153,7 +153,7 @@ fun EditorView(
                 when (command) {
                     CanvasCommand.Undo -> editorControlTower.undo()
                     CanvasCommand.Redo -> editorControlTower.redo()
-                    CanvasCommand.Paste -> editorControlTower.pasteFromClipboard()
+                    CanvasCommand.Paste -> editorControlTower.selection.paste()
                     CanvasCommand.ResetView -> editorControlTower.resetZoomAndScroll()
                     is CanvasCommand.ChangeFit -> editorControlTower.setFit(command.fit)
                     CanvasCommand.ClearAllStrokes -> {
@@ -171,8 +171,6 @@ fun EditorView(
                     }
 
                     is CanvasCommand.CopyImageToCanvas -> {
-                        // The image is selected in place of what is selected now.
-                        editorControlTower.dropSelection()
                         CanvasEventBus.addImageByUri.value = command.uri
                     }
                 }
@@ -199,6 +197,8 @@ fun EditorView(
 
         DisposableEffect(Unit) {
             onDispose {
+                // Before the page closes: puts an open selection down, and ends its fast refresh.
+                editorControlTower.dropSelection()
                 viewModel.onDispose(page)
             }
         }
@@ -211,11 +211,9 @@ fun EditorView(
                 viewModel = viewModel,
                 page = page,
                 history = history,
-                dropSelection = { editorControlTower.dropSelection() },
+                selection = editorControlTower.selection,
             )
-            SelectedBitmap(
-                context = context, controlTower = editorControlTower
-            )
+            SelectedBitmap(editorControlTower.selection)
             PositionedToolbar(viewModel = viewModel)
             when (GlobalAppSettings.current.scrollIndicatorStyle) {
                 AppSettings.ScrollIndicatorStyle.Strip -> ScrollIndicators(

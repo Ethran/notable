@@ -5,11 +5,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ethran.notable.data.db.AppDatabase
-import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.testing.TestDatabaseFactory
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.createEditorViewModelForTest
-import com.ethran.notable.testing.dummyStroke
+import com.ethran.notable.testing.dummySelection
 import com.ethran.notable.testing.observeOffMainThreadWrites
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -51,8 +50,7 @@ class EditorSelectionThreadSafetyTests {
         runBlocking { viewModel.loadToolbarState(seeded.notebookId, seeded.pageIds.first()) }
 
         runOnMain {
-            viewModel.selectionState.selectedStrokes = listOf(dummyStroke(pageId = seeded.pageIds.first()))
-            viewModel.selectionState.placementMode = PlacementMode.Move
+            viewModel.selectionState.open(dummySelection(seeded.pageIds.first()))
         }
 
         val violations = observeOffMainThreadWrites(viewModel.selectionState)
@@ -63,7 +61,7 @@ class EditorSelectionThreadSafetyTests {
             }
             // The page left is still shown until the view swaps pages (no view here): its
             // selection stays until then.
-            runOnMain { assertNotNull(viewModel.selectionState.selectedStrokes) }
+            runOnMain { assertNotNull(viewModel.selectionState.selection) }
 
             assertTrue(
                 "Detected writes to SelectionState outside the Main thread: ${violations.queue.joinToString()}",
@@ -82,23 +80,23 @@ class EditorSelectionThreadSafetyTests {
         val next = seeded.pageIds[1]
 
         runOnMain {
-            viewModel.selectionState.selectedStrokes = listOf(dummyStroke(seeded.pageIds.first()))
+            viewModel.selectionState.open(dummySelection(seeded.pageIds.first()))
             viewModel.changePage(next)
             assertEquals(next, viewModel.toolbarState.value.pageId)
             // The page left is still shown while the next one is prepared: a selection made on it
             // now must not reach the next page either.
-            viewModel.selectionState.selectedStrokes = listOf(dummyStroke(seeded.pageIds.first()))
+            viewModel.selectionState.open(dummySelection(seeded.pageIds.first()))
             viewModel.onPageShown(next, seeded.notebookId)
-            assertNull("cleared as the pages swap", viewModel.selectionState.selectedStrokes)
+            assertNull("cleared as the pages swap", viewModel.selectionState.selection)
             // Selected on the next page before the notebook's open page is written.
-            viewModel.selectionState.selectedStrokes = listOf(dummyStroke(next))
+            viewModel.selectionState.open(dummySelection(next))
         }
         runBlocking {
             withTimeout(5.seconds) {
                 while (db.notebookDao().getById(seeded.notebookId)?.openPageId != next) delay(10)
             }
         }
-        runOnMain { assertNotNull("kept once the write is done", viewModel.selectionState.selectedStrokes) }
+        runOnMain { assertNotNull("kept once the write is done", viewModel.selectionState.selection) }
     }
 
     @Test(timeout = 30_000)

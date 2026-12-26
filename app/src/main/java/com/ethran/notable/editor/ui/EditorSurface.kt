@@ -7,20 +7,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.AndroidView
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.canvas.DrawCanvas
 import com.ethran.notable.editor.state.History
-import com.ethran.notable.editor.state.SelectionState
 import io.shipbook.shipbooksdk.ShipBook
 
 private val log = ShipBook.getLogger("EditorSurface")
 
-/** The page's drawing surface; a tap or stroke of the pen on it with a selection open runs [dropSelection]. */
+/** The page's drawing surface; a tap or stroke of the pen on it puts an open [selection] down. */
 @Composable
 fun EditorSurface(
     viewModel: EditorViewModel,
     page: PageView,
     history: History,
-    dropSelection: () -> Unit,
+    selection: SelectionController,
 ) {
     val coroutineScope = rememberCoroutineScope()
     log.i("recompose surface")
@@ -33,7 +33,7 @@ fun EditorSurface(
                 viewModel = viewModel,
                 page = page,
                 history = history,
-                dropSelection = dropSelection,
+                selection = selection,
             ).apply {
                 attachRenderer()
                 registerObservers()

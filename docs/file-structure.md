@@ -37,13 +37,14 @@ com.ethran.notable/
     - state/ — Editor-specific state management:
         - History.kt — Undo/Redo logic, per page.
         - Clipboard.kt — Copy/Paste support for strokes and images (`ClipboardStore`).
-        - SelectionState.kt — Tracking selected elements.
+        - SelectionState.kt — The open selection and page cuts: state only, changed by the SelectionController.
         - EditorTypes.kt — Basic editor enums (Mode, PlacementMode, Shape).
     - ui/ — Editor-specific UI components (EditorSurface, Topbar, PageMenu, ScrollIndicator, selection bitmap and cues, Select dropdown).
         - toolbar/ — The data-driven toolbar (see `docs/toolbar-architecture.md`); model/ holds its elements, layout and pen presets.
     - utils/ — Internal editor utilities: drawing and erasing (draw.kt, eraser.kt), lasso selection (Select.kt), input conversion (handleInput.kt), pens (pen.kt), images (ImageHandler.kt), page thumbnails: reading and writing them (ThumbnailBitmaps.kt), the thumbnails' colours (ThumbnailPalette.kt) and PNG format (PalettePng.kt), e-ink refresh modes (einkHelper.kt, EpdRefreshArbiter.kt), geometry and operations.
     - EditorView.kt — The editor screen (navigation destination); creates the PageView, History and EditorControlTower.
     - EditorViewModel.kt — Editor UI state (`ToolbarUiState`) and the actions on it.
+    - SelectionController.kt — Everything done to a selection: opens, moves, resizes, copies and puts it down as one undo step.
     - EditorControlTower.kt — High-level coordination of editor components; the gesture actions.
     - PageView.kt — The editor's view of the shown page: page changes, scroll and zoom, the screen bitmap.
     - OpenPage.kt — Snapshot of the page a PageView shows.

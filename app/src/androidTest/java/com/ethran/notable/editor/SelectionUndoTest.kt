@@ -9,9 +9,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
-import com.ethran.notable.editor.state.SelectionState
+import com.ethran.notable.editor.utils.LassoMode
 import com.ethran.notable.editor.utils.handleSelect
-import com.ethran.notable.editor.utils.selectImagesAndStrokes
 import com.ethran.notable.testing.SheetPageViews
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.createEditorViewModelForTest
@@ -23,7 +22,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -40,7 +38,7 @@ class SelectionUndoTest {
     private lateinit var history: History
     private lateinit var tower: EditorControlTower
     private lateinit var viewModel: EditorViewModel
-    private lateinit var selection: SelectionState
+    private lateinit var selection: SelectionController
     private lateinit var original: Map<String, Look>
 
     private data class Look(val left: Float, val top: Float, val color: Int)
@@ -51,14 +49,14 @@ class SelectionUndoTest {
     fun selectAllStrokes() = runBlocking {
         val pageId = TestNotebookSeeder.seedNotebook(views.data.db, pageCount = 1, strokesPerPage = 5).pageIds.single()
         viewModel = createEditorViewModelForTest(app, views.data.db, views.data.pageDataManager)
-        selection = viewModel.selectionState
-        view = views.open(pageId, width = 400, height = 600) { selection.liftedIds }
+        view = views.open(pageId, width = 400, height = 600) { viewModel.selectionState.liftedIds }
         history = History(view, views.data.appEventBus)
         tower = EditorControlTower(scope, view, history, viewModel, ClipboardStore)
+        selection = tower.selection
         original = looks()
         onMain {
             tower.registerObservers()
-            selectImagesAndStrokes(scope, view, viewModel, emptyList(), view.strokes)
+            selection.select(emptyList(), view.strokes)
         }
     }
 
@@ -67,6 +65,8 @@ class SelectionUndoTest {
         scope.cancel()
         views.close()
     }
+
+    private fun moveTo(x: Int, y: Int) = selection.state.update { it.copy(displacement = IntOffset(x, y)) }
 
     private fun isInkOnPage(): Boolean {
         val pixels = IntArray(view.viewWidth * view.viewHeight)
@@ -88,9 +88,9 @@ class SelectionUndoTest {
     @Test(timeout = 60000)
     fun undoOfADeletedCopy_bringsItBackWhereItWasShown() = runBlocking {
         onMain {
-            tower.duplicateSelection()
-            val shown = selection.selectionDisplaceOffset!!
-            tower.deleteSelection()
+            selection.onAction(SelectionAction.Duplicate)
+            val shown = selection.state.selection!!.displacement
+            selection.onAction(SelectionAction.Delete)
             assertEquals("deleted", original, looks())
             history.undo()
             val copies = original.values.map { it.copy(left = it.left + shown.x, top = it.top + shown.y) }
@@ -102,7 +102,7 @@ class SelectionUndoTest {
     fun moveZoomMove_isOneUndoStep() = runBlocking {
         val zoom = view.zoom
         onMain {
-            selection.selectionDisplaceOffset = IntOffset(50, 0)
+            moveTo(50, 0)
             val token = tower.beginTransform()
             tower.requestTransform(token, Offset.Zero, 0.8f, Offset(200f, 300f))
             tower.settleTransform(token)
@@ -110,7 +110,7 @@ class SelectionUndoTest {
         assertTrue("zoomed", waitForCondition(5000) { view.zoom != zoom })
 
         onMain {
-            selection.selectionDisplaceOffset = IntOffset(50, 70)
+            moveTo(50, 70)
             tower.dropSelection()
             val moved = original.mapValues { (_, it) -> it.copy(left = it.left + 50, top = it.top + 70) }
             assertEquals("moved twice", moved, looks())
@@ -124,7 +124,7 @@ class SelectionUndoTest {
     @Test(timeout = 60000)
     fun undoWithTheSelectionOpen_isNotTakenBackByClosingIt() = runBlocking {
         onMain {
-            selection.selectionDisplaceOffset = IntOffset(50, 0)
+            moveTo(50, 0)
             tower.undo()
         }
         assertTrue("undone", waitForCondition(5000) { looks() == original })
@@ -137,10 +137,9 @@ class SelectionUndoTest {
         onMain {
             tower.dropSelection()
             for (y in listOf(0f, 600f)) {
-                handleSelect(scope, view, viewModel, listOf(SimplePointF(10f, y), SimplePointF(390f, y)))
+                handleSelect(view, selection, LassoMode.TOUCH, listOf(SimplePointF(10f, y), SimplePointF(390f, y)))
             }
-            assertNotNull("shown", selection.selectedBitmap)
-            assertEquals("selected", original.keys, selection.liftedIds)
+            assertEquals("selected", original.keys, selection.state.selection?.strokes?.map { it.id }?.toSet())
             assertTrue("closed", tower.dropSelection())
             assertEquals("put down", original, looks())
         }

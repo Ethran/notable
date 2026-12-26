@@ -211,9 +211,9 @@ class OnyxInputHandler(
                 val viewport = page.viewport.value
                 val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
                 handleSelect(
-                    scope = coroutineScope,
                     page = drawCanvas.page,
-                    viewModel = viewModel,
+                    selection = drawCanvas.selection,
+                    lassoMode = toolbarState.lassoMode,
                     points = points
                 )
                 drawCanvas.refreshUi(trackArea(plist))
