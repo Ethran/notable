@@ -709,7 +709,8 @@ class PageView(
         checkMainThread("PageView.drawAreaScreenCoordinates")
         // A disposed view has put its bitmap on the shelf.
         val activeCanvas = synchronized(pageLock) { if (disposed) return; windowedCanvas }
-        val omitsInk = ignoredStrokeIds.isNotEmpty() || ignoredImageIds.isNotEmpty()
+        val omitsInk = ignoredStrokeIds.isNotEmpty() || ignoredImageIds.isNotEmpty() ||
+            floatingStrokeIds.isNotEmpty() || floatingImageIds.isNotEmpty()
         val fullDraw = screenArea.contains(0, 0, viewWidth, viewHeight)
         val frame = if (fullDraw && !omitsInk) {
             val page = openPage
@@ -795,6 +796,10 @@ class PageView(
         return true
     }
 
+    /** Ink not drawn on the page: a selection floating over it while the page scrolls. */
+    var floatingStrokeIds: List<String> = emptyList()
+    var floatingImageIds: List<String> = emptyList()
+
     /** Draws the page in [screenArea], its background only in [backgroundArea] (none if null). */
     private fun drawPageArea(
         activeCanvas: Canvas,
@@ -810,8 +815,8 @@ class PageView(
             canvasClipBounds = removeScroll(pageArea),
             backgroundClipBounds = backgroundArea?.let { removeScroll(toPageCoordinates(it)) },
             pageArea = pageArea,
-            ignoredStrokeIds = ignoredStrokeIds,
-            ignoredImageIds = ignoredImageIds,
+            ignoredStrokeIds = ignoredStrokeIds + floatingStrokeIds,
+            ignoredImageIds = ignoredImageIds + floatingImageIds,
         ).onError {
             snackManager.showOrUpdateSnack(
                 SnackConf(

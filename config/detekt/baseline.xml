@@ -136,9 +136,9 @@
     <ID>UnusedParameter:DebugSettings.kt:goToWelcome: () -&gt; Unit</ID>
     <ID>UnusedParameter:ImportEngine.kt:ImportEngine$fileData: PageWithData</ID>
     <ID>VariableNaming:SyncWorkUiBridge.kt:SyncWorkUiBridge$// SyncWorker writes the human-readable DomainError.userMessage into OUTPUT_KEY_ERROR for real // failures, and only the class simpleName for the informational SyncInProgress case matched here. private val SYNC_IN_PROGRESS_ERROR = DomainError.SyncInProgress::class.simpleName</ID>
-    <ID>ViewModelForwarding:EditorSurface.kt:DrawCanvas( context = ctx, coroutineScope = coroutineScope, viewModel = viewModel, page = page, history = history )</ID>
+    <ID>ViewModelForwarding:EditorSurface.kt:DrawCanvas( context = ctx, coroutineScope = coroutineScope, viewModel = viewModel, page = page, history = history, onPenTap = onPenTap, )</ID>
     <ID>ViewModelForwarding:EditorView.kt:EditorControlTower( scope = scope, page = page, history = history, viewModel = viewModel, clipboardStore = ClipboardStore, )</ID>
-    <ID>ViewModelForwarding:EditorView.kt:EditorSurface( viewModel = viewModel, page = page, history = history )</ID>
+    <ID>ViewModelForwarding:EditorView.kt:EditorSurface( viewModel = viewModel, page = page, history = history, onPenTap = { editorControlTower.dropSelection() }, )</ID>
     <ID>ViewModelForwarding:EditorView.kt:PositionedToolbar(viewModel = viewModel)</ID>
   </CurrentIssues>
 </SmellBaseline>
