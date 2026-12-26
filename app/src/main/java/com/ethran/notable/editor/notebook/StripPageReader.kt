@@ -5,13 +5,12 @@ import android.graphics.Rect
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.editor.FirstPaint
 import com.ethran.notable.editor.OpenPage
-import com.ethran.notable.editor.drawing.StrokeRecordings
+import com.ethran.notable.editor.drawing.StrokeRecorder
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.abs
 
 // Previews read at a time. The pages' own loads run meanwhile.
 private val reading = Dispatchers.IO.limitedParallelism(2)
@@ -26,7 +25,7 @@ private val reading = Dispatchers.IO.limitedParallelism(2)
 internal class StripPageReader(
     private val pageDataManager: PageDataManager,
     private val firstPaint: FirstPaint,
-    private val recordings: StrokeRecordings,
+    private val strokeRecorder: StrokeRecorder,
     private val pageOf: (pageId: String) -> OpenPage?,
     private val viewport: () -> StripViewport?,
 ) : PageReader {
@@ -59,21 +58,22 @@ internal class StripPageReader(
 
     /**
      * Records the strokes in view before the page is shown: drawing them for the first time would hold the main
-     * thread up. A scroll goes on meanwhile, so until no more of the page has come into view.
+     * thread up. A scroll may go on meanwhile, so until the view has stayed where it is.
      */
     private suspend fun recordInView(pageId: String) {
         do {
-            val shown = shownOf(pageId) ?: return
+            val view = viewport() ?: return
+            val shown = view.areaOn(view.layout[pageId] ?: return)
             val strokes = pageDataManager.getStrokesInRectangle(shown, pageId, byBounds = true).orEmpty()
-        } while (recordings.record(strokes, onScreen = true) > 0)
+            strokeRecorder.recordAhead(strokes, shown)
+        } while (viewport() !== view)
     }
 
-    /** From the view outwards, as a scroll comes to the nearest first. */
-    override suspend fun recordRest(pageId: String) {
-        val shown = shownOf(pageId) ?: return
-        val middle = shown.top + shown.bottom
-        val strokes = pageDataManager.getStrokes(pageId).sortedBy { abs(it.top + it.bottom - middle) }
-        recordings.record(strokes, onScreen = false)
+    override suspend fun recordAhead(pageIds: Set<String>) {
+        val view = viewport() ?: return
+        // In the order they are drawn in: if not all that is in view fits in memory, both choose the same strokes.
+        val pages = pageIds.mapNotNull { view.layout[it] }.sortedBy { it.index }
+        strokeRecorder.recordAhead(pages.map { pageDataManager.getStrokes(it.pageId) to view.areaOn(it) })
     }
 
     override suspend fun readPreview(pageId: String, width: Int, wait: Boolean): Bitmap? =
@@ -89,10 +89,8 @@ internal class StripPageReader(
         null
     }
 
-    /** What the view shows, in the coordinates of page [pageId], or null if that isn't of the strip shown. */
-    private fun shownOf(pageId: String): Rect? = viewport()?.run {
-        layout[pageId]?.let { viewportOf(it).toPage(Rect(0, 0, width, height)) }
-    }
+    /** What this view shows, in the coordinates of [page]. */
+    private fun StripViewport.areaOn(page: PlacedPage): Rect = viewportOf(page).toPage(Rect(0, 0, width, height))
 
     private fun renderWidth(page: OpenPage) = backgroundRenderWidth(page.sheet, viewport()?.viewport?.zoom ?: 1f)
 }

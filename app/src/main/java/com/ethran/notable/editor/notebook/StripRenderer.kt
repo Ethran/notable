@@ -13,7 +13,7 @@ import com.ethran.notable.data.Ink
 import com.ethran.notable.editor.OpenPage
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.drawing.SHEET_EDGE
-import com.ethran.notable.editor.drawing.StrokeRenderer
+import com.ethran.notable.editor.drawing.StrokeRecorder
 import com.ethran.notable.editor.drawing.drawDesk
 import com.ethran.notable.editor.drawing.drawInk
 import com.ethran.notable.editor.drawing.drawSheetEdge
@@ -33,7 +33,7 @@ import kotlin.math.floor
  * screen it exposed needs drawing, and that part comes out as in a drawing of the whole screen.
  *
  * @param inkOf a page's ink, what of it is to be drawn.
- * @param strokes draws the strokes.
+ * @param strokeRecorder draws the strokes.
  * @param paper draws a page's background, in page units.
  * @param previewOf what stands in for a page, or null.
  * @param isReady whether a page's ink can be drawn.
@@ -41,7 +41,7 @@ import kotlin.math.floor
 internal class StripRenderer(
     private val context: Context,
     private val inkOf: (pageId: String) -> Ink,
-    private val strokes: StrokeRenderer,
+    private val strokeRecorder: StrokeRecorder,
     private val paper: (canvas: Canvas, page: OpenPage, viewport: PageViewport) -> Unit,
     private val previewOf: (pageId: String) -> Bitmap?,
     private val isReady: (pageId: String) -> Boolean,
@@ -75,11 +75,12 @@ internal class StripRenderer(
                     }
                     drawSheetEdge(this, sheet)
                 }
+                val room = strokeRecorder.Room()
                 for (page in view.pagesReaching(area.top, area.bottom)) {
                     if (page.pageId in previewed || !isReady(page.pageId)) continue
                     val shown = view.inkArea(page).toAndroidRect()
                     if (!shown.intersect(area)) continue
-                    drawPageInk(this, inkOf(page.pageId), view.viewportOf(page), shown)
+                    drawPageInk(this, inkOf(page.pageId), view.viewportOf(page), shown, room)
                         ?.let { new -> error = error?.let { it + new } ?: new }
                 }
             }
@@ -89,7 +90,9 @@ internal class StripRenderer(
     }
 
     /** Draws the [ink] of a page at [viewport] into the part [shown] of the screen. */
-    private fun drawPageInk(canvas: Canvas, ink: Ink, viewport: PageViewport, shown: Rect): DomainError? {
+    private fun drawPageInk(
+        canvas: Canvas, ink: Ink, viewport: PageViewport, shown: Rect, room: StrokeRecorder.Room,
+    ): DomainError? {
         val (scroll, zoom) = viewport
         val onPage = Rect(
             floor(shown.left / zoom + scroll.x).toInt(),
@@ -100,8 +103,8 @@ internal class StripRenderer(
         var error: DomainError? = null
         canvas.withClip(shown) {
             withScale(zoom, zoom) {
-                error = drawInk(context, this, ink, scroll, onPage) { onto, inArea, offset ->
-                    inArea.forEach { strokes.drawStroke(onto, it, offset) }
+                error = drawInk(context, this, ink, scroll, onPage) { onto, strokes, offset ->
+                    strokeRecorder.drawStrokes(onto, strokes, offset, room)
                 }
             }
         }

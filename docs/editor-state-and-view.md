@@ -118,10 +118,11 @@ saved yet, and the pen stays off. That goes by the zoom alone, so a scroll doesn
 change it.
 
 The strokes of loaded pages are recorded before they scroll into view, the nearest
-first ([StrokeRecordings](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecordings.kt)),
-so a pan plays them back and doesn't run the pens again. For the same reason a page
-keeps its thumbnail until all that the view shows of it by then is recorded. A strip
-doesn't use the bitmap shelf.
+first ([StrokeRecorder](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt)),
+so a pan plays them back and doesn't run the pens again. All pages share the memory for
+this, so pages drawn together also count it together (`StrokeRecorder.Room`). For the
+same reason a page keeps its thumbnail until all that the view shows of it by then is
+recorded. A strip doesn't use the bitmap shelf.
 [VerticalNotebook](../app/src/main/java/com/ethran/notable/editor/notebook/VerticalNotebook.kt)
 holds all this together for `PageView`.
 

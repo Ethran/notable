@@ -16,12 +16,6 @@ interface StrokeRenderer {
     /** Draws [stroke] moved by [offset]. Logs a failure, so the result may be ignored. */
     @IgnorableReturnValue
     fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): AppResult<Unit, DomainError>
-
-    /**
-     * About how many bytes a recording of [stroke] takes ([StrokeRecordings]), or null if it is drawn
-     * anew every time.
-     */
-    fun recordedSize(stroke: Stroke): Int? = null
 }
 
 object StrokeRenderers {

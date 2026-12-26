@@ -19,8 +19,8 @@ class UndoStepsTest {
     private fun drawn(vararg ids: String, page: String = "A") = InkEdit(added = ink(*ids, page = page))
 
     // Every edit is made as asked for. What went and what came, by id.
-    private fun undo(scope: String = "strip") = steps.undo(scope, pages::contains) { it }.said()
-    private fun redo(scope: String = "strip") = steps.redo(scope, pages::contains) { it }.said()
+    private fun undo() = steps.undo("strip", pages::contains) { it }.said()
+    private fun redo() = steps.redo("strip", pages::contains) { it }.said()
     private fun InkEdit?.said() = this?.run {
         removed.strokes.joinToString("") { "-${it.id}" } + added.strokes.joinToString("") { "+${it.id}" }
     }
@@ -56,15 +56,5 @@ class UndoStepsTest {
         pages -= "C"
         assertEquals(listOf("-5", null, null), List(3) { undo() })
         assertEquals(listOf("+5", null), List(2) { redo() })
-    }
-
-    @Test
-    fun `only what was edited last keeps its steps, each apart from the others`() {
-        for (scope in listOf("A", "B", "C")) steps.add(scope, drawn("1", page = scope))
-        assertEquals("-1", undo("A"))
-        steps.add("D", drawn("1", page = "D"))
-        assertNull("the one used longest ago", undo("B"))
-        assertEquals("+1", redo("A"))
-        assertEquals("-1", undo("C"))
     }
 }

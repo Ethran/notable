@@ -93,13 +93,6 @@ object OnyxStrokeRenderer : StrokeRenderer {
             .setScreenMatrix(Matrix())
     }
 
-    // The two pens that take long and draw an outline: about 60 bytes for each point, measured. The
-    // pencils draw a bitmap for every dab; the others would gain little.
-    override fun recordedSize(stroke: Stroke): Int? = when (StrokeStyleRegistry.forPen(stroke.pen)?.onyx) {
-        OnyxStrokeStyle.Fountain, is OnyxStrokeStyle.Calligraphy -> 60 * stroke.points.size
-        else -> null
-    }
-
     override fun drawStroke(
         canvas: Canvas, stroke: Stroke, offset: Offset
     ): AppResult<Unit, DomainError> {

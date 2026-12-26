@@ -274,17 +274,18 @@ class PageView(
     private val pageBackground = PageBackground(context, pageDataManager)
     private val firstPaint = FirstPaint(context, pageDataManager, pageBackground)
 
+    /** Draws the strokes of the pages this view shows. Its recordings are freed with the view. */
+    internal val strokeRecorder = StrokeRecorder(StrokeRenderers.current)
+
     // The notebook this view shows as one vertical strip, if it does. The shown page is then the one
     // of its pages in focus, which page commands go to, and the viewport is that page's.
     private val vertical = VerticalNotebook(
         context, coroutineScope, pageDataManager, pageLeases, appRepository, pageBackground, firstPaint,
-        inkOf = ::inkToDraw, onPageRead = ::showReadInStrip,
+        strokeRecorder, inkOf = ::inkToDraw, onPageRead = ::showReadInStrip,
     )
 
     // Held while another page is put in the view, or its strip again: one change at a time.
     private val switching = Mutex()
-    /** Draws the strokes of the pages this view shows. Its recordings are freed with the view. */
-    internal val strokeRecorder = StrokeRecorder(StrokeRenderers.current)
 
     init {
         coroutineScope.launch(Dispatchers.IO) {

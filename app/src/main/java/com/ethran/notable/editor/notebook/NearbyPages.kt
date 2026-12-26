@@ -27,8 +27,8 @@ internal interface PageReader {
     /** Gets the page ready to draw. Returns also when that failed. */
     suspend fun load(pageId: String)
 
-    /** Records those strokes of the loaded page that it can be shown without, so that a scroll to them is quick. */
-    suspend fun recordRest(pageId: String)
+    /** Records the strokes of the loaded pages [pageIds], the nearest to the view first, so that a scroll is quick. */
+    suspend fun recordAhead(pageIds: Set<String>)
 
     /**
      * The page's preview, at least [width] pixels wide if it is stored so, or null if it has none that shows it as
@@ -79,10 +79,11 @@ internal class NearbyPages(
         }
     }
 
+    // The pages on the screen and next to it.
     private val near = HashMap<String, Near>()
 
-    /** The pages on the screen and next to it. */
-    val pageIds: Set<String> get() = near.keys.toSet()
+    // Records the strokes of the pages that are ready. One for all of them, as they share the memory.
+    private var recording: Job? = null
 
     fun isHeld(pageId: String): Boolean = near[pageId]?.lease != null
 
@@ -125,7 +126,10 @@ internal class NearbyPages(
     }
 
     /** Lets every page go. */
-    fun clear() = near.keys.toList().forEach(::letGo)
+    fun clear() {
+        recording?.cancel()
+        near.keys.toList().forEach(::letGo)
+    }
 
     private fun hold(pageId: String, page: Near, loaded: Boolean, scrolled: Boolean) {
         page.work?.cancel()
@@ -144,8 +148,15 @@ internal class NearbyPages(
                     onRead(pageId)
                 }
             }
-            reader.recordRest(pageId)
+            withContext(Dispatchers.Main) { recordAhead() }
         }
+    }
+
+    /** Starts over with the pages that are ready by now. */
+    private fun recordAhead() {
+        recording?.cancel()
+        val ready = near.filterValues { it.ready }.keys
+        recording = scope.launch(Dispatchers.Default) { reader.recordAhead(ready) }
     }
 
     private suspend fun showPreview(pageId: String, page: Near, wait: Boolean) {

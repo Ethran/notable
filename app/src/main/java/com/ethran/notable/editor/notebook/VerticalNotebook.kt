@@ -18,7 +18,7 @@ import com.ethran.notable.editor.PageBackground
 import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageMove
 import com.ethran.notable.editor.PageViewport
-import com.ethran.notable.editor.drawing.StrokeRecordings
+import com.ethran.notable.editor.drawing.StrokeRecorder
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.ensureNotMainThread
 import kotlinx.coroutines.CoroutineScope
@@ -44,6 +44,7 @@ private val ASKED_FOR = 300.milliseconds
  * itself ([strip] is null). It ties together what is read of the pages ([NearbyPages], [StripPageReader]), how they
  * are drawn ([StripRenderer]) and where a request for one goes ([StripMoves]).
  *
+ * @param strokeRecorder draws the view's strokes. Those of the pages held are recorded before they scroll into view.
  * @param inkOf a page's ink, what of it is to be drawn. Main thread.
  * @param onPageRead a page on the screen or next to it has more to show: it was loaded, or its preview
  * was read. Main thread.
@@ -56,6 +57,7 @@ internal class VerticalNotebook(
     private val appRepository: AppRepository,
     private val background: PageBackground,
     firstPaint: FirstPaint,
+    private val strokeRecorder: StrokeRecorder,
     inkOf: (pageId: String) -> Ink,
     onPageRead: (pageId: String) -> Unit,
 ) {
@@ -71,18 +73,15 @@ internal class VerticalNotebook(
     // Where it was when QuickNav was opened, for its return button.
     private var beforeQuickNav: StripViewport? = null
 
-    // Draws the strip's strokes. Those of the pages held are recorded before they scroll into view.
-    private val recordings = StrokeRecordings()
-
     private val reader = StripPageReader(
-        pageDataManager, firstPaint, recordings,
+        pageDataManager, firstPaint, strokeRecorder,
         pageOf = { pageId -> strip?.takeIf { pageId in it }?.page(pageId) }, viewport = { viewport },
     )
 
     private val nearby = NearbyPages(scope, pageLeases, reader, onRead = onPageRead)
 
     private val renderer = StripRenderer(
-        context, inkOf, recordings, paper = ::drawPaper, previewOf = nearby::previewOf, isReady = nearby::isReady,
+        context, inkOf, strokeRecorder, paper = ::drawPaper, previewOf = nearby::previewOf, isReady = nearby::isReady,
     )
 
     /**
@@ -131,7 +130,6 @@ internal class VerticalNotebook(
         shown.value = null
         viewport = null
         nearby.clear()
-        recordings.clear()
     }
 
     /** QuickNav was opened: its return button goes back to where the view is now. */
@@ -148,7 +146,6 @@ internal class VerticalNotebook(
     fun follow(view: StripViewport, scrolled: Boolean) {
         viewport = view
         nearby.show(view, scrolled)
-        recordings.keep(nearby.pageIds)
     }
 
     /** Whether every page on the screen takes edits ([NearbyPages.allReady]). */
@@ -167,8 +164,8 @@ internal class VerticalNotebook(
         ensureNotMainThread("VerticalNotebook.firstPicture")
         val read = readPreviews(strip, view, view.pagesBetween())
         val renderer = StripRenderer(
-            context, inkOf = pageDataManager::inkOf, recordings, paper = background::drawReady, previewOf = read::get,
-            isReady = pageDataManager::isInMemory,
+            context, inkOf = pageDataManager::inkOf, strokeRecorder, paper = background::drawReady,
+            previewOf = read::get, isReady = pageDataManager::isInMemory,
         )
         val picture = createBitmap(view.width, view.height)
         val canvas = Canvas(picture).apply { scale(view.viewport.zoom, view.viewport.zoom) }

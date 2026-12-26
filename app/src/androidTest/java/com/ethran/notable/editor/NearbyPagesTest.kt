@@ -39,7 +39,7 @@ class NearbyPagesTest {
         override fun isLoaded(pageId: String) = false
         override fun isEdited(pageId: String) = pageId in edited
         override suspend fun load(pageId: String) = loadOf(pageId).await()
-        override suspend fun recordRest(pageId: String) = Unit
+        override suspend fun recordAhead(pageIds: Set<String>) = Unit
         override suspend fun readPreview(pageId: String, width: Int, wait: Boolean) = createBitmap(width, 10)
     }
     private val pages = NearbyPages(scope, PageLeases(data.pageDataManager), reader, onRead = {})
