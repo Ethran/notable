@@ -36,7 +36,7 @@ class DrawCanvas(
      * A tap or stroke of the pen beside an open selection only puts it down; the next one writes. Returns whether
      * [event] is part of such a stroke.
      */
-    private fun putsSelectionDown(event: MotionEvent): Boolean {
+    private fun consumePutDown(event: MotionEvent): Boolean {
         val action = event.actionMasked
         // Checked before the stroke: if it is a lasso, the selection it opens has to stay.
         if (action == MotionEvent.ACTION_DOWN) selectionOpenAtPenDown = selection.state.selection != null
@@ -64,7 +64,7 @@ class DrawCanvas(
         if (hasAnyStylusPointer(event)) {
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
-            if (putsSelectionDown(event)) return true
+            if (consumePutDown(event)) return true
 
             // With an Onyx pen the firmware renders pen and eraser strokes; without one (another
             // device, or TouchHelper failed to start) the OpenGL front-buffer renderer does.

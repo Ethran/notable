@@ -66,17 +66,17 @@ class SelectionController(
 ) {
     val state: SelectionState = viewModel.selectionState
 
-    // How far the open selection has moved, in screen pixels: rounding every step to page pixels would add up.
-    private var dragged = Offset.Zero
+    // The open selection's displacement in screen pixels: rounding every step to page pixels would add up.
+    private var screenDisplacement = Offset.Zero
 
     fun onAction(action: SelectionAction) {
         when (action) {
             SelectionAction.StartDrag ->
-                dragged = page.applyZoom(state.selection?.displacement ?: IntOffset.Zero).toOffset()
+                screenDisplacement = page.applyZoom(state.selection?.displacement ?: IntOffset.Zero).toOffset()
 
             is SelectionAction.Drag -> {
-                dragged += action.by
-                state.update { it.copy(displacement = page.removeZoom(dragged.round())) }
+                screenDisplacement += action.by
+                state.update { it.copy(displacement = page.removeZoom(screenDisplacement.round())) }
             }
 
             SelectionAction.PutDown -> drop()
@@ -98,7 +98,7 @@ class SelectionController(
     private val isPageLeaving: Boolean
         get() = viewModel.pageRequest.value.let { it != null && it.pageId != page.currentPageId }
 
-    /** Selects [images] and [strokes], unless another page is opening. What is selected now is put down first. */
+    /** Selects [images] and [strokes], unless another page is opening. What is selected now is put down. */
     fun select(images: List<Image>, strokes: List<Stroke>, mode: PlacementMode = PlacementMode.Move) {
         log.v("select: images=${images.size}, strokes=${strokes.size}, mode=$mode")
         if (isPageLeaving) return
@@ -220,6 +220,7 @@ class SelectionController(
     /** Opens [new]. The selection open before is put down where it is; the screen stays on fast refresh. */
     private fun open(new: Selection) {
         val before = state.selection
+        // First, so that the page is drawn with the ink of the one before and without the new one's.
         state.open(new)
         before?.let { write(it) }
     }

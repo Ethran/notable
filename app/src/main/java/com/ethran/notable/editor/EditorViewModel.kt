@@ -353,13 +353,12 @@ class EditorViewModel @Inject constructor(
      * Performs cleanup, exports linked files, and triggers auto-sync.
      */
     fun onDispose(page: PageView) {
-        // 1. Closes the page cuts. The view has already put an open selection down.
+        // Closes the page cuts. The view has already put an open selection down.
         selectionState.reset()
         bookId?.let { bookId ->
             exportEngine.exportToLinkedFileAsync(bookId)
         }
 
-        // 3. Cleanup page resources
         page.disposeOldPage()
         // Stops loading the pages around it. Reset, so a view opened again on the same page
         // prefetches again.
@@ -369,7 +368,7 @@ class EditorViewModel @Inject constructor(
         // rendered from the database.
         pageSaver.saveSoon()
 
-        // 4. Sync-on-close. syncFromPageId honors the "Sync when closing notes" setting. Run on the
+        // Sync-on-close. syncFromPageId honors the "Sync when closing notes" setting. Run on the
         //    application scope so it survives this view's teardown. Downloading here is safe: the
         //    editor is closing, so nothing will overwrite a newer remote copy (P18).
         val closingPageId = currentPageId

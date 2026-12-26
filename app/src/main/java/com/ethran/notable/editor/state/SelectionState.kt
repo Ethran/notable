@@ -12,8 +12,8 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 
 /**
- * Images and strokes that float over the page until they are put down, in page coordinates. Immutable: a move or a
- * resize makes a new one.
+ * Images and strokes that float over the page until they are put down, in page coordinates. A move or a resize makes a
+ * new one: don't change [bounds] or [picture] in place.
  */
 data class Selection(
     val images: List<Image>,

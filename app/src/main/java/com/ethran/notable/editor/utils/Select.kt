@@ -111,8 +111,9 @@ fun selectionBitmap(page: PageView, pageBounds: Rect, images: List<Image>, strok
 }
 
 /**
- * Selects what the lasso [points] (page coordinates) enclose. A line from one side of the page to the other is a page
- * cut instead: the first one stays open, and a second one selects the strokes between them.
+ * Selects with the lasso [points] (page coordinates): strokes by [lassoMode], images with all corners inside. A line
+ * from one side of the page to the other is a page cut instead: the first one stays open, and a second one selects the
+ * strokes between them.
  */
 fun handleSelect(
     page: PageView,
