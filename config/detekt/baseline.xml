@@ -31,8 +31,7 @@
     <ID>CyclomaticComplexMethod:PageScrubber.kt:@Composable fun PageHorizontalSliderWithReturn</ID>
     <ID>CyclomaticComplexMethod:PagesView.kt:@OptIn(ExperimentalFoundationApi::class) @Composable fun PagesContent</ID>
     <ID>CyclomaticComplexMethod:SelectionState.kt:SelectionState$fun applySelectionDisplace: List&lt;Operation&gt;?</ID>
-    <ID>CyclomaticComplexMethod:StrokePointConverter.kt:fun decodeStrokePoints: List&lt;StrokePoint&gt;</ID>
-    <ID>CyclomaticComplexMethod:StrokePointConverter.kt:fun encodeStrokePoints: ByteArray</ID>
+    <ID>CyclomaticComplexMethod:StrokePointConverter.kt:fun decodeStrokePoints: StrokePoints</ID>
     <ID>CyclomaticComplexMethod:StrokeReencoding.kt:StrokeMigrationHelper$fun reencodeStrokePointsToBinary</ID>
     <ID>CyclomaticComplexMethod:SyncForceService.kt:SyncForceService$suspend fun forceDownloadAll: AppResult&lt;Unit, DomainError&gt;</ID>
     <ID>CyclomaticComplexMethod:SyncOrchestrator.kt:SyncOrchestrator$suspend fun syncAllNotebooks: AppResult&lt;Unit, DomainError&gt;</ID>
@@ -85,7 +84,6 @@
     <ID>LongMethod:PagesView.kt:@OptIn(ExperimentalFoundationApi::class) @Composable fun PagesContent</ID>
     <ID>LongMethod:SelectorBitmap.kt:@Composable fun SelectedBitmap</ID>
     <ID>LongMethod:StrokeMenu.kt:@Composable private fun DiscreteThicknessSlider</ID>
-    <ID>LongMethod:StrokePointConverter.kt:fun decodeStrokePoints: List&lt;StrokePoint&gt;</ID>
     <ID>LongMethod:StrokeReencoding.kt:StrokeMigrationHelper$fun reencodeStrokePointsToBinary</ID>
     <ID>LongMethod:SyncForceService.kt:SyncForceService$suspend fun forceDownloadAll: AppResult&lt;Unit, DomainError&gt;</ID>
     <ID>LongMethod:SyncOrchestrator.kt:SyncOrchestrator$suspend fun syncAllNotebooks: AppResult&lt;Unit, DomainError&gt;</ID>

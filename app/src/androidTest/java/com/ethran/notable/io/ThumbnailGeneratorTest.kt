@@ -11,6 +11,7 @@ import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.Pen
@@ -188,7 +189,7 @@ class ThumbnailGeneratorTest {
         bottom = y + 12f,
         left = 28f,
         right = 212f,
-        points = listOf(StrokePoint(40f, y), StrokePoint(120f, y), StrokePoint(200f, y)),
+        points = listOf(StrokePoint(40f, y), StrokePoint(120f, y), StrokePoint(200f, y)).toStrokePoints(),
         pageId = pageId,
     )
 }

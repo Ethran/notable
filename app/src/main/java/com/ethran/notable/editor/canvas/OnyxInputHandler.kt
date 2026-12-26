@@ -227,7 +227,7 @@ class OnyxInputHandler(
 
     // The same for a track of the pen of [tool]. A tilted pencil or charcoal shades far beside it.
     private fun penTrackArea(plist: TouchPointList, tool: ToolbarUiState): ScreenArea {
-        val width = tool.activePenSetting.strokeSize * page.zoom
+        val width = tool.liveWidth(page.zoom)
         val reach = (width + largestShade(tool.pen, width)).toInt()
         return trackArea(plist).let { ScreenArea(it.left - reach, it.top - reach, it.right + reach, it.bottom + reach) }
     }

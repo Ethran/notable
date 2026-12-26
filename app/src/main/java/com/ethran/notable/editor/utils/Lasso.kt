@@ -2,6 +2,7 @@ package com.ethran.notable.editor.utils
 
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.StrokePoints
 import com.ethran.notable.data.model.SimplePointF
 import kotlin.math.max
 import kotlin.math.min
@@ -90,13 +91,15 @@ class Lasso(points: List<SimplePointF>) {
     }
 
     /** Lengths along the path where it crosses the lasso, sorted. */
-    fun crossings(points: List<StrokePoint>, cumulative: FloatArray): FloatArray {
+    fun crossings(points: StrokePoints, cumulative: FloatArray): FloatArray {
         var count = 0
         for (i in 1 until points.size) {
-            val a = points[i - 1]
-            val b = points[i]
-            forEachEdgeNear(min(a.x, b.x), min(a.y, b.y), max(a.x, b.x), max(a.y, b.y)) { e ->
-                val t = crossingFraction(a, b, prev(e), e) ?: return@forEachEdgeNear
+            val aX = points.x(i - 1)
+            val aY = points.y(i - 1)
+            val bX = points.x(i)
+            val bY = points.y(i)
+            forEachEdgeNear(min(aX, bX), min(aY, bY), max(aX, bX), max(aY, bY)) { e ->
+                val t = crossingFraction(aX, aY, bX, bY, prev(e), e) ?: return@forEachEdgeNear
                 if (count == crossingBuffer.size) crossingBuffer = crossingBuffer.copyOf(count * 2)
                 crossingBuffer[count++] = lerp(cumulative[i - 1], cumulative[i], t)
             }
@@ -105,15 +108,15 @@ class Lasso(points: List<SimplePointF>) {
     }
 
     /** Where segment ab meets edge cd, as a fraction of ab; null if they don't or are parallel. */
-    private fun crossingFraction(a: StrokePoint, b: StrokePoint, c: Int, d: Int): Float? {
-        val abX = b.x - a.x
-        val abY = b.y - a.y
+    private fun crossingFraction(aX: Float, aY: Float, bX: Float, bY: Float, c: Int, d: Int): Float? {
+        val abX = bX - aX
+        val abY = bY - aY
         val cdX = xs[d] - xs[c]
         val cdY = ys[d] - ys[c]
         val cross = abX * cdY - abY * cdX
         if (cross == 0f) return null
-        val t = ((xs[c] - a.x) * cdY - (ys[c] - a.y) * cdX) / cross
-        val u = ((xs[c] - a.x) * abY - (ys[c] - a.y) * abX) / cross
+        val t = ((xs[c] - aX) * cdY - (ys[c] - aY) * cdX) / cross
+        val u = ((xs[c] - aX) * abY - (ys[c] - aY) * abX) / cross
         return t.takeIf { t in 0f..1f && u in 0f..1f }
     }
 

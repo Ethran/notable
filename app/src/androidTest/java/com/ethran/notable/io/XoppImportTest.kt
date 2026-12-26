@@ -18,6 +18,7 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokeDao
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.db.StrokeRepository
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.data.events.DefaultAppEventBus
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.testing.ScreenSizeRule
@@ -226,7 +227,7 @@ class XoppImportTest {
     private fun line(pageId: String, fromX: Float, toX: Float, y: Float) = Stroke(
         size = 2f, pen = Pen.BALLPEN, maxPressure = 1,
         top = y - 2f, bottom = y + 2f, left = fromX - 2f, right = toX + 2f,
-        points = listOf(StrokePoint(fromX, y, pressure = 0.5f), StrokePoint(toX, y, pressure = 0.5f)),
+        points = listOf(StrokePoint(fromX, y, pressure = 0.5f), StrokePoint(toX, y, pressure = 0.5f)).toStrokePoints(),
         pageId = pageId,
     )
 

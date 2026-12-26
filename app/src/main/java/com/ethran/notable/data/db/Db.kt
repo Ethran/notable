@@ -39,15 +39,11 @@ class Converters {
     }
 
     @TypeConverter
-    fun fromStrokePoints(points: List<StrokePoint>?): ByteArray? {
-        if (points == null) return null
-        val mask = computeStrokeMask(points)
-        return encodeStrokePoints(points, mask)
-    }
+    fun fromStrokePoints(points: StrokePoints?): ByteArray? = points?.let(::encodeStrokePoints)
 
     @TypeConverter
-    fun toStrokePoints(bytes: ByteArray?): List<StrokePoint> {
-        if (bytes == null || bytes.isEmpty()) return emptyList()
+    fun toStrokePoints(bytes: ByteArray?): StrokePoints {
+        if (bytes == null || bytes.isEmpty()) return emptyList<StrokePoint>().toStrokePoints()
         return decodeStrokePoints(bytes)
     }
 }

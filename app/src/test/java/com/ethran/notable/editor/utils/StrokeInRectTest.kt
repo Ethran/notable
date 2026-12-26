@@ -2,6 +2,7 @@ package com.ethran.notable.editor.utils
 
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -20,7 +21,7 @@ class StrokeInRectTest {
             bottom = points.maxOf { it.y },
             left = points.minOf { it.x },
             right = points.maxOf { it.x },
-            points = points,
+            points = points.toStrokePoints(),
             pageId = "p",
             createdAt = Date(0),
             updatedAt = Date(0),

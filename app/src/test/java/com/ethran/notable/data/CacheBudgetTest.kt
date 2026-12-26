@@ -100,11 +100,11 @@ class CacheBudgetTest {
     }
 
     @Test
-    fun `estimate scales with blob size and is conservative`() {
-        val blob = 50_000L
-        assertEquals(blob * PageMemoryModel.BLOB_EXPANSION_K, PageMemoryModel.estimateResidentBytes(blob))
-        // K must over-estimate: a point costs ~96B resident but only a few compressed bytes.
-        assertTrue(PageMemoryModel.BLOB_EXPANSION_K >= 1)
+    fun `estimate covers a real page and a page of dots`() {
+        // 224 strokes with 30,191 points, stored in 161,026 bytes.
+        assertTrue(PageMemoryModel.estimateResidentBytes(224, 161_026) >= PageMemoryModel.entryBytes(224, 30_191, 0))
+        // 10,000 dots of 25 stored bytes each.
+        assertTrue(PageMemoryModel.estimateResidentBytes(10_000, 250_000) >= PageMemoryModel.entryBytes(10_000, 10_000, 0))
     }
 
     // --- admission policy (1b-4, with 1b-R4/R5 fixes) ---

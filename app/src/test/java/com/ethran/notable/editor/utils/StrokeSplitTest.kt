@@ -2,6 +2,7 @@ package com.ethran.notable.editor.utils
 
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.data.model.SimplePointF
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -13,7 +14,7 @@ class StrokeSplitTest {
     // x = 0, 10, ... 100, dt = x, pressure = x / 100
     private val line = (0..10).map {
         StrokePoint(it * 10f, 0f, pressure = it / 10f, tiltX = it * 10, dt = (it * 10).toUShort())
-    }
+    }.toStrokePoints()
 
     private fun rect(left: Float, right: Float, top: Float = -5f, bottom: Float = 5f) = listOf(
         SimplePointF(left, top), SimplePointF(right, top),
@@ -21,7 +22,7 @@ class StrokeSplitTest {
     )
 
     private fun ranges(lasso: List<SimplePointF>, points: List<StrokePoint> = line) =
-        splitByLasso(points, lasso).map { Triple(it.from, it.to, it.inside) }
+        splitByLasso(points.toStrokePoints(), lasso).map { Triple(it.from, it.to, it.inside) }
 
     @Test
     fun `through the middle`() {
@@ -90,7 +91,7 @@ class StrokeSplitTest {
     fun `lasso selection counts the segment between samples and includes exactly half`() {
         val strokes = listOf(Stroke(
             size = 2f, pen = Pen.BALLPEN, top = -2f, bottom = 2f, left = -2f, right = 102f,
-            points = listOf(line.first(), line.last()), pageId = "page",
+            points = listOf(line.first(), line.last()).toStrokePoints(), pageId = "page",
         ))
         val narrow = rect(40f, 60f)
         assertEquals(strokes, selectStrokesInLasso(strokes, narrow, LassoMode.TOUCH))
@@ -100,7 +101,7 @@ class StrokeSplitTest {
 
     @Test
     fun `dot is inside or outside`() {
-        val dot = listOf(StrokePoint(1f, 1f))
+        val dot = listOf(StrokePoint(1f, 1f)).toStrokePoints()
         assertEquals(1f, insideFraction(splitByLasso(dot, rect(0f, 5f))), 0f)
         assertEquals(0f, insideFraction(splitByLasso(dot, rect(10f, 15f))), 0f)
     }
@@ -141,7 +142,7 @@ class StrokeSplitTest {
 
     @Test
     fun `a midpoint just inside the outline keeps the whole stroke inside`() {
-        val points = listOf(StrokePoint(10f, 10f), StrokePoint(50f, 0.05f), StrokePoint(90f, 10f))
+        val points = listOf(StrokePoint(10f, 10f), StrokePoint(50f, 0.05f), StrokePoint(90f, 10f)).toStrokePoints()
         assertEquals(1f, insideFraction(splitByLasso(points, rect(0f, 100f, 0f, 100f))), 0f)
     }
 
@@ -151,7 +152,7 @@ class StrokeSplitTest {
         assertEquals(listOf(35f, -5f, 60f, 5f), listOf(lasso.left, lasso.top, lasso.right, lasso.bottom))
         fun stroke(left: Float, right: Float) = Stroke(
             size = 2f, pen = Pen.BALLPEN, top = -2f, bottom = 2f, left = left, right = right,
-            points = listOf(StrokePoint(left, 0f), StrokePoint(right, 0f)), pageId = "page",
+            points = listOf(StrokePoint(left, 0f), StrokePoint(right, 0f)).toStrokePoints(), pageId = "page",
         )
         assertTrue(lasso.overlaps(stroke(0f, 40f)))
         assertTrue(!lasso.overlaps(stroke(61f, 80f)))
@@ -160,7 +161,7 @@ class StrokeSplitTest {
 
     @Test
     fun `many crossings, more than the buffer starts with`() {
-        val zigzag = (0..40).map { StrokePoint(it * 5f, if (it % 2 == 0) -10f else 10f) }
+        val zigzag = (0..40).map { StrokePoint(it * 5f, if (it % 2 == 0) -10f else 10f) }.toStrokePoints()
         val spans = splitByLasso(zigzag, rect(-5f, 205f))
         assertEquals(81, spans.size)
         assertEquals(40, spans.count { it.inside })
@@ -171,14 +172,14 @@ class StrokeSplitTest {
     @Test
     fun `cut on a sample preserves its pressure even when the previous sample has none`() {
         val points = listOf(StrokePoint(0f, 0f), StrokePoint(10f, 0f, pressure = 0.8f))
-        val piece = points.slicePath(5f, 10f, points.cumulativeDistances())
+        val piece = points.slicePath(5f, 10f, cumulative = floatArrayOf(0f, 10f))
         assertNull(piece.first().pressure)
         assertEquals(points.last(), piece.last())
     }
 
     @Test
     fun `slice keeps absent channels absent`() {
-        val bare = line.map { StrokePoint(it.x, it.y) }
+        val bare = line.map { StrokePoint(it.x, it.y) }.toStrokePoints()
         val piece = bare.slicePath(35f, 60f, bare.cumulativeDistances())
         assertTrue(piece.all { it.pressure == null && it.tiltX == null && it.dt == null })
     }

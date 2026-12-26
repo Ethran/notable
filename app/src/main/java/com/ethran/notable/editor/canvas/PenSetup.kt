@@ -36,7 +36,7 @@ data class PenArea(val limit: ScreenArea, val exclude: ScreenArea)
 /** The live stroke of the tool in use, on a page shown at [zoom]. */
 fun ToolbarUiState.liveStroke(zoom: Float): LiveStroke = when (mode) {
     Mode.Draw, Mode.Line ->
-        LiveStroke(penToStroke(pen), activePenSetting.strokeSize * zoom, activePenSetting.color)
+        LiveStroke(penToStroke(pen), liveWidth(zoom), activePenSetting.color)
 
     // The hand eraser leaves the same track as the side button's.
     Mode.Erase ->
@@ -44,6 +44,17 @@ fun ToolbarUiState.liveStroke(zoom: Float): LiveStroke = when (mode) {
         else LiveStroke(StrokeStyle.SOFT_ERASER, ERASER_SWATH_WIDTH, ERASER_TRACK_COLOR)
 
     Mode.Select -> LiveStroke(penToStroke(Pen.BALLPEN), 3f, Color.GRAY)
+}
+
+/** The width to ask of the firmware, so that a stroke is as wide while it is written as once finished. */
+fun ToolbarUiState.liveWidth(zoom: Float): Float {
+    // These two draw about 3 px wider than asked: of the screen while writing, of the page once
+    // finished. The other pens are as wide as asked, or a multiple of it.
+    val extra = when (pen) {
+        Pen.FOUNTAIN, Pen.CHARCOAL -> 3f
+        else -> 0f
+    }
+    return ((activePenSetting.strokeSize + extra) * zoom - extra).coerceAtLeast(0.1f)
 }
 
 /**

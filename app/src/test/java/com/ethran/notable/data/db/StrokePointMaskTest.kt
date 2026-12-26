@@ -38,38 +38,21 @@ class StrokePointMaskTest {
     }
 
     @Test
-    fun computeStrokeMask_derives_flags_from_first_point() {
+    fun computeStrokeMask_tells_which_values_are_there() {
         val pointAll = StrokePoint(x = 1f, y = 2f, pressure = 100f, tiltX = 1, tiltY = 2, dt = 5.toUShort())
-        val maskAll = computeStrokeMask(listOf(pointAll))
+        val maskAll = computeStrokeMask(listOf(pointAll).toStrokePoints())
         assertTrue(maskAll.hasPressure())
         assertTrue(maskAll.hasTiltX())
         assertTrue(maskAll.hasTiltY())
         assertTrue(maskAll.hasDeltaTime())
 
         val pointBare = StrokePoint(x = 1f, y = 2f)
-        val maskBare = computeStrokeMask(listOf(pointBare))
+        val maskBare = computeStrokeMask(listOf(pointBare).toStrokePoints())
         assertEquals(0, maskBare)
 
         val pointPressureOnly = StrokePoint(x = 1f, y = 2f, pressure = 50f)
-        val maskPressureOnly = computeStrokeMask(listOf(pointPressureOnly))
+        val maskPressureOnly = computeStrokeMask(listOf(pointPressureOnly).toStrokePoints())
         assertTrue(maskPressureOnly.hasPressure())
         assertFalse(maskPressureOnly.hasTiltX())
-    }
-
-    @Test(expected = IllegalArgumentException::class)
-    fun computeStrokeMask_rejects_empty_list() {
-        computeStrokeMask(emptyList())
-    }
-
-    @Test
-    fun computeStrokeMask_ignores_fields_on_subsequent_points() {
-        // Mask is derived strictly from the first point — divergence in later
-        // points is a separate (encoder-side) validation concern, not a mask
-        // computation concern.
-        val points = listOf(
-            StrokePoint(x = 0f, y = 0f, pressure = null),
-            StrokePoint(x = 1f, y = 1f, pressure = 200f), // ignored for mask
-        )
-        assertEquals(0, computeStrokeMask(points))
     }
 }

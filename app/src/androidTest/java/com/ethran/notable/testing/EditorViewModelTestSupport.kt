@@ -10,6 +10,7 @@ import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.data.db.KvRepository
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.state.History
@@ -79,7 +80,7 @@ internal fun dummyStroke(pageId: String): Stroke {
         bottom = 14f,
         left = 10f,
         right = 30f,
-        points = points,
+        points = points.toStrokePoints(),
         pageId = pageId,
     )
 }

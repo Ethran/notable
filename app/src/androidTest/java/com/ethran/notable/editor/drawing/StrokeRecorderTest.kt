@@ -17,6 +17,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.drawing.onyx.OnyxStrokeRenderer
 import com.ethran.notable.editor.state.History
@@ -74,7 +75,7 @@ class StrokeRecorderTest {
         }
         val size = 8f
         return Stroke(
-            pageId = "test-page", pen = pen, size = size, maxPressure = 1, points = points,
+            pageId = "test-page", pen = pen, size = size, maxPressure = 1, points = points.toStrokePoints(),
             top = points.minOf { it.y } - size, bottom = points.maxOf { it.y } + size,
             left = points.minOf { it.x } - size, right = points.maxOf { it.x } + size,
         )
@@ -201,7 +202,7 @@ class StrokeRecorderTest {
         // A Float holds these fractions exactly: rounding could shade a pixel at the edge differently.
         val moved = offsetStroke(written, Offset(20.25f, 30.5f))
         val upsideDown = moved.copy(
-            points = moved.points.map { it.copy(y = moved.top + moved.bottom - it.y) }
+            points = moved.points.map { it.copy(y = moved.top + moved.bottom - it.y) }.toStrokePoints()
         )
         val thicker = upsideDown.copy(size = 14f)
         val grey = thicker.copy(color = Color.rgb(40, 40, 40))

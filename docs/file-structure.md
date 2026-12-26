@@ -10,7 +10,7 @@ com.ethran.notable/
 - NotableApp.kt — The `Application` (Hilt entry point, crash handler, Onyx SDK setup, PDF receiver lifecycle).
 
 - data/ — Data and persistence
-    - db/ — Room database (Db.kt), entities (Notebook, Page, Stroke, Image, Folder, Kv, sync state), DAOs/repositories, migrations (Migrations.kt), stroke point encoding (EncodePolyline.kt, StrokePointConverter.kt, StrokeReencoding.kt), settings storage (`KvProxy` in Kv.kt; CryptoHelper.kt encrypts the sync password).
+    - db/ — Room database (Db.kt), entities (Notebook, Page, Stroke, Image, Folder, Kv, sync state), DAOs/repositories, migrations (Migrations.kt), the points of a stroke (StrokePoints.kt) and their encoding (EncodePolyline.kt, StrokePointConverter.kt, StrokeReencoding.kt), settings storage (`KvProxy` in Kv.kt; CryptoHelper.kt encrypts the sync password).
     - datastore/ — App settings (AppSettings.kt, `GlobalAppSettings`) and the editor settings cache (EditorSettingCacheManager.kt).
     - events/ — `AppEvent` and `AppEventBus`: domain events turned into snacks by the UI (see `docs/snacks.md`).
     - model/ — Common data types (BackgroundType, SimplePointF, SheetSize, PageFormat, FitMode).

@@ -12,6 +12,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.editor.drawing.onyx.OnyxStrokeRenderer
 import com.ethran.notable.editor.utils.Pen
 import org.junit.Assert.assertEquals
@@ -43,7 +44,7 @@ class HighlighterRenderingTest {
         bottom = points.maxOf { it.y } + size,
         left = points.minOf { it.x } - size,
         right = points.maxOf { it.x } + size,
-        points = points,
+        points = points.toStrokePoints(),
         pageId = "test-page",
     )
 
@@ -93,6 +94,14 @@ class HighlighterRenderingTest {
                 "${renderer.name}: page x=600 at zoom 0.5 shows at x=300",
                 Color.WHITE, bitmap.getPixel(300, 100)
             )
+        }
+    }
+
+    @Test
+    fun tap_leavesADot() {
+        val tap = highlighter(listOf(StrokePoint(x = 200f, y = 200f)))
+        for (renderer in renderers) {
+            assertNotEquals(renderer.name, Color.WHITE, renderer.render(tap).getPixel(200, 200))
         }
     }
 
