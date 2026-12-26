@@ -9,12 +9,12 @@ decides when the surface and pen can safely reflect those choices.
 [Toolbar actions](toolbar-architecture.md) update `ToolbarUiState` through
 `EditorViewModel.onToolbarAction`. `CanvasCommand` carries drawing commands
 and `EditorUiEvent` carries navigation. `SelectionState` owns selection activity.
+`SelectionController` opens a selection, changes it (`SelectionAction`) and writes it back to its pages.
 Derive `isDrawing` from the current snapshot so a menu or selection blocks
 drawing immediately. See [editor concurrency](editor-concurrency.md) for timer
 and page-switch rules.
 
-`EditorControlTower` handles finger gestures and coordinates selection,
-clipboard operations and undo. A change of strokes and images is one
+`EditorControlTower` handles finger gestures and undo. A change of strokes and images is one
 [InkEdit](../app/src/main/java/com/ethran/notable/data/Ink.kt): what goes and what
 comes, on however many pages. Give the edit of a gesture to `commit` of
 [History](../app/src/main/java/com/ethran/notable/editor/state/History.kt). It makes
@@ -89,7 +89,7 @@ Writing, erasing, selecting and undoing don't go by the focus:
   [ShownPages](../app/src/main/java/com/ethran/notable/editor/notebook/ShownPages.kt)
   for the pages under an area (`PageView.shownPages.under`). It answers the same way
   for a page by itself, so a tool doesn't need to know what is shown.
-- **A selection names its page** (`SelectionState.pageId`): its coordinates are that
+- **A selection names its page** (`Selection.pageId`): its coordinates are that
   page's, wherever its ink lies. The ink stays in the data of its pages while it is
   lifted, and `PageView` leaves it out of every drawing (`liftedIds`).
 - **A gesture is one undo step,** on all the pages it touched. A strip has one line of

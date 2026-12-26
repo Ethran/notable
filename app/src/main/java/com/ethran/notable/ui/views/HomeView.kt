@@ -54,7 +54,6 @@ import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.editor.EditorDestination
 import com.ethran.notable.editor.ui.Topbar
-import com.ethran.notable.editor.utils.autoEInkAnimationOnScroll
 import com.ethran.notable.navigation.NavigationDestination
 import com.ethran.notable.receiver.DirectGroup
 import com.ethran.notable.sync.SyncBadge
@@ -241,9 +240,7 @@ fun FolderList(
 ) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .autoEInkAnimationOnScroll()
+        modifier = Modifier.fillMaxWidth()
     ) {
         item {
             // Add new folder row
@@ -309,7 +306,6 @@ fun NotebookGrid(
         columns = GridCells.Adaptive(100.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = Modifier.autoEInkAnimationOnScroll()
     ) {
         item {
             NotebookImportPanel(

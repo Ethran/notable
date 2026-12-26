@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.ethran.notable.editor.utils.autoEInkAnimationOnScroll
 import com.ethran.notable.gestures.quickNavGesture
 import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkHandler
@@ -34,6 +35,7 @@ fun NotableApp(
         Modifier
             .background(Color.White)
             .fillMaxSize()
+            .autoEInkAnimationOnScroll()
             .quickNavGesture { appNavState.openQuickNav() }
     ) {
         NotableNavHost(appNavigator = appNavState)

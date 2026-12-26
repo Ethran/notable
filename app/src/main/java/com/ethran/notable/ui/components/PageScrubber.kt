@@ -38,7 +38,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.ethran.notable.editor.ui.toolbar.ToolbarButton
-import com.ethran.notable.editor.utils.autoEInkAnimationOnScroll
 import kotlin.math.roundToInt
 
 /**
@@ -217,8 +216,6 @@ fun PageHorizontalSliderWithReturn(
                             onDragEnd(dragIndex)
                         }
                     }
-
-                    .autoEInkAnimationOnScroll()
             ) {
                 // Ticks: drawn beneath thumb (using simple Boxes for minimal overhead)
                 if (showTicks && pageCount > 1 && containerWidthPx > 0) {

@@ -154,10 +154,11 @@ fun EditorView(
                 when (command) {
                     CanvasCommand.Undo -> editorControlTower.undo()
                     CanvasCommand.Redo -> editorControlTower.redo()
-                    CanvasCommand.Paste -> editorControlTower.pasteFromClipboard()
+                    CanvasCommand.Paste -> editorControlTower.selection.paste()
                     CanvasCommand.ResetView -> editorControlTower.resetZoomAndScroll()
                     is CanvasCommand.ChangeFit -> editorControlTower.setFit(command.fit)
                     CanvasCommand.ClearAllStrokes -> {
+                        editorControlTower.dropSelection() // so that one undo brings everything back
                         CanvasEventBus.clearPageSignal.emit(Unit)
                         snackManager.showOrUpdateSnack(
                             SnackConf(
@@ -186,6 +187,9 @@ fun EditorView(
             var pageId = page.currentPageId
             viewModel.pageRequest.filterNotNull().collect { request ->
                 log.v("EditorView: page request ${request.number} for ${request.pageId}")
+                // It floats where the view is now. A strip may leave that for the page in focus too.
+                val leaves = request.pageId != page.currentPageId || page.showsStrip && request.move.setsView
+                if (leaves) editorControlTower.dropSelection()
                 page.changePage(request)
                 if (request.pageId != pageId) onPageChange(request.pageId)
                 pageId = request.pageId
@@ -197,7 +201,9 @@ fun EditorView(
 
         DisposableEffect(Unit) {
             onDispose {
-                viewModel.onDispose(page, history)
+                // Before the page closes: puts an open selection down, and ends its fast refresh.
+                editorControlTower.dropSelection()
+                viewModel.onDispose(page)
             }
         }
 
@@ -208,11 +214,10 @@ fun EditorView(
             EditorSurface(
                 viewModel = viewModel,
                 page = page,
-                history = history
+                history = history,
+                selection = editorControlTower.selection,
             )
-            SelectedBitmap(
-                context = context, controlTower = editorControlTower
-            )
+            SelectedBitmap(editorControlTower.selection)
             PositionedToolbar(viewModel = viewModel)
             when (GlobalAppSettings.current.scrollIndicatorStyle) {
                 AppSettings.ScrollIndicatorStyle.Strip -> ScrollIndicators(

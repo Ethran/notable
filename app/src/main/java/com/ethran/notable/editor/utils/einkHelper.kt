@@ -2,22 +2,18 @@ package com.ethran.notable.editor.utils
 
 import android.graphics.Rect
 import android.os.Build
+import android.os.SystemClock
 import android.view.View
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import android.view.Window
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.IntRect
-import androidx.compose.ui.unit.Velocity
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
+import com.ethran.notable.gestures.GESTURE_REFRESH_SETTLE_MS
 import com.ethran.notable.utils.logCallStack
 import com.onyx.android.sdk.api.device.epd.EpdController
 import com.onyx.android.sdk.api.device.epd.UpdateMode
@@ -123,73 +119,40 @@ fun refreshScreen() {
 
 
 /**
- * Automatically holds e‑ink animation mode while the attached subtree scrolls.
- * Works with any Compose scrollable that supports nested scroll (Lazy* and scrollable()).
- *
- * - Acquires an [EpdRefreshArbiter] handle when any scroll/drag/fling starts.
- * - Releases it [debounceOffMillis] after the end of drag/fling; a scroll
- *   resuming inside that window acquires a fresh handle, so the mode never
- *   drops in between.
+ * Fast refresh while anything inside scrolls. One around a window's whole content is enough: every
+ * Compose scrollable (Lazy*, scrollable()) reports its moves up to here. What scrolls without nested
+ * scroll, such as the page in the editor, holds fast refresh itself.
  */
-fun Modifier.autoEInkAnimationOnScroll(
-    debounceOffMillis: Long = 500,
-): Modifier = composed {
-    var handle: EpdRefreshArbiter.Handle? by remember { mutableStateOf(null) }
+fun Modifier.autoEInkAnimationOnScroll(): Modifier =
+    if (DeviceCompat.isOnyxDevice) nestedScroll(ScrollRefresh) else this
 
-    fun turnOn() {
-        if (handle == null) handle = EpdRefreshArbiter.acquire("scroll-ui")
-    }
+/**
+ * Holds fast refresh during a scroll. Each hold runs out by itself, because a list that goes away
+ * in the middle of a fling reports no end.
+ */
+private object ScrollRefresh : NestedScrollConnection {
+    // A fling has dozens of moves a second, so the hold is renewed only this often. It lasts that
+    // much longer than the settle time, so the last move always gets the whole settle time.
+    private const val RENEW_EVERY_MS = 250L
+    private var nextRenewalUptimeMs = 0L
 
-    fun scheduleOff() {
-        handle?.releaseAfterMillis(debounceOffMillis)
-        handle = null
-    }
-
-    val connection = remember(debounceOffMillis) {
-        object : NestedScrollConnection {
-            // Any pre-scroll (user drag) -> ON
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (available != Offset.Zero) turnOn()
-                return Offset.Zero
-            }
-
-            // Any post-scroll (child consumed) -> ON
-            override fun onPostScroll(
-                consumed: Offset,
-                available: Offset,
-                source: NestedScrollSource
-            ): Offset {
-                if (consumed != Offset.Zero) {
-                    turnOn()
-                } else if (source == NestedScrollSource.UserInput && available == Offset.Zero) {
-                    // Likely drag end without fling -> schedule OFF
-                    scheduleOff()
-                }
-                return Offset.Zero
-            }
-
-            // Fling start -> ON
-            override suspend fun onPreFling(available: Velocity): Velocity {
-                turnOn()
-                return Velocity.Zero
-            }
-
-            // Fling finished -> schedule OFF
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                scheduleOff()
-                return Velocity.Zero
-            }
+    override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+        val now = SystemClock.uptimeMillis()
+        if (consumed != Offset.Zero && now >= nextRenewalUptimeMs) {
+            nextRenewalUptimeMs = now + RENEW_EVERY_MS
+            EpdRefreshArbiter.acquire("scroll-ui").releaseAfterMillis(RENEW_EVERY_MS + GESTURE_REFRESH_SETTLE_MS)
         }
+        return Offset.Zero
     }
+}
 
-    DisposableEffect(Unit) {
-        onDispose {
-            handle?.release()
-            handle = null
-        }
-    }
-
-    this.nestedScroll(connection)
+/**
+ * Keeps out the system's own fast refresh, which ends ours 1 s after a swipe, with a flash: a window that opts out of
+ * long screenshots doesn't get it. Call before [window]'s first layout. Android 12 and later.
+ */
+fun disableFirmwareScrollRefresh(window: Window) {
+    if (!DeviceCompat.isOnyxDevice || Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    window.decorView.scrollCaptureHint = View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
 }
 
 object DeviceCompat {

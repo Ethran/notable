@@ -10,6 +10,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.drawing.OpenGLRenderer
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
@@ -24,9 +25,26 @@ class DrawCanvas(
     val coroutineScope: CoroutineScope,
     val viewModel: EditorViewModel,
     val page: PageView,
-    val history: History
+    val history: History,
+    val selection: SelectionController,
 ) : SurfaceView(context) {
     private val log = ShipBook.getLogger("DrawCanvas")
+
+    private var selectionOpenAtPenDown = false
+
+    /**
+     * A tap or stroke of the pen beside an open selection only puts it down; the next one writes. Returns whether
+     * [event] is part of such a stroke.
+     */
+    private fun consumePutDown(event: MotionEvent): Boolean {
+        val action = event.actionMasked
+        // Checked before the stroke: if it is a lasso, the selection it opens has to stay.
+        if (action == MotionEvent.ACTION_DOWN) selectionOpenAtPenDown = selection.state.selection != null
+        val putsDown = selectionOpenAtPenDown
+        if (putsDown && action == MotionEvent.ACTION_UP) selection.drop()
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) selectionOpenAtPenDown = false
+        return putsDown
+    }
 
     private fun isStylusOrEraser(toolType: Int): Boolean =
         toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
@@ -46,7 +64,7 @@ class DrawCanvas(
         if (hasAnyStylusPointer(event)) {
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
-
+            if (consumePutDown(event)) return true
 
             // With an Onyx pen the firmware renders pen and eraser strokes; without one (another
             // device, or TouchHelper failed to start) the OpenGL front-buffer renderer does.

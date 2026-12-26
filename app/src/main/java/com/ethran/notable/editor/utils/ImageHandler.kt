@@ -5,9 +5,11 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import com.ethran.notable.data.Ink
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.ui.SnackConf
@@ -23,6 +25,7 @@ class ImageHandler(
     private val context: Context,
     private val page: PageView,
     private val viewModel: EditorViewModel,
+    private val selection: SelectionController,
     private val coroutineScope: CoroutineScope
 ) {
     private val logImageHandler = ShipBook.getLogger("ImageHandler")
@@ -73,7 +76,7 @@ class ImageHandler(
                 context, page.windowedCanvas, imageToSave, -page.scroll
             )
             // image will be added to database when released, the same as with paste element.
-            selectNewImage(coroutineScope, page, viewModel, imageToSave)
+            selection.select(Ink(images = listOf(imageToSave)), lifted = Ink())
             // make sure, that after regaining focus, we wont go back to drawing mode
         } else {
             // Handle cases where the bitmap could not be created

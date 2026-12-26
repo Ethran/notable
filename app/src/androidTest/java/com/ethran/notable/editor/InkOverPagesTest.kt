@@ -10,6 +10,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
+import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
@@ -23,8 +24,7 @@ import com.ethran.notable.testing.onMain
 import com.ethran.notable.testing.rows
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.utils.AppResult
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -59,7 +59,7 @@ class InkOverPagesTest {
         var time = 0L
         history.clock = { time += 1000; time }
         val viewModel = createEditorViewModelForTest(app, views.data.db, views.data.pageDataManager)
-        val selection = viewModel.selectionState
+        val selection = SelectionController(MainScope(), view, history, viewModel, ClipboardStore)
 
         fun ink() = pages.map { views.data.pageDataManager.getStrokes(it).rows() }
         fun counts() = ink().map { it.size }
@@ -79,11 +79,10 @@ class InkOverPagesTest {
         assertEquals("each on the page at its middle", listOf(1, 2), counts())
 
         onMain {
-            val scope = CoroutineScope(Dispatchers.Main)
-            selectContentInRectangle(view, scope, viewModel, Rect(150, 300, 300, 550))
-            assertEquals("a rectangle selects on both", 3, selection.selectedStrokes?.size)
-            selection.selectionDisplaceOffset = IntOffset(0, -250)
-            selection.applySelectionDisplace(view, history)
+            selectContentInRectangle(view, selection, viewModel, Rect(150, 300, 300, 550))
+            assertEquals("a rectangle selects on both", 3, selection.state.selection?.ink?.strokes?.size)
+            selection.state.update { it.copy(displacement = IntOffset(0, -250)) }
+            selection.drop()
         }
         val moved = ink()
         assertEquals("moved up, all are on the first page", listOf(3, 0), counts())

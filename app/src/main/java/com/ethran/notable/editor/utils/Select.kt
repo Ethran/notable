@@ -1,11 +1,12 @@
 package com.ethran.notable.editor.utils
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import androidx.compose.ui.graphics.toComposeIntRect
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toOffset
 import androidx.core.graphics.createBitmap
@@ -15,14 +16,15 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.canvas.CanvasEventBus
+import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
+import kotlin.math.ceil
+import kotlin.math.min
+import kotlin.math.sqrt
 
 //TODO: clean up this code, there is a lot of duplication
 
@@ -76,135 +78,56 @@ fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
 }
 
 
+/** Page bounds of a selection of [ink], all of one page: tight around images, with room around strokes. */
+fun selectionBounds(ink: Ink): Rect {
+    val (strokes, images) = ink
+    val bounds = Rect()
+    if (images.isNotEmpty()) bounds.union(imageBoundsInt(images))
+    if (strokes.isNotEmpty()) {
+        bounds.union(inkBounds(strokes))
+        bounds.inset(-30, -30)
+    }
+    return bounds
+}
+
+/** How large this rectangle of the page is on a screen that shows the page at [zoom]. */
+fun Rect.sizeAt(zoom: Float) = IntSize(ceil(width() * zoom).toInt(), ceil(height() * zoom).toInt())
+
+/** The most pixels a selection's picture has: 76 MiB. Android refuses to draw a bitmap over 100 MiB. */
+private const val MAX_PICTURE_PIXELS = 20_000_000f
+
+/** The scale of a selection's picture: [zoom], or less where it would have more than [MAX_PICTURE_PIXELS]. */
+fun pictureScale(pageBounds: Rect, zoom: Float): Float =
+    min(zoom, sqrt(MAX_PICTURE_PIXELS / pageBounds.width() / pageBounds.height()))
+
+/** The selection's picture: [ink] drawn over [pageBounds], at [pictureScale]. */
+fun selectionBitmap(page: PageView, pageBounds: Rect, ink: Ink): Bitmap {
+    val scale = pictureScale(pageBounds, page.zoom)
+    val size = pageBounds.sizeAt(scale)
+    val bitmap = createBitmap(size.width, size.height)
+    val canvas = Canvas(bitmap)
+    canvas.scale(scale, scale)
+    val origin = -pageBounds.takeTopLeftCornel().toOffset()
+    ink.images.forEach { drawImage(page.context, canvas, it, origin) }
+    page.strokeRecorder.drawStrokes(canvas, ink.strokes, origin)
+    return bitmap
+}
+
 /**
- * Selects [ink] of [page], or of several pages of the strip it shows, and draws them without what is [lifted]
- * off. That is nothing for ink no page has yet, which is put down as a paste.
- */
-fun selectImagesAndStrokes(
-    scope: CoroutineScope,
-    page: PageView,
-    viewModel: EditorViewModel,
-    ink: Ink,
-    lifted: Ink = ink,
-) {
-    // It floats in the coordinates of one page, and goes to the pages it is put down on.
-    val pageId = page.currentPageId
-    val (strokesToSelect, imagesToSelect) = page.shownPages.onto(pageId, ink)
-    log.v("selectImagesAndStrokes: images=${imagesToSelect.size}, strokes=${strokesToSelect.size}")
-    //handle selection:
-    val pageBounds = Rect()
-
-    if (imagesToSelect.isNotEmpty())
-        pageBounds.union(imageBoundsInt(imagesToSelect))
-    if (strokesToSelect.isNotEmpty())
-        pageBounds.union(inkBounds(strokesToSelect))
-
-    // padding inside the dashed selection square
-    // - if there are strokes selected, add some padding;
-    // - for image-only selections, use a tight fit.
-    val padding = if (strokesToSelect.isNotEmpty()) 30 else 0
-
-    pageBounds.inset(-padding, -padding)
-
-    // create bitmap and draw images and strokes
-    val viewport = page.viewport.value
-    val selectedBitmap = viewport.toScreen(pageBounds).let { boundsScreen ->
-        createBitmap(boundsScreen.width(), boundsScreen.height())
-    }
-    val selectedCanvas = Canvas(selectedBitmap)
-    selectedCanvas.scale(viewport.zoom, viewport.zoom)
-
-    imagesToSelect.forEach {
-        drawImage(
-            page.context,
-            selectedCanvas,
-            it,
-            -pageBounds.takeTopLeftCornel().toOffset()
-        )
-    }
-    page.strokeRecorder.drawStrokes(
-        selectedCanvas, strokesToSelect, -pageBounds.takeTopLeftCornel().toOffset()
-    )
-
-    // An open page cut is over: its line is in the coordinates of the page it was made on.
-    viewModel.selectionState.firstPageCut = null
-    viewModel.selectionState.secondPageCut = null
-    viewModel.selectionState.pageId = pageId
-    viewModel.selectionState.selectedImages = imagesToSelect
-    viewModel.selectionState.selectedStrokes = strokesToSelect
-    viewModel.selectionState.lifted = lifted
-    viewModel.selectionState.selectedBitmap = selectedBitmap
-    viewModel.selectionState.selectionRect = pageBounds
-    viewModel.selectionState.selectionDisplaceOffset = IntOffset(0, 0)
-    viewModel.selectionState.holdRefresh()
-    page.drawAreaPageCoordinates(pageBounds)
-
-    scope.launch {
-        CanvasEventBus.refreshUi.emit(Unit)
-    }
-}
-
-
-/** Has a new image float as the selection, to be put down as a paste. */
-fun selectNewImage(
-    scope: CoroutineScope,
-    page: PageView,
-    viewModel: EditorViewModel,
-    imageToSelect: Image
-) {
-    selectImagesAndStrokes(
-        scope = scope,
-        page = page,
-        viewModel = viewModel,
-        ink = Ink(images = listOf(imageToSelect)),
-        lifted = Ink(),
-    )
-}
-
-
-/** Written by GPT:
- * Handles selection of strokes and areas on a page, enabling either lasso selection or
- * page-cut-based selection for further manipulation or operations.
- *
- * This function performs the following steps:
- *
- * 1. **Page Cut Selection**:
- *    - Identifies if the selection points cross the left or right edge of the page (`Page cut` case).
- *    - Determines the direction of the cut and creates a complete selection area spanning the page.
- *    - For the first page cut, it registers the cut coordinates.
- *    - For the second page cut, it orders the cuts, divides the strokes into sections based on these cuts,
- *      and assigns the strokes in the middle section to `selectedStrokes`.
- *
- * 2. **Lasso Selection**:
- *    - For non-page-cut cases, it performs lasso selection using the provided points.
- *    - Creates a `Path` from the selection points and identifies strokes within this lasso area.
- *    - Computes the bounding box (`pageBounds`) for the selected strokes and expands it with padding.
- *    - Maps the page-relative bounds to the canvas coordinate space.
- *    - Renders the selected strokes onto a new bitmap using the calculated bounds.
- *    - Updates the editor's selection state with:
- *      - The selected strokes.
- *      - The created bitmap and its position on the canvas.
- *      - The selection rectangle and displacement offset.
- *    - Optionally, redraws the affected area without the selected strokes.
- *
- * 3. **UI Refresh**:
- *    - Notifies the UI to refresh and disables the drawing mode.
- *
- * @param scope The `CoroutineScope` used to perform asynchronous operations, such as UI refresh.
- * @param page The `PageView` object representing the current page, including its strokes and dimensions.
- * @param track The user's selection path as drawn on the screen. In a notebook's strip a lasso selects on every
- * page with ink under it.
+ * Selects with the lasso [track], as drawn on the screen: strokes by [lassoMode], images with all corners inside. In a
+ * strip it selects on every page with ink under it. A line from one side of a page to the other is a page cut instead:
+ * the first one stays open, and a second one selects the strokes of its page between them.
  */
 fun handleSelect(
-    scope: CoroutineScope,
     page: PageView,
-    viewModel: EditorViewModel,
+    selection: SelectionController,
+    lassoMode: LassoMode,
     track: List<SimplePointF>
 ) {
-    val state = viewModel.selectionState
+    val state = selection.state
     val pages = page.shownPages
     // A page cut is one of the page under it, and the second goes with the first.
-    val cutPage = state.shownIn(page) ?: pages.at(trackBounds(track).center.y.toFloat())
+    val cutPage = state.cutPageId?.let { pages[it] } ?: pages.at(trackBounds(track).center.y.toFloat())
     val points = cutPage.toPage(track)
 
     val firstPointPosition =
@@ -223,7 +146,7 @@ fun handleSelect(
             )
         if (state.firstPageCut == null) {
             // this is the first page cut
-            state.pageId = cutPage.pageId
+            state.cutPageId = cutPage.pageId
             state.firstPageCut = completePoints
             log.i("Registered first cut")
         } else {
@@ -238,41 +161,31 @@ fun handleSelect(
             // let's get stroke selection from that
             val (_, after) = divideStrokesFromCut(page.pageDataManager.getStrokes(cutPage.pageId), state.firstPageCut!!)
             val (middle, _) = divideStrokesFromCut(after, state.secondPageCut!!)
-            state.selectedStrokes = middle
+            if (middle.isNotEmpty()) selection.select(Ink(middle))
         }
     } else {
-        // lasso selection
-        val selected = pages.under(trackBounds(track)).map { shown ->
-            // recreate the lasso selection
-            val lasso = shown.toPage(track)
-            val selectionPath = pointsToPath(lasso)
-            selectionPath.close()
-
-            // get the selected strokes and images
-            Ink(
-                selectStrokesInLasso(
-                    page.pageDataManager.getStrokes(shown.pageId), lasso, viewModel.toolbarState.value.lassoMode
-                ),
-                selectImagesFromPath(page.pageDataManager.getImages(shown.pageId), selectionPath),
-            )
-        }.fold(Ink(), Ink::plus)
-
-        if (selected.isEmpty) return
-
-        selectImagesAndStrokes(scope, page, viewModel, selected)
-
-        // TODO collocate with control tower ?
+        val selected = inkInLasso(page, track, lassoMode)
+        if (!selected.isEmpty) selection.select(selected)
     }
 }
 
+/** The ink in the lasso [track], drawn on the screen, on every page with ink under it. */
+private fun inkInLasso(page: PageView, track: List<SimplePointF>, lassoMode: LassoMode): Ink =
+    page.shownPages.under(trackBounds(track)).map { shown ->
+        val lasso = shown.toPage(track)
+        val path = pointsToPath(lasso)
+        path.close()
+        Ink(
+            selectStrokesInLasso(page.pageDataManager.getStrokes(shown.pageId), lasso, lassoMode),
+            selectImagesFromPath(page.pageDataManager.getImages(shown.pageId), path),
+        )
+    }.fold(Ink(), Ink::plus)
 
-/**
- * handles selection, on every page with ink in [rectToSelect] of the screen, and decide if we should exit
- * the animation mode
- */
+
+/** Selects what is in [rectToSelect] of the screen, on every page with ink there. Says so if there is nothing. */
 fun selectContentInRectangle(
     page: PageView,
-    coroutineScope: CoroutineScope,
+    selection: SelectionController,
     viewModel: EditorViewModel,
     rectToSelect: Rect
 ) {
@@ -288,9 +201,8 @@ fun selectContentInRectangle(
     if (found.isNotEmpty()) {
         val selected = found.reduce(Ink::plus)
         if (!selected.isEmpty) {
-            selectImagesAndStrokes(coroutineScope, page, viewModel, selected)
+            selection.select(selected)
         } else {
-            viewModel.selectionState.releaseRefresh()
             viewModel.snackDispatcher.showOrUpdateSnack(
                 SnackConf(
                     text = "There isn't anything.",
@@ -299,7 +211,6 @@ fun selectContentInRectangle(
             )
         }
     } else {
-        viewModel.selectionState.releaseRefresh()
         viewModel.snackDispatcher.showOrUpdateSnack( // Show or update!!
             SnackConf(
                 text = "Page is empty!",

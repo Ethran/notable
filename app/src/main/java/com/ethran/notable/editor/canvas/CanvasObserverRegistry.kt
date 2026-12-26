@@ -82,7 +82,7 @@ class CanvasObserverRegistry(
         activeObserverJob = observerJob
         // NOTE: Be careful with the dispatchers, choose them wisely.
 
-        ImageHandler(drawCanvas.context, page, viewModel, coroutineScope).observeImageUri()
+        ImageHandler(drawCanvas.context, page, viewModel, drawCanvas.selection, coroutineScope).observeImageUri()
 
         observeRefreshUiImmediately()
         observeForceUpdate()
