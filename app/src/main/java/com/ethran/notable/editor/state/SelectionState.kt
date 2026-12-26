@@ -189,7 +189,8 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         // 3. The Loop
         selectedImagesCopy.forEach { image ->
             drawImage(
-                page.context, selectedCanvas, image, Offset(-image.x.toFloat(), -image.y.toFloat())
+                selectedCanvas, image, page.imageCache.bitmapOf(image, zoom = 1f),
+                Offset(-image.x.toFloat(), -image.y.toFloat())
             ).onError { error ->
                 accumulatedError = accumulatedError?.let { it + error } ?: error
             }
@@ -327,7 +328,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         }
         // Where the ink was lifted from too, at its size then: a whole-screen draw while it was
         // lifted (a background loaded, a resume) drew it there again. One draw when the two
-        // overlap, so a moved image is not decoded twice.
+        // overlap, so what lies in both is not drawn twice.
         val lifted = liftedZone
         if (lifted != null && Rect.intersects(lifted, finalZone)) {
             page.drawAreaPageCoordinates(Rect(lifted).apply { union(finalZone) })

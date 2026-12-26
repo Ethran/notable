@@ -71,7 +71,7 @@ class ImageHandler(
                 pageId = page.currentPageId
             )
             drawImage(
-                context, page.windowedCanvas, imageToSave, -page.scroll
+                page.windowedCanvas, imageToSave, page.imageCache.bitmapOf(imageToSave, page.zoom), -page.scroll
             )
             selectImage(coroutineScope, page, viewModel,  imageToSave)
             // image will be added to database when released, the same as with paste element.

@@ -28,6 +28,7 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
 import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
+import com.ethran.notable.editor.drawing.ImageCache
 import com.ethran.notable.editor.drawing.StrokeRecorder
 import com.ethran.notable.editor.drawing.StrokeRenderers
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
@@ -257,6 +258,9 @@ class PageView(
 
     /** Draws the strokes of the pages this view shows. Its recordings are freed with the view. */
     internal val strokeRecorder = StrokeRecorder(StrokeRenderers.current)
+
+    /** The images of the pages this view shows. Its bitmaps are freed with the view. */
+    internal val imageCache = ImageCache(context)
 
     init {
         coroutineScope.launch(Dispatchers.IO) {
@@ -506,7 +510,8 @@ class PageView(
     /**
      * Loads [page]'s strokes and images, and stops waiting for the page shown before. Once they are
      * in, it draws the page again if [redraw] or the background improved, otherwise only its margins.
-     * After that it records the page's strokes, so that scrolling to them doesn't wait for slow pens.
+     * After that it reads the page's images and records its strokes, so that scrolling to them
+     * doesn't wait for files and slow pens.
      */
     private fun loadPage(page: OpenPage, redraw: Boolean) {
         // Only the wait is cancelled; [PageDataManager] decides whether the load itself goes on.
@@ -522,6 +527,7 @@ class PageView(
             // A job of its own: [resetView] waits for the load and needn't wait for this.
             recordingJob = coroutineScope.launch(Dispatchers.Default) {
                 loading.join()
+                launch { imageCache.decodeAhead(pageDataManager.getImages(pageId), viewport.value.zoom, pageAreaInView) }
                 strokeRecorder.recordAhead(pageDataManager.getStrokes(pageId), pageAreaInView)
             }
         }
@@ -548,11 +554,13 @@ class PageView(
                     pageDataManager.renderBackground(pageId, shown.backgroundName, filePage,
                         backgroundRenderWidth(shown.sheet, viewport.value.zoom))
                 }
-                // The slow pens run here, off Main, so that the redraw below only replays them. A page
-                // already shown with its ink skips this, to take input sooner: [loadPage] records its
-                // strokes afterwards.
+                // Images are read and the slow pens run here, off Main, so that the redraw below only
+                // draws what they made. A page already shown with its ink skips this, to take input
+                // sooner: [loadPage] does it afterwards.
                 if (redraw) {
                     val area = pageAreaInView
+                    val images = pageDataManager.getImagesInRectangle(area, pageId)
+                    imageCache.decodeAhead(images.orEmpty(), viewport.value.zoom, area)
                     val strokes = pageDataManager.getStrokesInRectangle(area, pageId, byBounds = true)
                     strokeRecorder.recordAhead(strokes.orEmpty(), area)
                 }

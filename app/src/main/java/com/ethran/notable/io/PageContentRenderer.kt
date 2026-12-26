@@ -13,6 +13,7 @@ import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.db.getBackgroundType
+import com.ethran.notable.data.db.imageAddress
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.BackgroundType.Native
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
@@ -158,7 +159,9 @@ class PageContentRenderer @Inject constructor(
                 repeat = resolvedBackgroundType is BackgroundType.ImageRepeating
             )
 
-            data.images.forEach { drawImage(context, canvas, it, -scroll) }
+            data.images.forEach { image ->
+                drawImage(canvas, image, image.uri?.let { uriToBitmap(context, imageAddress(it)) }, -scroll)
+            }
             data.strokes.forEach { StrokeRenderers.current.drawStroke(canvas, it, -scroll) }
         }
     }

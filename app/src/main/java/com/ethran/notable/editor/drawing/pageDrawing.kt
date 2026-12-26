@@ -1,6 +1,5 @@
 package com.ethran.notable.editor.drawing
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -8,18 +7,14 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.toRect
 import androidx.core.graphics.withClip
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Image
-import com.ethran.notable.data.db.imageAddress
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.utils.imageBounds
 import com.ethran.notable.editor.utils.plus
-import com.ethran.notable.io.uriToBitmap
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.onError
@@ -30,57 +25,18 @@ private val pageDrawingLog = ShipBook.getLogger("PageDrawingLog")
 
 
 /**
- * Draws an image onto the provided [Canvas] at the location and size specified by the [Image] object.
- *
- * The drawing process includes:
- * 1. Resolving the [image] URI into a [Bitmap].
- * 2. Creating a software-backed copy of the bitmap for compatibility with the [Canvas].
- * 3. Drawing the bitmap into a destination rectangle calculated from the image's position
- *    and dimensions, adjusted by the provided [offset].
- * 4. Logging the outcome of the operation.
- *
- * @param context The context used to resolve the image URI.
- * @param canvas The Android [Canvas] where the image will be rendered.
- * @param image The data model containing the URI, coordinates (`x`, `y`), and size.
- * @param offset An [Offset] applied to the drawing coordinates (typically representing scroll position).
- * @return An [AppResult] indicating success ([Unit]) or a [DomainError] (e.g., if the URI is invalid
- * or the bitmap fails to load). Failures are logged here, so it may be ignored.
+ * Draws [bitmap] where [image] lies on the page, moved by [offset]. Without a [bitmap] it returns an
+ * error: the image's file couldn't be read. Failures are logged here, so the result may be ignored.
  */
 @IgnorableReturnValue
-fun drawImage(
-    context: Context, canvas: Canvas, image: Image, offset: Offset
-): AppResult<Unit, DomainError> {
-    val uriString = image.uri
-    if (uriString.isNullOrEmpty()) {
-        pageDrawingLog.e("Image ${image.id} has no URI")
-        return AppResult.Error(DomainError.NotFound("Image URI"))
+fun drawImage(canvas: Canvas, image: Image, bitmap: Bitmap?, offset: Offset): AppResult<Unit, DomainError> {
+    if (bitmap == null) {
+        pageDrawingLog.e("Could not get image ${image.id} from: ${image.uri}")
+        return AppResult.Error(DomainError.NotFound("Image file at ${image.uri}"))
     }
-
-    // Attempt to load the bitmap
-    val imageBitmap = try {
-        uriToBitmap(context, imageAddress(uriString))?.asImageBitmap()
-    } catch (e: Exception) {
-        pageDrawingLog.e("Could not load image from: $uriString", e)
-        return AppResult.Error(DomainError.DrawingError("System error loading bitmap: ${e.message}"))
-    }
-
-    if (imageBitmap == null) {
-        pageDrawingLog.e("Could not get image from: $uriString")
-        return AppResult.Error(DomainError.NotFound("Image file at $uriString"))
-    }
-
     return try {
-        // Convert to software-backed bitmap
-        val softwareBitmap = imageBitmap.asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, true)
-
-        val rectOnImage = Rect(0, 0, imageBitmap.width, imageBitmap.height)
-        val rectOnCanvas = Rect(
-            image.x, image.y, image.x + image.width, image.y + image.height
-        ) + offset
-        // Draw the bitmap on the canvas at the center of the page
-        canvas.drawBitmap(softwareBitmap, rectOnImage, rectOnCanvas, null)
-
-        pageDrawingLog.i("Image drawn successfully!")
+        val rectOnCanvas = Rect(image.x, image.y, image.x + image.width, image.y + image.height) + offset
+        canvas.drawBitmap(bitmap, null, rectOnCanvas, null)
         AppResult.Success(Unit)
     } catch (e: Exception) {
         pageDrawingLog.e("Failed to render bitmap to canvas", e)
@@ -176,7 +132,7 @@ fun drawOnCanvasFromPage(
                 val bounds = imageBounds(image)
                 // if stroke is not inside page section
                 if (!bounds.toRect().intersect(pageArea)) return@forEach
-                drawImage(page.context, this, image, -page.scroll).onError { error ->
+                drawImage(this, image, page.imageCache.bitmapOf(image, zoomLevel), -page.scroll).onError { error ->
                     pageDrawingLog.e("Individual image failed: ${error.userMessage}")
                     persistentError = persistentError?.let { it + error } ?: error
                 }
