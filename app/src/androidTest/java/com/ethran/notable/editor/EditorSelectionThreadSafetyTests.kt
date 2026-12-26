@@ -69,6 +69,7 @@ class EditorSelectionThreadSafetyTests {
             )
         } finally {
             violations.dispose()
+            runOnMain { viewModel.selectionState.reset() } // ends its fast refresh
         }
     }
 
@@ -96,7 +97,10 @@ class EditorSelectionThreadSafetyTests {
                 while (db.notebookDao().getById(seeded.notebookId)?.openPageId != next) delay(10)
             }
         }
-        runOnMain { assertNotNull("kept once the write is done", viewModel.selectionState.selection) }
+        runOnMain {
+            assertNotNull("kept once the write is done", viewModel.selectionState.selection)
+            viewModel.selectionState.reset() // ends its fast refresh
+        }
     }
 
     @Test(timeout = 30_000)

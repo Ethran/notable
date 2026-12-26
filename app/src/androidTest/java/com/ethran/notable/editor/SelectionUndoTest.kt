@@ -62,6 +62,7 @@ class SelectionUndoTest {
 
     @After
     fun tearDown() {
+        runBlocking { onMain { selection.state.reset() } } // ends its fast refresh, also after a failed test
         scope.cancel()
         views.close()
     }

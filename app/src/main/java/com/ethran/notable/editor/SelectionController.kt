@@ -167,13 +167,18 @@ class SelectionController(
         }
         // It grows and shrinks around its middle: moved back by half the size change.
         val back = IntOffset(image.width * percent / 200, image.height * percent / 200)
-        state.update {
-            it.copy(
+        val resized = try {
+            selection.copy(
                 images = listOf(image),
                 bounds = imageBoundsInt(listOf(image)),
-                displacement = it.displacement - back,
+                displacement = selection.displacement - back,
             ).withNewPicture()
+        } catch (e: OutOfMemoryError) {
+            log.e("No memory for the resized picture", e)
+            viewModel.showHint("Image is too large to resize.", durationMs = 3000)
+            return
         }
+        state.update { resized }
         refreshPage()
     }
 
