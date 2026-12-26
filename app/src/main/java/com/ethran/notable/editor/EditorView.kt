@@ -157,6 +157,7 @@ fun EditorView(
                     CanvasCommand.ResetView -> editorControlTower.resetZoomAndScroll()
                     is CanvasCommand.ChangeFit -> editorControlTower.setFit(command.fit)
                     CanvasCommand.ClearAllStrokes -> {
+                        editorControlTower.dropSelection() // so that one undo brings everything back
                         CanvasEventBus.clearPageSignal.emit(Unit)
                         snackManager.showOrUpdateSnack(
                             SnackConf(
