@@ -83,6 +83,8 @@ class SyncScheduler @Inject constructor(
         workManager.cancelAllWorkByTag(SyncWorker.SYNC_WORK_TAG)
     }
 
+    /** Enqueues [request] to run now; returns the id of its work, for callers that observe it. */
+    @IgnorableReturnValue
     fun triggerImmediateSync(
         request: SyncRequest = SyncRequest.SyncAll
     ): UUID {

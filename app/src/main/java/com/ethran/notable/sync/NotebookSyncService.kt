@@ -7,6 +7,7 @@ import com.ethran.notable.data.db.KvProxy
 import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.PageSyncState
+import com.ethran.notable.data.db.imageAddress
 import com.ethran.notable.data.ensureBackgroundsFolder
 import com.ethran.notable.data.ensureImagesFolder
 import com.ethran.notable.sync.PageSyncSelector.selectDirtyPages
@@ -24,6 +25,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import java.io.File
 import java.security.MessageDigest
+import java.text.Normalizer
 import java.util.Date
 import java.util.UUID
 import javax.inject.Inject
@@ -291,7 +293,7 @@ class NotebookSyncService @Inject constructor(
             val total = newNotebookIds.size
             newNotebookIds.forEachIndexed { i, notebookId ->
                 reporter.beginItem(index = i + 1, total = total, name = notebookId, id = notebookId)
-                downloadNotebook(notebookId, client).onError { errors.add(it) }.onSuccess {
+                downloadNotebook(notebookId, client).onSuccess {
                     // Establish the directory baseline for a freshly downloaded notebook so the next
                     // sync's fast path can skip its manifest GET. The listing ETag is the converged
                     // directory here; a null one just means no baseline yet.
@@ -301,7 +303,7 @@ class NotebookSyncService @Inject constructor(
                             notebookId, listingEtag, currentServerKey
                         )
                     }
-                }
+                }.onError { errors.add(it) }
             }
             reporter.endItem()
         } else {
@@ -709,7 +711,7 @@ class NotebookSyncService @Inject constructor(
                 AppResult.Success(destEtag)
             }
             is AppResult.Error -> {
-                client.delete(tmpPath) // best-effort cleanup either way
+                val _ = client.delete(tmpPath) // best-effort cleanup either way
                 if (moved.error is DomainError.SyncConflict && guard is WriteGuard.Guarded) {
                     // Destination changed under us -- a real conflict, do not fall back.
                     moved
@@ -886,7 +888,7 @@ class NotebookSyncService @Inject constructor(
         return when (moved) {
             is AppResult.Success -> AppResult.Success(null)
             is AppResult.Error -> {
-                client.delete(tmpPath) // best-effort cleanup either way
+                val _ = client.delete(tmpPath) // best-effort cleanup either way
                 when {
                     // Guarded update whose destination changed under us: settle it on content.
                     moved.error is DomainError.SyncConflict && guard is WriteGuard.Guarded ->
@@ -1160,7 +1162,7 @@ class NotebookSyncService @Inject constructor(
         // 3. Download embedded images
         val updatedImages = images.map { image ->
             if (!image.uri.isNullOrEmpty()) {
-                val filename = extractFilename(image.uri)
+                val filename = resolveLocalFile(image.uri).name
                 val localFile = File(ensureImagesFolder(), filename)
 
                 if (!localFile.exists()) {
@@ -1171,7 +1173,7 @@ class NotebookSyncService @Inject constructor(
                         log.i(TAG, "Downloaded image: $filename")
                     }.onError { error -> addMediaError(errors, "image $filename", error) }
                 }
-                image.copy(uri = localFile.absolutePath)
+                image.copy(uri = Uri.fromFile(localFile).toString())
             } else {
                 image
             }
@@ -1232,7 +1234,7 @@ class NotebookSyncService @Inject constructor(
             // re-triggered the OOM.
             val page = appRepository.pageRepository.getById(pageId) ?: continue
             appRepository.imageRepository.getUrisForPage(pageId).forEach { uri ->
-                if (!uri.isNullOrEmpty()) referencedImages.add(File(uri).name)
+                if (uri.isNotEmpty()) referencedImages.add(resolveLocalFile(uri).name)
             }
             if (page.backgroundType != "native" && page.background != "blank") {
                 referencedBackgrounds.add(File(page.background).name)
@@ -1249,8 +1251,11 @@ class NotebookSyncService @Inject constructor(
         dirPath: String,
         keep: Set<String>
     ) {
+        // sanitizeFileName leaves Korean names decomposed (NFD); Nextcloud lists names composed (NFC).
+        fun composed(name: String) = Normalizer.normalize(name, Normalizer.Form.NFC)
+        val kept = keep.map(::composed).toSet()
         client.listNames(dirPath).onSuccess { names ->
-            for (name in names.filter { it !in keep }) {
+            for (name in names.filter { composed(it) !in kept }) {
                 client.delete("$dirPath/$name").onSuccess {
                     log.i(TAG, "GC: removed orphan $dirPath/$name")
                 }.onError { log.w(TAG, "GC: failed to remove $name: ${it.userMessage}") }
@@ -1287,11 +1292,11 @@ class NotebookSyncService @Inject constructor(
         }
     }
 
-    private fun extractFilename(uri: String): String = uri.substringAfterLast('/')
-
-    /** Resolve a stored media URI to a [File], tolerating a `file://` scheme. */
-    private fun resolveLocalFile(uri: String): File =
-        if (uri.startsWith("file:")) File(Uri.parse(uri).path ?: uri) else File(uri)
+    /**
+     * The file that an image's [uri] names, in its row or in a page file. Both spell the name
+     * percent-encoded (`math%20notes.png`). The file has its real name, here and on the server.
+     */
+    private fun resolveLocalFile(uri: String): File = File(imageAddress(uri).path ?: uri)
 
     private fun detectMimeType(file: File): String = when (file.extension.lowercase()) {
         "jpg", "jpeg" -> "image/jpeg"

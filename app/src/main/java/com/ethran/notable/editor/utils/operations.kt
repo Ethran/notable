@@ -80,22 +80,6 @@ fun imagePoints(image: Image): Array<Point> {
     )
 }
 
-fun strokeBounds(strokes: List<Stroke>): Rect {
-    if (strokes.isEmpty()) return Rect()
-    val stroke = strokes[0]
-    val rect = Rect(
-        stroke.left.toInt(), stroke.top.toInt(), stroke.right.toInt(), stroke.bottom.toInt()
-    )
-    strokes.forEach {
-        rect.union(
-            Rect(
-                it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt()
-            )
-        )
-    }
-    return rect
-}
-
 fun imageBoundsInt(image: Image, padding: Int = 0): Rect {
     return Rect(
         image.x + padding,
@@ -155,12 +139,8 @@ fun divideStrokesFromCut(
         if (stroke.top > bounds.bottom) strokesUnder.add(stroke)
         else if (stroke.bottom < bounds.top) strokesOver.add(stroke)
         else {
-            if (stroke.points.any { point ->
-                    cutRegion.contains(
-                        point.x.toInt(),
-                        point.y.toInt()
-                    )
-                }) strokesUnder.add(stroke)
+            val isUnder = stroke.points.anyCoordinateMatches { x, y -> cutRegion.contains(x.toInt(), y.toInt()) }
+            if (isUnder) strokesUnder.add(stroke)
             else strokesOver.add(stroke)
         }
     }
@@ -170,7 +150,7 @@ fun divideStrokesFromCut(
 
 fun offsetStroke(stroke: Stroke, offset: Offset): Stroke {
     return stroke.copy(
-        points = stroke.points.map { p -> p.copy(x = p.x + offset.x, y = p.y + offset.y) },
+        points = stroke.points.movedBy(offset.x, offset.y),
         top = stroke.top + offset.y,
         bottom = stroke.bottom + offset.y,
         left = stroke.left + offset.x,

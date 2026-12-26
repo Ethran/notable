@@ -32,6 +32,8 @@ The database schema and the binary format inside each stroke have separate versi
 Rows reference files under `dbDirPath()`. Use relative paths for new managed files.
 Inserted images live in `images/`, copied backgrounds and PDFs in `backgrounds/<type>/`,
 and PDFs from the receiver in `Received/`. Native backgrounds use template names.
+Inserted and copied files have a hash of their bytes in their name
+(`scan-1a2b3c4d5e6f.pdf`), so files that share a name never replace each other.
 A linked file can live outside the database directory. Check the
 [media transfer rules](webdav-sync-technical.md#511-media-handling) before changing paths.
 
@@ -60,9 +62,11 @@ Two upgrades have consequences beyond the schema itself.
 ## 3. Stroke binary format
 
 Room stores the entire point list in `Stroke.points` as one BLOB. WebDAV uses the
-same bytes in Base64 `pointsData`. The row carries the pen name, ARGB color, size,
-bounding box and pressure denominator. Legacy point fields `timestamp` and `size`
-exist only for reading old JSON.
+same bytes in Base64 `pointsData`. In memory,
+[StrokePoints](../app/src/main/java/com/ethran/notable/data/db/StrokePoints.kt) keeps
+one array for each field. The row carries the pen name, ARGB color, size, bounding
+box and pressure denominator. The points in old JSON also have a `timestamp` and a
+`size`, which are ignored.
 
 [StrokePointConverter.kt](../app/src/main/java/com/ethran/notable/data/db/StrokePointConverter.kt)
 writes SB2 and reads SB1 and SB2. All multibyte values are little-endian.
@@ -80,8 +84,8 @@ Only the pressure encoding differs between these versions.
 
 ### 3.2 Optional fields
 
-Each mask bit applies to the whole stroke. An optional field must be present on
-every point or absent from every point. The mask comes from the first point.
+Each mask bit applies to the whole stroke. An optional field is present on every
+point or absent from every point. `StrokePoints` can't hold a mix.
 
 | Bit | Field | Per-point storage |
 | --- | --- | --- |
@@ -129,12 +133,12 @@ compression at 512 raw bytes or more and keeps the block only when it is at most
 
 ### 3.6 Validation
 
-The encoder rejects empty strokes, inconsistent masks and a first Y above
-10,000,000. The decoder requires at least 17 bytes, valid magic, a nonnegative
-count and exactly that many coordinates on each axis. A compressed body needs a
-positive raw length and a payload. Truncated channels and trailing bytes in an
-uncompressed body are invalid. An unknown compression flag raises
-`IllegalStateException`. Bad magic and unsupported versions raise `IllegalArgumentException`.
+The encoder rejects empty strokes and a first Y above 10,000,000. The decoder
+requires at least 17 bytes, valid magic, a nonnegative count and exactly that many
+coordinates on each axis. A compressed body needs a positive raw length and a
+payload. Truncated channels and trailing bytes in the raw body are invalid. An
+unknown compression flag raises `IllegalStateException`. Bad magic and unsupported
+versions raise `IllegalArgumentException`.
 
 ### 3.7 Forward compatibility
 

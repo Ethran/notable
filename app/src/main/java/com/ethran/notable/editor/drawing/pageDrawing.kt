@@ -12,14 +12,13 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.toRect
 import androidx.core.graphics.withClip
-import androidx.core.net.toUri
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Image
+import com.ethran.notable.data.db.imageAddress
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.utils.imageBounds
 import com.ethran.notable.editor.utils.plus
-import com.ethran.notable.editor.utils.strokeBounds
 import com.ethran.notable.io.uriToBitmap
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
@@ -45,20 +44,23 @@ private val pageDrawingLog = ShipBook.getLogger("PageDrawingLog")
  * @param image The data model containing the URI, coordinates (`x`, `y`), and size.
  * @param offset An [Offset] applied to the drawing coordinates (typically representing scroll position).
  * @return An [AppResult] indicating success ([Unit]) or a [DomainError] (e.g., if the URI is invalid
- * or the bitmap fails to load).
+ * or the bitmap fails to load). Failures are logged here, so it may be ignored.
  */
+@IgnorableReturnValue
 fun drawImage(
     context: Context, canvas: Canvas, image: Image, offset: Offset
 ): AppResult<Unit, DomainError> {
     val uriString = image.uri
     if (uriString.isNullOrEmpty()) {
+        pageDrawingLog.e("Image ${image.id} has no URI")
         return AppResult.Error(DomainError.NotFound("Image URI"))
     }
 
     // Attempt to load the bitmap
     val imageBitmap = try {
-        uriToBitmap(context, uriString.toUri())?.asImageBitmap()
+        uriToBitmap(context, imageAddress(uriString))?.asImageBitmap()
     } catch (e: Exception) {
+        pageDrawingLog.e("Could not load image from: $uriString", e)
         return AppResult.Error(DomainError.DrawingError("System error loading bitmap: ${e.message}"))
     }
 
@@ -189,14 +191,10 @@ fun drawOnCanvasFromPage(
             persistentError = persistentError?.let { it + error } ?: error
         }
         try {
-            page.strokes.forEach { stroke ->
-                if (stroke.id in ignoredStrokes) return@forEach
-                val bounds = strokeBounds(stroke)
-                // if stroke is not inside page section
-                if (!bounds.toRect().intersect(pageArea)) return@forEach
-
-                StrokeRenderers.current.drawStroke(this, stroke, -page.scroll)
+            val strokesInArea = page.strokes.filter { stroke ->
+                stroke.id !in ignoredStrokes && largestInkBounds(stroke).intersect(pageArea)
             }
+            page.strokeRecorder.drawStrokes(this, strokesInArea, -page.scroll)
         } catch (e: Exception) {
             val error = DomainError.DrawingError("Strokes failed: ${e.message ?: e.toString()}")
             pageDrawingLog.e("PageView.kt: ${error.userMessage}", e)

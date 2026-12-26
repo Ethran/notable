@@ -1,5 +1,7 @@
 package com.ethran.notable.data.db
 
+import android.net.Uri
+import androidx.core.net.toUri
 import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
@@ -44,6 +46,12 @@ data class Image(
     val updatedAt: Date = Date()
 )
 
+/**
+ * The address to open an image's file at. [uri] is one already, except for an image that an older
+ * version downloaded: its row has a path, with the name percent-encoded as in an address.
+ */
+fun imageAddress(uri: String): Uri = (if (uri.startsWith("/")) "file://$uri" else uri).toUri()
+
 // DAO for image operations
 @Dao
 interface ImageDao {
@@ -71,8 +79,8 @@ interface ImageDao {
 
     /** URIs only, for a page — used by sync GC to enumerate referenced media without loading
      *  the page's strokes (see NotebookSyncService.garbageCollectRemote). */
-    @Query("SELECT uri FROM Image WHERE pageId = :pageId")
-    suspend fun getUrisForPage(pageId: String): List<String?>
+    @Query("SELECT uri FROM Image WHERE pageId = :pageId AND uri IS NOT NULL")
+    suspend fun getUrisForPage(pageId: String): List<String>
 }
 
 // Repository for image operations
@@ -131,7 +139,7 @@ class ImageRepository @Inject constructor(
         }
     }
 
-    suspend fun getUrisForPage(pageId: String): List<String?> {
+    suspend fun getUrisForPage(pageId: String): List<String> {
         return db.getUrisForPage(pageId)
     }
 

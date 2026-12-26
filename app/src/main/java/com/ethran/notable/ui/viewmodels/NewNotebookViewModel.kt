@@ -1,5 +1,6 @@
 package com.ethran.notable.ui.viewmodels
 
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -38,7 +39,7 @@ private const val DEFAULT_TITLE = "New notebook"
 
 /** What the new notebook will be. */
 data class NewNotebookState(
-    val title: String,
+    val title: TextFieldState = TextFieldState(DEFAULT_TITLE),
     val folderId: String?,
     val backgroundType: String,
     val background: String,
@@ -60,7 +61,6 @@ class NewNotebookViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(
         NewNotebookState(
-            title = DEFAULT_TITLE,
             folderId = savedStateHandle[NewNotebookDestination.FOLDER_ID_ARG],
             backgroundType = BackgroundType.Native.key,
             background = GlobalAppSettings.current.defaultNativeTemplate,
@@ -83,8 +83,6 @@ class NewNotebookViewModel @Inject constructor(
     fun folderContents(folderId: String?): Flow<FolderContents> =
         folderContents(appRepository, folderId)
 
-    fun setTitle(title: String) = _state.update { it.copy(title = title) }
-
     fun setFolder(folderId: String?) = _state.update { it.copy(folderId = folderId) }
 
     /** A null [background] keeps the current one. */
@@ -102,7 +100,7 @@ class NewNotebookViewModel @Inject constructor(
         isCreating = true
         val state = _state.value
         val notebook = Notebook(
-            title = state.title.trim().ifEmpty { DEFAULT_TITLE },
+            title = state.title.text.toString().trim().ifEmpty { DEFAULT_TITLE },
             parentFolderId = state.folderId,
             defaultBackground = state.background,
             defaultBackgroundType = state.backgroundType,

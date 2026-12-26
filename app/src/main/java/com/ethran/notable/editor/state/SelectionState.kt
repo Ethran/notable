@@ -158,25 +158,9 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
             return AppResult.Error(DomainError.UnexpectedState("No images selected for resizing."))
         }
 
-        selectedImages = selectedImagesCopy
-        // Adjust displacement offset by half the size change
-        val sizeChange = selectedImagesCopy.firstOrNull()?.let { image ->
-            IntOffset(
-                x = (image.width * scale / 200), y = (image.height * scale / 200)
-            )
-        } ?: IntOffset.Zero
-
         val pageBounds = imageBoundsInt(selectedImagesCopy)
-        // selectionRect must be in PAGE coordinates (as set by selectImagesAndStrokes and expected
-        // by SelectorBitmap + applySelectionDisplace's drawAreaPageCoordinates). Storing screen
-        // coords here mis-transformed the commit redraw zone, so after a resize the image's bounds
-        // no longer intersected the redraw area and it wasn't repainted — it vanished until
-        // re-selected.
-        selectionRect = pageBounds
 
-        selectionDisplaceOffset = selectionDisplaceOffset?.let { it - sizeChange } ?: IntOffset.Zero
-
-        // 1. Safe Bitmap Creation
+        // 1. Safe Bitmap Creation, before any state changes: a failure leaves the selection as it was.
         val selectedBitmapNew = try {
             // createBitmap can throw IllegalArgumentException if width/height <= 0
             // or OutOfMemoryError if the scale is massive.
@@ -188,6 +172,23 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
             log.e("OOM on resized bitmap", e)
             return AppResult.Error(DomainError.DrawingError("Image is too large to resize."))
         }
+
+        selectedImages = selectedImagesCopy
+        // Adjust displacement offset by half the size change
+        val sizeChange = selectedImagesCopy.firstOrNull()?.let { image ->
+            IntOffset(
+                x = (image.width * scale / 200), y = (image.height * scale / 200)
+            )
+        } ?: IntOffset.Zero
+
+        // selectionRect must be in PAGE coordinates (as set by selectImagesAndStrokes and expected
+        // by SelectorBitmap + applySelectionDisplace's drawAreaPageCoordinates). Storing screen
+        // coords here mis-transformed the commit redraw zone, so after a resize the image's bounds
+        // no longer intersected the redraw area and it wasn't repainted — it vanished until
+        // re-selected.
+        selectionRect = pageBounds
+
+        selectionDisplaceOffset = selectionDisplaceOffset?.let { it - sizeChange } ?: IntOffset.Zero
 
         val selectedCanvas = Canvas(selectedBitmapNew)
 

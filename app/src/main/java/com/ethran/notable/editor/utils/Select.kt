@@ -16,7 +16,7 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.drawImage
-import com.ethran.notable.editor.drawing.StrokeRenderers
+import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
@@ -54,12 +54,7 @@ fun selectStrokesFromPath(strokes: List<Stroke>, path: Path): List<Stroke> {
     return strokes.filter {
         strokeBounds(it).intersect(bounds)
     }.filter {
-        it.points.any { point ->
-            region.contains(
-                point.x.toInt(),
-                (point.y - bounds.top).toInt()
-            )
-        }
+        it.points.anyCoordinateMatches { x, y -> region.contains(x.toInt(), (y - bounds.top).toInt()) }
     }
 }
 
@@ -87,7 +82,7 @@ fun selectionBounds(images: List<Image>, strokes: List<Stroke>): Rect {
     val bounds = Rect()
     if (images.isNotEmpty()) bounds.union(imageBoundsInt(images))
     if (strokes.isNotEmpty()) {
-        bounds.union(strokeBounds(strokes))
+        bounds.union(inkBounds(strokes))
         bounds.inset(-30, -30)
     }
     return bounds
@@ -101,7 +96,7 @@ fun selectionBitmap(page: PageView, pageBounds: Rect, images: List<Image>, strok
     canvas.scale(viewport.zoom, viewport.zoom)
     val origin = -pageBounds.takeTopLeftCornel().toOffset()
     images.forEach { drawImage(page.context, canvas, it, origin) }
-    strokes.forEach { StrokeRenderers.current.drawStroke(canvas, it, origin) }
+    page.strokeRecorder.drawStrokes(canvas, strokes, origin)
     return bitmap
 }
 

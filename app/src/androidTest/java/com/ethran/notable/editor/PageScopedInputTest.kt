@@ -117,7 +117,7 @@ class PageScopedInputTest {
             var id: String? = null
             expect("drawing on $pageId", added = { setOfNotNull(id) }) {
                 val before = strokeIds(view.currentPageId)
-                if (handleDraw(view, pageId, history, 5f, Color.BLACK, Pen.BALLPEN, points))
+                if (handleDraw(view, pageId, history, 5f, Color.BLACK, Pen.BALLPEN, points) != null)
                     id = (strokeIds(view.currentPageId) - before).single()
             }
             assertEquals("stroke on $pageId kept", pageId == view.currentPageId, id != null)

@@ -19,7 +19,7 @@ class StrokeNormalizationTest {
         bottom = 1f,
         left = 0f,
         right = 1f,
-        points = points,
+        points = points.toStrokePoints(),
         pageId = "p-1",
         createdAt = Date(0),
         updatedAt = Date(0),

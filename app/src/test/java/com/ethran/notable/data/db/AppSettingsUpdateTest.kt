@@ -136,7 +136,7 @@ class AppSettingsUpdateTest {
 
     @Test
     fun failedLoad_leavesSavingDisabledUntilALoadSucceeds() = runBlocking {
-        runCatching { writer.load(load = { error("no storage") }, publish = {}) }
+        val _ = runCatching { writer.load(load = { error("no storage") }, publish = {}) }
         GlobalAppSettings.updateInMemory { it.copy(debugMode = true) }
         writer.persist()
         assertTrue(stored.isEmpty())

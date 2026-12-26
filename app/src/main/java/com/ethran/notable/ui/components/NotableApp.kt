@@ -9,9 +9,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import com.ethran.notable.data.AppRepository
 import com.ethran.notable.gestures.quickNavGesture
-import com.ethran.notable.io.ExportEngine
+import com.ethran.notable.navigation.DeepLink
 import com.ethran.notable.navigation.DeepLinkHandler
 import com.ethran.notable.navigation.DeepLinkResolver
 import com.ethran.notable.navigation.NavRequests
@@ -20,41 +19,33 @@ import com.ethran.notable.navigation.rememberNotableAppState
 import com.ethran.notable.ui.SnackBar
 import com.ethran.notable.ui.SnackDispatcher
 import com.ethran.notable.ui.SnackState
-import kotlinx.coroutines.flow.Flow
 
 
 @Composable
 fun NotableApp(
-    exportEngine: ExportEngine,
     snackState: SnackState,
     snackDispatcher: SnackDispatcher,
-    appRepository: AppRepository,
-    navRequests: Flow<NavRequests.Request>,
+    navRequests: NavRequests,
     deepLinkResolver: DeepLinkResolver,
 ) {
     val appNavState = rememberNotableAppState()
-    DeepLinkHandler(navRequests, deepLinkResolver, appNavState, snackDispatcher)
+    DeepLinkHandler(navRequests.requests, deepLinkResolver, appNavState, snackDispatcher)
     Box(
         Modifier
             .background(Color.White)
             .fillMaxSize()
             .quickNavGesture { appNavState.openQuickNav() }
     ) {
-        NotableNavHost(
-            exportEngine = exportEngine,
-            appRepository = appRepository,
-            appNavigator = appNavState
-        )
+        NotableNavHost(appNavigator = appNavState)
 
 
         // overlays
         if (appNavState.isQuickNavOpen) {
             QuickNav(
-                appRepository = appRepository,
                 currentPageId = appNavState.currentPageId,
                 quickNavSourcePageId = appNavState.quickNavSourcePageId,
                 onClose = { appNavState.closeQuickNav() },
-                goToPage = { pageId -> appNavState.goToPage(appRepository, pageId) },
+                goToPage = { page -> appNavState.goToEditor(page.id, page.notebookId) },
                 goToFolder = { folderId -> appNavState.goToLibrary(folderId) }
             )
         }
@@ -62,7 +53,8 @@ fun NotableApp(
         if (appNavState.shouldAnchorBeVisible()) {
             Anchor(
                 onClose = {
-                    appNavState.goToAnchor(appRepository)
+                    // Like a link: with the notebook the page is in, and not if it was deleted.
+                    appNavState.quickNavSourcePageId?.let { navRequests.open(DeepLink.Page(it)) }
                     appNavState.closeQuickNav()
                 }
             )

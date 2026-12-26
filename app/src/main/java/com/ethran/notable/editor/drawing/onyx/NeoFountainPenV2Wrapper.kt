@@ -57,7 +57,7 @@ object NeoFountainPenV2Wrapper {
             // the trailing prediction segment; this is required for complete stroke coverage.
             NeoPenRender(neoPen).render(canvas, paint, renderPoints)
         }
-        if (rendered == null) logger.e("Drawing strokes failed: Pen creation failed")
+        checkNotNull(rendered) { "Pen creation failed" }
     }
 
 }

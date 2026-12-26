@@ -15,8 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.Button
 import androidx.compose.material.Card
@@ -64,11 +64,9 @@ fun BugReportScreen(
 
     fun submitBugReport() {
         try {
-            val title = viewModel.getIssueTitle()
-            val body = uiState.finalMarkdown
             val url = "https://github.com/ethran/notable/issues/new?" +
-                    "title=${URLEncoder.encode("Bug: $title", "UTF-8")}" +
-                    "&body=${URLEncoder.encode(body, "UTF-8")}"
+                    "title=${URLEncoder.encode(viewModel.getIssueTitle(), "UTF-8")}" +
+                    "&body=${URLEncoder.encode(viewModel.reportMarkdown(), "UTF-8")}"
 
             context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
         } catch (e: Exception) {
@@ -77,14 +75,13 @@ fun BugReportScreen(
     }
 
     fun copyReportToClipboard() {
-        copyToClipboard(context, uiState.finalMarkdown)
+        copyToClipboard(context, viewModel.reportMarkdown())
         Toast.makeText(context, "Report copied to clipboard", Toast.LENGTH_SHORT).show()
     }
 
     BugReportScreenContent(
         uiState = uiState,
         onBack = goBack,
-        onDescriptionChange = viewModel::onDescriptionChange,
         onIncludeLogsChange = viewModel::onIncludeLogsToggle,
         onTagChange = viewModel::onTagToggle,
         onIncludeLibrariesChange = viewModel::onIncludeLibrariesToggle,
@@ -99,7 +96,6 @@ fun BugReportScreen(
 fun BugReportScreenContent(
     uiState: BugReportUiState,
     onBack: () -> Unit,
-    onDescriptionChange: (String) -> Unit,
     onIncludeLogsChange: (Boolean) -> Unit,
     onTagChange: (String, Boolean) -> Unit,
     onIncludeLibrariesChange: (Boolean) -> Unit,
@@ -125,11 +121,11 @@ fun BugReportScreenContent(
 
         // Description field
         OutlinedTextField(
-            value = uiState.description, onValueChange = onDescriptionChange,
+            state = uiState.description,
             label = { Text("Issue description") },
             modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { focusManager.clearFocus() })
+            onKeyboardAction = { focusManager.clearFocus() }
         )
 
         Spacer(Modifier.height(8.dp))
@@ -185,6 +181,7 @@ fun BugReportScreenContent(
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             OutlinedButton(
                 onClick = onCopyClick,
+                enabled = !uiState.isGenerating,
                 modifier = Modifier.weight(1f)
             ) {
                 Text("Copy Report")
@@ -195,7 +192,7 @@ fun BugReportScreenContent(
             Button(
                 onClick = onSubmitClick,
                 modifier = Modifier.weight(1f),
-                enabled = uiState.description.isNotBlank() && !uiState.isGenerating
+                enabled = uiState.description.text.isNotBlank() && !uiState.isGenerating
             ) {
                 Text("Submit via GitHub")
             }
@@ -230,7 +227,7 @@ private fun ReportPreviewCard(
                 color = MaterialTheme.colors.primary
             )
             Text(
-                uiState.description.ifBlank { "_No description provided_" },
+                uiState.description.text.toString().ifBlank { "_No description provided_" },
                 modifier = Modifier.padding(vertical = 4.dp)
             )
 
@@ -269,14 +266,13 @@ private fun ReportPreviewCard(
 fun BugReportScreenPreview() {
     BugReportScreenContent(
         uiState = BugReportUiState(
-            description = "App crashes when I click the favorite button.",
+            description = rememberTextFieldState("App crashes when I click the favorite button."),
             includeLogs = true,
             isGenerating = false,
             deviceInfo = "• Device: Google Pixel 7\n• Memory: 150MB used",
             formattedLogs = "🟢 12-01 10:15 PageDataManager: Saved successfully\n🔴 12-01 10:16 GestureReceiver: Crash on tap"
         ),
         onBack = {},
-        onDescriptionChange = {},
         onIncludeLogsChange = {},
         onTagChange = { _, _ -> },
         onIncludeLibrariesChange = {},

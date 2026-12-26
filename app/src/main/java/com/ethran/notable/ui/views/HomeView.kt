@@ -48,10 +48,10 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.ethran.notable.R
-import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Folder
 import com.ethran.notable.data.db.Notebook
+import com.ethran.notable.data.db.Page
 import com.ethran.notable.editor.EditorDestination
 import com.ethran.notable.editor.ui.Topbar
 import com.ethran.notable.editor.utils.autoEInkAnimationOnScroll
@@ -98,14 +98,16 @@ private val log = ShipBook.getLogger("HomeView")
 fun Library(
     navController: NavController,
     folderId: String? = null,
-    goToPage: (String) -> Unit = {},
-    onCreateNewQuickPage: (String?) -> Unit = {},
     viewModel: LibraryViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(folderId) {
         viewModel.loadFolder(folderId)
+    }
+
+    LaunchedEffect(viewModel) {
+        viewModel.createdQuickPages.collect { navController.navigate(EditorDestination.createRoute(it)) }
     }
 
     val settings = GlobalAppSettings.current
@@ -118,15 +120,13 @@ fun Library(
     )
 
     LibraryContent(
-        appRepository = viewModel.appRepository,
         uiState = uiState,
         onNavigateToFolder = { id -> navController.navigate(LibraryDestination.createRoute(id)) },
         onNavigateToSettings = { navController.navigate("settings") },
         onNavigateToEditor = { pageId, bookId ->
             navController.navigate(EditorDestination.createRoute(pageId, bookId))
         },
-        goToPage = goToPage,
-        onCreateNewQuickPage = { onCreateNewQuickPage(uiState.folderId) },
+        onCreateNewQuickPage = viewModel::createQuickPage,
         onCreateNewFolder = viewModel::createNewFolder,
         onDeleteEmptyBook = viewModel::deleteEmptyBook,
         onCreateNewNotebook = {
@@ -144,12 +144,10 @@ fun Library(
 @OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
 @Composable
 fun LibraryContent(
-    appRepository: AppRepository,
     uiState: LibraryUiState,
     onNavigateToFolder: (String?) -> Unit,
     onNavigateToSettings: () -> Unit,
-    onNavigateToEditor: (String, String) -> Unit,
-    goToPage: (String) -> Unit,
+    onNavigateToEditor: (pageId: String, bookId: String?) -> Unit,
     onCreateNewQuickPage: () -> Unit,
     onCreateNewFolder: () -> Unit,
     onDeleteEmptyBook: (String) -> Unit,
@@ -191,7 +189,6 @@ fun LibraryContent(
             Spacer(Modifier.height(10.dp))
 
             FolderList(
-                appRepository = appRepository,
                 folders = uiState.folders,
                 onNavigateToFolder = onNavigateToFolder,
                 onCreateNewFolder = onCreateNewFolder
@@ -199,10 +196,10 @@ fun LibraryContent(
 
             Spacer(Modifier.height(10.dp))
             ShowPagesRow(
-                appRepository = appRepository,
                 pages = uiState.singlePages,
                 currentPageId = null,
-                title = stringResource(R.string.home_quick_pages), onSelectPage = goToPage,
+                title = stringResource(R.string.home_quick_pages),
+                onSelectPage = { onNavigateToEditor(it.id, it.notebookId) },
                 showAddQuickPage = true,
                 onCreateNewQuickPage = onCreateNewQuickPage,
             )
@@ -239,7 +236,6 @@ private fun DirectButton(on: Boolean, onToggle: (Boolean) -> Unit) {
 
 @Composable
 fun FolderList(
-    appRepository: AppRepository,
     folders: List<Folder>,
     onNavigateToFolder: (String) -> Unit, onCreateNewFolder: () -> Unit
 ) {
@@ -267,11 +263,11 @@ fun FolderList(
         }
 
         if (folders.isNotEmpty()) {
-            items(folders) { folder ->
+            // Keyed so an open dialog stays with its folder when one before it is deleted.
+            items(folders, key = { it.id }) { folder ->
                 var isFolderSettingsOpen by remember { mutableStateOf(false) }
                 if (isFolderSettingsOpen) FolderConfigDialog(
-                    appRepository.folderRepository,
-                    folderId = folder.id,
+                    folder = folder,
                     onClose = {
                         log.i("Closing Directory Dialog")
                         isFolderSettingsOpen = false
@@ -468,77 +464,27 @@ fun NotebookImportPanel(
     }
 }
 
-
-@Preview(
-    showBackground = true,
-    name = "Library - Default State",
-    widthDp = 800,
-    heightDp = 1200
-)
+@Preview(showBackground = true, widthDp = 800, heightDp = 1200)
 @Composable
-fun LibraryContentPreview() {
-    // 1. Create a dummy UI state with mock data
-    val mockUiState = LibraryUiState(
-        folderId = null,
-        isLatestVersion = true,
-        isImporting = false,
-        breadcrumbFolders = listOf(
-            // Optional: Add mock breadcrumbs if you want to preview nested folder state
-             Folder(id = "root", title = "Home", parentFolderId = null)
-        ),
-        folders = listOf(
-            // Adjust constructor arguments based on your exact entity definition
-            Folder(id = "folder_1", title = "Work Notes", parentFolderId = null),
-            Folder(id = "folder_2", title = "Personal", parentFolderId = null)
-        ),
+fun LibraryContentPreview() = LibraryContent(
+    uiState = LibraryUiState(
+        isLatestVersion = false,
+        breadcrumbFolders = listOf(Folder(title = "Studies")),
+        folders = listOf(Folder(title = "Work Notes"), Folder(title = "Personal")),
         books = listOf(
-            // Needs pageIds to render the card (empty books show a warning)
-            Notebook(id = "book_1", title = "Meeting Minutes", pageIds = listOf("page1", "page2")),
-            Notebook(id = "book_2", title = "Journal", pageIds = listOf("page3"))
+            // A notebook without pages would show a warning.
+            Notebook(title = "Meeting Minutes", pageIds = listOf("page1", "page2")),
+            Notebook(title = "Journal", pageIds = listOf("page3")),
         ),
-        singlePages = emptyList() // Populate with mock Page() objects if you want to see Quick Pages
-    )
-
-    // 2. Render the stateless component with empty lambdas
-//    LibraryContent(
-//        uiState = mockUiState,
-//        onNavigateToFolder = {},
-//        onNavigateToSettings = {},
-//        onNavigateToEditor = { _, _ -> },
-//        goToPage = {},
-//        onCreateNewQuickPage = {},
-//        onCreateNewFolder = {},
-//        onDeleteEmptyBook = {},
-//        onCreateNewNotebook = {},
-//        onImportPdf = { _, _ -> },
-//        onImportXopp = {})
-}
-
-@Suppress("UnusedVariable")
-@OptIn(ExperimentalFoundationApi::class, ExperimentalComposeUiApi::class)
-@Preview(showBackground = true, name = "Library - Update Available & Importing")
-@Composable
-fun LibraryContentUpdatePreview() {
-    val mockUiState = LibraryUiState(
-        folderId = "folder_1",
-        isLatestVersion = false, // Will show the red badge on the settings icon
-        isImporting = true,      // Will hide the delete warning for empty books
-        breadcrumbFolders = emptyList(),
-        folders = emptyList(),
-        books = emptyList(),
-        singlePages = emptyList()
-    )
-
-//    LibraryContent(
-//        uiState = mockUiState,
-//        onNavigateToFolder = {},
-//        onNavigateToSettings = {},
-//        onNavigateToEditor = { _, _ -> },
-//        goToPage = {},
-//        onCreateNewQuickPage = {},
-//        onCreateNewFolder = {},
-//        onDeleteEmptyBook = {},
-//        onCreateNewNotebook = {},
-//        onImportPdf = { _, _ -> },
-//        onImportXopp = {})
-}
+        singlePages = listOf(Page(id = "page4")),
+    ),
+    onNavigateToFolder = {},
+    onNavigateToSettings = {},
+    onNavigateToEditor = { _, _ -> },
+    onCreateNewQuickPage = {},
+    onCreateNewFolder = {},
+    onDeleteEmptyBook = {},
+    onCreateNewNotebook = {},
+    onImportPdf = { _, _ -> },
+    onImportXopp = {},
+)

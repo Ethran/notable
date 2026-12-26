@@ -57,7 +57,7 @@ import kotlin.coroutines.resumeWithException
 class DirectGroup @Inject constructor(
     @param:ApplicationContext private val context: Context,
     private val secrets: ReceiverSecrets,
-    @param:ApplicationScope scope: CoroutineScope,
+    @ApplicationScope scope: CoroutineScope,
 ) {
     private val logger = ShipBook.getLogger("DirectGroup")
     private val manager: WifiP2pManager? by lazy { context.getSystemService(WifiP2pManager::class.java) }
@@ -99,7 +99,7 @@ class DirectGroup @Inject constructor(
     }
 
     /** Reapplies a permission grant when the user's Wi-Fi Direct setting is already on. */
-    suspend fun recheckPermission() = withContext(Dispatchers.Main.immediate) {
+    suspend fun recheckPermission(): Unit = withContext(Dispatchers.Main.immediate) {
         inputs.value?.takeIf { it.wanted }?.let { apply(true, it.credentials) }
     }
 

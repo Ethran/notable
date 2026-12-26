@@ -1,7 +1,7 @@
 package com.ethran.notable.editor.utils
 
 import com.ethran.notable.data.db.Stroke
-import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.StrokePoints
 import com.ethran.notable.data.model.SimplePointF
 
 /** Cuts closer than this (px) are treated as one. */
@@ -10,12 +10,12 @@ private const val MIN_SPAN = 0.1f
 /** A run of a stroke, as lengths along its path, wholly inside or outside a lasso. */
 data class StrokeSpan(val from: Float, val to: Float, val inside: Boolean)
 
-fun splitByLasso(points: List<StrokePoint>, lasso: List<SimplePointF>) =
+fun splitByLasso(points: StrokePoints, lasso: List<SimplePointF>) =
     splitByLasso(points, Lasso(lasso))
 
 /** [points] cut where they cross [lasso], in drawing order. */
 fun splitByLasso(
-    points: List<StrokePoint>,
+    points: StrokePoints,
     lasso: Lasso,
     cumulative: FloatArray = points.cumulativeDistances(),
 ): List<StrokeSpan> {

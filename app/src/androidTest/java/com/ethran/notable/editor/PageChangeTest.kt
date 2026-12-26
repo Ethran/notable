@@ -9,6 +9,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.MemorySnapshot
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageMemoryRow
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
@@ -236,6 +237,22 @@ class PageChangeTest {
             pdm.prefetch(listOf(pages[4], pages[2]))
         }
         coVerify(exactly = 1) { pdm.prefetch(any()) }
+    }
+
+    /** Also a page in no notebook, so with no open page to save. */
+    @Test(timeout = 30000)
+    fun pageShown_isTheOneReopenedAtTheNextLaunch() = runBlocking {
+        // Not loaded yet, so the load that the first change starts keeps the changes.
+        GlobalAppSettings.resetForTest(loaded = false)
+        GlobalAppSettings.updateInMemory { it.copy(reopenLastNoteOnLaunch = true) }
+        val viewModel = createEditorViewModelForTest(app, data.db)
+        try {
+            withContext(Dispatchers.Main) { viewModel.onPageShown("quick page", notebookId = null) }
+            assertEquals("quick page", GlobalAppSettings.current.lastOpenedPageId)
+        } finally {
+            viewModel.viewModelScope.cancel()
+            GlobalAppSettings.resetForTest(loaded = false)
+        }
     }
 
     @Test(timeout = 30000)

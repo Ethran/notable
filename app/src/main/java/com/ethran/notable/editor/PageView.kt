@@ -28,13 +28,16 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
 import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
+import com.ethran.notable.editor.drawing.StrokeRecorder
+import com.ethran.notable.editor.drawing.StrokeRenderers
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.drawing.stripsAround
 import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
+import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.utils.divideStrokesFromCut
 import com.ethran.notable.editor.utils.minus
-import com.ethran.notable.editor.utils.strokeBounds
+import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.AppResult
@@ -115,6 +118,7 @@ class PageView(
     private val logCache = ShipBook.getLogger("PageViewCache")
 
     private var loadingJob: Job? = null
+    private var recordingJob: Job? = null
 
     @Volatile
     private var windowedBackground: BackgroundFrame? = null
@@ -251,6 +255,9 @@ class PageView(
     private val pageBackground = PageBackground(context, pageDataManager)
     private val firstPaint = FirstPaint(context, pageDataManager, pageBackground)
 
+    /** Draws the strokes of the pages this view shows. Its recordings are freed with the view. */
+    internal val strokeRecorder = StrokeRecorder(StrokeRenderers.current)
+
     init {
         coroutineScope.launch(Dispatchers.IO) {
             log.i("PageView init with initial pageId: $initialPageId")
@@ -287,6 +294,7 @@ class PageView(
      * A disposed view shows and loads nothing more, even if a page change was running. A page
      * prepared for a request replaced meanwhile is not shown ([skipIfReplaced]): the next one is.
      */
+    @IgnorableReturnValue
     private suspend fun switchToPage(request: PageRequest, skipIfReplaced: Boolean = true): Boolean {
         val pageId = request.pageId
         log.d("changePage Entry: $currentPageId -> $pageId, request ${request.number}")
@@ -498,16 +506,24 @@ class PageView(
     /**
      * Loads [page]'s strokes and images, and stops waiting for the page shown before. Once they are
      * in, it draws the page again if [redraw] or the background improved, otherwise only its margins.
+     * After that it records the page's strokes, so that scrolling to them doesn't wait for slow pens.
      */
     private fun loadPage(page: OpenPage, redraw: Boolean) {
         // Only the wait is cancelled; [PageDataManager] decides whether the load itself goes on.
         loadingJob?.cancel()
+        recordingJob?.cancel()
         val pageId = page.pageId
         logCache.i("Init from persist layer, pageId: $pageId")
         synchronized(pageLock) {
             // Nothing would cancel a wait started after [disposeOldPage], so none starts then.
             if (disposed) return
-            loadingJob = coroutineScope.launch(Dispatchers.IO) { awaitPageData(pageId, redraw) }
+            val loading = coroutineScope.launch(Dispatchers.IO) { awaitPageData(pageId, redraw) }
+            loadingJob = loading
+            // A job of its own: [resetView] waits for the load and needn't wait for this.
+            recordingJob = coroutineScope.launch(Dispatchers.Default) {
+                loading.join()
+                strokeRecorder.recordAhead(pageDataManager.getStrokes(pageId), pageAreaInView)
+            }
         }
     }
 
@@ -531,6 +547,14 @@ class PageView(
                 shown.backgroundFilePage?.let { filePage ->
                     pageDataManager.renderBackground(pageId, shown.backgroundName, filePage,
                         backgroundRenderWidth(shown.sheet, viewport.value.zoom))
+                }
+                // The slow pens run here, off Main, so that the redraw below only replays them. A page
+                // already shown with its ink skips this, to take input sooner: [loadPage] records its
+                // strokes afterwards.
+                if (redraw) {
+                    val area = pageAreaInView
+                    val strokes = pageDataManager.getStrokesInRectangle(area, pageId, byBounds = true)
+                    strokeRecorder.recordAhead(strokes.orEmpty(), area)
                 }
                 withContext(Dispatchers.Main) { finishPageLoad(shown, redraw) }
             }
@@ -585,21 +609,11 @@ class PageView(
         val (_, previousStrokes) = divideStrokesFromCut(strokes, cutLine)
         if (previousStrokes.isEmpty()) return null
 
-        val movedStrokes = previousStrokes.map { stroke ->
-            stroke.copy(
-                points = stroke.points.map { point ->
-                    point.copy(x = point.x + offset.x, y = point.y + offset.y)
-                },
-                top = stroke.top + offset.y,
-                bottom = stroke.bottom + offset.y,
-                left = stroke.left + offset.x,
-                right = stroke.right + offset.x
-            )
-        }
+        val movedStrokes = previousStrokes.map { offsetStroke(it, offset) }
 
         removeStrokes(strokeIds = previousStrokes.map { it.id })
         addStrokes(movedStrokes)
-        drawAreaScreenCoordinates(strokeBounds(previousStrokes + movedStrokes))
+        drawAreaPageCoordinates(inkBounds(previousStrokes + movedStrokes))
 
         return PageCutMoveResult(
             previousStrokes = previousStrokes,
@@ -663,6 +677,7 @@ class PageView(
         pageDataManager.cancelLoadingPage(pageId = currentPageId)
         //ensure that snack is canceled, even on dispose of the page.
         loadingJob?.cancel()
+        recordingJob?.cancel()
     }
 
 
@@ -688,7 +703,7 @@ class PageView(
         canvas: Canvas? = null
     ) {
         if (canvas != null) {
-            drawPageArea(canvas, screenArea, ignoredStrokeIds, ignoredImageIds, backgroundArea = screenArea)
+            val _ = drawPageArea(canvas, screenArea, ignoredStrokeIds, ignoredImageIds, backgroundArea = screenArea)
             return
         }
         checkMainThread("PageView.drawAreaScreenCoordinates")
@@ -753,6 +768,7 @@ class PageView(
      * The screen around the sheet drawn again, after the screen bitmap was moved by a scroll or zoom
      * or when reopening a page from the shelf. Returns whether the view has margins.
      */
+    @IgnorableReturnValue
     @MainThread
     private fun redrawAroundSheet(): Boolean {
         checkMainThread("PageView.redrawAroundSheet")
@@ -1142,7 +1158,7 @@ class PageView(
         // with another fit. The shown page goes to the new fit here, the pages left before when they
         // come back ([openingViewport]).
         fitFlow.value = deviceFit()
-        commitViewport(openPage.pageId, framed(viewportFlow.value.copy(zoom = fitZoom)))
+        val _ = commitViewport(openPage.pageId, framed(viewportFlow.value.copy(zoom = fitZoom)))
         // Blank at the new size, rather than read from disk on the main thread; the redraw below
         // fills it.
         val zoom = viewportFlow.value.zoom
@@ -1211,9 +1227,13 @@ class PageView(
 
     private fun toPageCoordinates(rect: Rect): Rect = viewport.value.toPage(rect)
 
+    /** The part of the page that the view shows now, in page coordinates. */
+    private val pageAreaInView: Rect
+        get() = toPageCoordinates(Rect(0, 0, viewWidth, viewHeight))
+
     suspend fun waitForDrawingWithSnack() {
         if (drawingInProgress.isLocked) {
-            snackManager.runWithSnack("Waiting for drawing to finish…", resultDurationMs = 0) {
+            val _ = snackManager.runWithSnack("Waiting for drawing to finish…", resultDurationMs = 0) {
                 waitForDrawing()
                 "Drawing finished"
             }

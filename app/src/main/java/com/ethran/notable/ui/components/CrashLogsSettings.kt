@@ -1,5 +1,6 @@
 package com.ethran.notable.ui.components
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.widget.Toast
@@ -21,18 +22,20 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ethran.notable.NotableApp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -47,7 +50,8 @@ private data class CrashLog(val name: String, val content: String)
 @Composable
 fun CrashLogsSettings() {
     val context = LocalContext.current
-    val clipboard = LocalClipboardManager.current
+    val clipboard = LocalClipboard.current
+    val scope = rememberCoroutineScope()
     // Bumping this re-runs the loader (after a Clear).
     var reload by remember { mutableIntStateOf(0) }
 
@@ -89,7 +93,9 @@ fun CrashLogsSettings() {
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = {
-                clipboard.setText(AnnotatedString(combined))
+                scope.launch {
+                    clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("Crash logs", combined)))
+                }
                 Toast.makeText(context, "Copied crash logs", Toast.LENGTH_SHORT).show()
             }) { Text("Copy") }
 
@@ -130,7 +136,7 @@ private fun shareText(context: Context, text: String) {
 }
 
 private fun clearCrashLogs(context: Context) {
-    runCatching {
+    val _ = runCatching {
         File(context.filesDir, NotableApp.CRASH_DIR).listFiles()?.forEach { it.delete() }
     }
 }

@@ -9,8 +9,8 @@ import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.canvas.CanvasEventBus
+import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.utils.imageBoundsInt
-import com.ethran.notable.editor.utils.strokeBounds
 import com.ethran.notable.utils.logCallStack
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -101,7 +101,7 @@ class History @AssistedInject constructor(
         when (operation) {
             is Operation.AddStroke -> {
                 pageModel.addStrokes(operation.strokes)
-                return Operation.DeleteStroke(strokeIds = operation.strokes.map { it.id }) to strokeBounds(
+                return Operation.DeleteStroke(strokeIds = operation.strokes.map { it.id }) to inkBounds(
                     operation.strokes
                 )
             }
@@ -109,14 +109,14 @@ class History @AssistedInject constructor(
             is Operation.DeleteStroke -> {
                 val strokes = pageModel.getStrokes(operation.strokeIds).filterNotNull()
                 pageModel.removeStrokes(operation.strokeIds)
-                return Operation.AddStroke(strokes = strokes) to strokeBounds(strokes)
+                return Operation.AddStroke(strokes = strokes) to inkBounds(strokes)
             }
 
             is Operation.ReplaceStrokes -> {
                 val removed = pageModel.getStrokes(operation.removedIds).filterNotNull()
                 pageModel.replaceStrokes(operation.removedIds, operation.added)
                 return Operation.ReplaceStrokes(operation.added.map { it.id }, removed) to
-                        strokeBounds(removed + operation.added)
+                        inkBounds(removed + operation.added)
             }
 
             is Operation.AddImage -> {
@@ -137,7 +137,7 @@ class History @AssistedInject constructor(
                 val previous = pageModel.getStrokes(operation.strokes.map { it.id }).filterNotNull()
                 pageModel.updateStrokes(operation.strokes)
                 return Operation.UpdateStroke(strokes = previous) to
-                        strokeBounds(operation.strokes + previous)
+                        inkBounds(operation.strokes + previous)
             }
 
             is Operation.UpdateImage -> {

@@ -13,7 +13,6 @@ import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.io.ImportEngine
 import com.ethran.notable.io.ImportOptions
-import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackDispatcher
 import com.ethran.notable.utils.fold
@@ -26,7 +25,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -58,11 +59,10 @@ private data class LibraryDatabaseState(
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class LibraryViewModel @Inject constructor(
-    val appRepository: AppRepository,
+    private val appRepository: AppRepository,
     private val appEventBus: AppEventBus,
-    val importEngine: ImportEngine,
-    private val thumbnailQueue: ThumbnailQueue,
-    val pageDataManager: PageDataManager,
+    private val importEngine: ImportEngine,
+    private val pageDataManager: PageDataManager,
     private val snackDispatcher: SnackDispatcher,
     private val syncStatusStore: NotebookSyncStatusStore,
     private val receiverSecrets: ReceiverSecrets,
@@ -122,13 +122,18 @@ class LibraryViewModel @Inject constructor(
         .map { it != null }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
+    private val _createdQuickPages = MutableSharedFlow<String>()
+
+    /** The ids of quick pages just made, to open if the library is still shown. */
+    val createdQuickPages: SharedFlow<String> = _createdQuickPages
+
     init {
         // Run network/heavy checks in the background
         viewModelScope.launch(Dispatchers.IO) {
             _isLatestVersion.value = isLatestVersion(context, appEventBus, true)
         }
         // Only read: they are made when Wi-Fi Direct is first turned on.
-        viewModelScope.launch { receiverSecrets.loadDirectCredentials(create = false) }
+        viewModelScope.launch { val _ = receiverSecrets.loadDirectCredentials(create = false) }
     }
 
     fun loadFolder(folderId: String?) {
@@ -148,6 +153,12 @@ class LibraryViewModel @Inject constructor(
         viewModelScope.launch(Dispatchers.IO) {
             val folder = Folder(parentFolderId = _folderId.value)
             folderRepository.create(folder)
+        }
+    }
+
+    fun createQuickPage() {
+        viewModelScope.launch(Dispatchers.IO) {
+            appRepository.createNewQuickPage(_folderId.value)?.let { _createdQuickPages.emit(it) }
         }
     }
 
@@ -172,8 +183,7 @@ class LibraryViewModel @Inject constructor(
                 )
                 
                 result.fold(
-                    onSuccess = { importedPageIds ->
-                        thumbnailQueue.enqueue(importedPageIds)
+                    onSuccess = {
                         snackDispatcher.showOrUpdateSnack(SnackConf(text = "PDF Import Successful"))
                     },
                     onError = { error ->
@@ -201,8 +211,7 @@ class LibraryViewModel @Inject constructor(
             try {
                 val result = importEngine.import(uri, ImportOptions(folderId = _folderId.value))
                 result.fold(
-                    onSuccess = { importedPageIds ->
-                        thumbnailQueue.enqueue(importedPageIds)
+                    onSuccess = {
                         snackDispatcher.showOrUpdateSnack(SnackConf(text = "XOPP Import Successful", duration = 3000))
                     },
                     onError = { error ->

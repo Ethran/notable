@@ -22,23 +22,25 @@ sealed class SyncRequest {
 
     /**
      * Returns a unique identifier for this request's parameters,
-     * used for WorkManager unique work naming.
+     * used for WorkManager unique work naming. A request with a target must name it here, or a
+     * second request for another target would be dropped as a duplicate (`ExistingWorkPolicy.KEEP`).
      */
     val identifier: String
         get() = when (this) {
             is UploadDeletion -> "notebookId:$notebookId"
             is SyncNotebook -> "notebookId:$notebookId"
             is SyncFromPageId -> "pageId:$pageId"
-            else -> "default"
+            SyncAll, ForceUpload, ForceDownload -> "default"
         }
 
+    /** The worker's input: the type, and the target of a request that has one ([fromData] reads it). */
     fun toDataBuilder(): Data.Builder {
         val builder = Data.Builder().putString(KEY_SYNC_TYPE, typeKey)
         when (this) {
             is UploadDeletion -> builder.putString(KEY_NOTEBOOK_ID, notebookId)
             is SyncNotebook -> builder.putString(KEY_NOTEBOOK_ID, notebookId)
             is SyncFromPageId -> builder.putString(KEY_PAGE_ID, pageId)
-            else -> {}
+            SyncAll, ForceUpload, ForceDownload -> {}
         }
         return builder
     }

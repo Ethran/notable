@@ -10,7 +10,7 @@ com.ethran.notable/
 - NotableApp.kt — The `Application` (Hilt entry point, crash handler, Onyx SDK setup, PDF receiver lifecycle).
 
 - data/ — Data and persistence
-    - db/ — Room database (Db.kt), entities (Notebook, Page, Stroke, Image, Folder, Kv, sync state), DAOs/repositories, migrations (Migrations.kt), stroke point encoding (EncodePolyline.kt, StrokePointConverter.kt, StrokeReencoding.kt), settings storage (`KvProxy` in Kv.kt; CryptoHelper.kt encrypts the sync password).
+    - db/ — Room database (Db.kt), entities (Notebook, Page, Stroke, Image, Folder, Kv, sync state), DAOs/repositories, migrations (Migrations.kt), the points of a stroke (StrokePoints.kt) and their encoding (EncodePolyline.kt, StrokePointConverter.kt, StrokeReencoding.kt), settings storage (`KvProxy` in Kv.kt; CryptoHelper.kt encrypts the sync password).
     - datastore/ — App settings (AppSettings.kt, `GlobalAppSettings`) and the editor settings cache (EditorSettingCacheManager.kt).
     - events/ — `AppEvent` and `AppEventBus`: domain events turned into snacks by the UI (see `docs/snacks.md`).
     - model/ — Common data types (BackgroundType, SimplePointF, SheetSize, PageFormat, FitMode).
@@ -33,7 +33,7 @@ com.ethran.notable/
         - CanvasObserverRegistry.kt — The flows the canvas reacts to (ViewModel state, CanvasEventBus).
         - CanvasEventBus.kt — App-wide canvas signals (redraw, refresh, resumed/focus state).
         - QuickNavScrubs.kt — QuickNav scrubs and their page previews; each scrub has its own id (`CanvasEventBus.quickNav`).
-    - drawing/ — Rendering: page drawing (pageDrawing.kt), backgrounds (backgrounds.kt), dry-stroke renderers (StrokeRenderer.kt, AppStrokeRenderer.kt, onyx/ with the Onyx pen wrappers), pen styles (StrokeStyleRegistry.kt, penStrokes.kt), OpenGLRenderer/LineRenderer (front-buffered drawing on non-Onyx devices).
+    - drawing/ — Rendering: page drawing (pageDrawing.kt), backgrounds (backgrounds.kt), dry-stroke renderers (StrokeRenderer.kt, AppStrokeRenderer.kt, onyx/ with the Onyx pen wrappers), what slow pens drew, kept for later redraws (StrokeRecorder.kt, StrokeRecording.kt), where strokes have ink (InkBounds.kt), pen styles (StrokeStyleRegistry.kt, penStrokes.kt), OpenGLRenderer/LineRenderer (front-buffered drawing on non-Onyx devices).
     - state/ — Editor-specific state management:
         - History.kt — Undo/Redo logic, per page.
         - Clipboard.kt — Copy/Paste support for strokes and images (`ClipboardStore`).
@@ -69,7 +69,7 @@ com.ethran.notable/
 
 - ui/ — General application UI (Compose-based)
     - views/ — Main screen destinations (Home/library, Pages, Settings with SyncSettingsTab, Welcome, NewNotebook, bug report (LogView), SystemInformation).
-    - viewmodels/ — Logic for the main screens.
+    - viewmodels/ — Logic for the screens and the pop-ups that change data.
     - components/ — Reusable UI widgets (NotableApp root, QuickNav, NotebookCard, PageCard, settings tabs, EInkButton, scaled dialogs/popups).
     - dialogs/ — Modals for configuration and confirmation.
     - theme/ — App styling (Colors, Type, Shape, Theme).

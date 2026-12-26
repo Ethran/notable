@@ -224,7 +224,8 @@ its value. Keep both local coordinates, defaulting to zero on a new device.
 **Ink and images.** A stroke carries `id`, `size`, `pen`, `color`, `maxPressure`,
 bounds, timestamps and Base64 `pointsData` in the [stroke binary format](database-structure.md#3-stroke-binary-format).
 Write SB2 and normalize SB1 pressure on import. An image carries its ID, bounds,
-timestamps and nullable `uri` (`parentDirectory/basename`).
+timestamps and nullable `uri` (`parentDirectory/basename`). The basename is
+percent-encoded, the file in `images/` has the decoded name.
 [NotebookSerializer](../app/src/main/java/com/ethran/notable/sync/serializers/NotebookSerializer.kt)
 skips individual records that fail conversion after JSON parsing. A malformed
 page can still fail as a whole. A stroke of a pen this version doesn't know is
@@ -398,8 +399,9 @@ The notebook row also records the manifest's `remoteUpdatedAt` and the optional
 
 ### 5.11 Media handling
 
-Transfer missing files by basename. Downloaded images get local absolute
-paths. Only relative backgrounds under `notabledb/backgrounds` transfer.
+Transfer missing files by basename. Downloaded images get a `file://` address
+like added ones. Up to version 0.2.9 they got an absolute path, with the name
+still percent-encoded. Only relative backgrounds under `notabledb/backgrounds` transfer.
 Absolute paths from the background picker or PDF import can still appear in
 page JSON but their files stay on the original device. Native templates
 require no file.
@@ -412,8 +414,10 @@ it requires a fresh transfer of that page. An unchanged page can be skipped.
 ## 6. Security
 
 `KvProxy` stores the sync password encrypted with an AndroidKeyStore-backed
-AES-GCM key. A failed decrypt returns a blank password. The settings UI passes
-`null` to `updateSyncSettings` for a blank field to preserve the stored value.
+AES-GCM key. A failed decrypt returns a blank password. The settings ViewModel
+keeps the password draft in memory, outside Android saved state. Save and Test
+Connection read the field directly when pressed. A blank draft uses the stored
+password for testing and passes `null` to `updateSyncSettings` to preserve it.
 Passing an empty string explicitly clears it.
 
 Use HTTPS. The client accepts HTTP and uses system certificate validation

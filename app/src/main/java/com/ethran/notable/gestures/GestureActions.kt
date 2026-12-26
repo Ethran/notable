@@ -48,6 +48,7 @@ interface GestureActions {
     fun selectRectangle(rect: Rect)
 
     /** Puts the open selection down where it is. Returns whether there was one. */
+    @IgnorableReturnValue
     fun dropSelection(): Boolean
 
     /**

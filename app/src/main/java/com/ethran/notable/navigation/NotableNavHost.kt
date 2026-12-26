@@ -5,16 +5,13 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
-import com.ethran.notable.data.AppRepository
 import com.ethran.notable.editor.EditorDestination
 import com.ethran.notable.editor.EditorView
-import com.ethran.notable.io.ExportEngine
 import com.ethran.notable.ui.views.BugReportDestination
 import com.ethran.notable.ui.views.BugReportScreen
 import com.ethran.notable.ui.views.Library
@@ -35,8 +32,6 @@ private val log = ShipBook.getLogger("NotableNavHost")
 
 @Composable
 fun NotableNavHost(
-    exportEngine: ExportEngine,
-    appRepository: AppRepository,
     modifier: Modifier = Modifier,
     appNavigator: NotableNavigator
 ) {
@@ -59,13 +54,6 @@ fun NotableNavHost(
                 Library(
                     navController = appNavigator.navController,
                     folderId = it.arguments?.getString(LibraryDestination.FOLDER_ID_ARG),
-                    goToPage = { pageId -> appNavigator.goToPage(appRepository, pageId) },
-                    onCreateNewQuickPage = { folderId ->
-                        appNavigator.onCreateNewQuickPage(
-                            appRepository,
-                            folderId
-                        )
-                    }
                 )
                 appNavigator.cleanCurrentPageId()
             }
@@ -112,10 +100,6 @@ fun NotableNavHost(
                 val bookId = backStackEntry.arguments?.getString(EditorDestination.BOOK_ID_ARG)
 
                 val currentPageId = appNavigator.resolveAndSyncPageId(backStackEntry)
-                val shownPageId = appNavigator.currentPageId
-                LaunchedEffect(shownPageId) {
-                    shownPageId?.let { appRepository.recordLastOpenedPage(it) }
-                }
 
                 EditorView(
                     goToLibrary = {appNavigator.goToLibrary(it)},
@@ -145,6 +129,7 @@ fun NotableNavHost(
                     goToEditor = { pageId, bId -> appNavigator.goToEditor(pageId, bId) },
                     bookId = it.arguments?.getString(PagesDestination.BOOK_ID_ARG)!!,
                 )
+                appNavigator.cleanCurrentPageId()
             }
             composable(
                 route = SettingsDestination.route,

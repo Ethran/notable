@@ -84,7 +84,7 @@ class ReceiverSecrets @Inject constructor(
     private fun storeOrRevert(values: Map<String, String?>): Boolean {
         val previous = values.keys.associateWith { prefs.getString(it, null) }
         if (store(values)) return true
-        store(previous)
+        val _ = store(previous) // nothing more to do if this fails too
         return false
     }
 

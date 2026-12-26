@@ -5,6 +5,7 @@ import com.ethran.notable.data.db.MAX_PRESSURE_NORMALIZED
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.utils.AppResult
@@ -23,6 +24,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Date
 import kotlin.math.abs
+
+private val lenientJson = Json { ignoreUnknownKeys = true }
 
 /**
  * Robolectric-driven coverage for the page-level (de)serialization path, which depends on
@@ -105,7 +108,7 @@ class NotebookSerializerPageTest {
         bottom = 30f,
         left = 10f,
         right = 20f,
-        points = points,
+        points = points.toStrokePoints(),
         pageId = pageId,
         createdAt = createdAt,
         updatedAt = updatedAt,
@@ -252,7 +255,7 @@ class NotebookSerializerPageTest {
             listOf(sampleImage("i-1"))
         )
 
-        val legacy = Json { ignoreUnknownKeys = true }.decodeFromString<LegacyPageDto>(json)
+        val legacy = lenientJson.decodeFromString<LegacyPageDto>(json)
         assertEquals("page-1", legacy.id)
         assertEquals(300, legacy.scroll)
         assertEquals(1, legacy.strokes.size)
