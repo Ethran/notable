@@ -1,10 +1,12 @@
 package com.ethran.notable.editor.utils
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toOffset
 import androidx.core.graphics.createBitmap
@@ -22,6 +24,9 @@ import com.ethran.notable.ui.convertDpToPixel
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import kotlin.math.ceil
+import kotlin.math.min
+import kotlin.math.sqrt
 
 //TODO: clean up this code, there is a lot of duplication
 
@@ -75,7 +80,41 @@ fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
 }
 
 
-// allows selection of all images and strokes in given rectangle
+/** Page bounds of a selection: tight around images, with room around strokes. */
+fun selectionBounds(images: List<Image>, strokes: List<Stroke>): Rect {
+    val bounds = Rect()
+    if (images.isNotEmpty()) bounds.union(imageBoundsInt(images))
+    if (strokes.isNotEmpty()) {
+        bounds.union(inkBounds(strokes))
+        bounds.inset(-30, -30)
+    }
+    return bounds
+}
+
+/** How large this rectangle of the page is on a screen that shows the page at [zoom]. */
+fun Rect.sizeAt(zoom: Float) = IntSize(ceil(width() * zoom).toInt(), ceil(height() * zoom).toInt())
+
+/** The most pixels a selection's picture has: 76 MiB. Android refuses to draw a bitmap over 100 MiB. */
+private const val MAX_PICTURE_PIXELS = 20_000_000f
+
+/** The scale of a selection's picture: [zoom], or less where it would have more than [MAX_PICTURE_PIXELS]. */
+fun pictureScale(pageBounds: Rect, zoom: Float): Float =
+    min(zoom, sqrt(MAX_PICTURE_PIXELS / pageBounds.width() / pageBounds.height()))
+
+/** The selection's picture: [images] and [strokes] drawn over [pageBounds], at [pictureScale]. */
+fun selectionBitmap(page: PageView, pageBounds: Rect, images: List<Image>, strokes: List<Stroke>): Bitmap {
+    val scale = pictureScale(pageBounds, page.zoom)
+    val size = pageBounds.sizeAt(scale)
+    val bitmap = createBitmap(size.width, size.height)
+    val canvas = Canvas(bitmap)
+    canvas.scale(scale, scale)
+    val origin = -pageBounds.takeTopLeftCornel().toOffset()
+    images.forEach { drawImage(page.context, canvas, it, origin) }
+    page.strokeRecorder.drawStrokes(canvas, strokes, origin)
+    return bitmap
+}
+
+/** Selects [imagesToSelect] and [strokesToSelect], in place of what was selected before: that is not saved here. */
 fun selectImagesAndStrokes(
     scope: CoroutineScope,
     page: PageView,
@@ -84,59 +123,24 @@ fun selectImagesAndStrokes(
     strokesToSelect: List<Stroke>
 ) {
     log.v("selectImagesAndStrokes: images=${imagesToSelect.size}, strokes=${strokesToSelect.size}")
-    //handle selection:
-    val pageBounds = Rect()
+    val pageBounds = selectionBounds(imagesToSelect, strokesToSelect)
 
-    if (imagesToSelect.isNotEmpty())
-        pageBounds.union(imageBoundsInt(imagesToSelect))
-    if (strokesToSelect.isNotEmpty())
-        pageBounds.union(inkBounds(strokesToSelect))
-
-    // padding inside the dashed selection square
-    // - if there are strokes selected, add some padding;
-    // - for image-only selections, use a tight fit.
-    val padding = if (strokesToSelect.isNotEmpty()) 30 else 0
-
-    pageBounds.inset(-padding, -padding)
-
-    // create bitmap and draw images and strokes
-    val viewport = page.viewport.value
-    val selectedBitmap = viewport.toScreen(pageBounds).let { boundsScreen ->
-        createBitmap(boundsScreen.width(), boundsScreen.height())
-    }
-    val selectedCanvas = Canvas(selectedBitmap)
-    selectedCanvas.scale(viewport.zoom, viewport.zoom)
-
-    imagesToSelect.forEach {
-        drawImage(
-            page.context,
-            selectedCanvas,
-            it,
-            -pageBounds.takeTopLeftCornel().toOffset()
-        )
-    }
-    page.strokeRecorder.drawStrokes(
-        selectedCanvas, strokesToSelect, -pageBounds.takeTopLeftCornel().toOffset()
-    )
-    val startOffset = IntOffset(pageBounds.left, pageBounds.top) - viewport.scroll.toIntOffset()
-
+    // A page cut left open would take the next drag, and drop the selection with it.
+    viewModel.selectionState.firstPageCut = null
+    viewModel.selectionState.secondPageCut = null
     viewModel.selectionState.selectedImages = imagesToSelect
     viewModel.selectionState.selectedStrokes = strokesToSelect
     // Pre-edit originals for the undo baseline (see SelectionState.initialSelected*). Captured
     // before any resize mutates selectedImages/Strokes, so undo of a resize restores the size.
     viewModel.selectionState.initialSelectedImages = imagesToSelect
     viewModel.selectionState.initialSelectedStrokes = strokesToSelect
-    viewModel.selectionState.selectedBitmap = selectedBitmap
     viewModel.selectionState.selectionRect = pageBounds
-    viewModel.selectionState.liftedZone = Rect(pageBounds)
-    viewModel.selectionState.selectionStartOffset = startOffset
+    viewModel.selectionState.liftedIds = (imagesToSelect.map { it.id } + strokesToSelect.map { it.id }).toSet()
+    viewModel.selectionState.drawPicture(page)
     viewModel.selectionState.selectionDisplaceOffset = IntOffset(0, 0)
     viewModel.selectionState.placementMode = PlacementMode.Move
     viewModel.selectionState.holdRefresh()
-    page.drawAreaPageCoordinates(
-        pageBounds,
-        ignoredImageIds = imagesToSelect.map { it.id },
-        ignoredStrokeIds = strokesToSelect.map { it.id })
+    page.drawAreaPageCoordinates(pageBounds)
 
     scope.launch {
         CanvasEventBus.refreshUi.emit(Unit)
@@ -235,7 +239,7 @@ fun handleSelect(
             // let's get stroke selection from that
             val (_, after) = divideStrokesFromCut(page.strokes, state.firstPageCut!!)
             val (middle, _) = divideStrokesFromCut(after, state.secondPageCut!!)
-            state.selectedStrokes = middle
+            if (middle.isNotEmpty()) selectImagesAndStrokes(scope, page, viewModel, emptyList(), middle)
         }
     } else {
         // lasso selection

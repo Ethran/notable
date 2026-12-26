@@ -14,11 +14,13 @@ import io.shipbook.shipbooksdk.ShipBook
 
 private val log = ShipBook.getLogger("EditorSurface")
 
+/** The page's drawing surface; a tap or stroke of the pen on it with a selection open runs [dropSelection]. */
 @Composable
 fun EditorSurface(
     viewModel: EditorViewModel,
     page: PageView,
-    history: History
+    history: History,
+    dropSelection: () -> Unit,
 ) {
     val coroutineScope = rememberCoroutineScope()
     log.i("recompose surface")
@@ -30,7 +32,8 @@ fun EditorSurface(
                 coroutineScope = coroutineScope,
                 viewModel = viewModel,
                 page = page,
-                history = history
+                history = history,
+                dropSelection = dropSelection,
             ).apply {
                 attachRenderer()
                 registerObservers()

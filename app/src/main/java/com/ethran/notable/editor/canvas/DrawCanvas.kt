@@ -24,9 +24,21 @@ class DrawCanvas(
     val coroutineScope: CoroutineScope,
     val viewModel: EditorViewModel,
     val page: PageView,
-    val history: History
+    val history: History,
+    private val dropSelection: () -> Unit,
 ) : SurfaceView(context) {
     private val log = ShipBook.getLogger("DrawCanvas")
+
+    private var selectionOpenAtPenDown = false
+
+    /** A tap or stroke of the pen beside an open selection puts it down; the next one writes. */
+    private fun dropSelectionOnPenUp(event: MotionEvent) {
+        when (event.actionMasked) {
+            // Only one open by now: a lasso drawn with this stroke opens one, which has to stay.
+            MotionEvent.ACTION_DOWN -> selectionOpenAtPenDown = viewModel.selectionState.isNonEmpty()
+            MotionEvent.ACTION_UP -> if (selectionOpenAtPenDown) dropSelection()
+        }
+    }
 
     private fun isStylusOrEraser(toolType: Int): Boolean =
         toolType == MotionEvent.TOOL_TYPE_STYLUS || toolType == MotionEvent.TOOL_TYPE_ERASER
@@ -46,6 +58,7 @@ class DrawCanvas(
         if (hasAnyStylusPointer(event)) {
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
+            dropSelectionOnPenUp(event)
 
 
             // With an Onyx pen the firmware renders pen and eraser strokes; without one (another

@@ -17,8 +17,6 @@ import com.ethran.notable.editor.utils.refreshScreen
 import com.ethran.notable.editor.utils.selectImagesAndStrokes
 import com.ethran.notable.editor.utils.selectContentInRectangle
 import com.ethran.notable.gestures.GestureActions
-import com.ethran.notable.ui.SnackConf
-import com.ethran.notable.utils.onError
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -161,10 +159,8 @@ class EditorControlTower(
     private fun isPageCutOpen(): Boolean =
         viewModel.toolbarState.value.mode == Mode.Select && viewModel.selectionState.firstPageCut != null
 
-    // Zooming under an active selection (floating bitmap, in-progress page cut) would desync the
-    // screen-space overlay from the strokes below it; with the select tool merely armed, zooming is fine.
-    private fun isZoomAllowed(): Boolean =
-        !viewModel.selectionState.isNonEmpty() && viewModel.selectionState.firstPageCut == null
+    // An open page cut is moved by the fingers, not zoomed. A selection lies on its page and zooms with it.
+    private fun isZoomAllowed(): Boolean = viewModel.selectionState.firstPageCut == null
 
     /**
      * Single consumer that drains [pendingWork] and renders it, in order. Draining atomically
@@ -183,6 +179,7 @@ class EditorControlTower(
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
                 (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
+                if (transforms.isEmpty() && pendingWork.isEmpty()) viewModel.selectionState.sharpenPicture(page)
             }
         }
     }
@@ -304,6 +301,7 @@ class EditorControlTower(
     }
 
     override fun undo() {
+        dropSelection()
         scope.launch {
             logEditorControlTower.i("Undo called")
             history.undo()
@@ -312,6 +310,7 @@ class EditorControlTower(
     }
 
     override fun redo() {
+        dropSelection()
         scope.launch {
             logEditorControlTower.i("Redo called")
             history.redo()
@@ -323,6 +322,7 @@ class EditorControlTower(
         val pageId = page.currentPageId
         scope.launch {
             viewportMutex.withLock { page.resetView(pageId) }
+            viewModel.selectionState.sharpenPicture(page)
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
@@ -334,6 +334,7 @@ class EditorControlTower(
         viewModel.saveFit(page.isLandscape, fit)
         scope.launch {
             viewportMutex.withLock { page.refit(pageId) }
+            viewModel.selectionState.sharpenPicture(page)
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
@@ -366,18 +367,20 @@ class EditorControlTower(
 
     fun deleteSelection() {
         viewModel.selectionState.deleteSelectionAndCommit(page, history)
-        scope.launch {
-            CanvasEventBus.refreshUi.emit(Unit)
-        }
+        refreshIfPenStaysOff()
+    }
+
+    /**
+     * Shows the page once a selection is gone. If the pen may draw again, the canvas shows the page as it turns it on:
+     * another refresh then would turn it off again until the screen has settled.
+     */
+    private fun refreshIfPenStaysOff() {
+        if (viewModel.toolbarState.value.isDrawing) return
+        scope.launch { CanvasEventBus.refreshUi.emit(Unit) }
     }
 
     fun changeSizeOfSelection(scale: Int) {
-        if (!viewModel.selectionState.selectedImages.isNullOrEmpty()) {
-            viewModel.selectionState.resizeImages(scale, page).onError {
-                logEditorControlTower.w("Resizing images failed: ${it.userMessage}")
-                viewModel.snackDispatcher.showOrUpdateSnack(SnackConf(text = it.userMessage, duration = 3000))
-            }
-        }
+        viewModel.selectionState.resizeImages(scale, page)
         if (!viewModel.selectionState.selectedStrokes.isNullOrEmpty())
             viewModel.selectionState.resizeStrokes(scale, scope, page)
         // Emit a refresh signal to update UI
@@ -465,6 +468,18 @@ class EditorControlTower(
      * and the pen never turns on in between. The selection takes its own EPD refresh handle
      * before the gesture receiver releases the gesture's.
      */
-    override fun selectRectangle(rect: Rect) = selectContentInRectangle(page, scope, viewModel, rect)
+    override fun selectRectangle(rect: Rect) {
+        dropSelection()
+        selectContentInRectangle(page, scope, viewModel, rect)
+    }
+
+    @IgnorableReturnValue
+    override fun dropSelection(): Boolean {
+        if (viewModel.selectionState.selectedBitmap == null) return false
+        val _ = viewModel.selectionState.applySelectionDisplaceAndCommit(page, history)
+        viewModel.selectionState.reset()
+        refreshIfPenStaysOff()
+        return true
+    }
 
 }

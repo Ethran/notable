@@ -97,6 +97,7 @@ fun EditorView(
                 snackManager = snackManager,
                 onPageShown = { viewModel.onPageShown(it, bookId) },
                 onPageLeft = viewModel::onPageLeft,
+                liftedIds = { viewModel.selectionState.liftedIds },
             )
         }
 
@@ -170,6 +171,8 @@ fun EditorView(
                     }
 
                     is CanvasCommand.CopyImageToCanvas -> {
+                        // The image is selected in place of what is selected now.
+                        editorControlTower.dropSelection()
                         CanvasEventBus.addImageByUri.value = command.uri
                     }
                 }
@@ -184,6 +187,7 @@ fun EditorView(
             var pageId = page.currentPageId
             viewModel.pageRequest.filterNotNull().collect { request ->
                 log.v("EditorView: page request ${request.number} for ${request.pageId}")
+                if (request.pageId != page.currentPageId) editorControlTower.dropSelection()
                 page.changePage(request)
                 if (request.pageId != pageId) onPageChange(request.pageId)
                 pageId = request.pageId
@@ -206,7 +210,8 @@ fun EditorView(
             EditorSurface(
                 viewModel = viewModel,
                 page = page,
-                history = history
+                history = history,
+                dropSelection = { editorControlTower.dropSelection() },
             )
             SelectedBitmap(
                 context = context, controlTower = editorControlTower
