@@ -12,7 +12,4 @@ sealed interface Picture<out P> {
 
     /** The page in black and white. Where it is grey or coloured, the screen stays as it was. */
     data object RoughPage : Picture<Nothing>
-
-    /** The page in black and white, with the dots of one [step] of [GhostFade] on it. */
-    data class DottedPage(val step: Int) : Picture<Nothing>
 }

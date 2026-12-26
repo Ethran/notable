@@ -27,6 +27,7 @@ class SurfaceWriter(
     private val drawCanvas: DrawCanvas,
     private val page: PageView,
     private val viewModel: EditorViewModel,
+    private val ghostWiper: GhostWiper,
 ) {
     private val log = ShipBook.getLogger("DrawCanvas")
     private val bitmapPaint = Paint()
@@ -38,7 +39,6 @@ class SurfaceWriter(
 
     /** What the page showed before the changes that are still to be shown as they are. */
     private val old = OldPicture()
-    private val fadeDots = FadeDots()
 
     /** The page is about to be drawn again in [area]: a rough picture also needs what is there now. */
     @MainThread
@@ -69,18 +69,18 @@ class SurfaceWriter(
             EpdController.enablePost(1)
         }
         val drawn = draw(canvas, zone, source, pageCut = picture !is Picture.Preview)
-        if (picture !is Picture.DottedPage) fadeDots.drop()
         when (picture) {
             is Picture.Preview -> Unit
-            Picture.Page -> old.drop()
+            Picture.Page -> {
+                old.drop()
+                ghostWiper.draw(canvas, source)
+            }
             Picture.RoughPage -> old.drawRough(canvas, source)
-            is Picture.DottedPage -> fadeDots.draw(canvas, source, picture.step)
         }
         val posted = post(canvas) // a locked canvas is always released, drawn or not
         // The firmware picks the mode of a post, another one if a finger has just been lifted. This
         // shows it in black and white, and sooner.
-        val blackAndWhite = picture == Picture.RoughPage || picture is Picture.DottedPage
-        if (blackAndWhite && posted) EpdController.repaintEveryThing(UpdateMode.DU)
+        if (picture == Picture.RoughPage && posted) EpdController.repaintEveryThing(UpdateMode.DU)
         val submitted = drawn && posted
         log.d(
             "write: $picture, page=${page.currentPageId}, rect=$zone, bitmap=${source.hashCode()}, " +

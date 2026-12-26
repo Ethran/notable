@@ -35,8 +35,8 @@ private val log = ShipBook.getLogger("EpdRefreshArbiter")
  * keeps the mode held for the settle period, so a new acquire during
  * that window simply overlaps and no off/on flicker occurs.
  *
- * Fast refresh leaves ghosts of everything black that moved. The editor lets those of a page that
- * has moved fade out.
+ * Fast refresh leaves ghosts of everything black that moved. The editor wipes those of a page that
+ * has moved away ([GhostWiper][com.ethran.notable.editor.canvas.GhostWiper]).
  */
 @MainThread
 object EpdRefreshArbiter {

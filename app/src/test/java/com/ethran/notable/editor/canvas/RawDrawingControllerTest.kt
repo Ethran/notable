@@ -142,7 +142,6 @@ class RawDrawingControllerTest {
         val preview: String?,
         val force: Boolean,
         val rough: Boolean,
-        val dots: Int?,
         val ok: Boolean,
         val input: Boolean,
         val render: Boolean,
@@ -192,9 +191,6 @@ class RawDrawingControllerTest {
 
         /** Another page has come, and the panel still shows the last one. */
         private var replaced = false
-
-        /** The dots of a fading step are on the page. */
-        private var dotted = false
 
         /** Everything is shown rough, and sooner: the page moves. */
         var fast = false
@@ -246,8 +242,7 @@ class RawDrawingControllerTest {
             postToSurface = { area, picture, force ->
                 val preview = (picture as? Picture.Preview)?.bitmap
                 val rough = picture == Picture.RoughPage
-                val dots = (picture as? Picture.DottedPage)?.step
-                writes += Write(timer.now, area, preview, force, rough, dots, surfaceValid, device.input, device.render)
+                writes += Write(timer.now, area, preview, force, rough, surfaceValid, device.input, device.render)
                 assertTrue("write without a session", device.created)
                 assertTrue("write to a destroyed surface", surfaceExists)
                 if (preview == null) {
@@ -256,24 +251,18 @@ class RawDrawingControllerTest {
                     assertEquals("a preview not asked for", this.preview, preview)
                 }
                 assertEquals("forced only through a frozen panel", frozen, force)
-                if (dots != null) {
-                    assertTrue("dots over what is still to show", pending.isEmpty() && this.rough.isEmpty())
-                    assertFalse("dots that the pen keeps off the panel", frozen)
-                }
-                else if (dotted) assertTrue("dots left around it", preview != null || area == null)
-                if (fast && !device.input) assertTrue("slower than fast refresh", !rough && dots == null)
+                if (fast && !device.input) assertFalse("slower than fast refresh", rough)
                 if (rough) {
-                    assertTrue("rough only with the pen on, or all of it", device.input || replaced || dotted || null in this.rough)
+                    assertTrue("rough only with the pen on, or all of it", device.input || replaced || null in this.rough)
                     assertTrue("another page with greys", !replaced || null in markedNew)
                     assertTrue("new ink with greys", ink.all { stroke -> markedNew.any { covers(it, stroke) } })
                 }
                 if (device.input && (pageUrgent || trackGoes)) assertEquals(
-                    "rough first, unless ink has to go that the page never had", (pageUrgent || dotted) && !darkTrack, rough
+                    "rough first, unless ink has to go that the page never had", pageUrgent && !darkTrack, rough
                 )
                 assertFalse("a post under a stroke", penDown)
                 // A failed one is retried later.
                 if (surfaceValid) {
-                    dotted = dots != null
                     replaced = false
                     posted(area, preview, rough)
                 } else {
@@ -371,7 +360,7 @@ class RawDrawingControllerTest {
         fun uiChanged(wanted: Boolean = this.wanted) = task {
             this.wanted = wanted
             wantedReported = true
-            if (frozen || dotted) urgent = true
+            if (frozen) urgent = true
             uiDrawn()
             if (!device.input) settlesAt = maxOf(settlesAt, timer.now + PEN_PAUSE_MS)
             controller.uiChanged()
@@ -426,7 +415,7 @@ class RawDrawingControllerTest {
             controller.drawingWantedChanged()
         }
 
-        /** It has moved: it is shown once more, no longer rough, and has left ghosts. */
+        /** It has moved: it is shown once more, no longer rough. */
         fun moved() = task {
             fast = false
             wanted = true
@@ -434,7 +423,6 @@ class RawDrawingControllerTest {
             pending += null
             urgent = urgent || preview == null
             controller.pageChanged(null)
-            controller.fadeGhosts()
         }
 
         /** The page is drawn again in [area]. The rough picture that may follow needs the old one. */
@@ -459,10 +447,9 @@ class RawDrawingControllerTest {
             controller.uiChanged(canWait = true)
         }
 
-        /** The pen comes near the screen: nothing is worth a stroke without its beginning, or on dots. */
+        /** The pen comes near the screen: nothing is worth a stroke without its beginning. */
         fun near() = task {
             settlesAt = minOf(settlesAt, pageArrivesAt)
-            if (dotted) urgent = true
             controller.penNear()
         }
 
@@ -567,7 +554,6 @@ class RawDrawingControllerTest {
             assertEquals("$step: pen converges", expected, device.input)
             assertTrue("$step: page changes never shown: $pending", pending.isEmpty() || !device.created)
             assertTrue("$step: left in black and white: $rough", rough.isEmpty() || !device.created)
-            assertFalse("$step: dots left", dotted)
             assertFalse("$step: a UI change never shown", uiUnseen && device.created)
         }
 
@@ -929,60 +915,6 @@ class RawDrawingControllerTest {
     }
 
     // --- Ghosts ---
-
-    /** Written on right after a scroll. */
-    @Test
-    fun ghostsFadeOutStepByStepOnceNothingHappens() {
-        val h = Harness()
-        h.open()
-        h.moves()
-        h.moved()
-        h.timer.advanceBy(PEN_PAUSE_MS)
-        h.touch()
-        h.timer.advanceBy(2 * FADE_QUIET_MS) // a long stroke
-        h.strokeHandled(box)
-        h.lift()
-        h.timer.advanceBy(FADE_QUIET_MS - 1)
-        val writes = h.writes.size
-        assertEquals("the ink as it is, before any dots", Triple(box, false, null), h.writes.last().let { Triple(it.area, it.rough, it.dots) })
-        h.timer.advanceBy(1)
-        assertEquals(0, h.writes.last().dots)
-        h.timer.advanceBy(FADE_STEPS * FADE_STEP_MS)
-        assertTrue("without a break for the pen", h.device.input)
-        h.assertConverged("after the last step")
-        val fade = h.writes.drop(writes)
-        assertEquals((0 until FADE_STEPS).toList(), fade.mapNotNull { it.dots })
-        assertEquals("then without them", listOf(true, false), fade.filter { it.dots == null }.map { it.rough })
-    }
-
-    /** The page is clean before the pen touches it, and what has faded already does not start again. */
-    @Test
-    fun aPenThatComesNearTakesTheDotsOffAndTheRestFadesLater() {
-        val h = Harness()
-        h.open()
-        h.moves()
-        h.moved()
-        h.timer.advanceBy(FADE_QUIET_MS + 2 * FADE_STEP_MS)
-        val writes = h.writes.size
-        h.near()
-        assertTrue(h.writes.drop(writes).single().let { it.wholePage && it.rough && it.dots == null })
-        h.stroke(box)
-        h.timer.advanceBy(FADE_QUIET_MS)
-        assertEquals("where it stopped", 3, h.writes.last().dots)
-    }
-
-    @Test
-    fun aPageThatMovesAgainIsNotSlowedDownByWhatWasToFade() {
-        val h = Harness()
-        h.open()
-        h.moves()
-        h.moved()
-        h.timer.advanceBy(FADE_QUIET_MS)
-        val writes = h.writes.size
-        h.moves()
-        h.pageChanged(null)
-        assertTrue(h.writes.drop(writes).let { w -> w.isNotEmpty() && w.none { it.rough || it.dots != null } })
-    }
 
     /** The ink on the last page is the firmware's, and leaves a ghost if one normal picture takes it away. */
     @Test

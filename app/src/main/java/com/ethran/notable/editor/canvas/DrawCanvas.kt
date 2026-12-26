@@ -72,6 +72,7 @@ class DrawCanvas(
     // Turned on while its side button is held, the firmware can go on erasing after the button is
     // released, so that waits.
     private fun penNear(event: MotionEvent) {
+        ghostWiper.stop()
         if (event.buttonState == 0) rawDrawing.penNear()
     }
 
@@ -85,7 +86,9 @@ class DrawCanvas(
 
     val inputHandler = OnyxInputHandler(this, page, viewModel, history)
 
-    private val surfaceWriter = SurfaceWriter(this, page, viewModel)
+    private val ghostWiper = GhostWiper(coroutineScope) { rawDrawing.pageChanged(null) }
+
+    private val surfaceWriter = SurfaceWriter(this, page, viewModel, ghostWiper)
 
     /**
      * The only owner of this surface's content and, with an Onyx pen, of raw drawing. Without
@@ -118,7 +121,7 @@ class DrawCanvas(
 
             // Only on e-ink a page that moves leaves ghosts.
             override fun onPageMoved() {
-                if (DeviceCompat.isOnyxDevice) rawDrawing.fadeGhosts()
+                if (DeviceCompat.isOnyxDevice) ghostWiper.pageMoved()
             }
         }
         observers.registerAll()

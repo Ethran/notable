@@ -138,7 +138,6 @@ class RawDrawingController<P : Any>(
 
     /** Another page has taken the place of the one on the panel. */
     private var replaced = false
-    private val ghosts = GhostFade()
 
     /** What the changes of the page reported now are. */
     private var reporting = Change.TO_SHOW
@@ -215,10 +214,9 @@ class RawDrawingController<P : Any>(
      */
     fun penNear() {
         checkThread()
-        ghosts.putOff(now)
         val soonest = max(now, pictureSafeFrom)
-        if (soonest >= penOffUntil && !ghosts.dotted) return
-        penOffUntil = min(penOffUntil, soonest)
+        if (soonest >= penOffUntil) return
+        penOffUntil = soonest
         requestPass("pen near")
     }
 
@@ -237,7 +235,6 @@ class RawDrawingController<P : Any>(
         // What was still on its way is lost.
         if (now < pictureSafeFrom) pageLate = Stale.Whole
         if (now < uiSafeFrom) uiDue = maxOf(uiDue, Due.LATE)
-        putOffFade()
     }
 
     /**
@@ -285,13 +282,6 @@ class RawDrawingController<P : Any>(
         markNew(null)
         pageStale = Stale.Whole
         requestPass("another page")
-    }
-
-    /** The page has moved, and has left ghosts of everything black: they fade out. */
-    fun fadeGhosts() {
-        checkThread()
-        ghosts.start()
-        requestPass("ghosts")
     }
 
     /** Runs [draw], which puts a stroke of the pen into the page. */
@@ -366,7 +356,6 @@ class RawDrawingController<P : Any>(
 
     /** Asks for a [pass] after the current main-thread task. */
     private fun requestPass(trigger: String) {
-        putOffFade()
         triggers += trigger
         if (passRequested) return
         passRequested = true
@@ -387,7 +376,6 @@ class RawDrawingController<P : Any>(
             if (enabled) showUnderPen(wanted)
             if (!enabled) writeSurface()
             if (!enabled && canStartPen()) turnPenOn(wanted)
-            fadeStep()
             wake = scheduleWake()
         }
         if (steps.isNotEmpty()) log("${triggers.joinToString()}: ${steps.joinToString("; ")} -> ${state(wake)}")
@@ -407,14 +395,14 @@ class RawDrawingController<P : Any>(
     /** All of the page is on the panel as it is. */
     private fun pageShown() = pageStale == null && pageLate == null
 
-    /** All that the panel shows of the page has to go: another page, or the dots of [ghosts]. */
-    private fun allGoes() = (replaced || ghosts.dotted) && !fastRefresh()
+    /** All that the panel shows has to go. */
+    private fun allGoes() = replaced && !fastRefresh()
 
     /** With the pen on, there is something to post now. */
     private fun somethingDue() =
         pageStale != null || track != null || uiDue == Due.NOW || somethingLate() && now >= lateFrom
 
-    private fun somethingLate() = pageLate != null || uiDue == Due.LATE || touched && ghosts.active
+    private fun somethingLate() = pageLate != null || uiDue == Due.LATE
 
     /** Shows what is to show, through the ink if the pen holds the screen, and turns the pen off. */
     private fun endPen() {
@@ -509,24 +497,6 @@ class RawDrawingController<P : Any>(
         penOffUntil = now + PEN_PAUSE_MS
     }
 
-    /** Something has happened: ghosts fade on only once it is quiet again, and dots on the page go now. */
-    private fun putOffFade() {
-        ghosts.putOff(now)
-        if (!ghosts.dotted) return
-        pageLate = Stale.Whole
-        lateFrom = now
-    }
-
-    private fun canFade() = ghosts.active && !touched && preview == null && pageShown() && !fastRefresh()
-
-    /** Shows the next step of [ghosts], if it is time and nothing else is to show. */
-    private fun fadeStep() {
-        if (!canFade() || now < ghosts.nextFrom) return
-        val step = ghosts.step
-        if (step == null) requestPass("ghosts have faded")
-        else if (!write(null, Picture.DottedPage(step), force = false)) pageStale = Stale.Whole
-    }
-
     /** Opens a session over a new surface, which shows nothing yet. */
     private fun startSession(area: PenArea) {
         newSurface = false
@@ -542,7 +512,6 @@ class RawDrawingController<P : Any>(
         sessionOpen = false
         preview?.shown = false
         failures = 0
-        ghosts.stop()
         pageStale = Stale.Whole
         pageLate = null
     }
@@ -555,7 +524,6 @@ class RawDrawingController<P : Any>(
             failures = 0
             replaced = false
             track = null
-            ghosts.posted(picture, now)
             pictureSafeFrom = now + PICTURE_SAFE_MS
         } else if (!failedThisPass) {
             failures++
@@ -565,8 +533,8 @@ class RawDrawingController<P : Any>(
     }
 
     /**
-     * Sets a timer for the next thing to do by itself: the pen comes back, something late is shown, a
-     * failed write is retried, or ghosts fade on. Returns when ([MainTimer.nowMillis]); null: nothing.
+     * Sets a timer for the next thing to do by itself: the pen comes back, something late is shown, or
+     * a failed write is retried. Returns when ([MainTimer.nowMillis]); null: nothing.
      */
     private fun scheduleWake(): Long? {
         val now = now
@@ -575,7 +543,6 @@ class RawDrawingController<P : Any>(
             penOffUntil.takeIf { it > now },
             lateFrom.takeIf { somethingLate() && !down && preview == null },
             (now + RECOVERY_MS).takeIf { lacking && failures in 1..RECOVERY_ATTEMPTS },
-            ghosts.nextFrom.takeIf { canFade() },
         ).minOrNull() ?: return null
         cancelWake = timer.schedule(next - now) {
             cancelWake = null

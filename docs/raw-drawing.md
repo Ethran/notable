@@ -38,8 +38,8 @@ Note Air 4C:
   into its screen bitmap reports the area before and after it (`PageView.ScreenListener`), and the
   controller shows it. There is no refresh to ask for, and changes of one main-thread task make one
   post.
-- **What a post shows** is a `Picture`: the page as it is, the page in black and white, the page with
-  dots, or a preview. The controller chooses, `SurfaceWriter` draws.
+- **What a post shows** is a `Picture`: the page as it is, the page in black and white, or a preview.
+  The controller chooses, `SurfaceWriter` draws.
 - `OnyxInputHandler` tells the controller what the firmware shows: a stroke put into the page inside
   `drawnByPen` is not posted again, and `clearTrack` clears the track of an eraser, a lasso or a
   dropped stroke, which the page doesn't have.
@@ -54,10 +54,9 @@ Note Air 4C:
   be left on, as while a selection moves. Lists need nothing: `autoEInkAnimationOnScroll` is around
   the whole app and around each dialog. The firmware's own fast refresh, which starts with every
   vertical swipe and ends with a flash, is kept out (`keepOutFirmwareScrollRefresh`).
-- **Ghosts.** A page that moves with fast refresh on leaves ghosts of everything black. They fade out
-  in some seconds, without a flash, once nothing has happened for two (`GhostFade`): the panel drives
-  each white pixel to black and back, a sixteenth of them at a time (`FadeDots`). A selection that
-  moves leaves only a few, and doesn't start this.
+- **Ghosts.** A page that moves with fast refresh on leaves ghosts of everything black. Once it rests,
+  thin black lines pass over the paper and take them away, in 0.8 s and without a flash (`GhostWiper`).
+  A selection that moves leaves only a few, and doesn't start this.
 
 ## Stroke points
 
