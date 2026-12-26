@@ -12,26 +12,27 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 
 /**
- * Images and strokes that float over their page until they are put down. All in page coordinates. It never changes:
- * a move or a resize makes a new one.
+ * Images and strokes that float over the page until they are put down, in page coordinates. Immutable: a move or a
+ * resize makes a new one.
  */
 data class Selection(
     val images: List<Image>,
     val strokes: List<Stroke>,
+    /** Whether putting it down moves what is on the page, or adds to it. */
     val mode: PlacementMode,
     /** The part of the page that [picture] shows, before [displacement]. */
     val bounds: Rect,
     /** The [images] and [strokes], drawn for the zoom they are shown at. */
     val picture: Bitmap,
-    /** How far it was dragged. */
+    /** How far it has moved from [bounds]. */
     val displacement: IntOffset = IntOffset.Zero,
     /** For [PlacementMode.Move]: the images as they were on the page, which undo puts back. */
     val originalImages: List<Image> = images,
     /** For [PlacementMode.Move]: the strokes as they were on the page, which undo puts back. */
     val originalStrokes: List<Stroke> = strokes,
 ) {
-    /** The part of the page it covers now. */
-    val place: Rect get() = Rect(bounds).apply { offset(displacement.x, displacement.y) }
+    /** Where it is now: [bounds] moved by [displacement]. */
+    val movedBounds: Rect get() = Rect(bounds).apply { offset(displacement.x, displacement.y) }
 
     /** Only a single image can be resized. */
     val isResizable: Boolean get() = images.size == 1 && strokes.isEmpty()
@@ -45,7 +46,8 @@ data class Selection(
  * writer of the editor's "selection active" flag, so the flag is never behind the selection.
  */
 class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
-    // In page coordinates.
+    // A page cut is a lasso line across the whole page, here in page coordinates. Panning moves what lies below the
+    // first one; a second one selects what lies between them.
     var firstPageCut by mutableStateOf<List<SimplePointF>?>(null)
     var secondPageCut by mutableStateOf<List<SimplePointF>?>(null)
 
@@ -79,7 +81,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         liftedIds = emptySet()
     }
 
-    /** Closes the selection without saving it, and the page cuts. */
+    /** Closes the selection and the page cuts. Saves nothing. */
     fun reset() {
         returnInk()
         firstPageCut = null

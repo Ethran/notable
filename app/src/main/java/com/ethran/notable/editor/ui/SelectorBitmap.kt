@@ -60,7 +60,7 @@ fun SelectedBitmap(controller: SelectionController) {
     val page = controller.page
     // Read whenever the view moves: the selection lies on the page, and scrolls and zooms with it.
     val viewport by page.viewport.collectAsStateWithLifecycle()
-    val onPage = selection.place
+    val onPage = selection.movedBounds
     val onScreen = viewport.toScreen(onPage)
     // Not onScreen's size: that is rounded with its place, so it would change by a pixel during a drag.
     val box = IntRect(IntOffset(onScreen.left, onScreen.top), onPage.sizeAt(viewport.zoom))

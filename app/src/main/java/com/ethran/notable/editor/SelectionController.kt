@@ -1,5 +1,6 @@
 package com.ethran.notable.editor
 
+import androidx.annotation.MainThread
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
@@ -24,6 +25,7 @@ import com.ethran.notable.editor.utils.selectionBounds
 import com.ethran.notable.editor.utils.sizeAt
 import com.ethran.notable.io.copyBitmapToClipboard
 import com.ethran.notable.io.shareBitmap
+import com.ethran.notable.utils.checkMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -39,7 +41,7 @@ private const val DUPLICATE_SHIFT = 50
 sealed interface SelectionAction {
     data object StartDrag : SelectionAction
 
-    /** Dragged on [by] so many screen pixels. */
+    /** One step of a drag, in screen pixels. */
     data class Drag(val by: Offset) : SelectionAction
     data object PutDown : SelectionAction
     data object Share : SelectionAction
@@ -52,8 +54,9 @@ sealed interface SelectionAction {
 
 /**
  * Everything that is done to a selection: opens one on the shown page, changes it, and writes it back to the page as
- * one undo step. [state] holds it for the UI. Main thread only.
+ * one undo step. [state] holds it for the UI.
  */
+@MainThread
 class SelectionController(
     private val scope: CoroutineScope,
     val page: PageView,
@@ -63,7 +66,7 @@ class SelectionController(
 ) {
     val state: SelectionState = viewModel.selectionState
 
-    // How far the selection is dragged on the screen. Kept in screen pixels: their fractions of a page pixel add up.
+    // How far the open selection has moved, in screen pixels: rounding every step to page pixels would add up.
     private var dragged = Offset.Zero
 
     fun onAction(action: SelectionAction) {
@@ -91,7 +94,7 @@ class SelectionController(
         }
     }
 
-    /** Whether another page was asked for: the one still shown takes no new selection, which would be lost with it. */
+    /** Whether another page is opening. A selection made now would be lost with the page still shown. */
     private val isPageLeaving: Boolean
         get() = viewModel.pageRequest.value.let { it != null && it.pageId != page.currentPageId }
 
@@ -125,7 +128,7 @@ class SelectionController(
         val now = Date()
         val scroll = page.scroll
         val pageId = page.currentPageId
-        // Copies, so with ids of their own.
+        // What is pasted is a copy, so it gets new ids.
         select(
             images = images.map {
                 it.copy(
@@ -140,14 +143,15 @@ class SelectionController(
     }
 
     /** Draws the picture again if it would have another size at the page's zoom. */
-    fun sharpen() {
+    fun redrawPictureForZoom() {
         val selection = state.selection ?: return
         val size = selection.bounds.sizeAt(pictureScale(selection.bounds, page.zoom))
         if (size == IntSize(selection.picture.width, selection.picture.height)) return
-        state.update { it.withNewPicture() }
+        state.update { it.withPictureRedrawn() }
     }
 
     private fun delete() {
+        checkMainThread("SelectionController.delete")
         val selection = state.selection ?: return
         // Undo brings a moved or resized selection back as it was, a copy or paste where it was shown.
         val isMove = selection.mode == PlacementMode.Move
@@ -177,7 +181,7 @@ class SelectionController(
                 images = listOf(image),
                 bounds = imageBoundsInt(listOf(image)),
                 displacement = selection.displacement - back,
-            ).withNewPicture()
+            ).withPictureRedrawn()
         } catch (e: OutOfMemoryError) {
             log.e("No memory for the resized picture", e)
             viewModel.showHint("Image is too large to resize.", durationMs = 3000)
@@ -220,8 +224,9 @@ class SelectionController(
         before?.let { write(it) }
     }
 
-    /** Writes [selection], no longer lifted, to the page where it is now, as one undo step. */
+    /** Writes [selection] to the page where it is now, as one undo step. The page must draw its ink again by then. */
     private fun write(selection: Selection) {
+        checkMainThread("SelectionController.write")
         val isMove = selection.mode == PlacementMode.Move
         val isChanged = !isMove || selection.displacement != IntOffset.Zero ||
             selection.strokes != selection.originalStrokes || selection.images != selection.originalImages
@@ -246,14 +251,15 @@ class SelectionController(
             }
             history.addOperationsToHistory(page.currentPageId, undo)
         }
-        page.drawAreaPageCoordinates(selection.place)
+        page.drawAreaPageCoordinates(selection.movedBounds)
     }
 
     private fun Selection.movedStrokes() = strokes.map { offsetStroke(it, displacement.toOffset()) }
 
     private fun Selection.movedImages() = images.map { offsetImage(it, displacement.toOffset()) }
 
-    private fun Selection.withNewPicture() = copy(picture = selectionBitmap(page, bounds, images, strokes))
+    /** The same selection with its picture drawn again: after its content changed, or for another zoom. */
+    private fun Selection.withPictureRedrawn() = copy(picture = selectionBitmap(page, bounds, images, strokes))
 
     private fun newId() = UUID.randomUUID().toString()
 

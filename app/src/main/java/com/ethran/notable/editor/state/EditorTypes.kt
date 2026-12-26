@@ -15,10 +15,11 @@ enum class Shape {
     LINE
 }
 
-/**
- * Placement mode for selection operations.
- * If state is Move then applySelectionDisplace() will delete original strokes and images.
- */
+/** What putting a selection down does. */
 enum class PlacementMode {
-    Move, Paste
+    /** Moves what was selected on the page. */
+    Move,
+
+    /** Adds it to the page: a paste, a copy or a new photo. */
+    Paste
 }

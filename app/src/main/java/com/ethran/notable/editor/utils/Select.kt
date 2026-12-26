@@ -110,39 +110,9 @@ fun selectionBitmap(page: PageView, pageBounds: Rect, images: List<Image>, strok
     return bitmap
 }
 
-/** Written by GPT:
- * Handles selection of strokes and areas on a page, enabling either lasso selection or
- * page-cut-based selection for further manipulation or operations.
- *
- * This function performs the following steps:
- *
- * 1. **Page Cut Selection**:
- *    - Identifies if the selection points cross the left or right edge of the page (`Page cut` case).
- *    - Determines the direction of the cut and creates a complete selection area spanning the page.
- *    - For the first page cut, it registers the cut coordinates.
- *    - For the second page cut, it orders the cuts, divides the strokes into sections based on these cuts,
- *      and assigns the strokes in the middle section to `selectedStrokes`.
- *
- * 2. **Lasso Selection**:
- *    - For non-page-cut cases, it performs lasso selection using the provided points.
- *    - Creates a `Path` from the selection points and identifies strokes within this lasso area.
- *    - Computes the bounding box (`pageBounds`) for the selected strokes and expands it with padding.
- *    - Maps the page-relative bounds to the canvas coordinate space.
- *    - Renders the selected strokes onto a new bitmap using the calculated bounds.
- *    - Updates the editor's selection state with:
- *      - The selected strokes.
- *      - The created bitmap and its position on the canvas.
- *      - The selection rectangle and displacement offset.
- *      - Enabling the "Move" placement mode for manipulation.
- *    - Optionally, redraws the affected area without the selected strokes.
- *
- * 3. **UI Refresh**:
- *    - Notifies the UI to refresh and disables the drawing mode.
- *
- * @param page The `PageView` object representing the current page, including its strokes and dimensions.
- * @param selection opens what is found as a selection.
- * @param points A list of `SimplePointF` objects defining the user's selection path in page coordinates.
- * points is in page coordinates
+/**
+ * Selects what the lasso [points] (page coordinates) enclose. A line from one side of the page to the other is a page
+ * cut instead: the first one stays open, and a second one selects the strokes between them.
  */
 fun handleSelect(
     page: PageView,
@@ -202,9 +172,7 @@ fun handleSelect(
 }
 
 
-/**
- * handles selection, and decide if we should exit the animation mode
- */
+/** Selects what is in [rectToSelect], a rectangle on the screen. Says so if there is nothing. */
 fun selectContentInRectangle(
     page: PageView,
     selection: SelectionController,

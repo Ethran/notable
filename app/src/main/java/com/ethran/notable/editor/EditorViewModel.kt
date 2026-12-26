@@ -353,7 +353,7 @@ class EditorViewModel @Inject constructor(
      * Performs cleanup, exports linked files, and triggers auto-sync.
      */
     fun onDispose(page: PageView) {
-        // 1. An open selection was put down by the view; page cuts are left.
+        // 1. Closes the page cuts. The view has already put an open selection down.
         selectionState.reset()
         bookId?.let { bookId ->
             exportEngine.exportToLinkedFileAsync(bookId)

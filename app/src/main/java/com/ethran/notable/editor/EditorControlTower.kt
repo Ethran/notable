@@ -173,7 +173,7 @@ class EditorControlTower(
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
                 (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
-                if (transforms.isEmpty() && pendingWork.isEmpty()) selection.sharpen()
+                if (transforms.isEmpty() && pendingWork.isEmpty()) selection.redrawPictureForZoom()
             }
         }
     }
@@ -308,7 +308,7 @@ class EditorControlTower(
         val pageId = page.currentPageId
         scope.launch {
             viewportMutex.withLock { page.resetView(pageId) }
-            selection.sharpen()
+            selection.redrawPictureForZoom()
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
@@ -320,7 +320,7 @@ class EditorControlTower(
         viewModel.saveFit(page.isLandscape, fit)
         scope.launch {
             viewportMutex.withLock { page.refit(pageId) }
-            selection.sharpen()
+            selection.redrawPictureForZoom()
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
