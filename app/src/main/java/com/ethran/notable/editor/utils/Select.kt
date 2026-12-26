@@ -105,7 +105,8 @@ fun selectionBitmap(page: PageView, pageBounds: Rect, images: List<Image>, strok
     val canvas = Canvas(bitmap)
     canvas.scale(scale, scale)
     val origin = -pageBounds.takeTopLeftCornel().toOffset()
-    images.forEach { drawImage(page.context, canvas, it, origin) }
+    val zoomOfImages = min(scale, page.zoomOfImages)
+    images.forEach { drawImage(canvas, it, page.imageCache.bitmapOf(it, zoomOfImages), origin) }
     page.strokeRecorder.drawStrokes(canvas, strokes, origin)
     return bitmap
 }

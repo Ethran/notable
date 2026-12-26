@@ -28,6 +28,7 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
 import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
+import com.ethran.notable.editor.drawing.ImageCache
 import com.ethran.notable.editor.drawing.StrokeRecorder
 import com.ethran.notable.editor.drawing.StrokeRenderers
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
@@ -264,6 +265,16 @@ class PageView(
 
     /** Draws the strokes of the pages this view shows. Its recordings are freed with the view. */
     internal val strokeRecorder = StrokeRecorder(StrokeRenderers.current)
+
+    /** The images of the pages this view shows. Its bitmaps are freed with the view. */
+    internal val imageCache = ImageCache(context)
+
+    /** The zoom that [imageCache] reads images at: the page's, or less if those in view need too much memory. */
+    internal val zoomOfImages: Float
+        get() {
+            val inView = pageDataManager.getImagesInRectangle(pageAreaInView, currentPageId)
+            return imageCache.zoomThatFits(inView.orEmpty(), zoom)
+        }
 
     init {
         coroutineScope.launch(Dispatchers.IO) {
@@ -511,7 +522,8 @@ class PageView(
     /**
      * Loads [page]'s strokes and images, and stops waiting for the page shown before. Once they are
      * in, it draws the page again if [redraw] or the background improved, otherwise only its margins.
-     * After that it records the page's strokes, so that scrolling to them doesn't wait for slow pens.
+     * After that it reads the page's images and records its strokes, so that scrolling to them
+     * doesn't wait for files and slow pens.
      */
     private fun loadPage(page: OpenPage, redraw: Boolean) {
         // Only the wait is cancelled; [PageDataManager] decides whether the load itself goes on.
@@ -527,6 +539,7 @@ class PageView(
             // A job of its own: [resetView] waits for the load and needn't wait for this.
             recordingJob = coroutineScope.launch(Dispatchers.Default) {
                 loading.join()
+                launch { imageCache.decodeAhead(pageDataManager.getImages(pageId), viewport.value.zoom, pageAreaInView) }
                 strokeRecorder.recordAndMerge(pageDataManager.getStrokes(pageId), pageAreaInView)
             }
         }
@@ -552,7 +565,7 @@ class PageView(
                 coroutineScope {
                     launch { pageBackground.prepareForEditor(shown, at) }
                     // A page already shown with its ink skips this, to take input sooner: [loadPage]
-                    // records its strokes afterwards.
+                    // does it afterwards.
                     if (redraw) prepareInk(shown, at)
                 }
                 withContext(Dispatchers.Main) { finishPageLoad(shown, redraw) }
@@ -568,9 +581,14 @@ class PageView(
         if (ready) CanvasEventBus.refreshUiImmediately.emit(Unit)
     }
 
-    /** Records [page]'s strokes in view at [viewport]: a draw would run their slow pens on the main thread. */
+    /**
+     * Reads [page]'s images in view at [viewport] and records its strokes there. A draw would read the
+     * files and run the slow pens on the main thread.
+     */
     private suspend fun prepareInk(page: OpenPage, viewport: PageViewport) = withContext(Dispatchers.Default) {
         val area = viewport.toPage(Rect(0, 0, viewWidth, viewHeight))
+        val images = pageDataManager.getImagesInRectangle(area, page.pageId)
+        launch { imageCache.decodeAhead(images.orEmpty(), viewport.zoom, area) }
         val strokes = pageDataManager.getStrokesInRectangle(area, page.pageId, byBounds = true)
         strokeRecorder.recordAhead(strokes.orEmpty(), area)
     }

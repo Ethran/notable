@@ -73,7 +73,7 @@ class ImageHandler(
                 pageId = page.currentPageId
             )
             drawImage(
-                context, page.windowedCanvas, imageToSave, -page.scroll
+                page.windowedCanvas, imageToSave, page.imageCache.bitmapOf(imageToSave, page.zoomOfImages), -page.scroll
             )
             // image will be added to database when released, the same as with paste element.
             selection.select(images = listOf(imageToSave), strokes = emptyList(), mode = PlacementMode.Paste)
