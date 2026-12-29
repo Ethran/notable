@@ -8,8 +8,10 @@ Overview
 - Entrypoint: ExportEngine.export(target, format, options) — returns a message for the snackbar.
   It first flushes pending editor edits to the database (`PageSaver.saveAll()`), since exporters
   read pages from the DB; if that fails the export is cancelled.
-- Callers: the editor menu (page: PDF/PNG/JPEG/XOPP; book: PDF/PNG/XOPP) and the notebook dialog
-  (book: PDF/XOPP).
+- Callers: the full-screen export view ([ExportView](../app/src/main/java/com/ethran/notable/ui/views/ExportView.kt)),
+  opened from the editor toolbar menu ("Export…") and from notebook details. Format, background
+  inclusion, page selection, and destination folder ("Save to", remembered in `AppSettings.exportFolderUri`)
+  are chosen there.
 - Linked export: a notebook with `linkedExternalUri` set (notebook dialog) is written as XOPP to that
   location every time the editor closes (`exportToLinkedFileAsync`, overwrite on).
 - Targets:
