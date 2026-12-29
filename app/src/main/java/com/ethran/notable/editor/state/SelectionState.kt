@@ -36,6 +36,9 @@ data class Selection(
 
     /** Only a single image can be resized. */
     val isResizable: Boolean get() = images.size == 1 && strokes.isEmpty()
+
+    /** Only strokes, so the box's handles can scale them. */
+    val isScalable: Boolean get() = strokes.isNotEmpty() && images.isEmpty()
 }
 
 /**

@@ -12,9 +12,13 @@ class StrokePointsTest {
     )
 
     @Test
-    fun `moving and normalizing keep the other values and the original`() {
+    fun `moving, scaling and normalizing keep the other values and the original`() {
         val original = points.toStrokePoints()
         assertEquals(points.map { it.copy(x = it.x + 10f, y = it.y - 1f) }, original.movedBy(10f, -1f))
+        assertEquals(
+            points.map { it.copy(x = 2f + (it.x - 2f) * 3f, y = 3f + (it.y - 3f) * 3f) },
+            original.scaledAbout(2f, 3f, 3f),
+        )
         assertEquals(points.map { it.copy(pressure = it.pressure!! / 200f) }, original.withNormalizedPressure(200f))
         assertEquals(points, original)
     }

@@ -20,6 +20,7 @@ import com.ethran.notable.editor.utils.imageBoundsInt
 import com.ethran.notable.editor.utils.offsetImage
 import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.editor.utils.pictureScale
+import com.ethran.notable.editor.utils.scaleStroke
 import com.ethran.notable.editor.utils.selectionBitmap
 import com.ethran.notable.editor.utils.selectionBounds
 import com.ethran.notable.editor.utils.sizeAt
@@ -47,6 +48,8 @@ sealed interface SelectionAction {
     data object Share : SelectionAction
     data object Delete : SelectionAction
     data class Resize(val percent: Int) : SelectionAction
+    /** A handle of the selection box was dragged: scale the strokes around the box's centre. */
+    data class Scale(val factor: Float) : SelectionAction
     data object Cut : SelectionAction
     data object Copy : SelectionAction
     data object Duplicate : SelectionAction
@@ -83,6 +86,7 @@ class SelectionController(
             SelectionAction.Share -> state.selection?.let { shareBitmap(page.context, it.picture) }
             SelectionAction.Delete -> delete()
             is SelectionAction.Resize -> resize(action.percent)
+            is SelectionAction.Scale -> scale(action.factor)
             SelectionAction.Cut -> {
                 copyToClipboard()
                 delete()
@@ -188,6 +192,30 @@ class SelectionController(
             return
         }
         state.update { resized }
+        refreshPage()
+    }
+
+    /**
+     * Scales the selected strokes by [factor] around the centre of their box, keeping the
+     * selection in place, and redraws its picture.
+     */
+    private fun scale(factor: Float) {
+        val selection = state.selection?.takeIf { it.isScalable } ?: return
+        if (factor <= 0f || factor == 1f) return
+        val anchor = Offset(selection.bounds.exactCenterX(), selection.bounds.exactCenterY())
+        val now = Date()
+        val strokes = selection.strokes.map { scaleStroke(it, factor, anchor).copy(updatedAt = now) }
+        val scaled = try {
+            selection.copy(
+                strokes = strokes,
+                bounds = selectionBounds(emptyList(), strokes),
+            ).withPictureRedrawn()
+        } catch (e: OutOfMemoryError) {
+            log.e("No memory for the scaled picture", e)
+            viewModel.showHint("Selection is too large to scale.", durationMs = 3000)
+            return
+        }
+        state.update { scaled }
         refreshPage()
     }
 
