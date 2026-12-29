@@ -17,6 +17,8 @@ import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.PageRepository
+import com.ethran.notable.data.db.PageWithData
+import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.di.IoDispatcher
 import com.ethran.notable.utils.AppResult
@@ -36,6 +38,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStream
+import java.security.MessageDigest
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
@@ -47,15 +50,85 @@ import kotlin.coroutines.cancellation.CancellationException
 enum class ExportFormat { PDF, PNG, JPEG, XOPP }
 
 sealed class ExportTarget {
-    data class Book(val bookId: String) : ExportTarget()
+    /** The pages of a notebook: all of them, or only the page IDs in [pageIds], in the notebook's order. */
+    data class Book(val bookId: String, val pageIds: Set<String>? = null) : ExportTarget()
     data class Page(val pageId: String) : ExportTarget()
+}
+
+private const val MAX_RANGE_SUFFIX_LENGTH = 25
+private const val PAGE_HASH_BYTES = 3
+private const val XOPP_EXPORT_MIME_TYPE = "application/octet-stream"
+
+/**
+ * The (1-based page number, page ID) of each page of [bookPageIds] that [selectedIds] selects,
+ * or of every page if [selectedIds] is null, in the notebook's order.
+ */
+internal fun selectPages(
+    bookPageIds: List<String>,
+    selectedIds: Set<String>?,
+): List<Pair<Int, String>> =
+    bookPageIds.mapIndexed { index, id -> index + 1 to id }
+        .filter { (_, id) -> selectedIds == null || id in selectedIds }
+
+/**
+ * The file name of a book export of [pages]: [bookTitle], then the pages if not all of them
+ * (`Title-p1-3_10`). When the range list would eat too much of the title, it shortens to the count
+ * and a deterministic hash of the selected pages (`Title-25pages-a3f1c2`) so distinct subsets still
+ * don't overwrite each other. The title is shortened so the final name stays within [maxLen].
+ */
+internal fun bookFileName(
+    bookTitle: String,
+    pages: Set<Int>?,
+    maxLen: Int = MAX_FILE_NAME_LENGTH,
+): String {
+    if (pages.isNullOrEmpty()) return sanitizeFileName(bookTitle, maxLen)
+    val rangeSuffix = "-p" + pageRuns(pages).joinToString("_") {
+        if (it.first == it.last) "${it.first}" else "${it.first}-${it.last}"
+    }
+    val suffix = if (rangeSuffix.length <= MAX_RANGE_SUFFIX_LENGTH) rangeSuffix
+    else "-${pages.size}pages-${pageSetHash(pages)}"
+    val titleBudget = (maxLen - suffix.length).coerceAtLeast(1)
+    return sanitizeFileName(bookTitle, titleBudget) + suffix
+}
+
+private fun pageSetHash(pages: Set<Int>): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+        .digest(pages.sorted().joinToString(",").toByteArray(Charsets.UTF_8))
+    return digest.take(PAGE_HASH_BYTES).joinToString("") { "%02x".format(it) }
+}
+
+/**
+ * Picks a free [File] in [parent] for [displayName]: `name.ext`, then `name (1).ext`, `name (2).ext`, …
+ */
+internal fun uniqueFile(parent: File, displayName: String): File {
+    val initial = File(parent, displayName)
+    if (!initial.exists()) return initial
+    val dot = displayName.lastIndexOf('.')
+    val base = if (dot > 0) displayName.substring(0, dot) else displayName
+    val ext = if (dot > 0) displayName.substring(dot) else ""
+    var index = 1
+    while (true) {
+        val candidate = File(parent, "$base ($index)$ext")
+        if (!candidate.exists()) return candidate
+        index++
+    }
 }
 
 data class ExportOptions(
     val targetFolderUri: Uri? = null, // can be made to also get from it fileName.
-    val overwrite: Boolean = false,   // TODO: Fix it -- for now it does not work correctly (it overwrites the files too often)
-    val fileName: String? = null
+    /**
+     * Replaces an existing file of the same name. Defaults to `true` for the default
+     * `Documents/notable` folder and `false` for user-chosen folders (which pick a free name).
+     */
+    val overwrite: Boolean = targetFolderUri == null,
+    val fileName: String? = null,
+    /** Whether PDF and image exports draw the page background; without it the ink is on white. */
+    val includeBackground: Boolean = true,
 )
+
+/** [this] page drawn on a blank background. */
+internal fun PageWithData.withoutBackground(): PageWithData =
+    copy(page = page.copy(background = "blank", backgroundType = BackgroundType.Native.key))
 
 @Singleton
 class ExportEngine @Inject constructor(
@@ -80,7 +153,7 @@ class ExportEngine @Inject constructor(
         // Exporters read pages from the database, so it must have every edit made so far.
         pageSaver.saveAll().onError { return "Export cancelled: ${it.userMessage}" }
         // prepare file name and folder
-        val (folderUri, baseFileName) = createFileNameAndFolder(target, format, options)
+        val (folderUri, baseFileName) = createFileNameAndFolder(target, options)
         // TODO: Retrieve all necessary data from the target, so that specific format exporter does not need to handle reading from db.
         //       For book it should be done page by page.
         return when (format) {
@@ -117,10 +190,10 @@ class ExportEngine @Inject constructor(
                 pageSaver.saveAll()
                     .flatMap {
                         val (folderUri, fileName) = createFileNameAndFolder(
-                            target, ExportFormat.XOPP,
+                            target,
                             ExportOptions(targetFolderUri = uriStr.toUri()),
                         )
-                        writeFile(folderUri, "$fileName.xopp", "application/x-xopp", overwrite = true) { out ->
+                        writeFile(folderUri, "$fileName.xopp", XOPP_EXPORT_MIME_TYPE, overwrite = true) { out ->
                             xoppFile.writeToXoppStream(target, out)
                         }
                     }
@@ -153,10 +226,12 @@ class ExportEngine @Inject constructor(
         when (target) {
             is ExportTarget.Book -> {
                 val book = bookRepo.getById(target.bookId) ?: return "Book ID not found"
+                val selected = selectPages(book.pageIds, target.pageIds)
+                if (selected.isEmpty()) return "No pages to export"
                 writeAction = { out ->
                     PdfDocument().use { doc ->
-                        book.pageIds.forEachIndexed { index, pageId ->
-                            writePageToPdfDocument(doc, pageId, pageNumber = index + 1)
+                        selected.forEachIndexed { index, (_, pageId) ->
+                            writePageToPdfDocument(doc, pageId, pageNumber = index + 1, options.includeBackground)
                         }
                         doc.writeTo(out)
                     }
@@ -166,7 +241,7 @@ class ExportEngine @Inject constructor(
             is ExportTarget.Page -> {
                 writeAction = { out ->
                     PdfDocument().use { doc ->
-                        writePageToPdfDocument(doc, target.pageId, pageNumber = 1)
+                        writePageToPdfDocument(doc, target.pageId, pageNumber = 1, options.includeBackground)
                         doc.writeTo(out)
                     }
                 }
@@ -201,7 +276,7 @@ class ExportEngine @Inject constructor(
         when (target) {
             is ExportTarget.Page -> {
                 val pageId = target.pageId
-                val bitmap = pageContentRenderer.renderPageBitmap(pageId, RenderTarget.Full)
+                val bitmap = renderFullPage(pageId, options.includeBackground)
                 val saved = bitmap.useAndRecycle { bmp ->
                     val bytes = bmp.toBytes(compressFormat)
                     saveBytes(
@@ -210,27 +285,38 @@ class ExportEngine @Inject constructor(
                     )
                 }
                 return saved.fold(
-                    onSuccess = { "Page exported: $baseFileName.$ext" },
+                    onSuccess = { name -> "Page exported: $name" },
                     onError = { it.userMessage },
                 )
             }
 
             is ExportTarget.Book -> {
                 val book = bookRepo.getById(target.bookId) ?: return "Book ID not found"
+                val selected = selectPages(book.pageIds, target.pageIds)
+                if (selected.isEmpty()) return "No pages to export"
                 // Export each page separately (same folder = book title)
-                book.pageIds.forEachIndexed { index, pageId ->
-                    val fileName = "$baseFileName-p${index + 1}"
-                    val bitmap = pageContentRenderer.renderPageBitmap(pageId, RenderTarget.Full)
+                val rawPrefix = options.fileName?.trim()?.takeIf { it.isNotBlank() } ?: book.title
+                selected.forEach { (number, pageId) ->
+                    val fileName = pageFileName(rawPrefix, number)
+                    val bitmap = renderFullPage(pageId, options.includeBackground)
                     val saved = bitmap.useAndRecycle { bmp ->
                         val bytes = bmp.toBytes(compressFormat)
                         saveBytes(folderUri, fileName, ext, mime, options.overwrite, bytes)
                     }
-                    saved.onError { return "Book export stopped at page ${index + 1}: ${it.userMessage}" }
+                    saved.onError { return "Book export stopped at page $number: ${it.userMessage}" }
                 }
-                return "Book exported: ${book.title} (${book.pageIds.size} pages)"
+                return "Book exported: ${book.title} (${selected.size} pages)"
             }
         }
     }
+
+    private suspend fun renderFullPage(pageId: String, includeBackground: Boolean): Bitmap {
+        if (includeBackground) return pageContentRenderer.renderPageBitmap(pageId, RenderTarget.Full)
+        val data = pageContentRenderer.loadPageContent(pageId)
+            ?: throw IllegalArgumentException("Page with id $pageId not found")
+        return pageContentRenderer.renderPageBitmap(data.withoutBackground(), RenderTarget.Full, BackgroundType.Native)
+    }
+
     /* -------------------- XOPP export -------------------- */
 
     private suspend fun exportAsXopp(
@@ -243,7 +329,8 @@ class ExportEngine @Inject constructor(
             extension = "xopp",
             folderUri = folderUri,
             fileName = baseFileName,
-            mimeType = "application/x-xopp",
+            // Generic binary MIME type so SAF preserves `.xopp` when appending ` (1)` to duplicate names.
+            mimeType = XOPP_EXPORT_MIME_TYPE,
             overwrite = options.overwrite
         ) { out ->
             xoppFile.writeToXoppStream(target, out)
@@ -271,7 +358,7 @@ class ExportEngine @Inject constructor(
      * - If options.saveToUri is provided, it must point to a directory (tree/document folder Uri or file:// directory).
      */
     suspend fun createFileNameAndFolder(
-        target: ExportTarget, format: ExportFormat, options: ExportOptions
+        target: ExportTarget, options: ExportOptions
     ): Pair<Uri, String> {
         val fileName =
             sanitizeFileName(options.fileName?.trim()?.takeIf { it.isNotBlank() } ?: createFileName(
@@ -289,7 +376,7 @@ class ExportEngine @Inject constructor(
         }
 
         // Default export directory under Documents/notable/<subfolder>
-        val subfolderPath = createSubfolderName(target, format)
+        val subfolderPath = createSubfolderName(target)
         val folderUri = getDefaultExportDirectoryUri(subfolderPath)
         return folderUri to fileName
     }
@@ -298,14 +385,12 @@ class ExportEngine @Inject constructor(
      * Builds a subfolder path relative to the "notable" export root.
      *
      * Rules:
-     * - Book (PDF/XOPP): folder hierarchy of the book.
-     * - Book (PNG/JPEG): folder hierarchy + a folder for the book itself.
-     * - Page (in a book): folder hierarchy + a folder for the book itself.
+     * - Book, and page in a book: folder hierarchy + a folder for the book itself.
      * - Page (Quick Page): folder hierarchy of the page.
      *
      * @return A path without leading/trailing slashes, or an empty string.
      */
-    suspend fun createSubfolderName(target: ExportTarget, format: ExportFormat): String {
+    suspend fun createSubfolderName(target: ExportTarget): String {
         suspend fun buildFolderPath(parentFolderId: String?): String =
             appRepository.folderRepository.getFolderPath(parentFolderId)
                 .joinToString("/") { folder -> sanitizeFileName(folder.title) }
@@ -316,15 +401,8 @@ class ExportEngine @Inject constructor(
                     ?: run { log.e("Book ID not found"); return "" }
 
                 val basePath = buildFolderPath(book.parentFolderId)
-                val bookTitleFolder = sanitizeFileName(book.title)
-
-                // For image formats, create an extra subfolder named after the book.
-                if (format == ExportFormat.PNG || format == ExportFormat.JPEG) {
-                    listOfNotNull(basePath.takeIf { it.isNotEmpty() }, bookTitleFolder)
-                        .joinToString("/")
-                } else {
-                    basePath
-                }
+                listOfNotNull(basePath.takeIf { it.isNotEmpty() }, sanitizeFileName(book.title))
+                    .joinToString("/")
             }
 
             is ExportTarget.Page -> {
@@ -372,7 +450,10 @@ class ExportEngine @Inject constructor(
             is ExportTarget.Book -> {
                 val book =
                     bookRepo.getById(target.bookId) ?: run { log.e("Book ID not found"); return "" }
-                sanitizeFileName(book.title)
+                val pageNumbers = target.pageIds?.let { ids ->
+                    selectPages(book.pageIds, ids).map { it.first }.toSet()
+                }
+                bookFileName(book.title, pageNumbers)
             }
 
             is ExportTarget.Page -> {
@@ -395,9 +476,15 @@ class ExportEngine @Inject constructor(
     /* -------------------- Shared Drawing & PDF Helpers -------------------- */
 
     @VisibleForTesting
-    internal suspend fun writePageToPdfDocument(doc: PdfDocument, pageId: String, pageNumber: Int) {
+    internal suspend fun writePageToPdfDocument(
+        doc: PdfDocument,
+        pageId: String,
+        pageNumber: Int,
+        includeBackground: Boolean = true,
+    ) {
         ensureNotMainThread("ExportPdf")
-        val data = pageContentRenderer.loadPageContent(pageId) ?: return
+        val loaded = pageContentRenderer.loadPageContent(pageId) ?: return
+        val data = if (includeBackground) loaded else loaded.withoutBackground()
         val (width, height) = exportSize(data)
         val scale = exportScale(width)
         // A page with a sheet is one PDF page of its sheet; an infinite page is cut into A4 pages if set.
@@ -410,6 +497,7 @@ class ExportEngine @Inject constructor(
                 data = data,
                 scroll = Offset(0f, part.topPx),
                 scaleFactor = scale,
+                resolvedBackground = if (includeBackground) null else BackgroundType.Native,
             )
             doc.finishPage(page)
         }
@@ -437,7 +525,7 @@ class ExportEngine @Inject constructor(
         mimeType: String,
         overwrite: Boolean,
         bytes: ByteArray
-    ): AppResult<Unit, DomainError> =
+    ): AppResult<String, DomainError> =
         writeFile(folderUri, "$fileName.$extension", mimeType, overwrite) { out -> out.write(bytes) }
 
     /**
@@ -479,11 +567,12 @@ class ExportEngine @Inject constructor(
     ): String {
         val displayName = if (extension.isBlank()) fileName else "$fileName.$extension"
         return writeFile(folderUri, displayName, mimeType, overwrite, writer)
-            .fold(onSuccess = { "Saved $displayName" }, onError = { it.userMessage })
+            .fold(onSuccess = { savedName -> "Saved $savedName" }, onError = { it.userMessage })
     }
 
     /**
-     * Writes [displayName] into [folderUri]. Handles both directory types:
+     * Writes [displayName] into [folderUri] and returns the saved file's display name (which may
+     * differ when [overwrite] is false and the provider picks a free name). Handles both directory types:
      * - SAF directory Uris (tree/document) via DocumentsContract
      * - file:// directory Uris via java.io.File
      */
@@ -493,28 +582,31 @@ class ExportEngine @Inject constructor(
         mimeType: String,
         overwrite: Boolean,
         writer: suspend (OutputStream) -> Unit
-    ): AppResult<Unit, DomainError> = withContext(ioDispatcher) {
+    ): AppResult<String, DomainError> = withContext(ioDispatcher) {
         try {
             val dest = createOrGetFileInDir(folderUri, displayName, mimeType, overwrite)
                 ?: throw IOException(
                     "Unable to create or access destination file in target directory, $folderUri, file: $displayName"
                 )
 
-            when (dest.scheme) {
+            val savedName = when (dest.scheme) {
                 ContentResolver.SCHEME_CONTENT -> {
                     val resolver = context.contentResolver
-                    resolver.openOutputStream(dest, "w")?.use { out -> writer(out) }
+                    // "wt" truncates on Android 10+; plain "w" leaves trailing bytes of an older file.
+                    resolver.openOutputStream(dest, "wt")?.use { out -> writer(out) }
                         ?: throw IOException("Failed to open output stream for $displayName")
+                    getDisplayName(context, dest) ?: displayName
                 }
 
                 "file" -> {
                     val file = File(requireNotNull(dest.path) { "Missing file path" })
                     FileOutputStream(file, false).use { out -> writer(out) }
+                    file.name
                 }
 
                 else -> throw IOException("Unsupported Uri scheme: ${dest.scheme}")
             }
-            AppResult.Success(Unit)
+            AppResult.Success(savedName)
         } catch (e: CancellationException) {
             throw e
         } catch (e: OutOfMemoryError) {
@@ -593,15 +685,9 @@ class ExportEngine @Inject constructor(
             isFileDirectory(dirUri) -> {
                 val parent = File(requireNotNull(dirUri.path))
                 if (!parent.exists()) parent.mkdirs()
-                val target = File(parent, displayName)
-                if (target.exists()) {
-                    if (overwrite) {
-                        if (!target.delete()) {
-                            log.w("Failed to delete existing file for overwrite: ${target.absolutePath}")
-                        }
-                    } else {
-                        return target.toUri()
-                    }
+                val target = if (overwrite) File(parent, displayName) else uniqueFile(parent, displayName)
+                if (overwrite && target.exists() && !target.delete()) {
+                    log.w("Failed to delete existing file for overwrite: ${target.absolutePath}")
                 }
                 try {
                     if (target.parentFile?.exists() != true) target.parentFile?.mkdirs()
@@ -648,41 +734,42 @@ class ExportEngine @Inject constructor(
             }
         }
 
-        var existingChildUri: Uri? = null
-        resolver.query(
-            childrenUri,
-            arrayOf(
-                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
-                android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME
-            ),
-            null, null, null
-        )?.use { cursor ->
-            val idIdx =
-                cursor.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID)
-            val nameIdx =
-                cursor.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME)
-            while (cursor.moveToNext()) {
-                val name = cursor.getString(nameIdx)
-                if (name == displayName) {
-                    val childDocId = cursor.getString(idIdx)
-                    existingChildUri = buildChildDocUri(childDocId)
-                    break
+        if (overwrite) {
+            var existingChildUri: Uri? = null
+            resolver.query(
+                childrenUri,
+                arrayOf(
+                    android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                    android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME
+                ),
+                null, null, null
+            )?.use { cursor ->
+                val idIdx =
+                    cursor.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameIdx =
+                    cursor.getColumnIndexOrThrow(android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameIdx)
+                    if (name == displayName) {
+                        val childDocId = cursor.getString(idIdx)
+                        existingChildUri = buildChildDocUri(childDocId)
+                        break
+                    }
                 }
             }
-        }
 
-        if (existingChildUri != null) {
-            if (overwrite) {
+            if (existingChildUri != null) {
                 try {
-                    android.provider.DocumentsContract.deleteDocument(resolver, existingChildUri)
+                    if (!android.provider.DocumentsContract.deleteDocument(resolver, existingChildUri)) {
+                        log.w("Failed to delete existing document before overwrite: $existingChildUri")
+                    }
                 } catch (e: Exception) {
                     log.w("Failed to delete existing document before overwrite: ${e.message}")
                 }
-            } else {
-                return existingChildUri
             }
         }
 
+        // When overwrite is false, skip searching for an existing child so createDocument picks a free name.
         return try {
             android.provider.DocumentsContract.createDocument(
                 resolver,

@@ -188,12 +188,7 @@ class XoppFile @Inject constructor(
 
     suspend fun writeToXoppStream(target: ExportTarget, output: OutputStream): Unit =
         withContext(Dispatchers.IO) {
-            val tmp = File(
-                context.cacheDir, when (target) {
-                    is ExportTarget.Book -> "notable_xopp_book.xml"
-                    is ExportTarget.Page -> "notable_xopp_page.xml"
-                }
-            )
+            val tmp = File.createTempFile("notable_xopp_", ".xml", context.cacheDir)
 
             try {
                 BufferedWriter(
@@ -208,7 +203,9 @@ class XoppFile @Inject constructor(
                         is ExportTarget.Book -> {
                             val book = bookRepo.getById(target.bookId)
                                 ?: throw IOException("Book not found: ${target.bookId}")
-                            book.pageIds.forEach { pageId ->
+                            val selected = selectPages(book.pageIds, target.pageIds)
+                            if (selected.isEmpty()) throw IOException("No pages to export")
+                            selected.forEach { (_, pageId) ->
                                 writePage(pageId, writer)
                             }
                         }
