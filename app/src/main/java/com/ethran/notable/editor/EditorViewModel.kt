@@ -158,8 +158,12 @@ data class ToolbarUiState(
                 !isQuickNavOpen
 }
 
-/** A lasso stroke the pen held on: [line] in page coordinates, [stroke] as drawn on screen. */
-data class SelectBelowPrompt(val line: List<SimplePointF>, val stroke: List<SimplePointF>)
+/** A lasso stroke the pen held on: [pageId] it belongs to, [line] in page coordinates, [stroke] on screen. */
+data class SelectBelowPrompt(
+    val pageId: String,
+    val line: List<SimplePointF>,
+    val stroke: List<SimplePointF>,
+)
 
 
 // --------------------------------------------------------
@@ -651,6 +655,8 @@ class EditorViewModel @Inject constructor(
     @MainThread
     fun onViewportMoved() {
         checkMainThread("onViewportMoved")
+        // Dismiss any Select-below overlay before the viewport shifts out from under its screen stroke.
+        showSelectBelowPrompt(null)
         lastViewportMoveMs = SystemClock.uptimeMillis()
         _scrollIndicatorsActive.value = true
         val running = scrollIndicatorsTimeout?.isActive == true
@@ -838,8 +844,9 @@ class EditorViewModel @Inject constructor(
     @MainThread
     fun onPageShown(pageId: String, notebookId: String?) {
         checkMainThread("EditorViewModel.onPageShown")
-        // A selection belongs to the page it was made on, which was just left.
+        // A selection and any Select-below offer belong to the page that was just left.
         selectionState.reset()
+        showSelectBelowPrompt(null)
         shownPageId.value = pageId
         appRepository.recordLastOpenedPage(pageId)
         if (notebookId == null) return
@@ -928,6 +935,7 @@ class EditorViewModel @Inject constructor(
             return
         }
         log.d("Changing page to $id, from $currentPageId")
+        showSelectBelowPrompt(null)
         // Applied even for the page shown, so whoever waits for it sees it shown.
         _pageRequest.value = PageRequest(request, id)
         if (id == currentPageId) {

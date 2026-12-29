@@ -69,7 +69,8 @@ class OnyxInputHandler(
     /** The owner of raw drawing on this surface ([DrawCanvas] builds it from [pen]). */
     private val rawDrawing get() = drawCanvas.rawDrawing
 
-    private val belowGesture = drawCanvas.resources.displayMetrics.xdpi.let { dpi ->
+    private val belowGesture = drawCanvas.resources.displayMetrics.let { dm ->
+        val dpi = dm.xdpi.takeIf { it in 72f..1000f } ?: dm.densityDpi.toFloat()
         val pxPerMm = dpi / 25.4f
         SelectBelowGesture(
             now = SystemClock::uptimeMillis,
@@ -356,7 +357,7 @@ class OnyxInputHandler(
         val points = line.map {
             SimplePointF(it.x / viewport.zoom + viewport.scroll.x, it.y / viewport.zoom + viewport.scroll.y)
         }
-        viewModel.showSelectBelowPrompt(SelectBelowPrompt(points, line))
+        viewModel.showSelectBelowPrompt(SelectBelowPrompt(pageId, points, line))
     }
 
     // The screen area the firmware drew [plist]'s track over.

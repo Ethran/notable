@@ -32,4 +32,28 @@ class SelectBelowTest {
         assertFalse(below.encloses(10f, 480f))
         assertFalse(below.encloses(990f, 480f))
     }
+
+    @Test
+    fun `concave dip rejects image crossed by the line even when all corners are below`() {
+        val dip = listOf(
+            SimplePointF(200f, 500f), SimplePointF(350f, 500f), SimplePointF(350f, 700f),
+            SimplePointF(450f, 700f), SimplePointF(450f, 500f), SimplePointF(600f, 500f),
+        )
+        val region = Lasso(areaBelow(dip, left = 0f, right = 1000f, bottom = 2000f))
+        assertFalse(region.enclosesRect(300f, 550f, 500f, 650f))
+        assertTrue(region.enclosesRect(300f, 750f, 500f, 850f))
+    }
+
+    @Test
+    fun `vertical line selects the same side regardless of draw direction`() {
+        val downward = Lasso(
+            areaBelow(listOf(SimplePointF(500f, 200f), SimplePointF(500f, 600f)), 0f, 1000f, 2000f)
+        )
+        val upward = Lasso(
+            areaBelow(listOf(SimplePointF(500f, 600f), SimplePointF(500f, 200f)), 0f, 1000f, 2000f)
+        )
+        for ((x, y) in listOf(100f to 400f, 900f to 400f, 100f to 100f, 900f to 700f)) {
+            assertTrue(downward.encloses(x, y) == upward.encloses(x, y))
+        }
+    }
 }

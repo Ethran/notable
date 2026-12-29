@@ -344,14 +344,16 @@ class EditorControlTower(
 
     /** The "Select below" button was tapped ([select]) or dismissed; it goes away either way. */
     fun answerSelectBelow(select: Boolean) {
-        val line = viewModel.toolbarState.value.selectBelowPrompt?.line
-        if (!select || line == null) {
+        val prompt = viewModel.toolbarState.value.selectBelowPrompt
+        if (!select || prompt == null) {
             viewModel.showSelectBelowPrompt(null)
             return
         }
         scope.launch(Dispatchers.Main.immediate) {
             CanvasEventBus.drawingInProgress.withLock {
-                if (!selectBelow(page, selection, line)) {
+                if (prompt.pageId != page.currentPageId || !page.pageReady) {
+                    logEditorControlTower.i("Select below dropped: page ${prompt.pageId} is not shown or not ready")
+                } else if (!selectBelow(page, selection, prompt.line)) {
                     logEditorControlTower.i("Select below: nothing below the line")
                 }
             }

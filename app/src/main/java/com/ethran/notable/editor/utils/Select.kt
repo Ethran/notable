@@ -74,7 +74,12 @@ fun selectBelow(
     val strokes = selectStrokesInLasso(page.strokes, area, LassoMode.INSIDE)
     val index = Lasso(area)
     val images = page.images.filter { image ->
-        imagePoints(image).all { index.encloses(it.x.toFloat(), it.y.toFloat()) }
+        index.enclosesRect(
+            left = image.x.toFloat(),
+            top = image.y.toFloat(),
+            right = (image.x + image.width).toFloat(),
+            bottom = (image.y + image.height).toFloat(),
+        )
     }
     if (strokes.isEmpty() && images.isEmpty()) return false
     selection.select(images, strokes)
@@ -85,7 +90,9 @@ fun selectBelow(
 internal fun areaBelow(
     line: List<SimplePointF>, left: Float, right: Float, bottom: Float
 ): List<SimplePointF> {
-    val path = if (line.first().x <= line.last().x) line else line.reversed()
+    val first = line.first()
+    val last = line.last()
+    val path = if (first.x < last.x || (first.x == last.x && first.y <= last.y)) line else line.reversed()
     val l = min(left, path.minOf { it.x }) - 1f
     val r = max(right, path.maxOf { it.x }) + 1f
     val b = max(bottom, path.maxOf { it.y }) + 1f

@@ -90,6 +90,54 @@ class Lasso(points: List<SimplePointF>) {
         return false
     }
 
+    /** Whether the closed rectangle [left], [top], [right], [bottom] lies wholly inside the lasso without meeting its outline. */
+    fun enclosesRect(left: Float, top: Float, right: Float, bottom: Float): Boolean =
+        encloses(left, top) &&
+            encloses(right, top) &&
+            encloses(right, bottom) &&
+            encloses(left, bottom) &&
+            !intersectsRect(left, top, right, bottom)
+
+    /** Whether any edge of the lasso meets the closed rectangle [left], [top], [right], [bottom]. */
+    private fun intersectsRect(left: Float, top: Float, right: Float, bottom: Float): Boolean {
+        forEachEdgeNear(left, top, right, bottom) { e ->
+            if (edgeIntersectsRect(e, left, top, right, bottom)) return true
+        }
+        return false
+    }
+
+    // Liang-Barsky slab test of edge prev(e)->e against the closed rectangle [left..right] x [top..bottom].
+    private fun edgeIntersectsRect(e: Int, left: Float, top: Float, right: Float, bottom: Float): Boolean {
+        val c = prev(e)
+        val x1 = xs[c]
+        val y1 = ys[c]
+        val dx = xs[e] - x1
+        val dy = ys[e] - y1
+        var tMin = 0f
+        var tMax = 1f
+        if (dx == 0f) {
+            if (x1 < left || x1 > right) return false
+        } else {
+            val inv = 1f / dx
+            val tx1 = (left - x1) * inv
+            val tx2 = (right - x1) * inv
+            tMin = max(tMin, min(tx1, tx2))
+            tMax = min(tMax, max(tx1, tx2))
+            if (tMin > tMax) return false
+        }
+        if (dy == 0f) {
+            if (y1 < top || y1 > bottom) return false
+        } else {
+            val inv = 1f / dy
+            val ty1 = (top - y1) * inv
+            val ty2 = (bottom - y1) * inv
+            tMin = max(tMin, min(ty1, ty2))
+            tMax = min(tMax, max(ty1, ty2))
+            if (tMin > tMax) return false
+        }
+        return tMin <= tMax
+    }
+
     /** Lengths along the path where it crosses the lasso, sorted. */
     fun crossings(points: StrokePoints, cumulative: FloatArray): FloatArray {
         var count = 0
