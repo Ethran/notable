@@ -29,7 +29,10 @@ import com.ethran.notable.io.shareBitmap
 import com.ethran.notable.utils.checkMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Date
 import java.util.UUID
 
@@ -71,11 +74,14 @@ class SelectionController(
 
     // The open selection's displacement in screen pixels: rounding every step to page pixels would add up.
     private var screenDisplacement = Offset.Zero
+    private var scaleJob: Job? = null
 
     fun onAction(action: SelectionAction) {
         when (action) {
-            SelectionAction.StartDrag ->
+            SelectionAction.StartDrag -> {
+                scaleJob?.cancel()
                 screenDisplacement = page.applyZoom(state.selection?.displacement ?: IntOffset.Zero).toOffset()
+            }
 
             is SelectionAction.Drag -> {
                 screenDisplacement += action.by
@@ -115,6 +121,7 @@ class SelectionController(
     /** Puts the open selection down where it is. Returns whether there was one. */
     @IgnorableReturnValue
     fun drop(): Boolean {
+        scaleJob?.cancel()
         val selection = state.selection ?: return false
         state.returnInk()
         write(selection)
@@ -148,6 +155,7 @@ class SelectionController(
 
     /** Draws the picture again if it would have another size at the page's zoom. */
     fun redrawPictureForZoom() {
+        scaleJob?.cancel()
         val selection = state.selection ?: return
         val size = selection.bounds.sizeAt(pictureScale(selection.bounds, page.zoom))
         if (size == IntSize(selection.picture.width, selection.picture.height)) return
@@ -156,6 +164,7 @@ class SelectionController(
 
     private fun delete() {
         checkMainThread("SelectionController.delete")
+        scaleJob?.cancel()
         val selection = state.selection ?: return
         // Undo brings a moved or resized selection back as it was, a copy or paste where it was shown.
         val isMove = selection.mode == PlacementMode.Move
@@ -174,6 +183,7 @@ class SelectionController(
     }
 
     private fun resize(percent: Int) {
+        scaleJob?.cancel()
         val selection = state.selection?.takeIf { it.isResizable } ?: return
         val image = selection.images.single().let {
             it.copy(height = it.height + it.height * percent / 100, width = it.width + it.width * percent / 100)
@@ -196,27 +206,42 @@ class SelectionController(
     }
 
     /**
-     * Scales the selected strokes by [factor] around the centre of their box, keeping the
-     * selection in place, and redraws its picture.
+     * Scales the selected strokes by [factor] around their preserved [Selection.scaleAnchor],
+     * rendering the new picture off the main thread and applying it only if the selection is still
+     * current.
      */
     private fun scale(factor: Float) {
         val selection = state.selection?.takeIf { it.isScalable } ?: return
         if (factor <= 0f || factor == 1f) return
-        val anchor = Offset(selection.bounds.exactCenterX(), selection.bounds.exactCenterY())
+        val anchor = selection.scaleAnchor
+        val zoom = page.zoom
         val now = Date()
-        val strokes = selection.strokes.map { scaleStroke(it, factor, anchor).copy(updatedAt = now) }
-        val scaled = try {
-            selection.copy(
-                strokes = strokes,
-                bounds = selectionBounds(emptyList(), strokes),
-            ).withPictureRedrawn()
-        } catch (e: OutOfMemoryError) {
-            log.e("No memory for the scaled picture", e)
-            viewModel.showHint("Selection is too large to scale.", durationMs = 3000)
-            return
+        scaleJob?.cancel()
+        scaleJob = scope.launch {
+            val scaled = withContext(Dispatchers.Default) {
+                try {
+                    val strokes = selection.strokes.map { scaleStroke(it, factor, anchor).copy(updatedAt = now) }
+                    val bounds = selectionBounds(emptyList(), strokes)
+                    val picture = selectionBitmap(page, bounds, emptyList(), strokes, zoom)
+                    selection.copy(
+                        strokes = strokes,
+                        bounds = bounds,
+                        picture = picture,
+                        scaleAnchor = anchor,
+                    )
+                } catch (e: OutOfMemoryError) {
+                    log.e("No memory for the scaled picture", e)
+                    null
+                }
+            }
+            if (scaled == null) {
+                viewModel.showHint("Selection is too large to scale.", durationMs = 3000)
+                return@launch
+            }
+            if (state.selection !== selection) return@launch
+            state.update { scaled }
+            refreshPage()
         }
-        state.update { scaled }
-        refreshPage()
     }
 
     private fun duplicate() {
@@ -247,6 +272,7 @@ class SelectionController(
 
     /** Opens [new]. The selection open before is put down where it is; the screen stays on fast refresh. */
     private fun open(new: Selection) {
+        scaleJob?.cancel()
         val before = state.selection
         // First, so that the page is drawn with the ink of the one before and without the new one's.
         state.open(new)

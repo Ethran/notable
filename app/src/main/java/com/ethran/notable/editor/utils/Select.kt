@@ -101,8 +101,14 @@ fun pictureScale(pageBounds: Rect, zoom: Float): Float =
     min(zoom, sqrt(MAX_PICTURE_PIXELS / pageBounds.width() / pageBounds.height()))
 
 /** The selection's picture: [images] and [strokes] drawn over [pageBounds], at [pictureScale]. */
-fun selectionBitmap(page: PageView, pageBounds: Rect, images: List<Image>, strokes: List<Stroke>): Bitmap {
-    val scale = pictureScale(pageBounds, page.zoom)
+fun selectionBitmap(
+    page: PageView,
+    pageBounds: Rect,
+    images: List<Image>,
+    strokes: List<Stroke>,
+    zoom: Float = page.zoom,
+): Bitmap {
+    val scale = pictureScale(pageBounds, zoom)
     val size = pageBounds.sizeAt(scale)
     val bitmap = createBitmap(size.width, size.height)
     val canvas = Canvas(bitmap)

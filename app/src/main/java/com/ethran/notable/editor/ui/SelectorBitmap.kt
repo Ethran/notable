@@ -15,13 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
-import androidx.compose.ui.unit.roundToIntRect
 import androidx.compose.ui.unit.toOffset
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -47,6 +46,8 @@ import com.ethran.notable.R
 import com.ethran.notable.data.datastore.BUTTON_SIZE
 import com.ethran.notable.editor.SelectionAction
 import com.ethran.notable.editor.SelectionController
+import com.ethran.notable.editor.drawing.StrokeScaleBounds
+import com.ethran.notable.editor.drawing.strokeScaleBounds
 import com.ethran.notable.editor.ui.toolbar.ToolbarButton
 import com.ethran.notable.editor.utils.SELECTION_MARGIN
 import com.ethran.notable.editor.utils.sizeAt
@@ -56,6 +57,7 @@ import compose.icons.feathericons.Copy
 import compose.icons.feathericons.Scissors
 import compose.icons.feathericons.Share2
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 // Matches the lasso's firmware dashed line.
 val strokeStyle = Stroke(
@@ -81,29 +83,9 @@ private fun IntRect.corner(corner: Corner) = Offset(
     (if (corner.bottom) bottom else top).toFloat(),
 )
 
-private fun IntRect.centre() = Offset((left + right) / 2f, (top + bottom) / 2f)
-
-/**
- * A half side of the box once what it holds is scaled by [factor]: only the part inside the
- * [margin] scales, since the margin around the strokes keeps its size.
- */
-private fun scaledHalf(half: Float, factor: Float, margin: Float) =
-    (half - margin).coerceAtLeast(0f) * factor + margin
-
-private fun IntRect.scaled(factor: Float, margin: Float): IntRect {
-    val centre = centre()
-    val halfWidth = scaledHalf(width / 2f, factor, margin)
-    val halfHeight = scaledHalf(height / 2f, factor, margin)
-    return Rect(
-        centre.x - halfWidth, centre.y - halfHeight, centre.x + halfWidth, centre.y + halfHeight
-    ).roundToIntRect()
-}
-
 private fun Modifier.centredOn(point: Offset, side: Dp) = this
     .offset { (point - Offset(side.toPx() / 2, side.toPx() / 2)).round() }
     .size(side)
-
-private data class HandleDrag(val corner: Corner, val factor: Float)
 
 /** The open selection, if any, over its page, with its buttons. */
 @Composable
@@ -116,29 +98,62 @@ fun SelectedBitmap(controller: SelectionController) {
     val onScreen = viewport.toScreen(onPage)
     // Not onScreen's size: that is rounded with its place, so it would change by a pixel during a drag.
     val box = IntRect(IntOffset(onScreen.left, onScreen.top), onPage.sizeAt(viewport.zoom))
-    // The margin around the strokes inside the box, on screen: it does not scale with them.
-    val margin = SELECTION_MARGIN * viewport.zoom
-    var handleDrag by remember { mutableStateOf<HandleDrag?>(null) }
+    val scaleBounds = remember(selection.strokes, selection.scaleAnchor) {
+        if (selection.isScalable) {
+            strokeScaleBounds(
+                strokes = selection.strokes,
+                anchorX = selection.scaleAnchor.x,
+                anchorY = selection.scaleAnchor.y,
+                margin = SELECTION_MARGIN,
+            )
+        } else {
+            null
+        }
+    }
+    val dispX = selection.displacement.x.toFloat()
+    val dispY = selection.displacement.y.toFloat()
+    val scrollX = viewport.scroll.x
+    val scrollY = viewport.scroll.y
+    val zoom = viewport.zoom
+    val anchorScreenX = (selection.scaleAnchor.x + dispX - scrollX) * zoom
+    val anchorScreenY = (selection.scaleAnchor.y + dispY - scrollY) * zoom
+    var isScaling by remember(selection) { mutableStateOf(false) }
+    val scaleFactor = remember(selection) { mutableFloatStateOf(1f) }
 
     Box(Modifier.fillMaxSize()) {
         SelectionBox(
             box = box,
             view = IntRect(0, 0, page.viewWidth, page.viewHeight),
             picture = selection.picture.asImageBitmap(),
-            scaleFactor = handleDrag?.factor ?: 1f,
-            margin = margin,
+            scaleBounds = scaleBounds,
+            scaleFactorProvider = { scaleFactor.floatValue },
+            anchorScreenX = anchorScreenX,
+            anchorScreenY = anchorScreenY,
+            dispX = dispX,
+            dispY = dispY,
+            scrollX = scrollX,
+            scrollY = scrollY,
+            zoom = zoom,
             onAction = controller::onAction,
         )
-        if (selection.isScalable) {
+        if (scaleBounds != null) {
             SelectionHandles(
                 box = box,
-                margin = margin,
-                shown = handleDrag?.let { box.scaled(it.factor, margin) } ?: box,
-                onDragChange = { handleDrag = it },
+                scaleBounds = scaleBounds,
+                scaleFactorProvider = { scaleFactor.floatValue },
+                anchorScreenX = anchorScreenX,
+                anchorScreenY = anchorScreenY,
+                dispX = dispX,
+                dispY = dispY,
+                scrollX = scrollX,
+                scrollY = scrollY,
+                zoom = zoom,
+                onScalingChange = { isScaling = it },
+                onFactorChange = { scaleFactor.floatValue = it },
                 onScale = { controller.onAction(SelectionAction.Scale(it)) },
             )
         }
-        if (handleDrag == null) {
+        if (!isScaling) {
             SelectionButtons(box = box, isResizable = selection.isResizable, onAction = controller::onAction)
         }
     }
@@ -153,8 +168,15 @@ private fun SelectionBox(
     box: IntRect,
     view: IntRect,
     picture: ImageBitmap,
-    scaleFactor: Float,
-    margin: Float,
+    scaleBounds: StrokeScaleBounds?,
+    scaleFactorProvider: () -> Float,
+    anchorScreenX: Float,
+    anchorScreenY: Float,
+    dispX: Float,
+    dispY: Float,
+    scrollX: Float,
+    scrollY: Float,
+    zoom: Float,
     onAction: (SelectionAction) -> Unit,
 ) {
     // Only the part on the screen is laid out: Compose can't lay out a box as large as a zoomed page.
@@ -172,26 +194,28 @@ private fun SelectionBox(
             .size(visibleSize)
             .semantics { contentDescription = "Selection bitmap" }
             .drawBehind {
+                val factor = scaleFactorProvider()
                 val corner = box.topLeft - visible.topLeft
-                if (scaleFactor == 1f) {
+                if (factor == 1f || scaleBounds == null) {
                     drawRect(Color.Gray, corner.toOffset(), box.size.toSize(), style = strokeStyle)
                     drawImage(picture, dstOffset = corner, dstSize = box.size)
                 } else {
                     // While a handle is dragged, preview the scale; letting go redraws the strokes.
                     // Only the picture is scaled: the dashed border keeps its stroke at the scaled size.
-                    val pivot = box.centre() - visible.topLeft.toOffset()
-                    withTransform({ scale(scaleFactor, scaleFactor, pivot) }) {
+                    val pivotX = anchorScreenX - visible.left
+                    val pivotY = anchorScreenY - visible.top
+                    withTransform({ scale(factor, factor, Offset(pivotX, pivotY)) }) {
                         drawImage(picture, dstOffset = corner, dstSize = box.size)
                     }
-                    // The box the strokes will have once scaled, so it does not change size on release.
-                    val half = Offset(
-                        scaledHalf(box.width / 2f, scaleFactor, margin),
-                        scaledHalf(box.height / 2f, scaleFactor, margin),
-                    )
+                    // Pen-aware scaled bounds so textured-pen borders match the committed box on release.
+                    val pLeft = (scaleBounds.leftAt(factor) + dispX - scrollX) * zoom - visible.left
+                    val pTop = (scaleBounds.topAt(factor) + dispY - scrollY) * zoom - visible.top
+                    val pRight = (scaleBounds.rightAt(factor) + dispX - scrollX) * zoom - visible.left
+                    val pBottom = (scaleBounds.bottomAt(factor) + dispY - scrollY) * zoom - visible.top
                     drawRect(
                         Color.Gray,
-                        topLeft = pivot - half,
-                        size = Size(half.x * 2, half.y * 2),
+                        topLeft = Offset(pLeft, pTop),
+                        size = Size(pRight - pLeft, pBottom - pTop),
                         style = strokeStyle,
                     )
                 }
@@ -210,13 +234,21 @@ private fun SelectionBox(
     )
 }
 
-/** Corner handles that drag-scale a stroke selection about [box]'s centre. */
+/** Corner handles that drag-scale a stroke selection about its preserved scale anchor. */
 @Composable
 private fun SelectionHandles(
     box: IntRect,
-    margin: Float,
-    shown: IntRect,
-    onDragChange: (HandleDrag?) -> Unit,
+    scaleBounds: StrokeScaleBounds,
+    scaleFactorProvider: () -> Float,
+    anchorScreenX: Float,
+    anchorScreenY: Float,
+    dispX: Float,
+    dispY: Float,
+    scrollX: Float,
+    scrollY: Float,
+    zoom: Float,
+    onScalingChange: (Boolean) -> Unit,
+    onFactorChange: (Float) -> Unit,
     onScale: (Float) -> Unit,
 ) {
     // The touch areas stay at the box's corners for the whole drag (a moving target would
@@ -225,47 +257,78 @@ private fun SelectionHandles(
         Box(
             Modifier
                 .centredOn(box.corner(corner), HANDLE_SIZE)
-                .pointerInput(corner, box, margin) {
-                    val anchor = box.centre()
-                    val innerX = (box.width / 2f - margin).coerceAtLeast(0f)
-                    val innerY = (box.height / 2f - margin).coerceAtLeast(0f)
-                    val innerSquared = innerX * innerX + innerY * innerY
-                    val signX = if (corner.right) 1f else -1f
-                    val signY = if (corner.bottom) 1f else -1f
-                    var pointer = Offset.Zero
+                .pointerInput(corner, box, scaleBounds, anchorScreenX, anchorScreenY, zoom) {
+                    val cornerX = if (corner.right) box.right.toFloat() else box.left.toFloat()
+                    val cornerY = if (corner.bottom) box.bottom.toFloat() else box.top.toFloat()
+                    // Linear rate of corner displacement per unit of scale factor, in screen pixels.
+                    val linX = (
+                        if (corner.right) scaleBounds.rightAt(2f) - scaleBounds.rightAt(1f)
+                        else scaleBounds.leftAt(2f) - scaleBounds.leftAt(1f)
+                    ) * zoom
+                    val linY = (
+                        if (corner.bottom) scaleBounds.bottomAt(2f) - scaleBounds.bottomAt(1f)
+                        else scaleBounds.topAt(2f) - scaleBounds.topAt(1f)
+                    ) * zoom
+                    val linSquared = linX * linX + linY * linY
+                    // Constant offset (selection margin + non-scaling textured shade) in screen pixels.
+                    val constX = (cornerX - anchorScreenX) - linX
+                    val constY = (cornerY - anchorScreenY) - linY
+                    var pointerX = 0f
+                    var pointerY = 0f
                     var lastFactor = 1f
                     detectDragGestures(
                         onDragStart = {
-                            pointer = box.corner(corner)
+                            pointerX = cornerX
+                            pointerY = cornerY
                             lastFactor = 1f
-                            onDragChange(HandleDrag(corner, 1f))
+                            onScalingChange(true)
+                            onFactorChange(1f)
                         },
                         onDragEnd = {
-                            onDragChange(null)
+                            onScalingChange(false)
+                            onFactorChange(1f)
                             if (abs(lastFactor - 1f) > MIN_SCALE_CHANGE) onScale(lastFactor)
                         },
-                        onDragCancel = { onDragChange(null) },
+                        onDragCancel = {
+                            onScalingChange(false)
+                            onFactorChange(1f)
+                        },
                     ) { change, dragAmount ->
                         change.consume()
-                        pointer += dragAmount
-                        // The finger's reach along the strokes' centre-to-corner diagonal:
-                        // one scale for both axes, so the strokes keep their shape, and the
-                        // box's corner (the strokes' corner plus the margin) stays under the
-                        // finger.
-                        if (innerSquared < 1f) return@detectDragGestures
-                        val along = pointer - anchor
-                        val reachX = signX * along.x - margin
-                        val reachY = signY * along.y - margin
-                        val factor = ((reachX * innerX + reachY * innerY) / innerSquared)
+                        pointerX += dragAmount.x
+                        pointerY += dragAmount.y
+                        // Project reach along the corner's linear scaling direction so the
+                        // box's corner (including fixed margin and shade) stays under the finger.
+                        if (linSquared < 1f) return@detectDragGestures
+                        val reachX = (pointerX - anchorScreenX) - constX
+                        val reachY = (pointerY - anchorScreenY) - constY
+                        val factor = ((reachX * linX + reachY * linY) / linSquared)
                             .coerceIn(MIN_SCALE, MAX_SCALE)
                         lastFactor = factor
-                        onDragChange(HandleDrag(corner, factor))
+                        onFactorChange(factor)
                     }
                 }
         )
         Box(
             Modifier
-                .centredOn(shown.corner(corner), HANDLE_SIZE)
+                .offset {
+                    val factor = scaleFactorProvider()
+                    val half = HANDLE_SIZE.toPx() / 2f
+                    val x = if (factor == 1f) {
+                        if (corner.right) box.right.toFloat() else box.left.toFloat()
+                    } else {
+                        val pageX = if (corner.right) scaleBounds.rightAt(factor) else scaleBounds.leftAt(factor)
+                        (pageX + dispX - scrollX) * zoom
+                    }
+                    val y = if (factor == 1f) {
+                        if (corner.bottom) box.bottom.toFloat() else box.top.toFloat()
+                    } else {
+                        val pageY = if (corner.bottom) scaleBounds.bottomAt(factor) else scaleBounds.topAt(factor)
+                        (pageY + dispY - scrollY) * zoom
+                    }
+                    IntOffset((x - half).roundToInt(), (y - half).roundToInt())
+                }
+                .size(HANDLE_SIZE)
                 .background(Color.Black)
                 .border(2.dp, Color.White)
         )
