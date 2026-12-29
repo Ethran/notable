@@ -188,6 +188,22 @@ class XoppFile @Inject constructor(
 
     suspend fun writeToXoppStream(target: ExportTarget, output: OutputStream): Unit =
         withContext(Dispatchers.IO) {
+            val pageIds = when (target) {
+                is ExportTarget.Book -> {
+                    val book = bookRepo.getById(target.bookId)
+                        ?: throw IOException("Book not found: ${target.bookId}")
+                    selectPages(book.pageIds, target.pageIds).map { it.second }
+                }
+
+                is ExportTarget.Page -> listOf(target.pageId)
+            }
+            if (pageIds.isEmpty()) throw IOException("No pages to export")
+            writePagesToXoppStream(pageIds, output)
+        }
+
+    internal suspend fun writePagesToXoppStream(pageIds: List<String>, output: OutputStream): Unit =
+        withContext(Dispatchers.IO) {
+            if (pageIds.isEmpty()) throw IOException("No pages to export")
             val tmp = File.createTempFile("notable_xopp_", ".xml", context.cacheDir)
 
             try {
@@ -199,20 +215,8 @@ class XoppFile @Inject constructor(
                 ).use { writer ->
                     writer.write("""<?xml version="1.0" encoding="UTF-8"?>""" + "\n")
                     writer.write("""<xournal creator="Notable ${BuildConfig.VERSION_NAME}" version="0.4">""" + "\n")
-                    when (target) {
-                        is ExportTarget.Book -> {
-                            val book = bookRepo.getById(target.bookId)
-                                ?: throw IOException("Book not found: ${target.bookId}")
-                            val selected = selectPages(book.pageIds, target.pageIds)
-                            if (selected.isEmpty()) throw IOException("No pages to export")
-                            selected.forEach { (_, pageId) ->
-                                writePage(pageId, writer)
-                            }
-                        }
-
-                        is ExportTarget.Page -> {
-                            writePage(target.pageId, writer)
-                        }
+                    pageIds.forEach { pageId ->
+                        writePage(pageId, writer)
                     }
                     writer.write("</xournal>\n")
                 }

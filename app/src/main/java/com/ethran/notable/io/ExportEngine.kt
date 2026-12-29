@@ -16,6 +16,7 @@ import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.data.db.BookRepository
+import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.model.BackgroundType
@@ -147,22 +148,41 @@ class ExportEngine @Inject constructor(
     @Inject
     lateinit var xoppFile : XoppFile
 
+    private sealed class ResolvedTarget {
+        data class Book(
+            val book: Notebook,
+            val selected: List<Pair<Int, String>>,
+            val hasPageFilter: Boolean,
+        ) : ResolvedTarget()
+
+        data class Page(val pageId: String) : ResolvedTarget()
+    }
+
     suspend fun export(
         target: ExportTarget, format: ExportFormat, options: ExportOptions = ExportOptions()
     ): String {
         // Exporters read pages from the database, so it must have every edit made so far.
         pageSaver.saveAll().onError { return "Export cancelled: ${it.userMessage}" }
-        // prepare file name and folder
-        val (folderUri, baseFileName) = createFileNameAndFolder(target, options)
-        // TODO: Retrieve all necessary data from the target, so that specific format exporter does not need to handle reading from db.
-        //       For book it should be done page by page.
+        // Resolve the book and selected pages once so naming and writing share the same snapshot,
+        // and empty selections stop before opening or truncating any destination file.
+        val resolved = when (target) {
+            is ExportTarget.Book -> {
+                val book = bookRepo.getById(target.bookId) ?: return "Book ID not found"
+                val selected = selectPages(book.pageIds, target.pageIds)
+                if (selected.isEmpty()) return "No pages to export"
+                ResolvedTarget.Book(book, selected, hasPageFilter = target.pageIds != null)
+            }
+
+            is ExportTarget.Page -> ResolvedTarget.Page(target.pageId)
+        }
+        val (folderUri, baseFileName) = createFileNameAndFolder(resolved, options)
         return when (format) {
-            ExportFormat.PDF -> exportAsPdf(target, folderUri, baseFileName, options)
+            ExportFormat.PDF -> exportAsPdf(resolved, folderUri, baseFileName, options)
             ExportFormat.PNG, ExportFormat.JPEG -> exportAsImages(
-                target, folderUri, baseFileName, format, options
+                resolved, folderUri, baseFileName, format, options
             )
 
-            ExportFormat.XOPP -> exportAsXopp(target, folderUri, baseFileName, options)
+            ExportFormat.XOPP -> exportAsXopp(resolved, folderUri, baseFileName, options)
         }
     }
 
@@ -220,30 +240,22 @@ class ExportEngine @Inject constructor(
     /* -------------------- PDF EXPORT -------------------- */
 
     private suspend fun exportAsPdf(
-        target: ExportTarget, folderUri: Uri, baseFileName: String, options: ExportOptions
+        target: ResolvedTarget, folderUri: Uri, baseFileName: String, options: ExportOptions
     ): String {
-        val writeAction: suspend (OutputStream) -> Unit
-        when (target) {
-            is ExportTarget.Book -> {
-                val book = bookRepo.getById(target.bookId) ?: return "Book ID not found"
-                val selected = selectPages(book.pageIds, target.pageIds)
-                if (selected.isEmpty()) return "No pages to export"
-                writeAction = { out ->
-                    PdfDocument().use { doc ->
-                        selected.forEachIndexed { index, (_, pageId) ->
-                            writePageToPdfDocument(doc, pageId, pageNumber = index + 1, options.includeBackground)
-                        }
-                        doc.writeTo(out)
+        val writeAction: suspend (OutputStream) -> Unit = when (target) {
+            is ResolvedTarget.Book -> { out ->
+                PdfDocument().use { doc ->
+                    target.selected.forEachIndexed { index, (_, pageId) ->
+                        writePageToPdfDocument(doc, pageId, pageNumber = index + 1, options.includeBackground)
                     }
+                    doc.writeTo(out)
                 }
             }
 
-            is ExportTarget.Page -> {
-                writeAction = { out ->
-                    PdfDocument().use { doc ->
-                        writePageToPdfDocument(doc, target.pageId, pageNumber = 1, options.includeBackground)
-                        doc.writeTo(out)
-                    }
+            is ResolvedTarget.Page -> { out ->
+                PdfDocument().use { doc ->
+                    writePageToPdfDocument(doc, target.pageId, pageNumber = 1, options.includeBackground)
+                    doc.writeTo(out)
                 }
             }
         }
@@ -261,7 +273,7 @@ class ExportEngine @Inject constructor(
     /* -------------------- IMAGE EXPORT (PNG / JPEG) -------------------- */
 
     private suspend fun exportAsImages(
-        target: ExportTarget,
+        target: ResolvedTarget,
         folderUri: Uri,
         baseFileName: String,
         format: ExportFormat,
@@ -274,7 +286,7 @@ class ExportEngine @Inject constructor(
         }
 
         when (target) {
-            is ExportTarget.Page -> {
+            is ResolvedTarget.Page -> {
                 val pageId = target.pageId
                 val bitmap = renderFullPage(pageId, options.includeBackground)
                 val saved = bitmap.useAndRecycle { bmp ->
@@ -290,13 +302,10 @@ class ExportEngine @Inject constructor(
                 )
             }
 
-            is ExportTarget.Book -> {
-                val book = bookRepo.getById(target.bookId) ?: return "Book ID not found"
-                val selected = selectPages(book.pageIds, target.pageIds)
-                if (selected.isEmpty()) return "No pages to export"
+            is ResolvedTarget.Book -> {
                 // Export each page separately (same folder = book title)
-                val rawPrefix = options.fileName?.trim()?.takeIf { it.isNotBlank() } ?: book.title
-                selected.forEach { (number, pageId) ->
+                val rawPrefix = options.fileName?.trim()?.takeIf { it.isNotBlank() } ?: target.book.title
+                target.selected.forEach { (number, pageId) ->
                     val fileName = pageFileName(rawPrefix, number)
                     val bitmap = renderFullPage(pageId, options.includeBackground)
                     val saved = bitmap.useAndRecycle { bmp ->
@@ -305,7 +314,7 @@ class ExportEngine @Inject constructor(
                     }
                     saved.onError { return "Book export stopped at page $number: ${it.userMessage}" }
                 }
-                return "Book exported: ${book.title} (${selected.size} pages)"
+                return "Book exported: ${target.book.title} (${target.selected.size} pages)"
             }
         }
     }
@@ -320,11 +329,15 @@ class ExportEngine @Inject constructor(
     /* -------------------- XOPP export -------------------- */
 
     private suspend fun exportAsXopp(
-        target: ExportTarget,
+        target: ResolvedTarget,
         folderUri: Uri,
         baseFileName: String,
         options: ExportOptions
     ): String {
+        val pageIds = when (target) {
+            is ResolvedTarget.Book -> target.selected.map { it.second }
+            is ResolvedTarget.Page -> listOf(target.pageId)
+        }
         return saveStream(
             extension = "xopp",
             folderUri = folderUri,
@@ -333,7 +346,7 @@ class ExportEngine @Inject constructor(
             mimeType = XOPP_EXPORT_MIME_TYPE,
             overwrite = options.overwrite
         ) { out ->
-            xoppFile.writeToXoppStream(target, out)
+            xoppFile.writePagesToXoppStream(pageIds, out)
         }
     }
 
@@ -360,11 +373,43 @@ class ExportEngine @Inject constructor(
     suspend fun createFileNameAndFolder(
         target: ExportTarget, options: ExportOptions
     ): Pair<Uri, String> {
-        val fileName =
-            sanitizeFileName(options.fileName?.trim()?.takeIf { it.isNotBlank() } ?: createFileName(
-                target
-            ))
+        val fileName = sanitizeFileName(
+            options.fileName?.trim()?.takeIf { it.isNotBlank() } ?: createFileName(target)
+        )
+        return resolveExportFolder(options) { createSubfolderName(target) } to fileName
+    }
 
+    private suspend fun createFileNameAndFolder(
+        target: ResolvedTarget, options: ExportOptions
+    ): Pair<Uri, String> {
+        val defaultName = when (target) {
+            is ResolvedTarget.Book -> {
+                val pageNumbers = if (target.hasPageFilter) {
+                    target.selected.map { it.first }.toSet()
+                } else {
+                    null
+                }
+                bookFileName(target.book.title, pageNumbers)
+            }
+
+            is ResolvedTarget.Page -> createFileName(ExportTarget.Page(target.pageId))
+        }
+        val fileName = sanitizeFileName(
+            options.fileName?.trim()?.takeIf { it.isNotBlank() } ?: defaultName
+        )
+        val folderUri = resolveExportFolder(options) {
+            when (target) {
+                is ResolvedTarget.Book -> subfolderForBook(target.book)
+                is ResolvedTarget.Page -> createSubfolderName(ExportTarget.Page(target.pageId))
+            }
+        }
+        return folderUri to fileName
+    }
+
+    private suspend fun resolveExportFolder(
+        options: ExportOptions,
+        defaultSubfolder: suspend () -> String,
+    ): Uri {
         // If caller provided a directory Uri, accept both SAF directory and file:// directory.
         options.targetFolderUri?.let { provided ->
             if (!isDirectoryUri(provided) && !isFileDirectory(provided)) {
@@ -372,13 +417,21 @@ class ExportEngine @Inject constructor(
                     "ExportOptions.targetFolderUri must point to a directory (SAF tree/document folder or file:// directory). Maybe folder was deleted?"
                 )
             }
-            return provided to fileName
+            return provided
         }
 
         // Default export directory under Documents/notable/<subfolder>
-        val subfolderPath = createSubfolderName(target)
-        val folderUri = getDefaultExportDirectoryUri(subfolderPath)
-        return folderUri to fileName
+        return getDefaultExportDirectoryUri(defaultSubfolder())
+    }
+
+    private suspend fun buildFolderPath(parentFolderId: String?): String =
+        appRepository.folderRepository.getFolderPath(parentFolderId)
+            .joinToString("/") { folder -> sanitizeFileName(folder.title) }
+
+    private suspend fun subfolderForBook(book: Notebook): String {
+        val basePath = buildFolderPath(book.parentFolderId)
+        return listOfNotNull(basePath.takeIf { it.isNotEmpty() }, sanitizeFileName(book.title))
+            .joinToString("/")
     }
 
     /**
@@ -391,18 +444,11 @@ class ExportEngine @Inject constructor(
      * @return A path without leading/trailing slashes, or an empty string.
      */
     suspend fun createSubfolderName(target: ExportTarget): String {
-        suspend fun buildFolderPath(parentFolderId: String?): String =
-            appRepository.folderRepository.getFolderPath(parentFolderId)
-                .joinToString("/") { folder -> sanitizeFileName(folder.title) }
-
         return when (target) {
             is ExportTarget.Book -> {
                 val book = bookRepo.getById(target.bookId)
                     ?: run { log.e("Book ID not found"); return "" }
-
-                val basePath = buildFolderPath(book.parentFolderId)
-                listOfNotNull(basePath.takeIf { it.isNotEmpty() }, sanitizeFileName(book.title))
-                    .joinToString("/")
+                subfolderForBook(book)
             }
 
             is ExportTarget.Page -> {
@@ -414,10 +460,7 @@ class ExportEngine @Inject constructor(
 
                 if (book != null) {
                     // Page is inside a book: create path from the book's hierarchy + book title.
-                    val basePath = buildFolderPath(book.parentFolderId)
-                    val bookTitleFolder = sanitizeFileName(book.title)
-                    listOfNotNull(basePath.takeIf { it.isNotEmpty() }, bookTitleFolder)
-                        .joinToString("/")
+                    subfolderForBook(book)
                 } else {
                     // This is a "Quick Page": use its own folder hierarchy.
                     buildFolderPath(page.parentFolderId)
