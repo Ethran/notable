@@ -17,6 +17,7 @@ import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.getPageIndex
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
+import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.di.ApplicationScope
 import com.ethran.notable.editor.EditorViewModel.Companion.DEFAULT_PEN_SETTINGS
@@ -130,6 +131,8 @@ data class ToolbarUiState(
     val hasWindowFocus: Boolean = true,
     /** A finger is holding/dragging a selection rectangle on the canvas. */
     val isSelectionGestureActive: Boolean = false,
+    /** The "Select below" button is offered; null: it is not. */
+    val selectBelowPrompt: SelectBelowPrompt? = null,
 ) {
     /** The active preset's setting — what the drawing pipeline draws with. The fallback
      * only triggers if the active preset was deleted mid-session. */
@@ -151,8 +154,16 @@ data class ToolbarUiState(
                 !(isMenuOpen || isEraserMenuOpen || isLassoMenuOpen || isFitModeMenuOpen ||
                         isBackgroundSelectorModalOpen) &&
                 penMenuPresetId == null &&
+                selectBelowPrompt == null &&
                 !isQuickNavOpen
 }
+
+/** A lasso stroke the pen held on: [pageId] it belongs to, [line] in page coordinates, [stroke] on screen. */
+data class SelectBelowPrompt(
+    val pageId: String,
+    val line: List<SimplePointF>,
+    val stroke: List<SimplePointF>,
+)
 
 
 // --------------------------------------------------------
@@ -383,6 +394,8 @@ class EditorViewModel @Inject constructor(
 
     fun onToolbarAction(action: ToolbarAction) {
         log.v("onToolbarAction: $action")
+        // Any use of the toolbar withdraws the offer: it keeps the pen off.
+        showSelectBelowPrompt(null)
         when (action) {
             is ToolbarAction.ToggleToolbar -> {
                 // A closed toolbar shows no popups, so none may keep the pen off.
@@ -642,6 +655,8 @@ class EditorViewModel @Inject constructor(
     @MainThread
     fun onViewportMoved() {
         checkMainThread("onViewportMoved")
+        // Dismiss any Select-below overlay before the viewport shifts out from under its screen stroke.
+        showSelectBelowPrompt(null)
         lastViewportMoveMs = SystemClock.uptimeMillis()
         _scrollIndicatorsActive.value = true
         val running = scrollIndicatorsTimeout?.isActive == true
@@ -664,6 +679,10 @@ class EditorViewModel @Inject constructor(
         checkMainThread("setScrollIndicatorHeld")
         scrollIndicatorHeld = held
         onViewportMoved()
+    }
+
+    fun showSelectBelowPrompt(prompt: SelectBelowPrompt?) {
+        _toolbarState.update { it.copy(selectBelowPrompt = prompt) }
     }
 
     // --------------------------------------------------------
@@ -825,8 +844,9 @@ class EditorViewModel @Inject constructor(
     @MainThread
     fun onPageShown(pageId: String, notebookId: String?) {
         checkMainThread("EditorViewModel.onPageShown")
-        // A selection belongs to the page it was made on, which was just left.
+        // A selection and any Select-below offer belong to the page that was just left.
         selectionState.reset()
+        showSelectBelowPrompt(null)
         shownPageId.value = pageId
         appRepository.recordLastOpenedPage(pageId)
         if (notebookId == null) return
@@ -915,6 +935,7 @@ class EditorViewModel @Inject constructor(
             return
         }
         log.d("Changing page to $id, from $currentPageId")
+        showSelectBelowPrompt(null)
         // Applied even for the page shown, so whoever waits for it sees it shown.
         _pageRequest.value = PageRequest(request, id)
         if (id == currentPageId) {

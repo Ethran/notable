@@ -90,6 +90,54 @@ class Lasso(points: List<SimplePointF>) {
         return false
     }
 
+    /** Whether the closed rectangle [left], [top], [right], [bottom] lies wholly inside the lasso without meeting its outline. */
+    fun enclosesRect(left: Float, top: Float, right: Float, bottom: Float): Boolean =
+        encloses(left, top) &&
+            encloses(right, top) &&
+            encloses(right, bottom) &&
+            encloses(left, bottom) &&
+            !intersectsRect(left, top, right, bottom)
+
+    /** Whether any edge of the lasso meets the closed rectangle [left], [top], [right], [bottom]. */
+    private fun intersectsRect(left: Float, top: Float, right: Float, bottom: Float): Boolean {
+        forEachEdgeNear(left, top, right, bottom) { e ->
+            if (edgeIntersectsRect(e, left, top, right, bottom)) return true
+        }
+        return false
+    }
+
+    // Liang-Barsky slab test of edge prev(e)->e against the closed rectangle [left..right] x [top..bottom].
+    private fun edgeIntersectsRect(e: Int, left: Float, top: Float, right: Float, bottom: Float): Boolean {
+        val c = prev(e)
+        val x1 = xs[c]
+        val y1 = ys[c]
+        val dx = xs[e] - x1
+        val dy = ys[e] - y1
+        var tMin = 0f
+        var tMax = 1f
+        if (dx == 0f) {
+            if (x1 < left || x1 > right) return false
+        } else {
+            val inv = 1f / dx
+            val tx1 = (left - x1) * inv
+            val tx2 = (right - x1) * inv
+            tMin = max(tMin, min(tx1, tx2))
+            tMax = min(tMax, max(tx1, tx2))
+            if (tMin > tMax) return false
+        }
+        if (dy == 0f) {
+            if (y1 < top || y1 > bottom) return false
+        } else {
+            val inv = 1f / dy
+            val ty1 = (top - y1) * inv
+            val ty2 = (bottom - y1) * inv
+            tMin = max(tMin, min(ty1, ty2))
+            tMax = min(tMax, max(ty1, ty2))
+            if (tMin > tMax) return false
+        }
+        return tMin <= tMax
+    }
+
     /** Lengths along the path where it crosses the lasso, sorted. */
     fun crossings(points: StrokePoints, cumulative: FloatArray): FloatArray {
         var count = 0
@@ -120,22 +168,24 @@ class Lasso(points: List<SimplePointF>) {
         return t.takeIf { t in 0f..1f && u in 0f..1f }
     }
 
+    fun encloses(p: StrokePoint) = encloses(p.x, p.y)
+
     /** Non-zero winding test; a point on the outline is outside. */
-    fun encloses(p: StrokePoint): Boolean {
+    fun encloses(x: Float, y: Float): Boolean {
         if (n == 0) return false
         var winding = 0
-        val band = band(p.y)
+        val band = band(y)
         for (i in bandStart[band] until bandStart[band + 1]) {
             val b = bandEdges[i]
             val a = prev(b)
-            val side = (xs[b].toDouble() - xs[a]) * (p.y.toDouble() - ys[a]) -
-                (p.x.toDouble() - xs[a]) * (ys[b].toDouble() - ys[a])
+            val side = (xs[b].toDouble() - xs[a]) * (y.toDouble() - ys[a]) -
+                (x.toDouble() - xs[a]) * (ys[b].toDouble() - ys[a])
             if (side == 0.0 &&
-                p.x >= min(xs[a], xs[b]) && p.x <= max(xs[a], xs[b]) &&
-                p.y >= min(ys[a], ys[b]) && p.y <= max(ys[a], ys[b])
+                x >= min(xs[a], xs[b]) && x <= max(xs[a], xs[b]) &&
+                y >= min(ys[a], ys[b]) && y <= max(ys[a], ys[b])
             ) return false
-            if (ys[a] <= p.y && ys[b] > p.y && side > 0) winding++
-            else if (ys[a] > p.y && ys[b] <= p.y && side < 0) winding--
+            if (ys[a] <= y && ys[b] > y && side > 0) winding++
+            else if (ys[a] > y && ys[b] <= y && side < 0) winding--
         }
         return winding != 0
     }

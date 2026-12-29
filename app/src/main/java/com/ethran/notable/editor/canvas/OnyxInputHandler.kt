@@ -2,6 +2,7 @@ package com.ethran.notable.editor.canvas
 
 import android.graphics.Color
 import android.graphics.Rect
+import android.os.SystemClock
 import androidx.core.graphics.toRect
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
@@ -19,7 +20,9 @@ import com.ethran.notable.editor.utils.getModifiedStrokeEndpoints
 import com.ethran.notable.editor.utils.handleDraw
 import com.ethran.notable.editor.utils.handleErase
 import com.ethran.notable.editor.utils.handleScribbleToErase
+import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.utils.handleSelect
+import com.ethran.notable.editor.SelectBelowPrompt
 import com.ethran.notable.editor.utils.onSurfaceInit
 import com.ethran.notable.editor.utils.penToStroke
 import com.ethran.notable.editor.utils.rawDrawingArea
@@ -34,8 +37,10 @@ import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.Duration.Companion.milliseconds
 
 class OnyxInputHandler(
     private val drawCanvas: DrawCanvas,
@@ -64,6 +69,17 @@ class OnyxInputHandler(
     /** The owner of raw drawing on this surface ([DrawCanvas] builds it from [pen]). */
     private val rawDrawing get() = drawCanvas.rawDrawing
 
+    private val belowGesture = drawCanvas.resources.displayMetrics.let { dm ->
+        val dpi = dm.xdpi.takeIf { it in 72f..1000f } ?: dm.densityDpi.toFloat()
+        val pxPerMm = dpi / 25.4f
+        SelectBelowGesture(
+            now = SystemClock::uptimeMillis,
+            restRadiusPx = 1.5f * pxPerMm,
+            minTravelPx = 5f * pxPerMm,
+        )
+    }
+    private var selectBelowHold: Job? = null
+
     private val inputCallback: RawInputCallback = object : RawInputCallback() {
         // Documentation: https://github.com/onyx-intl/OnyxAndroidDemo/blob/d3a1ffd3af231fe4de60a2a0da692c17cb35ce31/doc/Onyx-Pen-SDK.md#L40-L62
         // - pen : `onBeginRawDrawing()` -> `onRawDrawingTouchPointMoveReceived()` -> `onRawDrawingTouchPointListReceived()` -> `onEndRawDrawing()`
@@ -71,12 +87,20 @@ class OnyxInputHandler(
 
         override fun onBeginRawDrawing(p0: Boolean, p1: TouchPoint?) {
             penDownPageId = page.currentPageId
+            selectBelowHold?.cancel()
+            if (toolbarState.mode == Mode.Select && p1 != null) {
+                belowGesture.onPenDown(p1.x, p1.y)
+                watchSelectBelowHold()
+            } else belowGesture.reset()
         }
 
         override fun onEndRawDrawing(p0: Boolean, p1: TouchPoint?) {
+            selectBelowHold?.cancel()
         }
 
         override fun onRawDrawingTouchPointMoveReceived(p0: TouchPoint?) {
+            if (p0 == null || toolbarState.mode != Mode.Select) return
+            belowGesture.onMove(p0.x, p0.y)
         }
 
         override fun onRawDrawingTouchPointListReceived(plist: TouchPointList) =
@@ -207,7 +231,10 @@ class OnyxInputHandler(
         when (toolbarState.mode) {
             Mode.Erase -> onRawErasingList(plist, pageId)
             // On the main thread, as drawing is: selecting draws into the page's screen bitmap.
-            Mode.Select -> commitGesture("Selection", pageId, plist, startTime) {
+            Mode.Select -> if (belowGesture.triggered) {
+                belowGesture.reset()
+                drawCanvas.refreshUi(trackArea(plist))
+            } else commitGesture("Selection", pageId, plist, startTime) {
                 val viewport = page.viewport.value
                 val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
                 handleSelect(
@@ -306,6 +333,31 @@ class OnyxInputHandler(
                 drawCanvas.refreshUi(penTrackArea(plist))
             }
         }
+    }
+
+    private fun watchSelectBelowHold() {
+        selectBelowHold = coroutineScope.launch(Dispatchers.Main.immediate) {
+            while (!belowGesture.triggered) {
+                val wait = belowGesture.untilHold()
+                when {
+                    wait > 0 -> delay(wait.milliseconds)
+                    toolbarState.mode == Mode.Select && belowGesture.trigger() -> offerSelectBelow()
+                    else -> delay(belowGesture.holdMs.milliseconds)
+                }
+            }
+        }
+    }
+
+    // The pen still down: the "Select below" button is offered; the rest of the stroke does nothing.
+    private fun offerSelectBelow() {
+        val pageId = penDownPageId ?: page.currentPageId
+        if (!takesInput(pageId)) return
+        val line = belowGesture.path()
+        val viewport = page.viewport.value
+        val points = line.map {
+            SimplePointF(it.x / viewport.zoom + viewport.scroll.x, it.y / viewport.zoom + viewport.scroll.y)
+        }
+        viewModel.showSelectBelowPrompt(SelectBelowPrompt(pageId, points, line))
     }
 
     // The screen area the firmware drew [plist]'s track over.
