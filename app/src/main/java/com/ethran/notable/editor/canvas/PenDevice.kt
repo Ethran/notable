@@ -135,10 +135,10 @@ class TouchHelperPenDevice(
 
     override fun openSession() {
         val area = area()
-        timed("openRawDrawing(limits=${area.limits}, exclude=${area.exclude})") {
+        timed("openRawDrawing(limit=${area.limit}, exclude=${area.exclude})") {
             helper.debugLog(false)
-            // closeRawDrawing cleared the pen manager's host view; the limit rects set here
-            // replace the visible rect bindHostView sets.
+            // closeRawDrawing cleared the pen manager's host view; the limit rect set here
+            // replaces the visible rect bindHostView sets.
             helper.bindHostView(hostView, callback)
             setArea(area)
             helper.openRawDrawing()
@@ -148,13 +148,11 @@ class TouchHelperPenDevice(
     override fun updateArea() {
         val area = area()
         if (area == areaSet) return
-        timed("setLimitRect(${area.limits}), setExcludeRect(${area.exclude})") { setArea(area) }
+        timed("setLimitRect(${area.limit}), setExcludeRect(${area.exclude})") { setArea(area) }
     }
 
     private fun setArea(area: RawDrawingArea) {
-        // A stroke that leaves one page's area ends there, and goes on as a new one on the next page.
-        if (area.limits.size > 1) helper.setMultiRegionMode()
-        helper.setLimitRect(area.limits).setExcludeRect(listOf(area.exclude))
+        helper.setLimitRect(mutableListOf(area.limit)).setExcludeRect(listOf(area.exclude))
         areaSet = area
     }
 

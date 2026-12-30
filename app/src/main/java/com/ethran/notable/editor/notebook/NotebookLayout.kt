@@ -9,9 +9,6 @@ import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.offsetImage
 import com.ethran.notable.editor.utils.offsetStroke
 
-/** The desk between two pages of a strip, in page pixels. */
-const val PAGE_GAP = 40
-
 // Once more pages than this fit on the screen, they are too small to work on, and too many to load.
 private const val MOST_PAGES = 8
 
@@ -28,13 +25,14 @@ data class PlacedPage(
 }
 
 /**
- * A notebook's pages in one vertical strip: in their order, [gap] apart, each centred on the widest.
+ * A notebook's pages in one vertical strip: in their order, each centred on the widest. They touch,
+ * so a drawing over a break has no hole.
  *
  * It only says how far the pages are from each other, in whole page pixels. What a view shows is
  * still given by the viewport of one of the pages ([StripViewport]), so ink keeps its page's
  * coordinates, and they stay as exact at the end of a long notebook as on its first page.
  */
-class NotebookLayout(sheets: List<Pair<String, SheetSize>>, gap: Int = PAGE_GAP) {
+class NotebookLayout(sheets: List<Pair<String, SheetSize>>) {
     init {
         require(sheets.isNotEmpty()) { "A strip needs a page" }
     }
@@ -46,7 +44,7 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>, gap: Int = PAGE_GAP)
         var top = 0
         sheets.forEachIndexed { index, (pageId, sheet) ->
             add(PlacedPage(index, pageId, sheet, left = (width - sheet.width) / 2, top = top))
-            top += sheet.height + gap
+            top += sheet.height
         }
     }
 
@@ -71,12 +69,8 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>, gap: Int = PAGE_GAP)
     /** What fitting a view to [page] frames, in its coordinates: its sheet's width, all along the strip. */
     fun frameFrom(page: PlacedPage) = IntRect(0, -page.top, page.sheet.width, height - page.top)
 
-    /** The page at height [y] of the strip; in a gap or past an end, the nearest one. */
-    fun pageAt(y: Double): PlacedPage {
-        val page = pages[lastFrom(y)]
-        val next = pages.getOrNull(page.index + 1) ?: return page
-        return if (y - page.bottom > next.top - y) next else page
-    }
+    /** The page at height [y] of the strip; past an end, the nearest one. */
+    fun pageAt(y: Double): PlacedPage = pages[lastFrom(y)]
 
     /** The pages with some of their sheet between [top] and [bottom] of the strip. */
     fun pagesBetween(top: Double, bottom: Double): List<PlacedPage> {

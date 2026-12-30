@@ -22,12 +22,10 @@ also leave strokes without live ink.
   ([pen.kt](../app/src/main/java/com/ethran/notable/editor/utils/pen.kt)) sets a width
   that matches. Zoomed out so far that a fountain pen's stroke is thinner than those
   3 pixels, the live ink is a ballpoint's.
-- **Drawing area.** `PageView.penArea` says where the pen works: the sheet, the
-  whole view, or in a notebook's strip a rectangle for each page. The firmware ends a
-  stroke at the edge of a rectangle and begins a new one in the next, so a lasso and an
-  eraser get one rectangle over the whole strip. The area moves
-  each time the pen comes on (`PenDevice.updateArea`), without a new session. The SDK
-  ignores an empty list and keeps the area it had.
+- **Drawing area.** `PageView.penArea` says where the pen works: the sheet, the whole
+  view, or all pages of a notebook's strip. It is one rectangle, as the firmware ends a
+  stroke at the edge of one. It moves each time the pen comes on
+  (`PenDevice.updateArea`), without a new session.
 - **Saved strokes.** [`StrokeRenderers.current`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRenderer.kt)
   uses `OnyxStrokeRenderer` on every device. Its Canvas drawing works without a live pen.
   The page on screen and the picture of a selection are drawn through a [`StrokeRecorder`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt):

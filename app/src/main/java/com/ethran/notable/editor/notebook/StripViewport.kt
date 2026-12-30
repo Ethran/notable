@@ -74,11 +74,7 @@ class StripViewport(
             screenX(layout.width).coerceIn(0, width), screenY(layout.height).coerceIn(0, height),
         )
 
-    /** The sheets on the screen, each cut to the view: the strip without the gaps between its pages. */
-    val sheets: List<IntRect>
-        get() = pagesBetween().map { onScreen(it).intersect(bounds) }.filterNot { it.isEmpty }
-
-    /** The page under the screen point [y] down the view; in a gap or past an end, the nearest one. */
+    /** The page under the screen point [y] down the view; past an end, the nearest one. */
     fun pageAt(y: Float): PlacedPage = layout.pageAt(stripY(y))
 
     /** The page at the middle of the view. */

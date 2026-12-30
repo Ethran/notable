@@ -117,8 +117,7 @@ class OnyxInputHandler(
         TouchHelperPenDevice(helper, drawCanvas, inputCallback) {
             val toolbarHeight = if (toolbarState.isToolbarOpen)
                 convertDpToPixel(TOOLBAR_HEIGHT, drawCanvas.context).toInt() else 0
-            val writes = toolbarState.mode == Mode.Draw || toolbarState.mode == Mode.Line
-            rawDrawingArea(drawCanvas, toolbarHeight, page.penArea(writes))
+            rawDrawingArea(drawCanvas, toolbarHeight, page.penArea)
         }
     }
 

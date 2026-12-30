@@ -97,11 +97,10 @@ Writing, erasing, selecting and undoing don't go by the focus:
   aren't in memory, and the strip then scrolls to it. A step with ink on a page that
   was deleted ends the undoing, as the steps before it may be about the same ink.
 
-`writeBesideSheet` only decides where the pen writes in a strip. If it is off, that is
-on the pages and not in the gaps between them, so a line drawn over a page break
-becomes one stroke on each page. If it is on, the pen writes anywhere and the line
-stays whole. A page's ink always shows: beside the pages, and over the page above
-and below its own, no further.
+The pages touch, and the line along a page's edge marks the break. A stroke over it
+stays whole. `writeBesideSheet` only decides whether the pen also writes around the
+strip, which is as wide as its widest page. A page's ink always shows: beside the pages,
+and over the page above and below its own, no further.
 
 [StripRenderer](../app/src/main/java/com/ethran/notable/editor/notebook/StripRenderer.kt)
 draws the paper of every page first and then the ink. Pages lie on whole screen

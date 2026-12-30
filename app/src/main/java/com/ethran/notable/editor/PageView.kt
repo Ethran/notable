@@ -207,8 +207,8 @@ class PageView(
      * Where the pen writes on the screen ([penArea]), each time it moves: with the viewport, or
      * with the page shown, which may be at an equal viewport. To be collected on the main thread.
      */
-    val penAreas: Flow<List<IntRect>> =
-        combine(extentFlow, viewportFlow, viewSizeFlow) { _, _, _ -> penArea(writes = true) }.distinctUntilChanged()
+    val penAreas: Flow<IntRect> =
+        combine(extentFlow, viewportFlow, viewSizeFlow) { _, _, _ -> penArea }.distinctUntilChanged()
 
     // The fit in force: this device's setting for the view's orientation. It follows the view, not
     // the page, so it is set when the view is made, resized, or given another fit ([refit]).
@@ -977,14 +977,10 @@ class PageView(
 
     /**
      * Where the pen works on the screen now: the sheet's area, or the whole view ([writeBesideSheet]).
-     * In a strip it [writes] on the pages alone, but a lasso or an eraser may cross the gaps between
-     * them: cut there, it would lose its other half.
+     * In a strip that is one area for all pages, so a stroke over a break stays whole.
      */
-    fun penArea(writes: Boolean): List<IntRect> = when {
-        writeBesideSheet -> listOf(IntRect(0, 0, viewWidth, viewHeight))
-        writes -> stripViewport()?.sheets ?: listOf(sheetArea)
-        else -> listOf(sheetArea)
-    }
+    val penArea: IntRect
+        get() = if (writeBesideSheet) IntRect(0, 0, viewWidth, viewHeight) else sheetArea
 
     /** Whether the pen writes around a sheet too, and a page by itself shows what lies there. */
     private val writeBesideSheet: Boolean

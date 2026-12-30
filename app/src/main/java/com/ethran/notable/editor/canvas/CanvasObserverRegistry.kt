@@ -189,8 +189,8 @@ class CanvasObserverRegistry(
         // Where the pen works (the sheet, unless writing beside it is on) follows the viewport and
         // the shown page's sheet, so the session is rebuilt over the new area when it changes. Once
         // it has settled: a pan or pinch changes it at every step, and a rebuild takes tens of
-        // milliseconds. In a strip nearly every scroll changes it, and a rebuild posts the page once
-        // more: there it only moves as the pen comes back on ([PenDevice.updateArea]).
+        // milliseconds. In a strip the area only moves, as the pen comes back on
+        // ([PenDevice.updateArea]): a rebuild would post the page once more.
         observerScope.launch {
             page.penAreas.drop(1).debounce(PEN_AREA_SETTLE).collect { area ->
                 if (page.showsStrip) return@collect
