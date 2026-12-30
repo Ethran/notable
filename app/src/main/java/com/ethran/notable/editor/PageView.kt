@@ -199,16 +199,9 @@ class PageView(
     // What the view moves over. It is in the shown page's coordinates, and always set with the page.
     private val extentFlow = MutableStateFlow(Extent(sheet = null))
 
-    // The view's size, set with [viewWidth] and [viewHeight] by [updateDimensions]: what the sheet's
-    // place and the fit depend on besides the page and the viewport.
+    // The view's size, set with [viewWidth] and [viewHeight] by [updateDimensions]: what the fit
+    // depends on besides the page and the viewport.
     private val viewSizeFlow = MutableStateFlow(IntSize(viewWidth, viewHeight))
-
-    /**
-     * Where the pen writes on the screen ([penArea]), each time it moves: with the viewport, or
-     * with the page shown, which may be at an equal viewport. To be collected on the main thread.
-     */
-    val penAreas: Flow<IntRect> =
-        combine(extentFlow, viewportFlow, viewSizeFlow) { _, _, _ -> penArea }.distinctUntilChanged()
 
     // The fit in force: this device's setting for the view's orientation. It follows the view, not
     // the page, so it is set when the view is made, resized, or given another fit ([refit]).
@@ -658,17 +651,37 @@ class PageView(
     @MainThread
     private fun showReadInStrip(pageId: String) {
         checkMainThread("PageView.showReadInStrip")
-        val view = stripViewport() ?: return
-        val page = view.layout[pageId] ?: return
+        if (vertical.strip?.contains(pageId) != true) return
         val wasReady = pageReady
         pageReady = vertical.allReady
         updateContentHeight()
-        // A zoom's preview is no rendered screen; the settle draws the page.
         if (transformPreview != null) return
-        val shown = view.partOf(page, ink = shownPages.areaOf(pageDataManager.inkOf(pageId)))
-        if (!shown.isEmpty) drawAreaScreenCoordinates(shown.toAndroidRect())
         // The post that shows the page also turns the pen on, in that order.
-        if (!shown.isEmpty || pageReady && !wasReady) coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
+        if (drawInStrip(listOf(pageId)) || pageReady && !wasReady)
+            coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
+    }
+
+    /** Draws what shows of the strip's pages [pageIds] and of their ink. Returns whether any of it does. */
+    @MainThread
+    private fun drawInStrip(pageIds: Collection<String>): Boolean {
+        val view = stripViewport() ?: return false
+        // A zoom's preview is no rendered screen; the settle draws the pages.
+        if (transformPreview != null) return false
+        val shown = pageIds.mapNotNull { view.layout[it] }
+            .map { view.partOf(it, ink = shownPages.areaOf(pageDataManager.inkOf(it.pageId))) }
+            .filterNot { it.isEmpty }
+        shown.forEach { drawAreaScreenCoordinates(it.toAndroidRect()) }
+        return shown.isNotEmpty()
+    }
+
+    /**
+     * Draws the pages [pageIds] again, whose backgrounds have come or changed; in a strip only what shows of them.
+     * Returns whether there is something to post.
+     */
+    @MainThread
+    fun redrawBackgrounds(pageIds: Set<String>): Boolean {
+        checkMainThread("PageView.redrawBackgrounds")
+        return if (vertical.strip == null) redrawIfLoaded() else drawInStrip(pageIds)
     }
 
     /** Whether [pageId] is on this view: the page shown, or any page of the strip shown. */
@@ -1381,15 +1394,10 @@ class PageView(
         // come back ([openingViewport]).
         fitFlow.value = deviceFit()
         val _ = commitViewport(openPage.pageId, framed(viewportFlow.value.copy(zoom = fitZoom)))
-        // Blank at the new size, rather than read from disk on the main thread; the redraw below
-        // fills it.
         val blank = createBitmap(viewWidth, viewHeight).apply { eraseColor(Color.WHITE) }
         showBitmap(blank, zoom, background = null)
-        // TODO: it might be worth to do it
-        //  by redrawing only part of the screen, like in scroll and zoom.
-        coroutineScope.launch {
-            CanvasEventBus.forceUpdate.emit(Unit)
-        }
+        // At once: whoever resizes the view posts it next. A page still loading stays blank until its load draws it.
+        val _ = redrawIfLoaded()
     }
 
 

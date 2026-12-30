@@ -176,8 +176,9 @@ internal class VerticalNotebook(
     }
 
     private fun drawPaper(canvas: Canvas, page: OpenPage, viewport: PageViewport) {
-        // One that isn't held is about to show as its preview: no background is rendered for it.
-        if (nearby.isHeld(page.pageId)) background.drawForEditor(canvas, page, viewport)
+        // One that isn't held is about to show as its preview: no background is rendered for it. Nor from here for one
+        // still loading: its load does that, and has the page drawn at its end.
+        if (nearby.isHeld(page.pageId)) background.drawForEditor(canvas, page, viewport, render = nearby.isReady(page.pageId))
         else background.drawWithoutFile(canvas, page, viewport)
     }
 

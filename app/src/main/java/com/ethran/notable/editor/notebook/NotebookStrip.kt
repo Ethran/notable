@@ -63,7 +63,10 @@ internal class NotebookStrip @VisibleForTesting constructor(
          * doesn't scroll (a cover image).
          */
         suspend fun of(pageId: String, appRepository: AppRepository, shown: NotebookStrip?): NotebookStrip? {
-            val notebookId = appRepository.pageRepository.getById(pageId)?.notebookId ?: return null
+            val record = appRepository.pageRepository.getById(pageId) ?: return null
+            val notebookId = record.notebookId ?: return null
+            // Asked at every page turn: most notebooks without paper are told by this page alone.
+            if (!OpenPage(pageId, record).fitsStrip) return null
             val pageIds = appRepository.bookRepository.getById(notebookId)?.pageIds.orEmpty()
             // A first sync lists every page before it brings them one by one: [pageId] may be new.
             if (shown != null && shown.notebookId == notebookId && shown.pageIds == pageIds && pageId in shown)
@@ -73,9 +76,10 @@ internal class NotebookStrip @VisibleForTesting constructor(
                 .associateBy { it.id }
             // A page listed without a record is left out, the others keep their numbers.
             val pages = pageIds.mapIndexedNotNull { number, id -> records[id]?.let { OpenPage(id, it, number) } }
-            val fits = pages.any { it.pageId == pageId } &&
-                pages.all { it.sheet != null && it.isTransformationAllowed }
+            val fits = pages.any { it.pageId == pageId } && pages.all { it.fitsStrip }
             return if (fits) NotebookStrip(notebookId, pageIds, pages) else null
         }
+
+        private val OpenPage.fitsStrip: Boolean get() = sheet != null && isTransformationAllowed
     }
 }

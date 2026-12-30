@@ -14,8 +14,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.system.measureTimeMillis
 
 object CanvasEventBus {
-    /** Redraw the whole page into its bitmap and show it. */
-    val forceUpdate = MutableSharedFlow<Unit>()
+    /** The backgrounds of these pages (ids) have come or changed: draw what is shown of them again, and show it. */
+    val forceUpdate = MutableSharedFlow<Set<String>>()
     val refreshUi = MutableSharedFlow<Unit>()
     val refreshUiImmediately = MutableSharedFlow<Unit>(
         replay = 1, extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST

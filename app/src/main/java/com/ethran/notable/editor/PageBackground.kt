@@ -21,13 +21,14 @@ internal class PageBackground(context: Context, private val pageDataManager: Pag
     fun drawReady(canvas: Canvas, page: OpenPage, viewport: PageViewport) =
         draw(canvas, page, viewport) { path, pageNumber -> pageDataManager.readyBackground(path, pageNumber) }
 
-    fun drawForEditor(canvas: Canvas, page: OpenPage, viewport: PageViewport) =
+    /** Draws a background as it is by now. With [render] a file is rendered as wide as it shows, if it isn't yet. */
+    fun drawForEditor(canvas: Canvas, page: OpenPage, viewport: PageViewport, render: Boolean = true) =
         draw(canvas, page, viewport) { path, pageNumber ->
             val zoom = viewport.zoom
             val renderScale = (zoom * BACKGROUND_ZOOM_HEADROOM).coerceAtLeast(zoom + 0.1f)
             pageDataManager.backgroundForDraw(
                 page.pageId, path, pageNumber,
-                backgroundRenderWidth(page.sheet, zoom), backgroundRenderWidth(page.sheet, renderScale),
+                backgroundRenderWidth(page.sheet, zoom), backgroundRenderWidth(page.sheet, renderScale), render,
             )
         }
 

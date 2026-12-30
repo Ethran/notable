@@ -1166,13 +1166,14 @@ class PageDataManager @Inject constructor(
         }
     }
 
-    /** Returns the best ready bitmap and schedules missing work. Safe to call from the draw path. */
+    /** Returns the best ready bitmap and, with [render], schedules missing work. Safe to call from the draw path. */
     internal fun backgroundForDraw(
         pageId: String,
         path: String,
         pageNumber: Int,
         width: Int,
         renderWidth: Int,
+        render: Boolean = true,
     ): Bitmap? =
         synchronized(lock) {
             val entry = getOrCreateEntryLocked(pageId)
@@ -1184,7 +1185,7 @@ class PageDataManager @Inject constructor(
             val failed = entry.failedBackground?.takeIf { it.frame.revision == revision && it.renderWidth <= request.width }
             val now = SystemClock.elapsedRealtime()
             val canRetry = failed == null || now >= entry.checkBackgroundAfter
-            if (!enough && canRetry && entry.backgroundJob?.isActive != true) {
+            if (render && !enough && canRetry && entry.backgroundJob?.isActive != true) {
                 entry.checkBackgroundAfter = now + BACKGROUND_RECHECK_MS
                 entry.backgroundJob = startBackgroundDraw(entry, request)
             }
@@ -1204,7 +1205,7 @@ class PageDataManager @Inject constructor(
             synchronized(lock) { if (entry.backgroundJob === job) entry.backgroundJob = null }
         }
         val repaint = synchronized(lock) { entry.pageId in held && wantsBackgroundLocked(entry, request) }
-        if (loaded?.bitmap != null && repaint) CanvasEventBus.forceUpdate.emit(Unit)
+        if (loaded?.bitmap != null && repaint) CanvasEventBus.forceUpdate.emit(setOf(entry.pageId))
     }
 
     /** Requests and waits for a page background on a worker. The render stays in the cache. */
@@ -1456,7 +1457,8 @@ class PageDataManager @Inject constructor(
                 }
             ) rendered = false
         }
-        if (visible.isNotEmpty() && (version == null || version.publish {})) CanvasEventBus.forceUpdate.emit(Unit)
+        if (visible.isNotEmpty() && (version == null || version.publish {}))
+            CanvasEventBus.forceUpdate.emit(visible.mapTo(HashSet()) { (entry, _) -> entry.pageId })
         return rendered
     }
 

@@ -62,9 +62,6 @@ class CanvasObserverRegistry(
         // DrawCanvas instance leaked.
         private var activeObserverJob: Job? = null
 
-        // How long the pen's area on the screen stays put before the pen session follows.
-        private val PEN_AREA_SETTLE = 150.milliseconds
-
         // How long a QuickNav preview waits for the chosen page before it ends anyway. A page
         // shows within a few hundred ms; this only covers a page change that never came.
         private val HANDOVER_TIMEOUT = 3.seconds
@@ -129,11 +126,10 @@ class CanvasObserverRegistry(
 
     private fun observeForceUpdate() {
         observerScope.launch(Dispatchers.Main) {
-            CanvasEventBus.forceUpdate.collect {
-                // Draws the page shown again (a background changed, the view resized) and shows it;
-                // before its data is in, its load does.
-                log.v("Force update, strokes to draw: ${page.strokes.size}")
-                if (page.redrawIfLoaded()) launch(Dispatchers.Default) { drawCanvas.refreshUiSuspend() }
+            CanvasEventBus.forceUpdate.collect { pageIds ->
+                // Before a page's data is in, its load draws and shows it.
+                log.v("Force update of pages $pageIds")
+                if (page.redrawBackgrounds(pageIds)) launch(Dispatchers.Default) { drawCanvas.refreshUiSuspend() }
             }
         }
     }
@@ -178,24 +174,11 @@ class CanvasObserverRegistry(
         drawCanvas.refreshUi(null)
     }
 
-    @OptIn(FlowPreview::class)
     private fun observeZoom() {
         observerScope.launch {
             page.viewport.map { it.zoom }.distinctUntilChanged().drop(1).collect { zoom ->
                 log.v("zoom level change: $zoom")
                 inputHandler.updatePenAndStroke()
-            }
-        }
-        // Where the pen works (the sheet, unless writing beside it is on) follows the viewport and
-        // the shown page's sheet, so the session is rebuilt over the new area when it changes. Once
-        // it has settled: a pan or pinch changes it at every step, and a rebuild takes tens of
-        // milliseconds. In a strip the area only moves, as the pen comes back on
-        // ([PenDevice.updateArea]): a rebuild would post the page once more.
-        observerScope.launch {
-            page.penAreas.drop(1).debounce(PEN_AREA_SETTLE).collect { area ->
-                if (page.showsStrip) return@collect
-                log.v("pen area now at $area on the screen")
-                inputHandler.updateActiveSurface()
             }
         }
     }

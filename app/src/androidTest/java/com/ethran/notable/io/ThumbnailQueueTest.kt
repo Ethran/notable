@@ -208,7 +208,9 @@ class ThumbnailQueueTest {
         val readyStroke = testStroke(ready)
         val waitingStroke = testStroke(waiting)
         data.beforeStrokeWrite = { strokes -> if (waitingStroke in strokes) throw IOException("not now") }
-        data.pageDataManager.add(readyStroke, waitingStroke)
+        // In two edits: the pages of one are saved together or not at all.
+        data.pageDataManager.add(readyStroke)
+        data.pageDataManager.add(waitingStroke)
         val queue = queue()
         queue.pageLeft(ready)
         queue.pageLeft(waiting)
