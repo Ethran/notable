@@ -71,7 +71,7 @@ class SurfaceWriter(
      * What [write] of the page shows now, to compare with another time: a bitmap has a new
      * generation id after every change, and no two bitmaps have the same.
      */
-    fun pagePicture(): Any = page.windowedBitmap.generationId to pageCutOnScreen()
+    fun pagePicture() = PagePicture(page.currentPageId, page.windowedBitmap.generationId to pageCutOnScreen())
 
     /** Locks the surface over [zone]; null, logged, if it cannot be locked. */
     private fun lock(zone: Rect): Canvas? {

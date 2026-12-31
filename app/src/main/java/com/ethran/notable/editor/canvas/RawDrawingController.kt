@@ -28,8 +28,9 @@ private const val PANEL_MS = 165L
  * - The pen is on or off as a whole (input and firmware render together) and no page write runs
  *   under it. A write while the pen is on turns it off; it comes back [postSettleMillis] after
  *   the last post. With the pen already off (a popup closing), it comes back right after the post.
- * - The pen never comes on within [panelMillis] of the post of a page that looks different (another
- *   page, one that has just loaded): a touch before the post is on the panel would lose it.
+ * - After the first post of another page (or of this one over something else: a preview, a new
+ *   surface) the pen stays off for [panelMillis], until the page is on the panel. A touch before
+ *   that loses the post, and the ink goes to a page nobody sees.
  * - [showPageIfChanged] posts nothing if the surface shows the very same picture already: nobody
  *   would see a difference, and the post would turn the pen off.
  * - Once the pen has touched ([penTouched]), only ink reaches the panel until the pen is off. A page
@@ -50,7 +51,7 @@ private const val PANEL_MS = 165L
  * @param configurePen eraser channel and pen style; run after every [PenDevice.resetPenDefaults].
  * @param postToSurface draws an area (null: all) of the page or a preview and posts it; returns
  *   whether it was posted. Forced: the post reaches the panel while raw drawing owns the screen.
- * @param pagePicture what a post of the whole page would show now; equal values look the same.
+ * @param pagePicture what a post of the whole page would show now.
  * @param pageShown run when the whole page, as it is now, is on the surface: posted, or there already.
  */
 @MainThread
@@ -59,7 +60,7 @@ class RawDrawingController<P : Any>(
     private val drawingWanted: () -> Boolean,
     private val configurePen: () -> Unit,
     private val postToSurface: (area: ScreenArea?, preview: P?, force: Boolean) -> Boolean,
-    private val pagePicture: () -> Any,
+    private val pagePicture: () -> PagePicture,
     private val pageShown: () -> Unit,
     private val timer: MainTimer,
     private val postSettleMillis: () -> Long,
@@ -85,7 +86,7 @@ class RawDrawingController<P : Any>(
     private var pageStale: Stale? = null
 
     /** The [pagePicture] on the panel, or on its way there. null: the panel may show something else. */
-    private var shownPicture: Any? = null
+    private var shownPicture: PagePicture? = null
 
     /**
      * Strokes drawn since raw drawing was last exited: only the firmware shows them, so an erase
@@ -101,7 +102,10 @@ class RawDrawingController<P : Any>(
     /** The pen stays off until this: a post or an erase commit is settling. */
     private var penOffUntil = 0L
 
-    /** The pen stays off until this too: [shownPicture] is on its way to the panel. */
+    /**
+     * The pen stays off until this too: another page is on its way to the panel. A post meanwhile,
+     * such as of what the load has drawn, doesn't make it wait longer, unlike during [penOffUntil].
+     */
     private var onPanelAt = 0L
 
     /** The page is being panned or zoomed: the pen stays off. */
@@ -259,10 +263,18 @@ class RawDrawingController<P : Any>(
         }
     }
 
-    /** The pen touched the screen to draw or erase. Handled late, after it went off, it means nothing. */
+    /** The pen touched the screen to draw or erase. */
     fun penTouched() {
         checkThread()
-        if (enabled) onlyInkShows = true
+        if (enabled) {
+            onlyInkShows = true
+        } else {
+            // It touched before it went off, and only now is that handled: a page posted in between
+            // was under its ink.
+            steps += "touched before the pen went off"
+            shownPicture = null
+            showPage(null)
+        }
     }
 
     /**
@@ -351,6 +363,8 @@ class RawDrawingController<P : Any>(
         enabled = false
         firmwareInk = null
         onlyInkShows = false
+        // Back in a later task at the earliest: a touch from before may still wait to be handled.
+        onPanelAt = max(onPanelAt, timer.nowMillis + 1)
     }
 
     private fun turnPenOn() {
@@ -414,7 +428,7 @@ class RawDrawingController<P : Any>(
         val ok = postToSurface(area, preview, force)
         val pageToPanel = ok && area == null && preview == null && (force || !onlyInkShows)
         if (pageToPanel) {
-            if (picture != shownPicture) onPanelAt = timer.nowMillis + panelMillis
+            if (picture.pageId != shownPicture?.pageId) onPanelAt = timer.nowMillis + panelMillis
             pageShown()
         }
         shownPicture = if (pageToPanel) picture else null
@@ -471,6 +485,9 @@ class RawDrawingController<P : Any>(
 
     private class PendingErase(val area: ScreenArea?, val settleMillis: Long)
 }
+
+/** What a post of the whole page [pageId] shows. The same [look] means the same picture. */
+data class PagePicture(val pageId: String, val look: Any)
 
 /** An area of the surface in screen pixels (Android's Rect, without the Android dependency). */
 data class ScreenArea(val left: Int, val top: Int, val right: Int, val bottom: Int) {
