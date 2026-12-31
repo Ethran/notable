@@ -71,6 +71,7 @@ class OnyxInputHandler(
 
         override fun onBeginRawDrawing(p0: Boolean, p1: TouchPoint?) {
             penDownPageId = page.currentPageId
+            rawDrawing.penTouched()
         }
 
         override fun onEndRawDrawing(p0: Boolean, p1: TouchPoint?) {
@@ -86,6 +87,7 @@ class OnyxInputHandler(
         // Handle button/eraser tip of the pen:
         override fun onBeginRawErasing(p0: Boolean, p1: TouchPoint?) {
             penDownPageId = page.currentPageId
+            rawDrawing.penTouched()
             val pen = this@OnyxInputHandler.pen ?: return
             // Set again at each erase start. configurePen already set it when the pen came on;
             // whether this second call is needed has not been tested. It costs about 1 ms.

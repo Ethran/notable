@@ -567,8 +567,8 @@ class PageView(
             logCache.e("Page loading failed: $pageId", e)
             withContext(Dispatchers.Main) { openToInput(pageId) }
         }
-        // The post that shows the page also turns the pen on, in that order.
-        if (ready) CanvasEventBus.refreshUi.emit(Unit)
+        // Shows what the load has changed, if anything, and lets the pen come on.
+        if (ready) CanvasEventBus.refreshUiImmediately.emit(Unit)
     }
 
     /** Draws [page] with its data, if it is still shown, and opens it to input. Returns whether it did. */
@@ -915,6 +915,7 @@ class PageView(
         val start = viewportStart(pageId) ?: return
         val target = afterSamples(start, samples)
         if (transformPreview == null && samples.all { it.scaleFactor == 1f }) return shiftTo(pageId, start, target)
+        if (target == start) return // a pinch at the end of the zoom: the screen shows this already
 
         val next = commitViewport(pageId, target) ?: return
         val preview = transformPreview ?: startPreview(start)
@@ -947,8 +948,7 @@ class PageView(
         waitForDrawingWithSnack()
         val preview = transformPreview ?: return false
         val viewport = viewportStart(pageId) ?: return false
-        // Rendered into the old source, which then is the screen: a new bitmap, so the refresh
-        // that follows is not taken for one of the screen already shown.
+        // Rendered into the old source, which then is the screen.
         val previewScreen = windowedBitmap
         windowedBitmap = preview.bitmap
         windowedBackground = preview.background

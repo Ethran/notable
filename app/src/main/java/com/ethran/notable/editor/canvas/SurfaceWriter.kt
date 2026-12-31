@@ -67,6 +67,12 @@ class SurfaceWriter(
         return submitted
     }
 
+    /**
+     * What [write] of the page shows now, to compare with another time: a bitmap has a new
+     * generation id after every change, and no two bitmaps have the same.
+     */
+    fun pagePicture(): Any = page.windowedBitmap.generationId to pageCutOnScreen()
+
     /** Locks the surface over [zone]; null, logged, if it cannot be locked. */
     private fun lock(zone: Rect): Canvas? {
         val canvas = try {
@@ -107,14 +113,20 @@ class SurfaceWriter(
             false
         }
 
-    /** In Select mode, the selection's page-cut line, in screen coordinates. */
+    /** Only on the surface, not in the page's bitmap. */
     private fun drawPageCut(canvas: Canvas) {
-        if (viewModel.toolbarState.value.mode != Mode.Select) return
-        val cutPoints = viewModel.selectionState.firstPageCut ?: return
+        val line = pageCutOnScreen() ?: return
         log.i("render cut")
+        canvas.drawPath(pointsToPath(line), selectPaint)
+    }
+
+    /** In Select mode, the selection's page-cut line, in screen coordinates. */
+    private fun pageCutOnScreen(): List<SimplePointF>? {
+        if (viewModel.toolbarState.value.mode != Mode.Select) return null
         val (scroll, zoom) = page.viewport.value
-        val path = pointsToPath(cutPoints.map { SimplePointF((it.x - scroll.x) * zoom, (it.y - scroll.y) * zoom) })
-        canvas.drawPath(path, selectPaint)
+        return viewModel.selectionState.firstPageCut?.map {
+            SimplePointF((it.x - scroll.x) * zoom, (it.y - scroll.y) * zoom)
+        }
     }
 }
 
