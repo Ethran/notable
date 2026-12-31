@@ -3,6 +3,8 @@ package com.ethran.notable.editor.drawing
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Looper
@@ -45,7 +47,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.sin
 
@@ -151,10 +155,13 @@ class StrokeRecorderTest {
             }
             val ink = differingPixels(byPen, white)
             assertTrue("$pen draws", ink > 1000)
-            val different = equalStrokes.maxOf { differingPixels(byPen, recorder.render(listOf(it))) }
             // Charcoal strokes drawn at once have some of their grains elsewhere, but the same shading.
             val allowed = if (pen == Pen.CHARCOAL) ink / 4 else ink / 100
-            assertTrue("$pen: $different of $ink pixels differ", different <= allowed)
+            for (state in listOf("recorded", "merged")) {
+                if (state == "merged") recorder.mergeAhead(equalStrokes, areaInView)
+                val different = equalStrokes.maxOf { differingPixels(byPen, recorder.render(listOf(it))) }
+                assertTrue("$pen $state: $different of $ink pixels differ", different <= allowed)
+            }
         }
     }
 
@@ -168,6 +175,49 @@ class StrokeRecorderTest {
             val recorder = StrokeRecorder(pen)
             repeat(2) { assertEquals(0, difference(byPen, recorder.render(listOf(stroke)))) }
             assertEquals("runs of the pen", if (color == OPAQUE) 1 else 2, pen.runs.get())
+        }
+    }
+
+    /** Wrongly merged, the hole of the ring would be filled in. */
+    @Test
+    fun mergedShapes_lookAsDrawn() = runBlocking {
+        val ring = stroke().let { stroke ->
+            stroke.copy(points = stroke.points.mapIndexed { i, point ->
+                val angle = 2 * PI.toFloat() * i / POINTS
+                point.copy(x = 1150f + 50 * cos(angle), y = 2100f + 50 * sin(angle))
+            }.toStrokePoints())
+        }
+        val byPen = render { canvas, offset -> ShapesRenderer.drawStroke(canvas, ring, offset) }
+        val ink = differingPixels(byPen, white)
+        assertTrue("the pen draws", ink > 1000)
+        assertNotNull(StrokeRecording.record(ring, ShapesRenderer)?.merged())
+
+        val pen = CountingRenderer(ShapesRenderer)
+        val recorder = StrokeRecorder(pen)
+        recorder.recordAhead(listOf(ring), areaInView)
+        recorder.mergeAhead(listOf(ring), areaInView)
+        val different = differingPixels(byPen, recorder.render(listOf(ring)))
+        assertTrue("$different of $ink pixels differ", different <= ink / 100)
+        assertEquals("runs of the pen", 1, pen.runs.get())
+    }
+
+    /** Fills a small shape with nine corners around each point. They overlap, like those of the fountain pen. */
+    private object ShapesRenderer : StrokeRenderer {
+        override fun drawStroke(
+            canvas: Canvas, stroke: Stroke, offset: Offset
+        ): AppResult<Unit, DomainError> {
+            val shapes = Path()
+            stroke.points.forEachIndexed { i, point ->
+                for (corner in 0 until 9) {
+                    val angle = 2 * PI.toFloat() * corner / 9 + i
+                    val x = point.x + stroke.size * cos(angle)
+                    val y = point.y + stroke.size * sin(angle)
+                    if (corner == 0) shapes.moveTo(x, y) else shapes.lineTo(x, y)
+                }
+                shapes.close()
+            }
+            canvas.withTranslation(offset.x, offset.y) { drawPath(shapes, Paint().apply { color = stroke.color }) }
+            return AppResult.Success(Unit)
         }
     }
 

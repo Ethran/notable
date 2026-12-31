@@ -9,6 +9,8 @@ import com.ethran.notable.data.db.Stroke
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
@@ -71,6 +73,19 @@ internal class StrokeRecorder(
             }
         }
         log.d("Recorded ${missing.size} strokes in ${time.inWholeMilliseconds} ms")
+    }
+
+    /**
+     * Merges the shapes in the recordings of [strokes] ([StrokeRecording.merged]), those nearest to
+     * [areaInView] first. For after the page is shown: a stroke takes about 6 ms on a Note Air 4C.
+     */
+    suspend fun mergeAhead(strokes: List<Stroke>, areaInView: Rect) {
+        val nearestFirst = worthRecording(strokes).sortedBy { it.distanceFrom(areaInView) }
+        for (stroke in nearestFirst) {
+            currentCoroutineContext().ensureActive()
+            val merged = recordingOf(stroke)?.merged() ?: continue
+            recordings.put(stroke.id, merged)
+        }
     }
 
     // Only slow pens. A see-through pencil or charcoal would get a wrong colour from its recording.
