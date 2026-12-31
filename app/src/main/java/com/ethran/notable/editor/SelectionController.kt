@@ -125,7 +125,7 @@ class SelectionController(
 
     fun paste() {
         if (isPageLeaving || !page.pageReady) {
-            viewModel.showHint("The page is still loading")
+            viewModel.showNotReady(page.isOverview)
             return
         }
         val (strokes, images) = clipboardStore.get() ?: return

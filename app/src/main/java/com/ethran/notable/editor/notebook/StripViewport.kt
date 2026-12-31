@@ -9,6 +9,12 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+// Once more pages than this fit on the screen, they are only to be looked at: three are still edited, four not.
+private const val MOST_PAGES = 3.5
+
+// But pages at least this much of the view's width are large enough to write on, however many fit, as slides do.
+private const val WIDE_ENOUGH = 0.5
+
 /**
  * A [layout] as a view [width] x [height] shows it: [focus], the page the toolbar shows, at [viewport],
  * and the other pages around it. A scroll or another focus makes another one.
@@ -34,7 +40,7 @@ class StripViewport(
     private val top = ((focus.top + viewport.scroll.y.toDouble()) * zoom).roundToInt()
 
     // Overviews are zoomed out further than this.
-    private val overviewZoom = height / layout.heightOfMost
+    private val overviewZoom = min(height / (layout.usualHeight * MOST_PAGES), width * WIDE_ENOUGH / layout.width)
 
     /**
      * Whether the pages are only to be looked at, as their previews. That goes by the zoom alone: a scroll

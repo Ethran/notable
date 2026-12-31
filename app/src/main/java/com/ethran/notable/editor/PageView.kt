@@ -252,6 +252,9 @@ class PageView(
     var pageReady = false
         private set
 
+    /** Whether [pageReady] waits for the user to zoom in, and not for a page to load. */
+    val isOverview: Boolean get() = vertical.isOverview
+
     /** Which showing of a page is up: a new number at each page shown, the same page again too. */
     val currentShowing: Long
         get() = synchronized(pageLock) { showing }

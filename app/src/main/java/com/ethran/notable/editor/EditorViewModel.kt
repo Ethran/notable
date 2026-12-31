@@ -1008,4 +1008,11 @@ class EditorViewModel @Inject constructor(
             SnackConf(text = message, duration = durationMs)
         )
     }
+
+    /** Says why what is shown can't be edited now: it is an overview ([PageView.isOverview]), or it isn't loaded yet. */
+    fun showNotReady(isOverview: Boolean) {
+        val message = if (isOverview) "Zoom in to edit" else "The page is still loading"
+        // One id, so that a few strokes in a row show it once.
+        snackDispatcher.showOrUpdateSnack(SnackConf(id = "page-not-ready", text = message, duration = 1500))
+    }
 }

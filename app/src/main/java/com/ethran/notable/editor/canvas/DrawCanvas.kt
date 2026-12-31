@@ -65,6 +65,8 @@ class DrawCanvas(
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
             if (consumePutDown(event)) return true
+            // The pen is off then, and would leave no ink without a word.
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && !page.pageReady) viewModel.showNotReady(page.isOverview)
 
             // With an Onyx pen the firmware renders pen and eraser strokes; without one (another
             // device, or TouchHelper failed to start) the OpenGL front-buffer renderer does.

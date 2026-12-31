@@ -13,7 +13,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 
-// A page scrolled near the view for less than this is not read: a fast scroll passes many of them.
+// A page scrolled near the view for less than this is not loaded, nor is a preview made of it: a fast scroll passes
+// many of them. A preview it has already is read at once, so that the page doesn't pass blank.
 private val PASSING_BY = 120.milliseconds
 
 /** Reads what there is to draw of a page. The suspending functions are called off the main thread, or leave it. */
@@ -114,8 +115,11 @@ internal class NearbyPages(
             if (!view.isOverview || page == view.focus || reader.isEdited(page.pageId))
                 hold(page.pageId, shown, loaded = known == null && reader.isLoaded(page.pageId), scrolled)
             else if (known == null) shown.work = scope.launch {
-                if (scrolled) delay(PASSING_BY)
-                showPreview(page.pageId, shown, wait = true)
+                if (scrolled) {
+                    if (showPreview(page.pageId, shown, wait = false)) return@launch
+                    delay(PASSING_BY)
+                }
+                val _ = showPreview(page.pageId, shown, wait = true)
             }
         }
     }
@@ -137,9 +141,9 @@ internal class NearbyPages(
         page.ready = loaded
         val blank = page.preview == null
         page.work = scope.launch(Dispatchers.IO) {
+            val preview = if (!loaded && blank) launch { val _ = showPreview(pageId, page, wait = false) } else null
             if (scrolled) delay(PASSING_BY)
             if (!loaded) {
-                val preview = if (blank) launch { showPreview(pageId, page, wait = false) } else null
                 reader.load(pageId)
                 preview?.cancel()
                 withContext(Dispatchers.Main) {
@@ -159,12 +163,14 @@ internal class NearbyPages(
         recording = scope.launch(Dispatchers.Default) { reader.recordAhead(ready) }
     }
 
-    private suspend fun showPreview(pageId: String, page: Near, wait: Boolean) {
-        val preview = reader.readPreview(pageId, page.width, wait) ?: return
+    /** Shows the preview of [pageId] once it is read ([PageReader.readPreview]). Returns whether there is one. */
+    private suspend fun showPreview(pageId: String, page: Near, wait: Boolean): Boolean {
+        val preview = reader.readPreview(pageId, page.width, wait) ?: return false
         withContext(Dispatchers.Main) {
             page.show(preview)
             onRead(pageId)
         }
+        return true
     }
 
     private fun letGo(pageId: String) {

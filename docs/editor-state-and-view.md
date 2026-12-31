@@ -110,11 +110,13 @@ part is drawn, and it has to look the same as in a drawing of the whole screen.
 [NearbyPages](../app/src/main/java/com/ethran/notable/editor/notebook/NearbyPages.kt)
 leases and loads the pages on the screen, those next to them and the page in
 focus. Until a page has loaded it shows its thumbnail, if that is current. The pen
-stays off until every page on the screen has loaded. Zoomed out so far that more
-than eight pages fit on the screen where they are lowest (`StripViewport.isOverview`),
-pages that come near show only as their thumbnails, unless they have edits that aren't
-saved yet, and the pen stays off. That goes by the zoom alone, so a scroll doesn't
-change it.
+stays off until every page on the screen has loaded. Zoomed out so far that four
+pages fit on the screen (from three and a half on, `StripViewport.isOverview`), pages
+that come near show only as their thumbnails, unless they have edits that aren't
+saved yet, and the pen stays off. Pages at least half as wide as the screen can
+always be written on, however many fit, as slides do. That goes by the zoom alone,
+so a scroll doesn't change it. A touch of the pen then shows a snack that says to zoom
+in, as one on a page still loading says that (`EditorViewModel.showNotReady`).
 
 The strokes of loaded pages are recorded before they scroll into view, the nearest
 first ([StrokeRecorder](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt)),

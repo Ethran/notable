@@ -9,9 +9,6 @@ import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.offsetImage
 import com.ethran.notable.editor.utils.offsetStroke
 
-// Once more pages than this fit on the screen, they are too small to work on, and too many to load.
-private const val MOST_PAGES = 8
-
 /** A page of a [NotebookLayout]: its [sheet], with its top left corner at ([left], [top]) of the strip. */
 data class PlacedPage(
     val index: Int,
@@ -50,13 +47,8 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>) {
 
     val height: Int = pages.last().bottom
 
-    /**
-     * The height of [MOST_PAGES] pages in a row where they are lowest, as slides among portrait pages are. A strip
-     * of fewer pages counts as if it went on like that.
-     */
-    val heightOfMost: Double =
-        if (pages.size < MOST_PAGES) height.toDouble() * MOST_PAGES / pages.size
-        else (MOST_PAGES - 1..pages.lastIndex).minOf { pages[it].bottom - pages[it - MOST_PAGES + 1].top }.toDouble()
+    /** The height most pages have, or about: a few slides among portrait pages, or a long page, don't change it. */
+    val usualHeight: Int = pages.map { it.sheet.height }.sorted()[pages.size / 2]
 
     private val byId = pages.associateBy { it.pageId }
 

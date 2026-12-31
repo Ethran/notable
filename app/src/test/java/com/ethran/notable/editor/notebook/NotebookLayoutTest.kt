@@ -130,18 +130,24 @@ class NotebookLayoutTest {
     }
 
     @Test
-    fun `once more than eight pages fit it is an overview, wherever it is scrolled`() {
+    fun `once four pages fit it is an overview, wherever it is scrolled`() {
         val long = NotebookLayout(List(20) { "$it" to SheetSize(800, 1000) })
-        // Eight pages are as high as this view at zoom 0.1.
-        fun view(y: Float, zoom: Float) = StripViewport(long, long.pages[5], PageViewport(Offset(0f, y), zoom), 400, 800)
-        for (y in listOf(0f, 300f, 900f)) assertEquals(listOf(false, true), listOf(.11f, .09f).map { view(y, it).isOverview })
+        // Three pages are as high as this view at zoom 0.33, and four at 0.25.
+        fun view(y: Float, zoom: Float) = StripViewport(long, long.pages[5], PageViewport(Offset(0f, y), zoom), 800, 1000)
+        for (y in listOf(0f, 300f, 900f)) assertEquals(listOf(false, true), listOf(.33f, .25f).map { view(y, it).isOverview })
         assertEquals("a preview as wide as the page shows", 400, view(0f, .5f).previewWidth(long.pages[5]))
-        assertEquals("or as in the largest overview", 80, view(0f, .05f).previewWidth(long.pages[5]))
-        // Eight of the slides at its end fill the view at zoom 0.2, where only four of its other pages would show.
-        val mixed = NotebookLayout(List(100) { "$it" to SheetSize(800, if (it < 80) 1000 else 500) })
-        fun isOverview(zoom: Float) =
-            StripViewport(mixed, mixed.pages[0], PageViewport(Offset.Zero, zoom), 400, 800).isOverview
-        assertEquals(listOf(false, true), listOf(.21f, .19f).map(::isOverview))
+        assertEquals("or as in the largest overview", 229, view(0f, .05f).previewWidth(long.pages[5]))
+    }
+
+    @Test
+    fun `slides are an overview once they are half as wide as the view, but a few among pages change nothing`() {
+        fun isOverview(slides: Int, zoom: Float): Boolean {
+            val layout = NotebookLayout(List(20) { "$it" to SheetSize(800, if (it < slides) 400 else 1000) })
+            return StripViewport(layout, layout.pages[0], PageViewport(Offset.Zero, zoom), 800, 1000).isOverview
+        }
+        // Five slides fit at zoom 0.5.
+        assertEquals(listOf(false, true), listOf(.51f, .49f).map { isOverview(slides = 20, it) })
+        assertEquals(listOf(false, true), listOf(.33f, .25f).map { isOverview(slides = 5, it) })
     }
 
     @Test

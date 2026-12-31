@@ -1,5 +1,6 @@
 package com.ethran.notable.editor
 
+import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.createBitmap
 import androidx.test.core.app.ApplicationProvider
@@ -25,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
 
 /** What there is to draw of the pages of a strip as the view moves over it. */
 @RunWith(AndroidJUnit4::class)
@@ -34,13 +36,23 @@ class NearbyPagesTest {
     private val loads = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     private fun loadOf(pageId: String) = loads.computeIfAbsent(pageId) { CompletableDeferred() }
     private val edited = mutableSetOf<String>()
+    private val withoutPreview = setOf("12")
+
+    // What was asked of the reader, in order.
+    private val asked = ConcurrentLinkedQueue<String>()
 
     private val reader = object : PageReader {
         override fun isLoaded(pageId: String) = false
         override fun isEdited(pageId: String) = pageId in edited
-        override suspend fun load(pageId: String) = loadOf(pageId).await()
+        override suspend fun load(pageId: String) {
+            asked += "load $pageId"
+            loadOf(pageId).await()
+        }
         override suspend fun recordAhead(pageIds: Set<String>) = Unit
-        override suspend fun readPreview(pageId: String, width: Int, wait: Boolean) = createBitmap(width, 10)
+        override suspend fun readPreview(pageId: String, width: Int, wait: Boolean): Bitmap? {
+            asked += if (wait) "make $pageId" else "read $pageId"
+            return if (wait || pageId !in withoutPreview) createBitmap(width, 10) else null
+        }
     }
     private val pages = NearbyPages(scope, PageLeases(data.pageDataManager), reader, onRead = {})
 
@@ -93,5 +105,25 @@ class NearbyPagesTest {
         for (page in listOf("8", "9", "10")) loadOf(page).complete(Unit)
         awaitSeen("9", "data")
         assertTrue(pages.allReady(view(page = 9, zoom = 1f)))
+    }
+
+    @Test(timeout = 30_000)
+    fun aPageScrolledToShowsItsPreviewBeforeItLoads_andOnePassedIsNotLoaded() = runBlocking {
+        onMain {
+            pages.show(view(page = 30, zoom = 1f), scrolled = true)
+            pages.show(view(page = 5, zoom = 1f), scrolled = true)
+        }
+        awaitSeen("5", "preview, loading")
+        assertTrue(waitForCondition(5000) { "load 5" in asked })
+        val order = asked.toList()
+        assertTrue("$order", order.indexOf("read 5") in 0 until order.indexOf("load 5"))
+        assertFalse("$order", "load 30" in order)
+
+        // In an overview only a page without a preview waits, to have one made.
+        onMain { pages.show(view(page = 5, zoom = .1f), scrolled = true) }
+        awaitSeen("11", "preview")
+        awaitSeen("12", "preview")
+        assertFalse("$asked", "make 11" in asked)
+        assertTrue("$asked", asked.indexOf("read 12") in 0 until asked.indexOf("make 12"))
     }
 }

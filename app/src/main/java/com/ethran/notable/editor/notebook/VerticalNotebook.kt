@@ -151,6 +151,9 @@ internal class VerticalNotebook(
     /** Whether every page on the screen takes edits ([NearbyPages.allReady]). */
     val allReady: Boolean get() = viewport?.let(nearby::allReady) == true
 
+    /** Whether the strip is zoomed out too far to be edited ([StripViewport.isOverview]). */
+    val isOverview: Boolean get() = viewport?.isOverview == true
+
     /** Draws [area] of the screen as [view] shows the strip: see [StripRenderer.draw]. */
     @MainThread
     fun draw(canvas: Canvas, view: StripViewport, area: Rect): DomainError? =
