@@ -1,6 +1,7 @@
 package com.ethran.notable.editor
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
@@ -9,6 +10,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.StrokePoint
+import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
@@ -17,11 +19,14 @@ import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.handleDraw
 import com.ethran.notable.editor.utils.handleErase
 import com.ethran.notable.editor.utils.selectContentInRectangle
+import com.ethran.notable.io.PageContentRenderer
+import com.ethran.notable.io.RenderTarget
 import com.ethran.notable.testing.A6_SHEET
 import com.ethran.notable.testing.SheetPageViews
 import com.ethran.notable.testing.createEditorViewModelForTest
 import com.ethran.notable.testing.onMain
 import com.ethran.notable.testing.rows
+import com.ethran.notable.testing.testStroke
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.utils.AppResult
 import kotlinx.coroutines.MainScope
@@ -100,6 +105,32 @@ class InkOverPagesTest {
         assertEquals(AppResult.Success(Unit), views.data.pageSaver.saveAll())
         assertEquals("saved", written, pages.map { views.data.storedStrokes(it).rows() })
     }
+
+    /** An export has it on both pages, but only if they scroll as one strip. */
+    @Test(timeout = 60_000)
+    fun inAnExportItIsOnBothPages() = runBlocking {
+        val (above, below) = views.seedNotebook(SheetSize(400, 300), SheetSize(600, 300))
+        // Each 8 px high, half of it over the break. The upper page lies 100 px in from the edge of the lower one.
+        val strokes = listOf(testStroke(above, x = 100f, y = 296f), testStroke(below, x = 300f, y = -4f))
+        views.data.db.strokeDao().create(strokes)
+        val repository = views.data.appRepository
+        val renderer = PageContentRenderer(app, repository.pageRepository, repository)
+        suspend fun inkOf(pageId: String, target: RenderTarget, rows: IntRange): List<Boolean> {
+            val bitmap = renderer.renderPageBitmap(pageId, target)
+            val left = if (pageId == above) 0 else 100
+            return listOf(100, 200).map { x -> bitmap.hasInk(left + x..left + x + 40, rows) }
+        }
+
+        for (scrolls in listOf(true, false)) {
+            GlobalAppSettings.updateInMemory { it.copy(verticalNotebooks = scrolls) }
+            assertEquals("above, scrolls: $scrolls", listOf(true, scrolls), inkOf(above, RenderTarget.Full, 290..299))
+            assertEquals("below, scrolls: $scrolls", listOf(scrolls, true), inkOf(below, RenderTarget.Full, 0..9))
+            assertEquals("a thumbnail", listOf(false, true), inkOf(below, RenderTarget.Thumbnail(600), 0..9))
+        }
+    }
+
+    private fun Bitmap.hasInk(across: IntRange, down: IntRange) =
+        across.any { x -> down.any { y -> getPixel(x, y).let { Color.alpha(it) > 128 && Color.red(it) < 128 } } }
 
     /** QuickNav and a sync delete pages of the notebook that is open. What is put on such a page is lost. */
     @Test(timeout = 60_000)

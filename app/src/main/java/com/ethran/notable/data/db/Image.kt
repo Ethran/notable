@@ -73,6 +73,9 @@ interface ImageDao {
     @Query("DELETE FROM Image WHERE id IN (:ids)")
     suspend fun deleteAll(ids: List<String>)
 
+    @Query("SELECT * FROM Image WHERE pageId = :pageId AND y + height > :top AND y < :bottom")
+    suspend fun getBetween(pageId: String, top: Int, bottom: Int): List<Image>
+
     @Transaction
     @Query("SELECT * FROM Image WHERE id = :imageId")
     suspend fun getById(imageId: String): Image
@@ -119,6 +122,9 @@ class ImageRepository @Inject constructor(
     suspend fun create(images: List<Image>) {
         db.create(images)
     }
+
+    /** The images of a page that show between [top] and [bottom] of it, which may lie off its sheet. */
+    suspend fun getBetween(pageId: String, top: Int, bottom: Int): List<Image> = db.getBetween(pageId, top, bottom)
 
     suspend fun update(image: Image) {
         db.update(image)

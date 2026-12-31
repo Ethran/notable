@@ -10,6 +10,8 @@ import androidx.compose.ui.res.imageResource
 import androidx.core.graphics.createBitmap
 import com.ethran.notable.R
 import com.ethran.notable.data.AppRepository
+import com.ethran.notable.data.Ink
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.db.getBackgroundType
@@ -19,6 +21,7 @@ import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawTemplate
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.editor.drawing.StrokeRenderers
+import com.ethran.notable.editor.notebook.NotebookStrip
 import com.ethran.notable.screenLongSide
 import com.ethran.notable.screenShortSide
 import com.ethran.notable.utils.ensureNotMainThread
@@ -82,6 +85,8 @@ class PageContentRenderer @Inject constructor(
                     scroll = if (target is RenderTarget.Thumbnail) Offset(0f, target.top.toFloat()) else Offset.Zero,
                     scaleFactor = size.scale,
                     resolvedBackground = resolvedBackground,
+                    // An edit of the page next to it doesn't make a thumbnail out of date.
+                    ownInkOnly = target is RenderTarget.Thumbnail,
                 )
             }
         }
@@ -108,13 +113,31 @@ class PageContentRenderer @Inject constructor(
         return data.page.getBackgroundType().resolveForExport(pageNumber)
     }
 
+    /**
+     * What an export of [data]'s page shows, in the order the editor draws it: its own ink, and if its notebook
+     * scrolls as one strip, the ink that runs over onto it from the page before and the page after.
+     */
+    private suspend fun exportedInk(data: PageWithData): List<Ink> = withContext(Dispatchers.IO) {
+        val own = Ink(data.strokes, data.images)
+        val layout = if (GlobalAppSettings.current.verticalNotebooks)
+            NotebookStrip.of(data.page.id, appRepository, shown = null)?.layout else null
+        val page = layout?.get(data.page.id) ?: return@withContext listOf(own)
+        (page.index - 1..page.index + 1).mapNotNull(layout.pages::getOrNull).map {
+            if (it == page) own
+            else layout.onto(page, appRepository.inkBetween(it.pageId, page.top - it.top, page.bottom - it.top))
+        }
+    }
+
+    /** Draws [data]'s page as an export shows it, or with [ownInkOnly] without what runs over from the pages next to it. */
     suspend fun drawPage(
         canvas: Canvas,
         data: PageWithData,
         scroll: Offset,
         scaleFactor: Float,
         resolvedBackground: BackgroundType? = null,
+        ownInkOnly: Boolean = false,
     ) {
+        val shown = if (ownInkOnly) listOf(Ink(data.strokes, data.images)) else exportedInk(data)
         val resolvedBackgroundType = resolvedBackground ?: resolveExportBackgroundType(data)
 
         val pageNumber = if (resolvedBackgroundType is BackgroundType.Pdf) {
@@ -158,8 +181,10 @@ class PageContentRenderer @Inject constructor(
                 repeat = resolvedBackgroundType is BackgroundType.ImageRepeating
             )
 
-            data.images.forEach { drawImage(context, canvas, it, -scroll) }
-            data.strokes.forEach { StrokeRenderers.current.drawStroke(canvas, it, -scroll) }
+            for (ink in shown) {
+                ink.images.forEach { drawImage(context, canvas, it, -scroll) }
+                ink.strokes.forEach { StrokeRenderers.current.drawStroke(canvas, it, -scroll) }
+            }
         }
     }
 }

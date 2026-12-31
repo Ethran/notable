@@ -25,6 +25,9 @@ Page size, for every format (`exportSize`)
   such as margin and pagination lines.
 - A page with a sheet exports as exactly its sheet. In PDF and images, what lies beside it (ink
   in the margins) is left out. A .xopp keeps editable ink beside the sheet, off the page.
+- If the notebook scrolls as one strip (*vertical notebooks*), PDF and images also show the ink that
+  runs over onto a page from the page before and after it, as the editor does. In a .xopp it stays
+  with its own page.
   A linked notebook's .xopp is written this way on close.
 - An infinite page expands to fit its content. Its minimum width is the screen's short side
   and its minimum height is the long side. Wide content makes a wider page without clipping ink.
