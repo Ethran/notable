@@ -14,10 +14,14 @@ Derive `isDrawing` from the current snapshot so a menu or selection blocks
 drawing immediately. See [editor concurrency](editor-concurrency.md) for timer
 and page-switch rules.
 
-`EditorControlTower` handles finger gestures and undo. Record each operation in the history of the
-page it changed. [History](../app/src/main/java/com/ethran/notable/editor/state/History.kt)
-groups strokes drawn less than 150 ms apart and retains the three most recently
-edited or undone pages. Preserve the order of undo commands.
+`EditorControlTower` handles finger gestures and undo. Every change of a page's
+strokes and images is an [InkEdit](../app/src/main/java/com/ethran/notable/data/Ink.kt):
+what goes and what comes. Give it to
+[History](../app/src/main/java/com/ethran/notable/editor/state/History.kt), which
+makes it, draws it and keeps it as one undo step of that page. Then post the
+area it returns, once for each gesture. Strokes drawn less than 150 ms apart are
+one step. Only the three pages last edited or undone on keep their steps.
+Preserve the order of undo commands.
 
 ## PageView
 

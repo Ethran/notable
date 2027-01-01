@@ -3,11 +3,14 @@ package com.ethran.notable.io
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ethran.notable.data.Ink
+import com.ethran.notable.data.InkEdit
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.testing.PageDataTestHarness
+import com.ethran.notable.testing.add
 import com.ethran.notable.testing.testStroke
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.ui.SnackState
@@ -27,6 +30,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -69,7 +73,7 @@ class ThumbnailQueueTest {
 
     // Opens an editor view on [pageId], waits until the page is loaded, lets [edit] change it, and
     // closes the view and its scope, as closing the editor does.
-    private fun showAndClose(queue: ThumbnailQueue, pageId: String, edit: (PageView) -> Unit) {
+    private suspend fun showAndClose(queue: ThumbnailQueue, pageId: String, edit: (PageView) -> Unit) {
         val viewScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val view = PageView(
             context = app,
@@ -87,7 +91,7 @@ class ThumbnailQueueTest {
             assertTrue(waitForCondition(5000) {
                 view.isTransformationAllowed && data.pageDataManager.validatePageDataLoaded(pageId)
             })
-            edit(view)
+            withContext(Dispatchers.Main) { edit(view) }
         } finally {
             view.disposeOldPage()
             viewScope.cancel()
@@ -154,7 +158,7 @@ class ThumbnailQueueTest {
         }
 
         try {
-            showAndClose(queue(), pageId) { it.addStrokes(listOf(stroke)) }
+            showAndClose(queue(), pageId) { it.edit(InkEdit(added = Ink(listOf(stroke)))) }
             withTimeout(10000) { writeStarted.await() }
             passSettleDelay()
             assertNoRenderStarted("render started while the write was blocked")
@@ -179,7 +183,7 @@ class ThumbnailQueueTest {
         val saved = async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { data.pageSaver.saves.first() }
 
         try {
-            data.pageDataManager.addStrokes(pageId, listOf(stroke))
+            data.pageDataManager.add(pageId, stroke)
             queue.pageLeft(pageId)
             withTimeout(10000) { writeStarted.await() }
             // The editor settles with the page unsaved; then another page is shown.
@@ -203,8 +207,8 @@ class ThumbnailQueueTest {
         val readyStroke = testStroke(ready)
         // Room rejects this write until the stroke points to an existing page.
         val waitingStroke = testStroke("missing-page")
-        data.pageDataManager.addStrokes(ready, listOf(readyStroke))
-        data.pageDataManager.addStrokes(waiting, listOf(waitingStroke))
+        data.pageDataManager.add(ready, readyStroke)
+        data.pageDataManager.add(waiting, waitingStroke)
         val queue = queue()
         queue.pageLeft(ready)
         queue.pageLeft(waiting)
@@ -213,7 +217,7 @@ class ThumbnailQueueTest {
         assertEquals(Render(ready, true, listOf(readyStroke.id)), nextRender())
         assertTrue(data.storedStrokes(waiting).isEmpty())
 
-        data.pageDataManager.addStrokes(waiting, listOf(waitingStroke.copy(pageId = waiting)))
+        data.pageDataManager.add(waiting, waitingStroke.copy(pageId = waiting))
         assertEquals(Render(waiting, true, listOf(waitingStroke.id)), nextRender())
     }
 

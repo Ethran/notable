@@ -2,12 +2,15 @@ package com.ethran.notable.editor
 
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
+import com.ethran.notable.data.Ink
+import com.ethran.notable.data.InkEdit
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
-import com.ethran.notable.editor.state.Operation
+import com.ethran.notable.editor.utils.divideStrokesFromCut
+import com.ethran.notable.editor.utils.movedBy
 import com.ethran.notable.editor.utils.refreshScreen
 import com.ethran.notable.editor.utils.selectContentInRectangle
 import com.ethran.notable.gestures.GestureActions
@@ -298,21 +301,16 @@ class EditorControlTower(
         viewModel.goToPreviousPage()
     }
 
-    override fun undo() {
-        dropSelection()
-        scope.launch {
-            logEditorControlTower.i("Undo called")
-            history.undo()
-//            CanvasEventBus.refreshUi.emit(Unit)
-        }
-    }
+    override fun undo() = moveHistory("Undo", history::undo)
 
-    override fun redo() {
+    override fun redo() = moveHistory("Redo", history::redo)
+
+    private fun moveHistory(what: String, move: () -> Boolean) {
+        // So that what was done to the selection is the last step, and a step never changes ink that is lifted.
         dropSelection()
         scope.launch {
-            logEditorControlTower.i("Redo called")
-            history.redo()
-//            CanvasEventBus.refreshUi.emit(Unit)
+            logEditorControlTower.i("$what called")
+            if (move()) CanvasEventBus.refreshUi.emit(Unit)
         }
     }
 
@@ -338,19 +336,13 @@ class EditorControlTower(
         }
     }
 
+    /** Moves the strokes below the open cut by [offset], down or to the right, and closes the cut. */
     private fun onOpenPageCut(offset: Offset) {
         val cutLine = viewModel.selectionState.firstPageCut ?: return
-        val result = page.applyPageCutOffset(cutLine, offset) ?: return
-
-        // commit to history
-        history.addOperationsToHistory(
-            page.currentPageId,
-            listOf(
-                Operation.DeleteStroke(result.movedStrokes.map { it.id }),
-                Operation.AddStroke(result.previousStrokes)
-            )
-        )
-
+        if (offset.x < 0 || offset.y < 0) return
+        val below = Ink(divideStrokesFromCut(page.strokes, cutLine).second)
+        if (below.isEmpty) return
+        history.commit(InkEdit(removed = below, added = below.movedBy(offset)))
         viewModel.selectionState.reset()
     }
 

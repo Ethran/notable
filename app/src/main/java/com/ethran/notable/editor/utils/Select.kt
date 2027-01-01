@@ -76,8 +76,9 @@ fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
 }
 
 
-/** Page bounds of a selection: tight around images, with room around strokes. */
-fun selectionBounds(images: List<Image>, strokes: List<Stroke>): Rect {
+/** Page bounds of a selection of [ink]: tight around images, with room around strokes. */
+fun selectionBounds(ink: Ink): Rect {
+    val (strokes, images) = ink
     val bounds = Rect()
     if (images.isNotEmpty()) bounds.union(imageBoundsInt(images))
     if (strokes.isNotEmpty()) {
@@ -151,7 +152,7 @@ fun handleSelect(
             // let's get stroke selection from that
             val (_, after) = divideStrokesFromCut(page.strokes, state.firstPageCut!!)
             val (middle, _) = divideStrokesFromCut(after, state.secondPageCut!!)
-            if (middle.isNotEmpty()) selection.select(images = emptyList(), strokes = middle)
+            if (middle.isNotEmpty()) selection.select(Ink(middle))
         }
     } else {
         // lasso selection
@@ -160,13 +161,11 @@ fun handleSelect(
         val selectionPath = pointsToPath(points)
         selectionPath.close()
 
-        // get the selected strokes and images
-        val selectedStrokes = selectStrokesInLasso(page.strokes, points, lassoMode)
-        val selectedImages = selectImagesFromPath(page.images, selectionPath)
-
-        if (selectedStrokes.isEmpty() && selectedImages.isEmpty()) return
-
-        selection.select(selectedImages, selectedStrokes)
+        val selected = Ink(
+            selectStrokesInLasso(page.strokes, points, lassoMode),
+            selectImagesFromPath(page.images, selectionPath),
+        )
+        if (!selected.isEmpty) selection.select(selected)
     }
 }
 
@@ -189,7 +188,7 @@ fun selectContentInRectangle(
         page.pageDataManager.getStrokesInRectangle(inPageCoordinates, page.currentPageId, byBounds)
     if (imagesToSelect != null && strokesToSelect != null) {
         if (imagesToSelect.isNotEmpty() || strokesToSelect.isNotEmpty()) {
-            selection.select(imagesToSelect, strokesToSelect)
+            selection.select(Ink(strokesToSelect, imagesToSelect))
         } else {
             viewModel.snackDispatcher.showOrUpdateSnack(
                 SnackConf(

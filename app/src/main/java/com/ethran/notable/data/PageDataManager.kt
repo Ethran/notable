@@ -66,7 +66,8 @@ private data class BackgroundDecode(val source: BackgroundPage, val width: Int, 
  * All in-memory state for a single cached page, owned by [PageDataManager] behind its single
  * [PageDataManager.lock]. One object per page, so a page's fields can't disagree with each other.
  *
- * Nullable collections: null == not loaded, empty list == loaded-but-empty.
+ * [strokes] and [images] are null while nothing of them is in memory. Until the page is [loaded] they have
+ * only what was added meanwhile.
  */
 private class PageCacheEntry(val pageId: String) {
     // Replaced on every change, never modified in place: readers keep the list they got without
@@ -80,7 +81,6 @@ private class PageCacheEntry(val pageId: String) {
 
     // Resident bytes of strokes+images only (backgrounds and windowed bitmaps excluded).
     var sizeBytes: Long = 0L
-    var sizeComputed: Boolean = false
 
     // Pre-load estimate that admitted this page; kept for the estimate/actual calibration log.
     var estimateBytes: Long = 0L
@@ -115,9 +115,12 @@ private class PageCacheEntry(val pageId: String) {
     // LRU stamp; bumped on genuine access.
     var lastAccessSeq: Long = 0L
 
-    val loaded: Boolean get() = strokes != null && images != null && sizeComputed
+    /** Whether [strokes] and [images] are all that the page has. Only a load makes them that. */
+    var loaded: Boolean = false
+        private set
 
     fun finishContentLoad(readUpdatedAt: Long) {
+        loaded = true
         // Saved edits merged into the loaded rows may have moved the page past this timestamp.
         cachedContentUpdatedAt = readUpdatedAt.takeUnless { savedWhileLoading?.hasEdits == true }
         savedWhileLoading = null
@@ -149,6 +152,15 @@ internal class PageChanges {
 
     /** When strokes or images last changed, in epoch millis; 0 if they didn't. */
     var editedAtMs: Long = 0
+
+    /** Adds [edit], made just now. */
+    fun note(edit: InkEdit) {
+        edit.removed.strokes.forEach { strokes[it.id] = null }
+        edit.added.strokes.forEach { strokes[it.id] = it }
+        edit.removed.images.forEach { images[it.id] = null }
+        edit.added.images.forEach { images[it.id] = it }
+        editedAtMs = System.currentTimeMillis()
+    }
 
     /** Adds [newer] on top of these changes; where both changed an id, [newer] wins. */
     fun putAll(newer: PageChanges) {
@@ -377,7 +389,6 @@ class PageDataManager @Inject constructor(
         val newSize = PageMemoryModel.entryBytes(strokeCount, pointCount, imageCount)
         entriesTotalBytes += newSize - entry.sizeBytes
         entry.sizeBytes = newSize
-        entry.sizeComputed = true
         assertTotalsLocked()
     }
 
@@ -1001,43 +1012,23 @@ class PageDataManager @Inject constructor(
 
     /* ---------------- edits and saving ---------------- */
 
-    // Each edit changes the cached page and records the change for [PageSaver] in one critical
-    // section, so the database ends up with exactly what the cache shows.
-
-    /** Adds [strokes] to [pageId], replacing those it has with the same ids. */
-    fun addStrokes(pageId: String, strokes: List<Stroke>) = editPage(pageId) { entry, changes ->
-        entry.strokes = withAdded(entry.strokes, strokes, Stroke::id, changes.strokes)
-    }
-
-    /** Replaces [pageId]'s strokes that share an id with [strokes]; others in [strokes] are ignored. */
-    fun updateStrokes(pageId: String, strokes: List<Stroke>) = editPage(pageId) { entry, changes ->
-        entry.strokes = entry.strokes?.let { withUpdated(it, strokes, Stroke::id, changes.strokes) }
-    }
-
-    fun removeStrokes(pageId: String, strokeIds: List<String>) = editPage(pageId) { entry, changes ->
-        entry.strokes = withRemoved(entry.strokes, strokeIds, Stroke::id, changes.strokes)
-    }
-
-    /** Removes [removedIds] from [pageId] and adds [added] as one edit, saved together or not at all. */
-    fun replaceStrokes(pageId: String, removedIds: List<String>, added: List<Stroke>) =
-        editPage(pageId) { entry, changes ->
-            val remaining = withRemoved(entry.strokes, removedIds, Stroke::id, changes.strokes)
-            entry.strokes = withAdded(remaining, added, Stroke::id, changes.strokes)
-        }
-
-    /** Adds [images] to [pageId], replacing those it has with the same ids. */
-    fun addImages(pageId: String, images: List<Image>) = editPage(pageId) { entry, changes ->
-        entry.images = withAdded(entry.images, images, Image::id, changes.images)
-    }
-
-    /** Replaces [pageId]'s images that share an id with [images]; others in [images] are ignored. */
-    fun updateImages(pageId: String, images: List<Image>) = editPage(pageId) { entry, changes ->
-        entry.images = entry.images?.let { withUpdated(it, images, Image::id, changes.images) }
-    }
-
-    fun removeImages(pageId: String, imageIds: List<String>) = editPage(pageId) { entry, changes ->
-        entry.images = withRemoved(entry.images, imageIds, Image::id, changes.images)
-    }
+    /**
+     * Makes [edit] on [pageId] and notes it for [PageSaver] in one critical section, so the database ends up
+     * with exactly what the cache shows, and no save holds only a part of an edit. Returns the edit as made:
+     * with what the page really had, so that its inverse gives that back. On a page not loaded that isn't
+     * known, so there it is made in full.
+     */
+    fun edit(pageId: String, edit: InkEdit): InkEdit = synchronized(lock) {
+        val entry = getOrCreateEntryLocked(pageId)
+        val strokes = entry.strokes.orEmpty().edited(edit.removed.strokes, edit.added.strokes, entry.loaded, Stroke::id)
+        val images = entry.images.orEmpty().edited(edit.removed.images, edit.added.images, entry.loaded, Image::id)
+        entry.strokes = strokes.items
+        entry.images = images.items
+        recomputeEntrySizeLocked(entry)
+        val made = InkEdit(Ink(strokes.removed, images.removed), Ink(strokes.added, images.added))
+        if (!made.isEmpty) unsavedLocked(pageId).note(made)
+        made
+    }.also { unsavedSignal.trySend(Unit) }
 
     /** Records [position] as [pageId]'s position (the page point at the view's top-left), to be saved. */
     fun recordPosition(pageId: String, position: IntOffset) {
@@ -1046,44 +1037,8 @@ class PageDataManager @Inject constructor(
         unsavedSignal.trySend(Unit)
     }
 
-    /** Applies [edit] to [pageId]'s cache entry and its unsaved changes, then wakes [PageSaver]. */
-    private inline fun editPage(pageId: String, edit: (PageCacheEntry, PageChanges) -> Unit) {
-        synchronized(lock) {
-            val entry = getOrCreateEntryLocked(pageId)
-            val changes = unsavedLocked(pageId)
-            edit(entry, changes)
-            changes.editedAtMs = System.currentTimeMillis()
-            recomputeEntrySizeLocked(entry)
-        }
-        unsavedSignal.trySend(Unit)
-    }
-
     private fun unsavedLocked(pageId: String): PageChanges =
         unsaved.getOrPut(pageId) { PageChanges() }
-
-    private fun <T> withAdded(
-        current: List<T>?, added: List<T>, id: (T) -> String, changes: MutableMap<String, T?>,
-    ): List<T> {
-        val ids = added.mapTo(HashSet(), id)
-        added.forEach { changes[id(it)] = it }
-        return current.orEmpty().filter { id(it) !in ids } + added
-    }
-
-    private fun <T> withUpdated(
-        current: List<T>, updated: List<T>, id: (T) -> String, changes: MutableMap<String, T?>,
-    ): List<T> {
-        val byId = updated.associateBy(id)
-        return current.map { old -> byId[id(old)]?.also { changes[id(it)] = it } ?: old }
-    }
-
-    private fun <T> withRemoved(
-        current: List<T>?, removedIds: List<String>, id: (T) -> String,
-        changes: MutableMap<String, T?>,
-    ): List<T>? {
-        val ids = removedIds.toHashSet()
-        ids.forEach { changes[it] = null }
-        return current?.filter { id(it) !in ids }
-    }
 
     /**
      * Hands every page's unsaved changes to [PageSaver] to write. Until [finishSaving], loads still
@@ -1133,20 +1088,6 @@ class PageDataManager @Inject constructor(
         }
         if (wakeSaverOnFailure && failedPageIds.isNotEmpty()) unsavedSignal.trySend(Unit)
     }
-
-    // Id -> object resolution for the undo/redo path only. Builds a transient lookup from the list
-    // (the single source of truth) per call; O(N) on a cold, user-initiated action. Hot paths
-    // (render, eraser, selection) work on the list / spatial queries directly, never by id.
-    fun getStrokes(strokeIds: List<String>, pageId: String): List<Stroke?> = synchronized(lock) {
-        val byId = entries[pageId]?.strokes?.associateBy { it.id } ?: emptyMap()
-        strokeIds.map { byId[it] }
-    }
-
-    fun getImages(imageIds: List<String>, pageId: String): List<Image?> = synchronized(lock) {
-        val byId = entries[pageId]?.images?.associateBy { it.id } ?: emptyMap()
-        imageIds.map { byId[it] }
-    }
-
 
     // Assuming Rect uses 'left', 'top', 'right', 'bottom'
     // Uses the pure [isUsableLocked] rather than [validatePageDataLoaded]: a selection query must

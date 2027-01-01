@@ -9,6 +9,8 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.get
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ethran.notable.data.Ink
+import com.ethran.notable.data.InkEdit
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.testing.SheetPageViews
@@ -188,7 +190,7 @@ class ImageCacheTest {
                 assertTrue(page.redrawIfLoaded())
                 page.windowedBitmap[50, 50]
             }
-            onMain { page.addImage(listOf(image(pageId = pageId))) }
+            onMain { page.edit(InkEdit(added = Ink(images = listOf(image(pageId = pageId))))) }
             assertEquals("a draw doesn't read it", Color.WHITE, drawn())
             redraw.await()
             assertEquals(Color.RED, drawn())

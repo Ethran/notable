@@ -6,11 +6,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ethran.notable.data.Ink
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
-import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.utils.LassoMode
 import com.ethran.notable.editor.utils.handleSelect
 import com.ethran.notable.testing.SheetPageViews
@@ -60,7 +60,7 @@ class SelectionUndoTest {
         original = looks()
         onMain {
             tower.registerObservers()
-            selection.select(emptyList(), view.strokes)
+            selection.select(Ink(view.strokes))
         }
     }
 
@@ -143,9 +143,9 @@ class SelectionUndoTest {
         view.inkPainter.readImages(listOf(image), zoom = 1f)
         val copiedBefore = ClipboardStore.get()
         onMain {
-            selection.select(listOf(image), emptyList(), PlacementMode.Paste)
+            selection.select(Ink(images = listOf(image)), lifted = Ink())
             selection.onAction(SelectionAction.Cut)
-            assertEquals("still selected", listOf(image), selection.state.selection?.images)
+            assertEquals("still selected", listOf(image), selection.state.selection?.ink?.images)
             assertSame("what was copied before", copiedBefore, ClipboardStore.get())
         }
     }
@@ -155,7 +155,7 @@ class SelectionUndoTest {
         onMain {
             tower.dropSelection()
             viewModel.changePage("another page")
-            selection.select(emptyList(), view.strokes)
+            selection.select(Ink(view.strokes))
             assertNull("selected on the page being left", selection.state.selection)
         }
     }
@@ -167,7 +167,7 @@ class SelectionUndoTest {
             for (y in listOf(0f, 600f)) {
                 handleSelect(view, selection, LassoMode.TOUCH, listOf(SimplePointF(10f, y), SimplePointF(390f, y)))
             }
-            assertEquals("selected", original.keys, selection.state.selection?.strokes?.map { it.id }?.toSet())
+            assertEquals("selected", original.keys, selection.state.selection?.ink?.ids)
             assertTrue("closed", tower.dropSelection())
             assertEquals("put down", original, looks())
         }

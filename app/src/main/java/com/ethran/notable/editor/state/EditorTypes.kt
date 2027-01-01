@@ -14,12 +14,3 @@ enum class Mode {
 enum class Shape {
     LINE
 }
-
-/** What putting a selection down does. */
-enum class PlacementMode {
-    /** Moves what was selected on the page. */
-    Move,
-
-    /** Adds it to the page: a paste, a copy or a new photo. */
-    Paste
-}

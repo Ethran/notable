@@ -9,7 +9,9 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
+import com.ethran.notable.testing.add
 import com.ethran.notable.testing.imageRows
+import com.ethran.notable.testing.move
 import com.ethran.notable.testing.movedDown
 import com.ethran.notable.testing.row
 import com.ethran.notable.testing.rows
@@ -65,93 +67,59 @@ class PageSaverTest {
         val pageId = seedLoadedPage(strokes = 40)
         val random = Random(7)
         // What the page should hold, kept apart from the code under test.
-        val expectedStrokes = pageDataManager.getStrokes(pageId).associateByTo(HashMap()) { it.id }
-        val expectedImages = HashMap<String, Image>()
-        val erasedStrokes = mutableListOf<Stroke>()
-        val removedImages = mutableListOf<Image>()
+        val strokes = pageDataManager.getStrokes(pageId).associateByTo(HashMap()) { it.id }
+        val images = HashMap<String, Image>()
+        val erased = HashMap<String, Stroke>()
+        val made = ArrayDeque<InkEdit>()
 
-        fun <T> Collection<T>.pick(max: Int): List<T> =
-            shuffled(random).take(random.nextInt(1, max + 1))
-
-        fun addStrokes(strokes: List<Stroke>) {
-            pageDataManager.addStrokes(pageId, strokes)
-            strokes.forEach { expectedStrokes[it.id] = it }
+        fun make(edit: InkEdit): InkEdit {
+            // Moving what was erased since doesn't bring it back.
+            val lost = edit.removed.ids - strokes.keys - images.keys
+            edit.removed.strokes.forEach { stroke -> strokes.remove(stroke.id)?.let { erased[it.id] = it } }
+            edit.added.strokes.forEach { if (it.id !in lost) strokes[it.id] = it }
+            edit.removed.images.forEach { images -= it.id }
+            edit.added.images.forEach { images[it.id] = it }
+            return pageDataManager.edit(pageId, edit)
         }
 
-        fun removeStrokes(strokes: List<Stroke>) {
-            pageDataManager.removeStrokes(pageId, strokes.map { it.id })
-            strokes.forEach { expectedStrokes.remove(it.id) }
-        }
+        fun <T> Collection<T>.pick(max: Int): List<T> = shuffled(random).take(random.nextInt(1, max + 1))
 
-        fun addImages(images: List<Image>) {
-            pageDataManager.addImages(pageId, images)
-            images.forEach { expectedImages[it.id] = it }
+        suspend fun saveAndCompare() {
+            assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
+            assertEquals(strokes.values.toList().rows(), data.storedStrokes(pageId).rows())
+            assertEquals(images.values.toList().imageRows(), data.storedImages(pageId).imageRows())
         }
 
         repeat(300) { step ->
-            when (random.nextInt(11)) {
-                0 -> addStrokes(listOf(testStroke(pageId, x = random.nextFloat() * 800, y = step * 5f)))
+            val some = Ink((erased + strokes).values.pick(5), images.values.pick(2))
+            when (random.nextInt(8)) {
+                0, 1 -> testStroke(pageId, x = random.nextFloat() * 800, y = step * 5f)
+                    .let { made += make(InkEdit(added = Ink(listOf(it)))) }
 
-                1 -> if (expectedStrokes.isNotEmpty()) expectedStrokes.values.pick(3).let {
-                    removeStrokes(it)
-                    erasedStrokes += it
-                }
+                2 -> made += make(InkEdit(added = Ink(images = listOf(testImage(pageId, y = step * 3)))))
 
-                2 -> if (expectedStrokes.isNotEmpty()) expectedStrokes.values.pick(5)
-                    .map { it.movedDown(random.nextFloat() * 50) }
-                    .let { moved ->
-                        pageDataManager.updateStrokes(pageId, moved)
-                        moved.forEach { expectedStrokes[it.id] = it }
-                    }
+                3 -> made += make(InkEdit(removed = some))
 
-                // A page cut: strokes removed and added back moved, under the same ids.
-                3 -> if (expectedStrokes.isNotEmpty()) expectedStrokes.values.pick(8).let { cut ->
-                    removeStrokes(cut)
-                    addStrokes(cut.map { it.movedDown(300f) })
-                }
+                4 -> Ink(
+                    some.strokes.map { it.movedDown(random.nextFloat() * 50) },
+                    some.images.map { it.copy(y = it.y + 40) },
+                ).let { moved -> made += make(InkEdit(some, moved)) }
 
-                // Undo of an erase: the stroke comes back under its old id.
-                4 -> erasedStrokes.removeLastOrNull()?.let { addStrokes(listOf(it)) }
+                // Undo of the last edit not undone yet.
+                5 -> made.removeLastOrNull()?.let { make(it.inverse) }
 
-                // A move of a stroke the page no longer has changes nothing.
-                5 -> erasedStrokes.lastOrNull()?.let {
-                    pageDataManager.updateStrokes(pageId, listOf(it.movedDown(30f)))
-                }
+                6 -> saveAndCompare()
 
-                6 -> addImages(listOf(testImage(pageId, y = step * 3)))
-
-                7 -> if (expectedImages.isNotEmpty()) expectedImages.values.pick(2).let { removed ->
-                    pageDataManager.removeImages(pageId, removed.map { it.id })
-                    removed.forEach { expectedImages.remove(it.id) }
-                    removedImages += removed
-                }
-
-                8 -> if (expectedImages.isNotEmpty()) expectedImages.values.pick(2)
-                    .map { it.copy(y = it.y + 40) }
-                    .let { moved ->
-                        pageDataManager.updateImages(pageId, moved)
-                        moved.forEach { expectedImages[it.id] = it }
-                    }
-                else removedImages.removeLastOrNull()?.let { addImages(listOf(it)) }
-
-                9 -> {
-                    assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
-                    assertEquals(expectedStrokes.values.toList().rows(), data.storedStrokes(pageId).rows())
-                    assertEquals(expectedImages.values.toList().imageRows(), data.storedImages(pageId).imageRows())
-                }
-
-                10 -> {
+                7 -> {
                     assertTrue(pageDataManager.removePage(pageId))
                     pageDataManager.requestPageLoadJoin(pageId)
                 }
             }
-            assertEquals("step $step", expectedStrokes.values.toList().rows(), pageDataManager.getStrokes(pageId).rows())
-            assertEquals("step $step", expectedImages.values.toList().imageRows(), pageDataManager.getImages(pageId).imageRows())
+            val cached = pageDataManager.inkOf(pageId)
+            assertEquals("step $step", strokes.values.toList().rows(), cached.strokes.rows())
+            assertEquals("step $step", images.values.toList().imageRows(), cached.images.imageRows())
         }
-
-        assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
-        assertEquals(expectedStrokes.values.toList().rows(), data.storedStrokes(pageId).rows())
-        assertEquals(expectedImages.values.toList().imageRows(), data.storedImages(pageId).imageRows())
+        saveAndCompare()
     }
 
     @Test(timeout = 30000)
@@ -160,12 +128,12 @@ class PageSaverTest {
         // A stroke whose row can't be written yet: it refers to a page not in the database.
         val pageCreatedLater = "page-created-later"
         val stroke = testStroke(pageCreatedLater)
-        pageDataManager.addStrokes(pageId, listOf(stroke))
+        pageDataManager.add(pageId, stroke)
         // Moved while the save is writing it.
         val newer = stroke.movedDown(100f)
         data.beforeStrokeWrite = {
             data.beforeStrokeWrite = {}
-            pageDataManager.updateStrokes(pageId, listOf(newer))
+            pageDataManager.move(pageId, stroke, newer)
         }
         assertTrue(pageSaver.saveAll() is AppResult.Error)
 
@@ -190,7 +158,7 @@ class PageSaverTest {
             val pageId = seedLoadedPage(strokes = 1)
             // A stroke whose row can't be written yet: it refers to a page not in the database.
             val pageCreatedLater = "page-created-later"
-            pageDataManager.addStrokes(pageId, listOf(testStroke(pageCreatedLater)))
+            pageDataManager.add(pageId, testStroke(pageCreatedLater))
 
             assertTrue(pageSaver.saveAll() is AppResult.Error)
             assertTrue(waitForCondition(5000) { lastWarning() is AppEvent.EditsNotSaved })
@@ -210,9 +178,9 @@ class PageSaverTest {
         ).pageIds
         pageDataManager.requestPageLoadJoin(deletedPage)
         pageDataManager.requestPageLoadJoin(keptPage)
-        pageDataManager.addStrokes(deletedPage, listOf(testStroke(deletedPage)))
+        pageDataManager.add(deletedPage, testStroke(deletedPage))
         val kept = testStroke(keptPage)
-        pageDataManager.addStrokes(keptPage, listOf(kept))
+        pageDataManager.add(keptPage, kept)
 
         data.db.pageDao().delete(deletedPage)
         assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
@@ -244,7 +212,7 @@ class PageSaverTest {
         assertEquals(longAgo, notebookUpdatedAt(notebook.notebookId))
 
         val beforeEdit = System.currentTimeMillis()
-        pageDataManager.addStrokes(pageId, listOf(testStroke(pageId)))
+        pageDataManager.add(pageId, testStroke(pageId))
         val afterEdit = System.currentTimeMillis()
         delay(50)
         assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
@@ -261,7 +229,7 @@ class PageSaverTest {
     @Test(timeout = 30000)
     fun savedEdit_movesItsPageTimestampPastAnyStampedMeanwhile() = runBlocking {
         val pageId = seedLoadedPage(strokes = 5)
-        pageDataManager.addStrokes(pageId, listOf(testStroke(pageId)))
+        pageDataManager.add(pageId, testStroke(pageId))
         // Stamped after the edit by something else, e.g. a background change, then uploaded.
         val uploaded = Date(System.currentTimeMillis() + 60_000)
         data.db.pageDao().update(data.db.pageDao().getById(pageId)!!.copy(updatedAt = uploaded))
