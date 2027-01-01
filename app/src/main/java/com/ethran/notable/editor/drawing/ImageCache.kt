@@ -11,6 +11,7 @@ import com.ethran.notable.io.uriToBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlin.math.min
 import kotlin.math.sqrt
 
 // Bitmaps are outside the heap; its limit only tells how much memory the device has to spare.
@@ -28,9 +29,10 @@ private const val BYTES_PER_PIXEL = 4
  */
 internal class ImageCache(private val context: Context, private val maxBytes: Int = MAX_BYTES) {
 
-    /** @property scale How large [bitmap] is, as a part of the width and height in its file. */
-    private class Decoded(val bitmap: Bitmap, val fileSize: Size, val scale: Float) {
+    /** @property fileSize How large the image is in its file. [bitmap] can have fewer pixels. */
+    private class Decoded(val bitmap: Bitmap, val fileSize: Size) {
         val bytes = bitmap.allocationByteCount
+        val pixels = bitmap.width * bitmap.height
     }
 
     // By the image's file, so that it keeps its bitmap when it is moved, resized or pasted. Once
@@ -76,7 +78,7 @@ internal class ImageCache(private val context: Context, private val maxBytes: In
 
     /** The largest copy of each image: one bitmap serves them all. */
     private fun largestCopies(images: List<Image>): List<Image> =
-        images.groupBy { it.uri }.values.map { copies -> copies.maxBy { it.width } }
+        images.groupBy { it.uri }.values.map { copies -> copies.maxBy { it.width * it.height } }
 
     /** How far this image is from [area], sideways or up and down; negative if part of it is inside. */
     private fun Image.distanceTo(area: Rect): Int =
@@ -86,34 +88,40 @@ internal class ImageCache(private val context: Context, private val maxBytes: In
     private fun bytesAt(image: Image, zoom: Float): Long =
         (image.width * zoom * image.height * zoom * BYTES_PER_PIXEL).toLong()
 
-    /** The [Decoded.scale] that [image] needs at [zoom]: no more than its file has, or than fits in memory. */
-    private fun scaleOf(image: Image, zoom: Float, fileSize: Size): Float = minOf(
-        image.width * zoom / fileSize.width,
-        image.height * zoom / fileSize.height,
-        1f,
-        sqrt(maxBytes.toFloat() / BYTES_PER_PIXEL / fileSize.width / fileSize.height),
-    )
+    /**
+     * How large to read [image] to show it at [zoom]: with a pixel for each one it is shown on, but no
+     * more than its file has on that side, or than fit in memory. So it never takes more than [bytesAt].
+     */
+    private fun sizeToRead(image: Image, zoom: Float, fileSize: Size): Size {
+        val width = min(image.width * zoom, fileSize.width.toFloat())
+        val height = min(image.height * zoom, fileSize.height.toFloat())
+        val scale = min(1f, sqrt(maxBytes / (width * height * BYTES_PER_PIXEL)))
+        return Size((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1))
+    }
 
-    private fun keptFor(image: Image, zoom: Float): Decoded? =
-        image.uri?.let { kept[it] }?.takeIf { it.scale >= scaleOf(image, zoom, it.fileSize) }
+    // Only the number of pixels counts, not the sides, so that copies stretched in different ways
+    // never read the file again in turn.
+    private fun keptFor(image: Image, zoom: Float): Decoded? = image.uri?.let { kept[it] }?.takeIf {
+        val needed = sizeToRead(image, zoom, it.fileSize)
+        it.pixels >= needed.width * needed.height
+    }
 
     /** Keeps [decoded], unless another thread has read [image] sharper meanwhile. Returns the sharper one. */
     private fun keep(image: Image, decoded: Decoded): Decoded = synchronized(kept) {
-        kept[image.uri]?.takeIf { it.scale > decoded.scale }
+        kept[image.uri]?.takeIf { it.pixels > decoded.pixels }
             ?: decoded.also { if (it.bytes <= maxBytes) kept.put(image.uri, it) }
     }
 
     private fun decode(image: Image, zoom: Float): Decoded? {
         val uri = image.uri ?: return null
         var fileSize = Size(1, 1)
-        var scale = 1f
         val bitmap = uriToBitmap(context, imageAddress(uri)) { size ->
             fileSize = size
-            scale = scaleOf(image, zoom, size)
-            setTargetSize((size.width * scale).toInt().coerceAtLeast(1), (size.height * scale).toInt().coerceAtLeast(1))
+            val target = sizeToRead(image, zoom, size)
+            setTargetSize(target.width, target.height)
         }
         // A file with more than 8 bits a colour gives twice as many bytes, which a page can't show.
         val drawn = if (bitmap?.config == Bitmap.Config.ARGB_8888) bitmap else bitmap?.copy(Bitmap.Config.ARGB_8888, false)
-        return drawn?.let { Decoded(it, fileSize, scale) }
+        return drawn?.let { Decoded(it, fileSize) }
     }
 }

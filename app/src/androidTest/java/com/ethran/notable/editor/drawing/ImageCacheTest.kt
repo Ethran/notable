@@ -53,6 +53,9 @@ class ImageCacheTest {
         val whole = cache.bitmapOf(image, zoom = 3f)!!
         assertEquals(400, whole.width)
         assertSame("the file has no more", whole, cache.bitmapOf(image, zoom = 5f))
+
+        val narrow = cache.bitmapOf(image().copy(width = 50), zoom = 1f)!!
+        assertEquals("a pixel for each it is shown on", 50 to 150, narrow.width to narrow.height)
     }
 
     @Test
@@ -70,7 +73,8 @@ class ImageCacheTest {
     @Test
     fun imagesInViewThatDontFit_areKeptSmaller() = runBlocking {
         val cache = ImageCache(context, maxBytes = 2 * 200 * 150 * 4)
-        val images = List(3) { image(y = 150 * it) }
+        // Not quite the shape of their files, as a resize rounds to whole pixels.
+        val images = List(3) { image(y = 150 * it).copy(height = 145) }
         cache.decodeAhead(images, zoom = 1f, areaInView = Rect(0, 0, 1000, 1000))
         deleteFiles()
         val zoom = cache.zoomThatFits(images, zoom = 1f)
