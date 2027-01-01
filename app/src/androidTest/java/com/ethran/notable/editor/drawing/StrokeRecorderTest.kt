@@ -176,9 +176,7 @@ class StrokeRecorderTest {
             assertTrue("$pen draws", ink > 1000)
             // Charcoal strokes drawn at once have some of their grains elsewhere, but the same shading.
             val allowed = if (pen == Pen.CHARCOAL) ink / 4 else ink / 100
-            // No pen offers see-through colours. Merged, such ink is lighter where the pen draws twice.
-            val states = if (color == OPAQUE) listOf("recorded", "merged") else listOf("recorded")
-            for (state in states) {
+            for (state in listOf("recorded", "merged")) {
                 if (state == "merged") recorder.recordAndMerge(equalStrokes, areaInView)
                 val different = equalStrokes.maxOf { differingPixels(byPen, recorder.render(listOf(it))) }
                 assertTrue("$pen $state: $different of $ink pixels differ", different <= allowed)
@@ -199,8 +197,8 @@ class StrokeRecorderTest {
         }
     }
 
-    private fun ring(): Stroke = stroke().let { stroke ->
-        stroke.copy(points = stroke.points.mapIndexed { i, point ->
+    private fun ring(color: Int = OPAQUE): Stroke = stroke().let { stroke ->
+        stroke.copy(color = color, points = stroke.points.mapIndexed { i, point ->
             val angle = 2 * PI.toFloat() * i / POINTS
             point.copy(x = 1150f + 50 * cos(angle), y = 2100f + 50 * sin(angle))
         }.toStrokePoints())
@@ -220,6 +218,16 @@ class StrokeRecorderTest {
         recorder.render(listOf(ring()))
         assertEquals("wrong pixels", 0, wrongPixelsOffTheEdges(byPen, recorder.render(listOf(ring))))
         assertEquals("each stroke once", 2, pen.runs.get())
+    }
+
+    /** Merged, it would be lighter where the pen draws twice. */
+    @Test
+    fun seeThroughShapes_lookAsDrawn() = runBlocking {
+        val ring = ring(SEE_THROUGH)
+        val byPen = render { canvas, offset -> ShapesRenderer.drawStroke(canvas, ring, offset) }
+        val recorder = StrokeRecorder(ShapesRenderer)
+        recorder.recordAndMerge(listOf(ring), areaInView)
+        assertEquals(0, difference(byPen, recorder.render(listOf(ring))))
     }
 
     /** As when the page is turned during the merge: back in, it would push out a stroke of the new page. */

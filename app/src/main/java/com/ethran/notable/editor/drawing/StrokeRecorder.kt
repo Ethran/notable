@@ -94,10 +94,9 @@ internal class StrokeRecorder(
         }
     }
 
-    // Only slow pens. A see-through pencil or charcoal would get a wrong colour from its recording.
+    // Only slow pens, and only opaque ink: see-through ink could get a wrong colour from its recording.
     private fun worthRecording(strokes: List<Stroke>): List<Stroke> = strokes.filter {
-        StrokeStyleRegistry.forPen(it.pen)?.worthRecording == true &&
-            (Color.alpha(it.color) == 255 || !it.pen.isTextured)
+        StrokeStyleRegistry.forPen(it.pen)?.worthRecording == true && Color.alpha(it.color) == 255
     }
 
     /**
