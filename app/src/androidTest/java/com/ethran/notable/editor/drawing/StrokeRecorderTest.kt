@@ -212,13 +212,14 @@ class StrokeRecorderTest {
         val ring = ring()
         val byPen = render { canvas, offset -> ShapesRenderer.drawStroke(canvas, ring, offset) }
         assertTrue("the pen draws", differingPixels(byPen, white) > 1000)
-        assertNotNull(StrokeRecording.record(ring, ShapesRenderer)?.merged())
 
         val pen = CountingRenderer(ShapesRenderer)
-        val recorder = StrokeRecorder(pen)
+        // Another stroke fits in only once the ring is merged. Otherwise it pushes the ring out.
+        val recorder = StrokeRecorder(pen, maxBytes = (1.5 * StrokeRecording.bytesFor(ring)).toInt())
         recorder.recordAndMerge(listOf(ring), areaInView)
+        recorder.render(listOf(ring()))
         assertEquals("wrong pixels", 0, wrongPixelsOffTheEdges(byPen, recorder.render(listOf(ring))))
-        assertEquals("runs of the pen", 1, pen.runs.get())
+        assertEquals("each stroke once", 2, pen.runs.get())
     }
 
     /** As when the page is turned during the merge: back in, it would push out a stroke of the new page. */
