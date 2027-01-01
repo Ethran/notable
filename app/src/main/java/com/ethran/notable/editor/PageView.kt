@@ -524,9 +524,7 @@ class PageView(
             // A job of its own: [resetView] waits for the load and needn't wait for this.
             recordingJob = coroutineScope.launch(Dispatchers.Default) {
                 loading.join()
-                val strokes = pageDataManager.getStrokes(pageId)
-                strokeRecorder.recordAhead(strokes, pageAreaInView)
-                strokeRecorder.mergeAhead(strokes, pageAreaInView)
+                strokeRecorder.recordAndMerge(pageDataManager.getStrokes(pageId), pageAreaInView)
             }
         }
     }

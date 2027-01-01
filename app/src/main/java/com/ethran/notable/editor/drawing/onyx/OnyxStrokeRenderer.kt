@@ -3,6 +3,7 @@ package com.ethran.notable.editor.drawing.onyx
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import androidx.annotation.VisibleForTesting
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.withTranslation
@@ -12,6 +13,7 @@ import com.ethran.notable.editor.drawing.StrokeRenderer
 import com.ethran.notable.editor.drawing.StrokeStyleRegistry
 import com.ethran.notable.editor.drawing.drawBallPenStroke
 import com.ethran.notable.editor.drawing.drawMarkerStroke
+import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import com.onyx.android.sdk.data.note.ShapeCreateArgs
@@ -178,5 +180,25 @@ object OnyxStrokeRenderer : StrokeRenderer {
             }
         }
         return AppResult.Success(Unit)
+    }
+
+    /** Only the fountain pen's. Those of calligraphy share edges, and [Path.op] can lose a part of them. */
+    override fun shapesOf(stroke: Stroke, offset: Offset): List<Path>? {
+        if (StrokeStyleRegistry.forPen(stroke.pen)?.onyx != OnyxStrokeStyle.Fountain) return null
+        val drawn = DrawnPaths()
+        // The points are moved, not the canvas: far from the corner, coordinates are too coarse to merge shapes.
+        return when (drawStroke(drawn, offsetStroke(stroke, offset), Offset.Zero)) {
+            is AppResult.Success -> drawn.paths
+            is AppResult.Error -> null
+        }
+    }
+
+    /** Keeps the paths drawn on it. The fountain pen draws nothing else, all with the paint it is given. */
+    private class DrawnPaths : Canvas() {
+        val paths = mutableListOf<Path>()
+
+        override fun drawPath(path: Path, paint: Paint) {
+            paths += path
+        }
     }
 }

@@ -2,6 +2,7 @@ package com.ethran.notable.editor.drawing
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
@@ -12,8 +13,6 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.record
 import androidx.core.graphics.withTranslation
 import com.ethran.notable.data.db.Stroke
-import com.ethran.notable.editor.utils.Pen
-import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.editor.utils.takeTopLeftCornel
 import com.ethran.notable.utils.onFailure
 import java.lang.ref.WeakReference
@@ -38,7 +37,7 @@ internal class StrokeRecording private constructor(
     // the edges of the stroke would be shaded differently.
     private val inset: Offset,
     private val picture: Picture,
-    // What [merged] works on; null once it is done, and for the other pens.
+    // What [merged] works on; null once it is done, and if the stroke can't be merged.
     private val shapes: PenShapes?,
     /** About how much memory this takes. */
     val bytes: Int,
@@ -63,15 +62,15 @@ internal class StrokeRecording private constructor(
         }
 
     /**
-     * This recording with the fountain pen's many overlapping shapes merged into one. It looks the
-     * same, takes a fifth of the memory and is drawn about four times as fast. Null if there is nothing
-     * to merge or Android fails to. Takes longer than the pen itself, so not for the main thread.
+     * This recording with its pen's many overlapping shapes merged into one. It looks the same, takes
+     * a fifth of the memory and is drawn about four times as fast. Null if there is nothing to merge or
+     * Android fails to. Takes longer than the pen itself, so not for the main thread.
      */
     fun merged(): StrokeRecording? {
-        val shape = shapes?.merge() ?: return null
+        val merged = shapes?.merged() ?: return null
         return StrokeRecording(
             look, inset,
-            picture = Picture().record(picture.width, picture.height) { drawPath(shape, shapes.paint) },
+            picture = Picture().record(picture.width, picture.height) { merged.draw(this) },
             shapes = null,
             bytes = bytes / SAVED_BY_MERGING,
             compared = compared.get(),
@@ -86,7 +85,9 @@ internal class StrokeRecording private constructor(
         fun record(stroke: Stroke, penRenderer: StrokeRenderer): StrokeRecording? {
             val area = inkBounds(stroke)
             val corner = area.takeTopLeftCornel().toOffset()
-            var shapes: PenShapes? = null
+            // See-through shapes are darker where they overlap, which merging would lose.
+            val shapes = if (Color.alpha(stroke.color) < 255 || stroke.pen.isTextured) null
+            else penRenderer.shapesOf(stroke, -corner)?.let { PenShapes(it, stroke.color) }
             val picture = Picture().record(area.width(), area.height()) {
                 if (stroke.pen.isTextured) {
                     // Where the ink is, one byte per pixel. The paint adds the stroke's full colour.
@@ -99,14 +100,9 @@ internal class StrokeRecording private constructor(
                     // Zoomed without smoothing, like the bitmaps of the pen.
                     val paint = Paint().apply { color = stroke.color; isFilterBitmap = false }
                     drawBitmap(texture, 0f, 0f, paint)
-                } else if (stroke.pen == Pen.FOUNTAIN) {
-                    // Moved to the corner first: far from it, coordinates are too coarse to merge shapes.
-                    val canvas = ShapeCanvas(this)
-                    penRenderer.drawStroke(canvas, offsetStroke(stroke, -corner), Offset.Zero)
-                        .onFailure { return null }
-                    shapes = canvas.shapes()
+                } else if (shapes != null) {
+                    shapes.draw(this)
                 } else {
-                    // Calligraphy isn't merged: its shapes share edges, and Path.op can lose a part of them.
                     penRenderer.drawStroke(this, stroke, -corner).onFailure { return null }
                 }
             }
@@ -121,13 +117,19 @@ internal class StrokeRecording private constructor(
     }
 }
 
-/** The filled shapes the fountain pen made for a stroke, one for each point. */
-private class PenShapes(private val paths: List<Path>, val paint: Paint) {
+/** The shapes that make up a stroke ([StrokeRenderer.shapesOf]). Each path holds many, one for each point. */
+private class PenShapes(private val paths: List<Path>, private val color: Int) {
+
+    fun draw(canvas: Canvas) {
+        val paint = Paint().also { it.color = color }
+        for (path in paths) canvas.drawPath(path, paint)
+    }
 
     /** All shapes as one, or null if Android can't work it out. */
-    fun merge(): Path? {
+    fun merged(): PenShapes? {
         val parts = paths.flatMap { it.contours() }
-        return if (parts.isEmpty()) null else union(parts)
+        if (parts.isEmpty()) return null
+        return union(parts)?.let { PenShapes(listOf(it), color) }
     }
 
     // In halves, because merging all at once is slower and fails for some strokes. The result has a
@@ -146,22 +148,6 @@ private class PenShapes(private val paths: List<Path>, val paint: Paint) {
             val contour = Path()
             if (measure.getSegment(0f, measure.length, contour, true)) add(contour)
         } while (measure.nextContour())
-    }
-}
-
-/** Passes the paths a pen draws on to [canvas] and keeps them. The fountain pen draws nothing else. */
-private class ShapeCanvas(private val canvas: Canvas) : Canvas() {
-    private val drawn = mutableListOf<Pair<Path, Paint>>()
-
-    /** What was drawn, or null if some of it wasn't filled: only shapes can be merged, not lines. */
-    fun shapes(): PenShapes? {
-        if (drawn.isEmpty() || drawn.any { (_, paint) -> paint.style != Paint.Style.FILL }) return null
-        return PenShapes(drawn.map { (path, _) -> path }, drawn.first().second)
-    }
-
-    override fun drawPath(path: Path, paint: Paint) {
-        canvas.drawPath(path, paint)
-        drawn += path to paint
     }
 }
 
