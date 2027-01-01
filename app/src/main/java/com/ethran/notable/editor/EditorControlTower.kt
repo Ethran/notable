@@ -224,7 +224,7 @@ class EditorControlTower(
                     if (movedOpenPageCut(command.pageId, samples)) samples.clear()
                     val settle = commands.getOrNull(i) as? ViewportCommand.Settle
                     if (settle?.token == command.token) {
-                        renderSettle(settle, samples)
+                        renderSettle(settle, samples, isLast = i == commands.lastIndex)
                         settled += settle.token
                         i++
                     } else if (samples.isNotEmpty()) {
@@ -233,7 +233,7 @@ class EditorControlTower(
                 }
 
                 is ViewportCommand.Settle -> {
-                    renderSettle(command, emptyList())
+                    renderSettle(command, emptyList(), isLast = i == commands.lastIndex)
                     settled += command.token
                     i++
                 }
@@ -255,9 +255,12 @@ class EditorControlTower(
         return true
     }
 
-    // Snapped only if it zoomed, and only while zooming is allowed.
-    private suspend fun renderSettle(command: ViewportCommand.Settle, samples: List<ScreenTransform>) =
+    /** Settles a transform. What came after it must not wait for its background, be it drained with it ([isLast]) or since. */
+    private suspend fun renderSettle(command: ViewportCommand.Settle, samples: List<ScreenTransform>, isLast: Boolean) {
+        page.isInputWaiting = !isLast || pendingWork.isNotEmpty()
+        // Snapped only if it zoomed, and only while zooming is allowed.
         page.settleTransform(command.pageId, samples, command.snapPivotPx?.takeIf { isZoomAllowed() })
+    }
 
     /**
      * The transforms [tokens] have settled. Once none is left the page has settled: the controller

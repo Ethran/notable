@@ -1243,6 +1243,9 @@ class PageDataManager @Inject constructor(
     /**
      * Requests a page background and waits for it: the one in the cache if it will do for a page
      * [width] wide, or else a render on a worker, up to [renderWidth] wide. It stays in the cache.
+     *
+     * The caller draws the page next. So the redraw that a draw before has asked for, once that render
+     * is ready ([backgroundForDraw]), is dropped: the page would be drawn twice. The render goes on.
      */
     @IgnorableReturnValue
     internal suspend fun renderBackground(
@@ -1254,6 +1257,8 @@ class PageDataManager @Inject constructor(
     ): Bitmap? {
         val (entry, request) = synchronized(lock) {
             val entry = getOrCreateEntryLocked(pageId)
+            entry.backgroundJob?.cancel()
+            entry.backgroundJob = null
             val request = requestBackgroundLocked(entry, path, pageNumber, renderWidth, keep = width..renderWidth)
             val ready = currentBackgroundLocked(entry, width)
             entry to if (ready == null) request else request.copy(width = ready.renderWidth)
