@@ -3,6 +3,7 @@ package com.ethran.notable.editor.drawing.onyx
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Path
 import androidx.annotation.VisibleForTesting
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.withTranslation
@@ -178,5 +179,24 @@ object OnyxStrokeRenderer : StrokeRenderer {
             }
         }
         return AppResult.Success(Unit)
+    }
+
+    /** Only the fountain pen's. Those of calligraphy share edges, and [Path.op] can lose a part of them. */
+    override fun shapesOf(stroke: Stroke): List<Path>? {
+        if (StrokeStyleRegistry.forPen(stroke.pen)?.onyx != OnyxStrokeStyle.Fountain) return null
+        val drawn = DrawnPaths()
+        return when (drawStroke(drawn, stroke, Offset.Zero)) {
+            is AppResult.Success -> drawn.paths
+            is AppResult.Error -> null
+        }
+    }
+
+    /** Keeps the paths drawn on it. The fountain pen draws nothing else, all with the paint it is given. */
+    private class DrawnPaths : Canvas() {
+        val paths = mutableListOf<Path>()
+
+        override fun drawPath(path: Path, paint: Paint) {
+            paths += path
+        }
     }
 }

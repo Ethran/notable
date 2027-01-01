@@ -22,7 +22,8 @@ also leave strokes without live ink.
   The page on screen and the picture of a selection are drawn through a [`StrokeRecorder`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt):
   a slow pen (`StrokeStyle.worthRecording`) runs once per stroke, and later redraws replay what it
   drew, as long as there is memory for it. While a stroke has no recording, its pen draws it directly.
-  Shapes are recorded as shapes, the texture of a pencil or charcoal as one bitmap.
+  Shapes are recorded as shapes, the texture of a pencil or charcoal as one bitmap. Once the page is
+  shown, the many shapes of a fountain pen stroke are merged into one in the background.
 - **Tilted pens.** A tilted pencil or charcoal shades outside its stroke's bounds. Use
   [`inkBounds`](../app/src/main/java/com/ethran/notable/editor/drawing/InkBounds.kt) for the area to draw again, and the
   bounds only to find the stroke. The firmware's ink reaches as far: `penTrackArea` in `OnyxInputHandler`.
