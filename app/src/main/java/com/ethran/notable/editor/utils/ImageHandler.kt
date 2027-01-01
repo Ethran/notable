@@ -74,7 +74,7 @@ class ImageHandler(
         val image = Image(
             height = size.height, width = size.width, uri = uri.toString(), pageId = page.currentPageId
         )
-        page.imageCache.decodeAhead(listOf(image), page.zoom)
-        return image.takeIf { page.imageCache.bitmapOf(it) != null }
+        page.inkPainter.readImages(listOf(image), page.zoom)
+        return image.takeIf(page.inkPainter::hasImage)
     }
 }

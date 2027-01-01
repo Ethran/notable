@@ -140,7 +140,7 @@ class SelectionUndoTest {
     @Test(timeout = 60000)
     fun cutWithAnImageThatCantBeRead_keepsTheSelectionAndTheClipboard() = runBlocking {
         val image = Image(width = 50, height = 50, uri = "file:///missing.png", pageId = view.currentPageId)
-        view.imageCache.decodeAhead(listOf(image), zoom = 1f)
+        view.inkPainter.readImages(listOf(image), zoom = 1f)
         val copiedBefore = ClipboardStore.get()
         onMain {
             selection.select(listOf(image), emptyList(), PlacementMode.Paste)

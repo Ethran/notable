@@ -985,6 +985,9 @@ class PageDataManager @Inject constructor(
         entries[pageId]?.images ?: emptyList()
     }
 
+    /** The strokes and images of [pageId] in memory. */
+    fun inkOf(pageId: String): Ink = synchronized(lock) { Ink(getStrokes(pageId), getImages(pageId)) }
+
     /**
      * [page]'s strokes and images from memory, if they match its updatedAt and have no unsaved
      * edits; null otherwise. Spares a thumbnail the database read.

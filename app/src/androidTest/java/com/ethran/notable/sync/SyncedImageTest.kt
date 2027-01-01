@@ -29,6 +29,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import okio.Buffer
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -96,8 +97,7 @@ class SyncedImageTest {
             val page = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
             val cache = ImageCache(context)
             cache.decodeAhead(listOf(image), zoom = 1f)
-            val drawn = drawImage(Canvas(page), image, cache.bitmapOf(image), Offset.Zero)
-            assertTrue("$drawn", drawn is AppResult.Success)
+            assertNull(drawImage(Canvas(page), image, cache.bitmapOf(image), Offset.Zero))
             assertEquals(Color.RED, page.getPixel(1, 1))
         } finally {
             databases.forEach { it.close() }
