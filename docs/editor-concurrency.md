@@ -19,7 +19,7 @@ Choose the check according to the work.
 | Save an accepted edit | Edited page ID | Save to that page even if the user has left it. |
 | Read several properties of the visible page | One `PageView.openPage` snapshot | Use its ID, record and position together. `OpenPage.withLoaded` rejects a record for another page. |
 | Pan or zoom | Page ID at gesture start | After waiting for drawing, `commitViewport` checks the page on the main thread. |
-| Redraw at another zoom | A job of its own, `redrawJob` in `PageView` | Nothing. Another page, a resize or closing the view cancels the job while it waits for a PDF or slow pens. |
+| Redraw at another zoom | A job of its own, `redrawJob` in `PageView` | Nothing. Another page, a resize or closing the view cancels the job while it waits for a PDF, images or slow pens. |
 | Change pages | Numbered `PageRequest` | A later request can supersede an earlier one, even if both target A. Use `shownRequests` to follow progress. |
 
 [PageView](../app/src/main/java/com/ethran/notable/editor/PageView.kt) collects

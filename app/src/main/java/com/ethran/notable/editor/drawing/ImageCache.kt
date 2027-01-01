@@ -8,9 +8,14 @@ import androidx.core.util.lruCache
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.imageAddress
 import com.ethran.notable.io.uriToBitmap
+import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -23,11 +28,15 @@ private const val BYTES_PER_PIXEL = 4
 
 /**
  * The bitmaps of a view's images, kept between draws as long as there is memory for them. A bitmap
- * has as many pixels as it is shown with, or fewer if its file has no more. Can be used from any thread.
+ * has as many pixels as it is shown with, or fewer if its file has no more.
+ *
+ * Images are drawn on the main thread, with the bitmaps there are ([bitmapOf]). [decodeAhead] reads the
+ * files before, on another one. What a draw [lacks] all the same is read after it, for another draw.
  *
  * @property maxBytes How much memory the bitmaps may take together.
  */
 internal class ImageCache(private val context: Context, private val maxBytes: Int = MAX_BYTES) {
+    private val log = ShipBook.getLogger("ImageCache")
 
     /** @property fileSize How large the image is in its file. [bitmap] can have fewer pixels. */
     private class Decoded(val bitmap: Bitmap, val fileSize: Size) {
@@ -39,41 +48,87 @@ internal class ImageCache(private val context: Context, private val maxBytes: In
     // this is full, those not drawn for the longest time are dropped.
     private val kept = lruCache<String, Decoded>(maxBytes, sizeOf = { _, decoded -> decoded.bytes })
 
-    /** The bitmap to draw [image] with at [zoom], read from its file if needed; null if that fails. */
-    fun bitmapOf(image: Image, zoom: Float): Bitmap? =
-        (keptFor(image, zoom) ?: decode(image, zoom)?.let { keep(image, it) })?.bitmap
+    // The files that couldn't be read the last time, so that not every draw asks for them again.
+    private val unreadable: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    // One file at a time: who waits for one that is being read finds it in [kept] afterwards.
+    private val reading = Mutex()
+
+    /** The sharpest bitmap of [image] read so far, or null if there is none. */
+    fun bitmapOf(image: Image): Bitmap? = image.uri?.let { kept[it] }?.bitmap
+
+    /** Whether [image] has no bitmap yet, but can still get one: its file hasn't failed. */
+    fun isToCome(image: Image): Boolean = bitmapOf(image) == null && !isUnreadable(image)
+
+    private fun isUnreadable(image: Image): Boolean = image.uri.let { it == null || it in unreadable }
+
+    /**
+     * Whether a draw of [area] lacks pixels that [decodeAhead] can get, with [imagesInView] shown at [zoom].
+     * Once that has read them, it doesn't.
+     */
+    fun lacks(imagesInView: List<Image>, zoom: Float, area: Rect): Boolean {
+        val zoomToRead = zoomThatFits(imagesInView, zoom)
+        return imagesInView.any {
+            it.distanceTo(area) < 0 && !isUnreadable(it) && keptFor(it, zoomToRead) == null
+        }
+    }
+
+    /**
+     * Reads [images] in the background, as many as fit in memory together, so that they can be drawn
+     * at [zoom]. Those in [areaInView] come first, then the nearest. Files that failed are tried again.
+     */
+    suspend fun decodeAhead(images: List<Image>, zoom: Float, areaInView: Rect): Unit = withContext(Dispatchers.IO) {
+        val (inView, others) = images.partition { it.distanceTo(areaInView) < 0 }
+        val zoomToRead = zoomThatFits(inView, zoom)
+        for (image in tooSharp(inView, zoomToRead)) {
+            ensureActive()
+            read(image, zoomToRead, again = true)
+        }
+        // The largest copy of an image first: its bitmap mostly serves the others.
+        for (image in inView.sortedByDescending { it.width * it.height }) {
+            ensureActive()
+            read(image, zoomToRead)
+        }
+        // More than fits would push out those in view.
+        var free = maxBytes - inView.distinctBy { it.uri }.sumOf { bytesOf(it) }
+        for (image in largestCopies(others.sortedBy { it.distanceTo(areaInView) })) {
+            if (bytesAt(image, zoomToRead).coerceAtMost(maxBytes.toLong()) > free) continue
+            ensureActive()
+            read(image, zoomToRead)
+            free -= bytesOf(image)
+        }
+    }
+
+    /** Reads the file of [image] to show it at [zoom], unless what is kept will do and it isn't wanted [again]. */
+    private suspend fun read(image: Image, zoom: Float, again: Boolean = false): Unit = reading.withLock {
+        val uri = image.uri
+        if (uri == null || keptFor(image, zoom) != null && !again) return@withLock
+        val decoded = decode(image, zoom)
+        // On the main thread, so that no bitmap comes or goes during a draw. Once read, it is kept even if
+        // nobody waits for it any more: the next one to ask for it doesn't read it again.
+        withContext(NonCancellable + Dispatchers.Main) {
+            if (decoded != null) kept.put(uri, decoded)
+            if (keptFor(image, zoom) == null) unreadable += uri else unreadable -= uri
+        }
+    }
 
     /**
      * The zoom to read [imagesInView] at when they are shown at [zoom]: less if they need more memory
-     * than there is. Read at [zoom], they would push each other out, and each draw would read them again.
+     * than there is. Read at [zoom], they would push each other out, and every draw would lack one.
      */
-    fun zoomThatFits(imagesInView: List<Image>, zoom: Float): Float {
+    private fun zoomThatFits(imagesInView: List<Image>, zoom: Float): Float {
         val needed = largestCopies(imagesInView).sumOf { bytesAt(it, zoom) }
         return if (needed <= maxBytes) zoom else zoom * sqrt(maxBytes / needed.toFloat())
     }
 
     /**
-     * Reads [images] in the background, as many as fit in memory together, so that drawing them at
-     * [zoom] doesn't wait for their files. Those in [areaInView] come first, then the nearest.
+     * Those of [imagesInView] read for a closer zoom than [zoom], if they leave too little room for the
+     * others. They would push each other out too.
      */
-    suspend fun decodeAhead(images: List<Image>, zoom: Float, areaInView: Rect) = withContext(Dispatchers.IO) {
-        val (inView, others) = images.partition { it.distanceTo(areaInView) < 0 }
-        val zoomToRead = zoomThatFits(inView, zoom)
-        var free = maxBytes.toLong()
-        fun read(image: Image) {
-            ensureActive()
-            val decoded = keptFor(image, zoomToRead) ?: decode(image, zoomToRead)?.let {
-                // The view may have left the page meanwhile, and needs the memory for another one.
-                ensureActive()
-                keep(image, it)
-            }
-            free -= decoded?.bytes ?: 0
-        }
-        largestCopies(inView).forEach(::read)
-        // More than fits would push out those in view.
-        largestCopies(others.sortedBy { it.distanceTo(areaInView) }).forEach { image ->
-            if (bytesAt(image, zoomToRead).coerceAtMost(maxBytes.toLong()) <= free) read(image)
-        }
+    private fun tooSharp(imagesInView: List<Image>, zoom: Float): List<Image> {
+        val largest = largestCopies(imagesInView)
+        if (largest.sumOf { maxOf(bytesOf(it), bytesAt(it, zoom)) } <= maxBytes) return emptyList()
+        return largest.filter { bytesOf(it) > bytesAt(it, zoom) }
     }
 
     /** The largest copy of each image: one bitmap serves them all. */
@@ -83,6 +138,9 @@ internal class ImageCache(private val context: Context, private val maxBytes: In
     /** How far this image is from [area], sideways or up and down; negative if part of it is inside. */
     private fun Image.distanceTo(area: Rect): Int =
         maxOf(x - area.right, area.left - (x + width), y - area.bottom, area.top - (y + height))
+
+    /** How much memory the bitmap kept of [image] takes. */
+    private fun bytesOf(image: Image): Long = image.uri?.let { kept[it] }?.bytes?.toLong() ?: 0
 
     /** How much memory [image] takes with a pixel for each one it is shown on at [zoom]. Its file may have fewer. */
     private fun bytesAt(image: Image, zoom: Float): Long =
@@ -106,22 +164,22 @@ internal class ImageCache(private val context: Context, private val maxBytes: In
         it.pixels >= needed.width * needed.height
     }
 
-    /** Keeps [decoded], unless another thread has read [image] sharper meanwhile. Returns the sharper one. */
-    private fun keep(image: Image, decoded: Decoded): Decoded = synchronized(kept) {
-        kept[image.uri]?.takeIf { it.pixels > decoded.pixels }
-            ?: decoded.also { if (it.bytes <= maxBytes) kept.put(image.uri, it) }
-    }
-
+    /** The image in the file of [image], as large as it is shown at [zoom]; null if that fails. */
     private fun decode(image: Image, zoom: Float): Decoded? {
         val uri = image.uri ?: return null
         var fileSize = Size(1, 1)
-        val bitmap = uriToBitmap(context, imageAddress(uri)) { size ->
-            fileSize = size
-            val target = sizeToRead(image, zoom, size)
-            setTargetSize(target.width, target.height)
+        return try {
+            val bitmap = uriToBitmap(context, imageAddress(uri)) { size ->
+                fileSize = size
+                val target = sizeToRead(image, zoom, size)
+                setTargetSize(target.width, target.height)
+            }
+            // A file with more than 8 bits a colour gives twice as many bytes, which a page can't show.
+            val drawn = if (bitmap?.config == Bitmap.Config.ARGB_8888) bitmap else bitmap?.copy(Bitmap.Config.ARGB_8888, false)
+            drawn?.let { Decoded(it, fileSize) }
+        } catch (e: OutOfMemoryError) {
+            log.e("No memory to read image ${image.id} at zoom $zoom", e)
+            null
         }
-        // A file with more than 8 bits a colour gives twice as many bytes, which a page can't show.
-        val drawn = if (bitmap?.config == Bitmap.Config.ARGB_8888) bitmap else bitmap?.copy(Bitmap.Config.ARGB_8888, false)
-        return drawn?.let { Decoded(it, fileSize) }
     }
 }

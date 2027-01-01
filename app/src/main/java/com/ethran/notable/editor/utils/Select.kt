@@ -97,7 +97,10 @@ private const val MAX_PICTURE_PIXELS = 20_000_000f
 fun pictureScale(pageBounds: Rect, zoom: Float): Float =
     min(zoom, sqrt(MAX_PICTURE_PIXELS / pageBounds.width() / pageBounds.height()))
 
-/** The selection's picture: [images] and [strokes] drawn over [pageBounds], at [pictureScale]. */
+/**
+ * The selection's picture: [images] and [strokes] drawn over [pageBounds], at [pictureScale]. Images that aren't read
+ * yet are left out.
+ */
 fun selectionBitmap(page: PageView, pageBounds: Rect, images: List<Image>, strokes: List<Stroke>): Bitmap {
     val scale = pictureScale(pageBounds, page.zoom)
     val size = pageBounds.sizeAt(scale)
@@ -105,8 +108,7 @@ fun selectionBitmap(page: PageView, pageBounds: Rect, images: List<Image>, strok
     val canvas = Canvas(bitmap)
     canvas.scale(scale, scale)
     val origin = -pageBounds.takeTopLeftCornel().toOffset()
-    val zoomOfImages = min(scale, page.zoomOfImages)
-    images.forEach { drawImage(canvas, it, page.imageCache.bitmapOf(it, zoomOfImages), origin) }
+    images.filterNot(page.imageCache::isToCome).forEach { drawImage(canvas, it, page.imageCache.bitmapOf(it), origin) }
     page.strokeRecorder.drawStrokes(canvas, strokes, origin)
     return bitmap
 }

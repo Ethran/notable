@@ -28,6 +28,7 @@ import com.ethran.notable.io.shareBitmap
 import com.ethran.notable.utils.checkMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Date
 import java.util.UUID
@@ -106,6 +107,7 @@ class SelectionController(
         open(Selection(images, strokes, mode, bounds, selectionBitmap(page, bounds, images, strokes)))
         page.drawAreaPageCoordinates(bounds)
         refreshPage()
+        fillInPicture()
     }
 
     /** Puts the open selection down where it is. Returns whether there was one. */
@@ -147,7 +149,24 @@ class SelectionController(
         val selection = state.selection ?: return
         val size = selection.bounds.sizeAt(pictureScale(selection.bounds, page.zoom))
         if (size == IntSize(selection.picture.width, selection.picture.height)) return
-        state.update { it.withPictureRedrawn() }
+        redrawPicture()
+        fillInPicture()
+    }
+
+    private fun redrawPicture() = state.update { it.withPictureRedrawn() ?: it }
+
+    private var imagesJob: Job? = null
+
+    /** If the picture lacks images, or pixels of them, reads those and draws it again as the selection is by then. */
+    private fun fillInPicture() {
+        imagesJob?.cancel()
+        val selection = state.selection ?: return
+        val scale = pictureScale(selection.bounds, page.zoom)
+        if (!page.imageCache.lacks(selection.images, scale, selection.bounds)) return
+        imagesJob = scope.launch {
+            page.imageCache.decodeAhead(selection.images, scale, selection.bounds)
+            redrawPicture()
+        }
     }
 
     private fun delete() {
@@ -176,19 +195,18 @@ class SelectionController(
         }
         // It grows and shrinks around its middle: moved back by half the size change.
         val back = IntOffset(image.width * percent / 200, image.height * percent / 200)
-        val resized = try {
-            selection.copy(
-                images = listOf(image),
-                bounds = imageBoundsInt(listOf(image)),
-                displacement = selection.displacement - back,
-            ).withPictureRedrawn()
-        } catch (e: OutOfMemoryError) {
-            log.e("No memory for the resized picture", e)
+        val resized = selection.copy(
+            images = listOf(image),
+            bounds = imageBoundsInt(listOf(image)),
+            displacement = selection.displacement - back,
+        ).withPictureRedrawn()
+        if (resized == null) {
             viewModel.showHint("Image is too large to resize.", durationMs = 3000)
             return
         }
         state.update { resized }
         refreshPage()
+        fillInPicture()
     }
 
     private fun duplicate() {
@@ -259,8 +277,13 @@ class SelectionController(
 
     private fun Selection.movedImages() = images.map { offsetImage(it, displacement.toOffset()) }
 
-    /** The same selection with its picture drawn again: after its content changed, or for another zoom. */
-    private fun Selection.withPictureRedrawn() = copy(picture = selectionBitmap(page, bounds, images, strokes))
+    /** The same selection with its picture drawn again, or null if there is no memory for that. */
+    private fun Selection.withPictureRedrawn(): Selection? = try {
+        copy(picture = selectionBitmap(page, bounds, images, strokes))
+    } catch (e: OutOfMemoryError) {
+        log.e("No memory for the selection's picture", e)
+        null
+    }
 
     private fun newId() = UUID.randomUUID().toString()
 

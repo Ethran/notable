@@ -123,14 +123,15 @@ fun drawOnCanvasFromPage(
             drawDebugRectWithLabels(canvas, RectF(canvasClipBounds), Color.BLACK)
         }
         try {
-            val zoomOfImages = page.zoomOfImages
             page.images.forEach { image ->
                 if (image.id in liftedIds) return@forEach
                 pageDrawingLog.i("PageView.kt: drawing image!")
                 val bounds = imageBounds(image)
                 // if stroke is not inside page section
                 if (!bounds.toRect().intersect(pageArea)) return@forEach
-                drawImage(this, image, page.imageCache.bitmapOf(image, zoomOfImages), -page.scroll).onError { error ->
+                // Left out until it is read: the page is drawn again then.
+                if (page.imageCache.isToCome(image)) return@forEach
+                drawImage(this, image, page.imageCache.bitmapOf(image), -page.scroll).onError { error ->
                     pageDrawingLog.e("Individual image failed: ${error.userMessage}")
                     persistentError = persistentError?.let { it + error } ?: error
                 }
