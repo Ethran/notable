@@ -128,6 +128,7 @@ class PageView(
 
     private var loadingJob: Job? = null
     private var recordingJob: Job? = null
+    private var imageJobs = emptyList<Job>()
 
     @Volatile
     private var windowedBackground: BackgroundFrame? = null
@@ -592,8 +593,6 @@ class PageView(
         launch { pageBackground.prepareForEditor(page, viewport) }
         readImages(page.pageId, viewport).join()
     }
-
-    private var imageJobs = emptyList<Job>()
 
     private fun stopReadingImages() = imageJobs.forEach { it.cancel() }
 
