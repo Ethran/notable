@@ -51,6 +51,15 @@ fun uriToBitmap(context: Context, uri: Uri, setUp: ImageDecoder.(Size) -> Unit =
     }
 }
 
+/** How large the image at [uri] is, or null if it can't be read. */
+fun imageSize(context: Context, uri: Uri): Size? {
+    var size: Size? = null
+    val pixel = uriToBitmap(context, uri) {
+        size = it
+        setTargetSize(1, 1)
+    }
+    return size.takeIf { pixel != null }
+}
 
 /**
  * The background at [filePath]: an image as it is, or page [pageNumber] of a PDF rendered
