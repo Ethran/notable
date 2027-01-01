@@ -123,7 +123,7 @@ class EditorControlTower(
     private fun addWork(vararg commands: ViewportCommand) {
         pendingWork += commands
         // A page that is settling must not hold up what comes after it.
-        page.stopWaitingForBackground()
+        page.isInputWaiting = true
         workAdded.trySend(Unit)
     }
 
@@ -172,7 +172,10 @@ class EditorControlTower(
                 if (commands.isEmpty()) continue
                 // New input: the fingers are not resting, a pending render would only slow them.
                 refineJob?.cancel()
-                val settled = viewportMutex.withLock { render(commands) }
+                val settled = viewportMutex.withLock {
+                    page.isInputWaiting = pendingWork.isNotEmpty()
+                    render(commands)
+                }
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
                 (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }

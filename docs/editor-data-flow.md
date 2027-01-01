@@ -93,9 +93,10 @@ save succeeds. Discard edits to pages deleted in the meantime.
 - **Backgrounds.** Pages sharing a file and PDF page share a separate bitmap
   budget. A draw never renders one: it takes the best there is, asks for a wider
   one if a PDF page needs that, and is repeated when it comes. So opening a page
-  and zooming get it ready first. A replacement from the PDF receiver or file
-  watcher invalidates older renders and repaints held pages. After a failed
-  render, a change in file size or modification time allows a retry.
+  gets it ready first. Zooming does too, but waits no longer than 200 ms, or
+  until there is new input. A replacement from the PDF receiver or file watcher
+  invalidates older renders and repaints held pages. After a failed render, a
+  change in file size or modification time allows a retry.
 - **Thumbnails.** `ThumbnailQueue` works from committed revisions, one page at
   a time. Reuse in-memory content only when it matches the saved revision.
   Otherwise read Room. After navigation settles, the queue admits neighbors

@@ -1094,7 +1094,7 @@ class PageView(
         val viewport = fittedToSheet(target, page.sheet, viewWidth, viewHeight)
         try {
             coroutineScope {
-                backgroundWait = launch {
+                if (!isInputWaiting) backgroundWait = launch {
                     val _ = withTimeoutOrNull(BACKGROUND_WAIT_MS) { pageBackground.prepareForEditor(page, viewport) }
                 }
                 prepareInk(page, viewport)
@@ -1108,11 +1108,15 @@ class PageView(
 
     private var backgroundWait: Job? = null
 
-    /** Lets a redraw under way go on without its background: there is newer input to show. */
-    @MainThread
-    fun stopWaitingForBackground() {
-        backgroundWait?.cancel()
-    }
+    /**
+     * Whether there is newer input to show. A redraw, under way or yet to start, then goes on without
+     * waiting for its background. Main thread only.
+     */
+    var isInputWaiting = false
+        set(value) {
+            field = value
+            if (value) backgroundWait?.cancel()
+        }
 
 
     fun redrawOutsideRect(dstRect: Rect, screenW: Int, screenH: Int) {
