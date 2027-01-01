@@ -132,8 +132,9 @@ recorded. A strip doesn't use the bitmap shelf.
 holds all this together for `PageView`.
 
 The strip follows the notebook's list of pages (`PageView.followNotebook`). QuickNav can
-delete a page that the strip shows, and a sync can add and delete pages. Ink put on a
-deleted page would be lost. Pages added at the end join the strip without disturbing a
+delete a page that the strip shows, and a sync can add and delete pages. A first sync
+lists every page before it brings them, so one joins the strip once it is here. Ink put on
+a deleted page would be lost. Pages added at the end join the strip without disturbing a
 stroke or a selection under way. After any other change the strip is shown anew, as by a
 page turn: with the view where it was, or on the nearest page if the one in focus is
 gone. A page that isn't in the database any more takes no ink, so the pen stays off if

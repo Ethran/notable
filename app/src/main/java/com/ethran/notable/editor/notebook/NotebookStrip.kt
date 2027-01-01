@@ -1,7 +1,6 @@
 package com.ethran.notable.editor.notebook
 
 import androidx.annotation.VisibleForTesting
-import androidx.lifecycle.asFlow
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.editor.Extent
 import com.ethran.notable.editor.OpenPage
@@ -49,7 +48,7 @@ internal class NotebookStrip @VisibleForTesting constructor(
      * that wasn't here yet; none if the notebook is gone.
      */
     fun newPageIds(appRepository: AppRepository): Flow<List<String>> {
-        val listed = appRepository.bookRepository.getByIdLive(notebookId).asFlow().map { it?.pageIds.orEmpty() }
+        val listed = appRepository.bookRepository.getByIdFlow(notebookId).map { it?.pageIds.orEmpty() }
         val missing = pageIds.filterNot { it in this }
         if (missing.isEmpty()) return listed.filter { it != pageIds }
         val here = appRepository.pageRepository.getIdsFlow(notebookId)

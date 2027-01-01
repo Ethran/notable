@@ -72,6 +72,10 @@ interface NotebookDao {
     @Query("SELECT * FROM notebook WHERE id = (:notebookId)")
     fun getByIdLive(notebookId: String): LiveData<Notebook?>
 
+    // Null once the notebook is gone, as above.
+    @Query("SELECT * FROM notebook WHERE id = (:notebookId)")
+    fun getByIdFlow(notebookId: String): Flow<Notebook?>
+
     @Query("SELECT * FROM notebook WHERE id = (:notebookId)")
     suspend fun getById(notebookId: String): Notebook?
 
@@ -170,6 +174,8 @@ class BookRepository @Inject constructor(
     fun getByIdLive(notebookId: String): LiveData<Notebook?> {
         return notebookDao.getByIdLive(notebookId)
     }
+
+    fun getByIdFlow(notebookId: String): Flow<Notebook?> = notebookDao.getByIdFlow(notebookId)
 
     /**
      * The notebook linked to the PDF at [path], the most recently edited one if there are

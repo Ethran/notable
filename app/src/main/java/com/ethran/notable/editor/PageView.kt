@@ -30,6 +30,7 @@ import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
 import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
 import com.ethran.notable.editor.drawing.InkPainter
+import com.ethran.notable.editor.drawing.SHEET_EDGE
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.drawing.stripsAround
@@ -583,10 +584,12 @@ class PageView(
             extentFlow.value = strip.extentFrom(currentPageId)
             followStrip(scrolled = false)
         }
-        // The new pages show below where the strip ended. A zoom's preview is drawn as it settles.
+        // The new pages show below where the strip ended, the edge of the first one just above it. A zoom's preview is
+        // drawn as it settles.
         val end = stripViewport()?.onScreen(shown.layout.pages.last())?.bottom ?: return true
-        if (end < viewHeight && transformPreview == null) {
-            drawAreaScreenCoordinates(Rect(0, max(0, end), viewWidth, viewHeight))
+        val top = max(0, end - SHEET_EDGE)
+        if (top < viewHeight && transformPreview == null) {
+            drawAreaScreenCoordinates(Rect(0, top, viewWidth, viewHeight))
             coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
         }
         return true
