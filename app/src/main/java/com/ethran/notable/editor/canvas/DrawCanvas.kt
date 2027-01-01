@@ -92,8 +92,8 @@ class DrawCanvas(
 
     private val surfaceWriter = SurfaceWriter(this, page, viewModel)
 
-    // The showing of the page that was last on the surface whole, and loaded. The pen comes on only
-    // once the showing up now is, never on a timer between its load and its post. Main thread.
+    // The showing of the page last posted whole once loaded. The pen comes on only once the showing
+    // up now is, never on a timer between its load and that post. Main thread.
     private var loadedShowingPosted: Long? = null
 
     /**
@@ -107,9 +107,10 @@ class DrawCanvas(
                 page.pageReady && loadedShowingPosted == page.currentShowing
         },
         configurePen = inputHandler::configurePen,
-        postToSurface = { area, preview, force -> surfaceWriter.write(area?.toRect(), preview, force) },
+        postToSurface = { area, preview, force ->
+            surfaceWriter.write(area?.toRect(), preview, force).also { if (it && preview == null) pagePosted(area) }
+        },
         pagePicture = surfaceWriter::pagePicture,
-        pageShown = { if (page.pageReady) loadedShowingPosted = page.currentShowing },
         timer = ScopeMainTimer(coroutineScope),
         postSettleMillis = DeviceCompat::postSettleMillis,
         eraseSettleMillis = DeviceCompat::eraseSettleMillis,
@@ -120,6 +121,11 @@ class DrawCanvas(
     )
 
     fun registerObservers() = observers.registerAll()
+
+    // [area] of the page (null: all of it) is on the panel now.
+    private fun pagePosted(area: ScreenArea?) {
+        if (area == null && page.pageReady) loadedShowingPosted = page.currentShowing
+    }
 
     /**
      * Shows [dirtyRect] of the page (screen coordinates; null: all of it) on this surface, from any

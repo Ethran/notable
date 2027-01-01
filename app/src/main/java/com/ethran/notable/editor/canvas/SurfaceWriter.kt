@@ -68,10 +68,14 @@ class SurfaceWriter(
     }
 
     /**
-     * What [write] of the page shows now, to compare with another time: a bitmap has a new
-     * generation id after every change, and no two bitmaps have the same.
+     * What [write] of the page shows now. A bitmap gets a new generation id with every change, and no
+     * two have the same. The cut line is on the surface only. A page that has loaded is posted once
+     * more even if it looks the same: the pen comes on after that post.
      */
-    fun pagePicture() = PagePicture(page.currentPageId, page.windowedBitmap.generationId to pageCutOnScreen())
+    fun pagePicture() = PagePicture(
+        page.currentShowing,
+        Triple(page.windowedBitmap.generationId, viewModel.selectionState.firstPageCut, page.pageReady),
+    )
 
     /** Locks the surface over [zone]; null, logged, if it cannot be locked. */
     private fun lock(zone: Rect): Canvas? {
@@ -113,20 +117,14 @@ class SurfaceWriter(
             false
         }
 
-    /** Only on the surface, not in the page's bitmap. */
-    private fun drawPageCut(canvas: Canvas) {
-        val line = pageCutOnScreen() ?: return
-        log.i("render cut")
-        canvas.drawPath(pointsToPath(line), selectPaint)
-    }
-
     /** In Select mode, the selection's page-cut line, in screen coordinates. */
-    private fun pageCutOnScreen(): List<SimplePointF>? {
-        if (viewModel.toolbarState.value.mode != Mode.Select) return null
+    private fun drawPageCut(canvas: Canvas) {
+        if (viewModel.toolbarState.value.mode != Mode.Select) return
+        val cutPoints = viewModel.selectionState.firstPageCut ?: return
+        log.i("render cut")
         val (scroll, zoom) = page.viewport.value
-        return viewModel.selectionState.firstPageCut?.map {
-            SimplePointF((it.x - scroll.x) * zoom, (it.y - scroll.y) * zoom)
-        }
+        val path = pointsToPath(cutPoints.map { SimplePointF((it.x - scroll.x) * zoom, (it.y - scroll.y) * zoom) })
+        canvas.drawPath(path, selectPaint)
     }
 }
 

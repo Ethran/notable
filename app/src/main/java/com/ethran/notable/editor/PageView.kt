@@ -567,7 +567,7 @@ class PageView(
             logCache.e("Page loading failed: $pageId", e)
             withContext(Dispatchers.Main) { openToInput(pageId) }
         }
-        // Shows what the load has changed, if anything, and lets the pen come on.
+        // The post of the loaded page also turns the pen on, in that order.
         if (ready) CanvasEventBus.refreshUiImmediately.emit(Unit)
     }
 
