@@ -2,6 +2,7 @@ package com.ethran.notable.editor
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.Rect
 import androidx.annotation.MainThread
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
@@ -107,7 +108,8 @@ class SelectionController(
         log.v("select: images=${images.size}, strokes=${strokes.size}, mode=$mode")
         if (isPageLeaving) return
         val bounds = selectionBounds(images, strokes)
-        open(Selection(images, strokes, mode, bounds, selectionBitmap(page, bounds, images, strokes)))
+        val picture = selectionBitmap(page, bounds, images, strokes)
+        open(Selection(images, strokes, mode, bounds, picture, isPictureWhole = areAllRead(images, bounds)))
         page.drawAreaPageCoordinates(bounds)
         refreshPage()
         fillInPicture()
@@ -177,19 +179,29 @@ class SelectionController(
     private suspend fun readImages(selection: Selection) =
         page.imageCache.decodeAhead(selection.images, pictureScale(selection.bounds, page.zoom), selection.bounds)
 
+    /** Whether a picture of [bounds] drawn now has all of [images], with all the pixels they can have. */
+    private fun areAllRead(images: List<Image>, bounds: Rect): Boolean =
+        images.all { page.imageCache.bitmapOf(it) != null } &&
+            !page.imageCache.lacks(images, pictureScale(bounds, page.zoom), bounds)
+
     /**
      * Hands [selection]'s picture to [receiver]: at once if it has all its images, or when they are read. By then the
-     * selection can be gone.
+     * selection can be gone. Says so if an image is missing all the same, or if nothing is sent.
      */
     @IgnorableReturnValue
     private fun sendPicture(selection: Selection, receiver: (Context, Bitmap) -> Unit): Job =
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val whole = if (imagesJob?.isActive != true) selection else {
+            val sent = if (selection.isPictureWhole) selection else {
                 readImages(selection)
                 selection.withPictureRedrawn()
             }
-            if (whole != null) receiver(page.context, whole.picture)
-            else viewModel.showHint("Not enough memory for the selection's picture.", durationMs = 3000)
+            sent?.let { receiver(page.context, it.picture) }
+            val problem = when {
+                sent == null -> "Not enough memory for the selection's picture."
+                !sent.isPictureWhole -> "An image that can't be read is missing from the picture."
+                else -> return@launch
+            }
+            viewModel.showHint(problem, durationMs = 3000)
         }
 
     private fun delete() {
@@ -306,7 +318,7 @@ class SelectionController(
 
     /** The same selection with its picture drawn again, or null if there is no memory for that. */
     private fun Selection.withPictureRedrawn(): Selection? = try {
-        copy(picture = selectionBitmap(page, bounds, images, strokes))
+        copy(picture = selectionBitmap(page, bounds, images, strokes), isPictureWhole = areAllRead(images, bounds))
     } catch (e: OutOfMemoryError) {
         log.e("No memory for the selection's picture", e)
         null
