@@ -16,11 +16,13 @@ import com.ethran.notable.testing.onMain
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,6 +33,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.CountDownLatch
 
 /** An image's file is read once, with the pixels it needs, and never by a draw. A deleted file shows what is kept. */
 @RunWith(AndroidJUnit4::class)
@@ -112,6 +115,27 @@ class ImageCacheTest {
         val draws = List(2) { List(3) { image(y = 150 * it) } }
         draws.map { images -> launch { cache.decodeAhead(images, zoom = 1f, areaInView = view) } }.joinAll()
         assertTrue(draws.any { images -> images.all { cache.bitmapOf(it) != null } })
+    }
+
+    /** Otherwise a page opened while a photo of the page before is being read wouldn't take the pen until that is done. */
+    @Test(timeout = 30000)
+    fun imagesThatAreThere_dontWaitForAnotherBeingRead() = runBlocking {
+        val cache = ImageCache(context)
+        val there = image()
+        assertNotNull(cache.read(there, zoom = 1f))
+        // The other one's bitmap is kept on the main thread, so its read can't end before that is free.
+        val freeMain = CountDownLatch(1)
+        launch(Dispatchers.Main) { freeMain.await() }
+        launch(Dispatchers.Default) { cache.decodeAhead(listOf(image()), zoom = 1f, areaInView = view) }
+        delay(200)
+        try {
+            withTimeout(5000) {
+                cache.decodeAhead(emptyList(), zoom = 1f, areaInView = view)
+                cache.decodeAhead(listOf(there), zoom = 1f, areaInView = view)
+            }
+        } finally {
+            freeMain.countDown()
+        }
     }
 
     @Test

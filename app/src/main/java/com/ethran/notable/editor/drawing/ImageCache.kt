@@ -80,8 +80,9 @@ internal class ImageCache(private val context: Context, private val maxBytes: In
     suspend fun decodeAhead(images: List<Image>, zoom: Float, areaInView: Rect): Unit = withContext(Dispatchers.IO) {
         val (inView, others) = images.partition { it.distanceTo(areaInView) < 0 }
         val zoomToRead = zoomThatFits(inView, zoom)
-        // In one go: what is read for another draw in between could push some of them out again.
-        reading.withLock {
+        // In one go: what is read for another draw in between could push some of them out again. With nothing to read,
+        // nobody has to wait for a file: a page opens while a photo of the page before is still being read.
+        if (inView.any { it.uri != null && keptFor(it, zoomToRead) == null }) reading.withLock {
             for (image in tooSharp(inView, zoomToRead)) {
                 ensureActive()
                 read(image, zoomToRead, again = true)
