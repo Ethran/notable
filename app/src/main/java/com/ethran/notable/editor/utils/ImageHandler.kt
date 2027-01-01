@@ -52,9 +52,9 @@ class ImageHandler(
             )
             return
         }
-        // A page that is being opened takes it: selected before that is shown, it would be lost.
-        val request = viewModel.pageRequest.value?.number ?: 0
-        val _ = page.shownRequests.first { it >= request }
+        // A page that is being opened takes it: selected before that is shown, it would be lost. The same goes for a page
+        // turned to while this waits.
+        val _ = page.shownRequests.first { it >= (viewModel.pageRequest.value?.number ?: 0) }
         // The view may have moved meanwhile.
         val placed = image.copy(
             x = (page.viewWidth - image.width) / 2 + page.scroll.x.toInt(),
