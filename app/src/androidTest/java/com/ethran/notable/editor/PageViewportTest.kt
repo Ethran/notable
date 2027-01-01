@@ -36,10 +36,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -247,41 +249,58 @@ class PageViewportTest {
         view.disposeOldPage()
     }
 
-    /**
-     * A zoom that needs the page's PDF rendered wider waits for it, so the page is drawn once. Left
-     * meanwhile, the page keeps the screen rendered last, not the zoom's preview.
-     */
+    /** A zoom that needs the page's PDF rendered wider waits for it, so the page is drawn once. */
     @Test(timeout = 30000)
-    fun zoomWaitsForItsBackground_andAPageLeftMeanwhileKeepsItsScreen() = runBlocking {
+    fun zoom_waitsForItsBackground() = runBlocking {
         var colour = Color.RED
         val (pageId, view) = showBackground("zoomed.pdf", BackgroundType.Pdf(0)) { solid(colour) }
-        val (other) = seedPages(1)
-        try {
-            // Each zoom needs a wider render than the one before. A busy device may take longer than
-            // a zoom waits, so one drawn with its own is enough.
-            assertTrue(listOf(Color.BLUE, Color.GREEN, Color.CYAN).any {
-                colour = it
-                onMain { view.pinchAndSettle(pageId, 1.3f) }
-                view.windowedBitmap[200, 300] == it
-            })
+        // Both zooms need a wider render. A busy device may take longer than a zoom waits, so one
+        // drawn with its own is enough.
+        assertTrue(listOf(Color.BLUE, Color.GREEN).any {
+            colour = it
+            onMain { view.pinchAndSettle(pageId, 1.3f) }
+            view.windowedBitmap[200, 300] == it
+        })
+    }
 
-            val (screen, viewport) = view.screen()
-            // Holding the drawing lock from the render on keeps the zoom from drawing until the page has changed.
-            CachedBackground.read = { _, _, _ ->
-                CanvasEventBus.drawingInProgress.tryLock()
-                solid(Color.BLACK)
-            }
-            val zoom = viewScope.launch(Dispatchers.Main) { view.pinchAndSettle(pageId, 1.3f) }
-            assertTrue(waitForCondition(5000) { CanvasEventBus.drawingInProgress.isLocked })
+    /** The page left keeps the screen rendered last, not the zoom's preview. */
+    @Test(timeout = 30000)
+    fun zoomWaitingWhileThePageChanges_isDropped() = runBlocking {
+        val (pageId, view) = showBackground("zoomed.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
+        val (other) = seedPages(1)
+        val (screen, viewport) = view.screen()
+        assertDropped({ view.pinchAndSettle(pageId, 1.3f) }) {
             view.changePage(PageRequest.to(other))
             assertTrue(waitForCondition(5000) { view.currentPageId == other })
-            CanvasEventBus.drawingInProgress.unlock()
-            withTimeout(5000) { zoom.join() }
+        }
+        assertEquals(PageViewport(), view.viewport.value)
+        val (kept, keptViewport) = data.pageDataManager.peekCachedBitmap(pageId)!!
+        assertEquals(viewport, keptViewport)
+        assertTrue("kept as rendered", kept.sameAs(screen))
+    }
 
-            assertEquals(PageViewport(), view.viewport.value)
-            val (kept, keptViewport) = data.pageDataManager.peekCachedBitmap(pageId)!!
-            assertEquals(viewport, keptViewport)
-            assertTrue("kept as rendered", kept.sameAs(screen))
+    /** Another height keeps the fit, so the viewport is the same before and after it. */
+    @Test(timeout = 30000)
+    fun zoomWaitingWhileTheViewIsResized_isDropped() = runBlocking {
+        val (pageId, view) = showBackground("zoomed.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
+        val zoomIn = listOf(ScreenTransform(scaleFactor = 1.3f))
+        assertDropped({ view.settleTransform(pageId, zoomIn, snapPivotPx = null) }) {
+            onMain { view.updateDimensions(400, 700) }
+        }
+        assertEquals(PageViewport(), view.viewport.value)
+    }
+
+    /** Checks that [change] ends [zoom], which can't draw: the drawing lock is held from its render of the PDF on. */
+    private suspend fun assertDropped(zoom: suspend () -> Unit, change: suspend () -> Unit) {
+        CachedBackground.read = { _, _, _ ->
+            CanvasEventBus.drawingInProgress.tryLock()
+            solid(Color.BLACK)
+        }
+        try {
+            val zooming = viewScope.launch(Dispatchers.Main) { zoom() }
+            assertTrue(waitForCondition(5000) { CanvasEventBus.drawingInProgress.isLocked })
+            change()
+            assertNotNull("still waiting", withTimeoutOrNull(2000) { zooming.join() })
         } finally {
             if (CanvasEventBus.drawingInProgress.isLocked) CanvasEventBus.drawingInProgress.unlock()
         }

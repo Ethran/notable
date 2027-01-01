@@ -445,9 +445,7 @@ class PageView(
             windowedBackground = if (prepared.inView) prepared.shelved?.background else null
             windowedBitmap = bitmap
             windowedCanvas = Canvas(bitmap).apply { scale(shown.zoom, shown.zoom) }
-            // The spare buffer and a transform's preview belong to the page left.
-            viewportBackBuffer = null
-            transformPreview = null
+            dropTransform()
 
             redrawOnLoad = false
             showing++
@@ -686,6 +684,7 @@ class PageView(
         //ensure that snack is canceled, even on dispose of the page.
         loadingJob?.cancel()
         recordingJob?.cancel()
+        redrawJob?.cancel()
     }
 
 
@@ -900,6 +899,13 @@ class PageView(
 
     private var transformPreview: TransformPreview? = null
 
+    /** Another page or a new size takes the screen: drops what was made for the one before, and a redraw that waits. */
+    private fun dropTransform() {
+        viewportBackBuffer = null
+        transformPreview = null
+        redrawJob?.cancel()
+    }
+
     /** [start] after [samples], each applied, then fitted to the sheet, in the order the fingers made them. */
     private fun afterSamples(start: PageViewport, samples: List<ScreenTransform>): PageViewport =
         samples.fold(start) { viewport, sample ->
@@ -1028,18 +1034,26 @@ class PageView(
         resetView(pageId)
     }
 
+    private var redrawJob: Job? = null
+
     /**
      * Moves [pageId]'s view to [target], as fitted by [commitViewport], and redraws it whole, once what
      * that needs is ready ([prepareRedraw]). Until then it shows what it did before, as a zoom's preview.
+     * If another page or a new size takes the screen meanwhile, this is dropped and returns
+     * ([dropTransform]): what comes after it, and the pen, don't wait for a screen that is gone.
      */
-    private suspend fun redrawAt(pageId: String, target: PageViewport) {
-        val start = viewportStart(pageId) ?: return
-        prepareRedraw(target)
-        waitForDrawingWithSnack()
-        // After the last wait, in the main-thread task that redraws: whichever showing of the page
-        // is up now has its data, or the redraw is dropped (a failed load, another page shown). So
-        // it is if the view was resized, which redraws the page at its new fit.
-        if (!pageReady || viewportStart(pageId) != start) return
+    private suspend fun redrawAt(pageId: String, target: PageViewport) = coroutineScope {
+        // Not the immediate dispatcher: there a cancel would run the caller at once, in the middle of the change.
+        redrawJob = launch(Dispatchers.Main) {
+            prepareRedraw(target)
+            waitForDrawingWithSnack()
+            // Drawn before its data is in, the page would lose its first paint.
+            if (pageReady) redrawNow(pageId, target)
+        }
+    }
+
+    @MainThread
+    private fun redrawNow(pageId: String, target: PageViewport) {
         // A preview's source is no longer shown: it is the next spare buffer.
         transformPreview?.let { if (viewportBackBuffer == null) viewportBackBuffer = it.bitmap }
         transformPreview = null
@@ -1195,8 +1209,7 @@ class PageView(
         windowedBackground = null
         windowedBitmap = createBitmap(viewWidth, viewHeight).apply { eraseColor(Color.WHITE) }
         windowedCanvas = Canvas(windowedBitmap).apply { scale(zoom, zoom) }
-        viewportBackBuffer = null
-        transformPreview = null
+        dropTransform()
         // TODO: it might be worth to do it
         //  by redrawing only part of the screen, like in scroll and zoom.
         coroutineScope.launch {
