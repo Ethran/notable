@@ -16,7 +16,14 @@ import kotlin.system.measureTimeMillis
 object CanvasEventBus {
     /** Redraw the whole page into its bitmap and show it. */
     val forceUpdate = MutableSharedFlow<Unit>()
+
+    /**
+     * Show the page again once the stroke being drawn is in it, also when it looks the same: the pen
+     * goes off for that, so a change in the toolbar shows too.
+     */
     val refreshUi = MutableSharedFlow<Unit>()
+
+    /** Show the page now, unless it is on the screen already. */
     val refreshUiImmediately = MutableSharedFlow<Unit>(
         replay = 1, extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST
     )

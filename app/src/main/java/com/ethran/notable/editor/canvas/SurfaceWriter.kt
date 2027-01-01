@@ -67,6 +67,16 @@ class SurfaceWriter(
         return submitted
     }
 
+    /**
+     * What [write] of the page shows now. A bitmap gets a new generation id with every change, and no
+     * two have the same. The cut line is on the surface only. A page that has loaded is posted once
+     * more even if it looks the same: the pen comes on after that post.
+     */
+    fun pagePicture() = PagePicture(
+        page.currentShowing,
+        Triple(page.windowedBitmap.generationId, viewModel.selectionState.firstPageCut, page.pageReady),
+    )
+
     /** Locks the surface over [zone]; null, logged, if it cannot be locked. */
     private fun lock(zone: Rect): Canvas? {
         val canvas = try {

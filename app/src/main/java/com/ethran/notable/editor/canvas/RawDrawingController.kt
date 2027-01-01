@@ -17,6 +17,9 @@ private val rawDrawingLog = ShipBook.getLogger("RawDrawing")
 private const val RECOVERY_MS = 500L
 private const val RECOVERY_ATTEMPTS = 5
 
+/** A post needs about this long to the panel (measured on a Note Air 4C). */
+private const val PANEL_MS = 165L
+
 /**
  * Owns one canvas surface: what it shows (the page or a preview [P]) and whether the Onyx pen
  * draws. Events only record what is wanted and call [applyState]. Apart from opening and closing
@@ -25,6 +28,10 @@ private const val RECOVERY_ATTEMPTS = 5
  * - The pen is on or off as a whole (input and firmware render together) and no page write runs
  *   under it. A write while the pen is on turns it off; it comes back [postSettleMillis] after
  *   the last post. With the pen already off (a popup closing), it comes back right after the post.
+ * - Another page is posted only once the pen is off: after the pen's first touch the panel takes
+ *   nothing but ink.
+ * - After the first post of another page (or of this one over a preview or a new surface) the pen
+ *   stays off for [panelMillis], until the panel shows it. A touch before that would lose the post.
  * - While the page moves ([pageMoving], a scroll, pan or zoom) the pen is off. Once it settles,
  *   the whole page is posted and the pen comes back [postSettleMillis] after that post.
  * - An erase commit pushes the erased area and the strokes only the firmware shows, exits raw
@@ -41,6 +48,7 @@ private const val RECOVERY_ATTEMPTS = 5
  * @param configurePen eraser channel and pen style; run after every [PenDevice.resetPenDefaults].
  * @param postToSurface draws an area (null: all) of the page or a preview and posts it; returns
  *   whether it was posted. Forced: the post reaches the panel while raw drawing owns the screen.
+ * @param pagePicture what a post of the whole page would show now.
  */
 @MainThread
 class RawDrawingController<P : Any>(
@@ -48,9 +56,11 @@ class RawDrawingController<P : Any>(
     private val drawingWanted: () -> Boolean,
     private val configurePen: () -> Unit,
     private val postToSurface: (area: ScreenArea?, preview: P?, force: Boolean) -> Boolean,
+    private val pagePicture: () -> PagePicture,
     private val timer: MainTimer,
     private val postSettleMillis: () -> Long,
     private val eraseSettleMillis: (areaErase: Boolean) -> Long,
+    private val panelMillis: Long = PANEL_MS,
     private val checkThread: () -> Unit = { checkMainThread("RawDrawingController") },
     private val log: (String) -> Unit = { rawDrawingLog.d(it) },
 ) {
@@ -62,6 +72,10 @@ class RawDrawingController<P : Any>(
     var enabled = false
         private set
 
+    /** The showing of a page that the pen last came on for, and so writes on. The app hears of a touch late. */
+    var penShowing = 0L
+        private set
+
     // --- What the surface should show, and what is still to write ---
 
     /** A preview owns the surface (QuickNav); null: the page does. */
@@ -69,6 +83,9 @@ class RawDrawingController<P : Any>(
 
     /** Page area not known to be on the panel. null: none. */
     private var pageStale: Stale? = null
+
+    /** What the panel shows, or is about to: the page, with no look if that isn't sure. null: something else. */
+    private var shownPicture: PagePicture? = null
 
     /**
      * Strokes drawn since raw drawing was last exited: only the firmware shows them, so an erase
@@ -80,6 +97,12 @@ class RawDrawingController<P : Any>(
 
     /** The pen stays off until this: a post or an erase commit is settling. */
     private var penOffUntil = 0L
+
+    /**
+     * The pen stays off until this too: another page is on its way to the panel. A post meanwhile,
+     * such as of what the load has drawn, doesn't make it wait longer, unlike during [penOffUntil].
+     */
+    private var onPanelAt = 0L
 
     /** The page is being panned or zoomed: the pen stays off. */
     private var pageMoving = false
@@ -161,6 +184,15 @@ class RawDrawingController<P : Any>(
         checkThread()
         markPage(Stale.of(area))
         applyState("show page")
+    }
+
+    /**
+     * Shows the whole page, unless the panel shows this very picture already: posted again, it would
+     * only turn the pen off. Not for a change beside the page (the toolbar), which may need that.
+     */
+    fun showPageIfChanged() {
+        checkThread()
+        if (shownPicture == pagePicture()) log("page unchanged") else showPage(null)
     }
 
     /**
@@ -249,17 +281,19 @@ class RawDrawingController<P : Any>(
         var wake: Long? = null
         if (sessionOpen) {
             erase?.let { commitPendingErase(it) }
-            if (enabled && !penAllowed()) turnPenOff()
+            if (enabled && !penAllowed(timer.nowMillis)) turnPenOff()
             if (enabled && pageStale != null) {
                 // A write under the pen: off for the post, back once it has settled.
                 turnPenOff()
                 holdPenFor(postSettleMillis())
             }
             writeContent()
+            // One time for both: a hold ending between two readings would leave the pen off for good.
+            val now = timer.nowMillis
             // The page is on the panel, or recovery gave up on it (the pen should not stay off).
             val pageReadyOrRetriesExhausted = pageStale == null || failures > RECOVERY_ATTEMPTS
-            if (!enabled && penAllowed() && pageReadyOrRetriesExhausted) turnPenOn()
-            wake = scheduleWake()
+            if (!enabled && penAllowed(now) && pageReadyOrRetriesExhausted) turnPenOn()
+            wake = scheduleWake(now)
         }
         if (steps.isNotEmpty()) {
             log("$trigger: ${steps.joinToString("; ")} -> ${state(wake)}")
@@ -268,8 +302,11 @@ class RawDrawingController<P : Any>(
     }
 
     /** The pen may draw now: wanted, the page owns the surface, nothing is settling. */
-    private fun penAllowed() =
-        preview == null && !pageMoving && timer.nowMillis >= penOffUntil && drawingWanted()
+    private fun penAllowed(now: Long) =
+        preview == null && !pageMoving && now >= holdEnd() && drawingWanted()
+
+    /** When nothing keeps the pen waiting any more. */
+    private fun holdEnd() = max(penOffUntil, onPanelAt)
 
     private fun commitPendingErase(erase: PendingErase) {
         // Exiting raw drawing clears the strokes only the firmware shows, so the push covers them.
@@ -283,12 +320,15 @@ class RawDrawingController<P : Any>(
             "(${if (pushed) "pushed" else "push FAILED"}), settle ${erase.settleMillis} ms"
     }
 
-    /** Freezes the render, shows the whole page, then exits raw drawing: no stroke blinks. */
+    /**
+     * Freezes the render, shows the whole page, then exits raw drawing: no stroke blinks. Another
+     * page than the one written on is left to [writeContent], after the pen is off.
+     */
     private fun turnPenOff() {
         pen.setRenderEnabled(false)
         if (preview == null) {
             markPage(Stale.Whole)
-            writePage()
+            if (pagePicture().showing == penShowing) writePage()
         }
         exitRawDrawing()
         steps += "pen off"
@@ -310,6 +350,7 @@ class RawDrawingController<P : Any>(
         pen.setInputEnabled(true)
         pen.setRenderEnabled(true)
         enabled = true
+        penShowing = pagePicture().showing
         steps += "pen on"
     }
 
@@ -348,14 +389,26 @@ class RawDrawingController<P : Any>(
     /** A new surface (or none) shows nothing yet: the whole page, or the preview, is to write. */
     private fun newSurface() {
         preview?.shown = false
+        shownPicture = null
         firmwareInk = null
         failures = 0
         markPage(Stale.Whole)
     }
 
-    /** Every write goes through here: counts failures for the recovery wake, one per pass. */
+    /**
+     * Every write goes through here: counts failures for the recovery wake, one per pass, and notes
+     * what the panel shows. Only a whole page posted with the pen off is sure to show as it is.
+     */
     private fun write(area: ScreenArea?, preview: P?, force: Boolean): Boolean {
+        val picture = pagePicture()
         val ok = postToSurface(area, preview, force)
+        val samePage = picture.showing == shownPicture?.showing
+        shownPicture = when {
+            !ok || preview != null -> null
+            area == null && !enabled -> picture
+            else -> shownPicture?.copy(look = null)
+        }
+        if (shownPicture == picture && !samePage) onPanelAt = timer.nowMillis + panelMillis
         if (ok) {
             failures = 0
         } else if (!failedThisPass) {
@@ -373,10 +426,9 @@ class RawDrawingController<P : Any>(
      * Wakes for the end of a hold, or to retry a failed write while recovery lasts. Returns when
      * ([MainTimer.nowMillis]); null: no wake.
      */
-    private fun scheduleWake(): Long? {
-        val now = timer.nowMillis
+    private fun scheduleWake(now: Long): Long? {
         val lacking = pageStale != null || preview?.shown == false
-        val holdEnd = penOffUntil.takeIf { it > now }
+        val holdEnd = holdEnd().takeIf { it > now }
         val retryAt = (now + RECOVERY_MS).takeIf { lacking && failures in 1..RECOVERY_ATTEMPTS }
         val next = listOfNotNull(holdEnd, retryAt).minOrNull()
         if (next == null) return null
@@ -396,7 +448,7 @@ class RawDrawingController<P : Any>(
             false -> "preview pending"
         }
         return "pen=${if (enabled) "on" else "off"}, wanted=${drawingWanted()}, " +
-            "hold=${max(0L, penOffUntil - now)} ms, open=$sessionOpen, surface=$surface, " +
+            "hold=${max(0L, holdEnd() - now)} ms, open=$sessionOpen, surface=$surface, " +
             "page stale=${pageStale ?: "none"}, failures=$failures, " +
             "wake=${wake?.let { "in ${it - now} ms" } ?: "none"}"
     }
@@ -409,6 +461,9 @@ class RawDrawingController<P : Any>(
 
     private class PendingErase(val area: ScreenArea?, val settleMillis: Long)
 }
+
+/** What a post of the whole page shows: which [showing] of a page, and its [look] (equal: the same; null: not known). */
+data class PagePicture(val showing: Long, val look: Any?)
 
 /** An area of the surface in screen pixels (Android's Rect, without the Android dependency). */
 data class ScreenArea(val left: Int, val top: Int, val right: Int, val bottom: Int) {

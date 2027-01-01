@@ -4,9 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.state.History
-import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.utils.ImageHandler
 import com.ethran.notable.editor.utils.cleanAllStrokes
 import com.ethran.notable.editor.utils.refreshScreenRegion
@@ -100,29 +98,12 @@ class CanvasObserverRegistry(
         observeScrubEnd()
     }
 
-    // Last bitmap and viewport actually pushed by an immediate refresh. Used to drop redundant
-    // refreshes — see observeRefreshUiImmediately.
-    private var lastImmediate: Pair<Bitmap, PageViewport>? = null
-
     private fun observeRefreshUiImmediately() {
         observerScope.launch(Dispatchers.Main) {
             // conflate() collapses any backlog that builds while a refresh is mid-flight.
             CanvasEventBus.refreshUiImmediately.conflate().collect {
-                // Dedup by content: the collector drains in bursts on Main, so several scroll
-                // steps that settled to the same scroll get drained back-to-back. Pushing the
-                // identical bitmap to the EPD (and freezing the screen) again is wasted work, so
-                // skip when the bitmap and the viewport are unchanged; two pages at the same
-                // viewport differ only in their bitmap. Select mode is exempt: page-cut drag
-                // changes content without moving scroll.
-                val shown = page.windowedBitmap to page.viewport.value
-                val inSelect = viewModel.toolbarState.value.mode == Mode.Select
-                if (!inSelect && shown == lastImmediate) {
-                    log.v("Refreshing UI! skipped — unchanged ($shown)")
-                    return@collect
-                }
-                lastImmediate = shown
                 log.v("Refreshing UI!")
-                drawCanvas.refreshUi(null)
+                drawCanvas.refreshUiIfChanged()
             }
         }
     }

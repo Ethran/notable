@@ -53,11 +53,18 @@ also leave strokes without live ink.
   still wanted, it waits 300 ms on monochrome Onyx or 500 ms on colour Onyx before
   enabling the pen: the post needs that long to reach the panel, and turning raw
   drawing on sooner loses it (measured on a BOOX). A first-attempt post when the pen is already off, such as after a
-  popup closes, allows immediate enable if there is no active settle. A successful
+  popup closes, allows immediate enable if there is no active settle and the panel showed this page already. A successful
   page post during a settle or after a failure holds the pen off for at least the
   post-settle interval.
 - **New page.** The pen comes on only once the shown page has loaded
-  (`PageView.pageReady`) and been posted whole.
+  (`PageView.pageReady`) and been posted whole, and 165 ms after its first post at the earliest:
+  a pen touch before that loses the post (measured on a Note Air 4C). It is posted only after the
+  pen went off, since the panel takes nothing but ink after a touch. A stroke, erase or selection
+  counts for the page the pen came on for (`RawDrawingController.penShowing`), and is dropped once
+  another is up.
+- **The same page again.** `CanvasEventBus.refreshUiImmediately` posts a page only if it looks
+  different (`SurfaceWriter.pagePicture`), as posting would turn the pen off for nothing.
+  `refreshUi` always posts: a change in the toolbar may need the pen to go off.
 - **Page moving.** During a scroll, pan or zoom (`pageMoving`) the pen stays off.
   Once the page settles it is posted whole, then the post settle applies.
 - **Erase.** With the pen active, the controller blocks input and forces through

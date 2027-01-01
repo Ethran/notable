@@ -9,6 +9,9 @@ import kotlin.random.Random
 /** The post settle the harness gives the controller. */
 private const val SETTLE = 300L
 
+/** What a post needs to the panel, for the tests about it. */
+private const val PANEL = 165L
+
 /**
  * The controller's rules, checked at every write and every SDK call against fakes of the panel
  * and the SDK. A random test drives the same events production sends (pen intent, refreshes,
@@ -78,7 +81,9 @@ class RawDrawingControllerTest {
 
         var now = 0L
             private set
-        override val nowMillis get() = now
+        /** How much later each look at the clock shows, for an event that takes time. */
+        var millisPerLook = 0L
+        override val nowMillis get() = now.also { now += millisPerLook }
         private var seq = 0L
         private val tasks = mutableListOf<Task>()
 
@@ -118,7 +123,8 @@ class RawDrawingControllerTest {
         val wholePage get() = preview == null && area == null
     }
 
-    private class Harness {
+    /** [panelMillis]: how long a post needs to the panel. 0: at once, for the tests of other rules. */
+    private class Harness(panelMillis: Long = 0) {
         val timer = FakeTimer()
         val device = FakePenDevice()
         var wanted = true
@@ -133,6 +139,22 @@ class RawDrawingControllerTest {
         /** Page changes not yet known to be on the panel (null: the whole page). */
         val pending = mutableListOf<ScreenArea?>()
 
+        /** The page that is up, and how it looks: another number after every change. */
+        private var page = 0L
+        private var look = 0
+
+        /** The page has loaded. As in DrawCanvas, the pen is wanted only once it was posted like that. */
+        var loaded = true
+        private var loadedPagePosted: Long? = null
+        private val drawingWanted get() = wanted && loaded && loadedPagePosted == page
+
+        /** The [page] last posted (null: a preview, or nothing yet), and when it gets to the panel. */
+        private var posted: Long? = null
+        private var onPanelAt = 0L
+
+        /** The [page] that was up when the pen came on. */
+        private var penPage = 0L
+
         /**
          * When the page was last written under the pen while it was still wanted: the pen was
          * turned off for that write, and must stay off for the settle.
@@ -141,7 +163,7 @@ class RawDrawingControllerTest {
 
         val controller = RawDrawingController<String>(
             pen = device,
-            drawingWanted = { wanted },
+            drawingWanted = { drawingWanted },
             configurePen = { device.armed = true },
             postToSurface = { area, preview, force ->
                 writes += Write(timer.now, area, preview, force, surfaceValid, device.input, device.render)
@@ -153,13 +175,22 @@ class RawDrawingControllerTest {
                 }
                 if (!force) assertFalse("plain post under the firmware render", device.render)
                 if (force) assertFalse("forced push with input on", device.input)
-                if (preview == null && !force && device.input && wanted) refreshOffAt = timer.now
+                if (preview == null && !force && device.input && drawingWanted) refreshOffAt = timer.now
+                if (preview == null && device.input) assertEquals("another page posted under the pen", penPage, page)
+                if (surfaceValid && preview != null) posted = null
+                if (surfaceValid && preview == null && area == null) {
+                    if (posted != page) onPanelAt = timer.now + panelMillis
+                    posted = page
+                    if (loaded) loadedPagePosted = page
+                }
                 if (surfaceValid && preview == null) pending.removeAll { covers(area, it) }
                 surfaceValid
             },
+            pagePicture = { PagePicture(page, look to loaded) },
             timer = timer,
             postSettleMillis = { SETTLE },
             eraseSettleMillis = { if (it) 500L else 150L },
+            panelMillis = panelMillis,
             checkThread = {},
             log = {},
         )
@@ -171,6 +202,8 @@ class RawDrawingControllerTest {
                         assertTrue("pen back ${timer.now - it} ms after a refresh", timer.now - it >= SETTLE)
                     }
                     refreshOffAt = null
+                    assertTrue("pen on while the page is on its way to the panel", timer.now >= onPanelAt)
+                    penPage = page
                 }
             }
         }
@@ -178,6 +211,7 @@ class RawDrawingControllerTest {
         // The events production sends, each noting the page change it makes.
 
         fun rebuildSession() {
+            posted = null
             pending += null
             controller.rebuildSession()
         }
@@ -200,17 +234,41 @@ class RawDrawingControllerTest {
         }
 
         fun showPage(area: ScreenArea?) {
+            look++
             pending += area
             controller.showPage(area)
         }
 
+        fun showPageIfChanged(changed: Boolean) {
+            if (changed) {
+                look++
+                pending += null
+            }
+            controller.showPageIfChanged()
+        }
+
+        /** Another page is up, [loaded] already if it was still in memory. */
+        fun turnPage(loaded: Boolean) {
+            page++
+            this.loaded = loaded
+            showPageIfChanged(changed = true)
+        }
+
+        /** The page that is up has loaded, which changed its look if it was [redrawn]. */
+        fun pageLoaded(redrawn: Boolean) {
+            loaded = true
+            showPageIfChanged(redrawn)
+        }
+
         fun commitErase(area: ScreenArea, areaErase: Boolean) {
+            look++
             pending += area
             controller.commitErase(area, areaErase)
         }
 
         /** A stroke handled; the firmware shows it if the pen is still on, else the app does. */
         fun strokeDrawn(area: ScreenArea) {
+            look++
             if (!controller.enabled) pending += area
             controller.strokeDrawn(area)
         }
@@ -248,6 +306,7 @@ class RawDrawingControllerTest {
             assertEquals("$step: input and render together", device.input, device.render)
             assertEquals("$step: record matches the device", device.input, controller.enabled)
             assertTrue("$step: enabled without the pen style", !device.input || device.armed)
+            assertEquals("$step: a touch is for the page the pen came on for", penPage, controller.penShowing)
             if (preview != null) assertFalse("$step: pen on over a preview", device.input)
             if (moving) assertFalse("$step: pen on while the page moves", device.input)
         }
@@ -279,13 +338,13 @@ class RawDrawingControllerTest {
     fun randomSchedulesKeepTheRulesAndShowEveryChange() {
         repeat(1000) { seed ->
             val random = Random(seed)
-            val h = Harness()
+            val h = Harness(PANEL)
             h.rebuildSession()
             // The collector reports a change one dispatch later; other work can run in between.
             var conditionsChangePending = false
             val trace = mutableListOf<String>()
             repeat(60) {
-                val op = when (random.nextInt(38)) {
+                val op = when (random.nextInt(44)) {
                     in 0..5 -> {
                         h.wanted = !h.wanted
                         conditionsChangePending = true
@@ -328,6 +387,17 @@ class RawDrawingControllerTest {
                         h.pageMoving(!h.moving)
                         "pageMoving(${h.moving})"
                     }
+                    in 38..41 -> {
+                        // Loaded before, the page is just asked for again.
+                        val redrawn = random.nextBoolean()
+                        h.pageLoaded(redrawn)
+                        "pageLoaded($redrawn)"
+                    }
+                    42, 43 -> {
+                        val loaded = random.nextBoolean()
+                        h.turnPage(loaded)
+                        "turnPage($loaded)"
+                    }
                     else -> {
                         val ms = random.nextLong(0, 800)
                         h.timer.advanceBy(ms)
@@ -347,6 +417,7 @@ class RawDrawingControllerTest {
             h.surfaceValid = true
             if (!h.device.created) h.rebuildSession()
             if (conditionsChangePending) h.drawingConditionsChanged()
+            h.pageLoaded(redrawn = false)
             h.showPage(ScreenArea(0, 0, 1, 1)) // any later event writes what failed before
             h.timer.advanceUntilIdle()
             val step = "seed $seed, at the end of ${trace.joinToString()}"
@@ -391,7 +462,7 @@ class RawDrawingControllerTest {
 
     @Test
     fun closingAPopupBringsThePenBackAtOnce() {
-        val h = Harness()
+        val h = Harness(PANEL)
         h.rebuildSession()
         h.wanted = false // a popup opens
         h.drawingConditionsChanged()
@@ -466,6 +537,63 @@ class RawDrawingControllerTest {
         assertFalse("off while the post settles", h.device.input)
         h.timer.advanceBy(1)
         assertTrue(h.device.input)
+    }
+
+    /** A page turned to is asked for twice: when it is shown, and once it has loaded. */
+    @Test
+    fun thePageOnThePanelIsNotPostedAgain() {
+        val h = Harness()
+        h.rebuildSession()
+        h.showPageIfChanged(changed = false)
+        assertEquals("only the session's post", 1, h.writes.size)
+        assertTrue("the pen stays on", h.device.input)
+        h.showPageIfChanged(changed = true)
+        assertTrue(h.writes.last().wholePage)
+        assertFalse("off for the post", h.device.input)
+    }
+
+    /** After writing, the panel takes only ink until the pen is off: posted before, the page would be lost. */
+    @Test
+    fun anotherPageIsPostedOnceThePenIsOffAndThePenWaitsUntilItShows() {
+        val h = Harness(PANEL)
+        h.rebuildSession()
+        h.timer.advanceBy(PANEL)
+        h.strokeDrawn(box)
+        h.turnPage(loaded = true)
+        assertFalse(h.writes.last().input)
+        h.timer.advanceBy(PANEL - 1)
+        h.pageLoaded(redrawn = false)
+        assertFalse("a touch now would lose the page", h.device.input)
+        h.timer.advanceBy(1)
+        assertTrue("and no longer", h.device.input)
+        assertEquals("posted once", 2, h.writes.size)
+    }
+
+    /** What the load has drawn is posted too, but the pen doesn't wait for that. */
+    @Test
+    fun thePenWaitsForTheFirstPostOfAPageOnly() {
+        val h = Harness(PANEL)
+        h.loaded = false
+        h.rebuildSession()
+        h.timer.advanceBy(PANEL - 1)
+        h.pageLoaded(redrawn = true)
+        assertFalse(h.device.input)
+        h.timer.advanceBy(1)
+        assertTrue(h.device.input)
+    }
+
+    @Test
+    fun aHoldEndingWhileAnEventIsHandledStillBringsThePenBack() {
+        for (left in 1L..10L) {
+            val h = Harness(PANEL)
+            h.rebuildSession()
+            h.timer.advanceBy(PANEL - left)
+            h.timer.millisPerLook = 1
+            h.drawingConditionsChanged()
+            h.timer.millisPerLook = 0
+            h.timer.advanceUntilIdle()
+            assertTrue("$left ms before the end", h.device.input)
+        }
     }
 
     @Test
