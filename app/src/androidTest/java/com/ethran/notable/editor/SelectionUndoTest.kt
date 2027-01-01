@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.Ink
+import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
@@ -24,6 +25,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -136,6 +138,19 @@ class SelectionUndoTest {
     }
 
     @Test(timeout = 60000)
+    fun cutWithAnImageThatCantBeRead_keepsTheSelectionAndTheClipboard() = runBlocking {
+        val image = Image(width = 50, height = 50, uri = "file:///missing.png", pageId = view.currentPageId)
+        view.inkPainter.readImages(listOf(image), zoom = 1f)
+        val copiedBefore = ClipboardStore.get()
+        onMain {
+            selection.select(Ink(images = listOf(image)), lifted = Ink())
+            selection.onAction(SelectionAction.Cut)
+            assertEquals("still selected", listOf(image), selection.state.selection?.ink?.images)
+            assertSame("what was copied before", copiedBefore, ClipboardStore.get())
+        }
+    }
+
+    @Test(timeout = 60000)
     fun whileAnotherPageOpens_nothingIsSelected() = runBlocking {
         onMain {
             tower.dropSelection()
@@ -152,7 +167,7 @@ class SelectionUndoTest {
             for (y in listOf(0f, 600f)) {
                 handleSelect(view, selection, LassoMode.TOUCH, listOf(SimplePointF(10f, y), SimplePointF(390f, y)))
             }
-            assertEquals("selected", original.keys, selection.state.selection?.ink?.strokes?.map { it.id }?.toSet())
+            assertEquals("selected", original.keys, selection.state.selection?.ink?.ids)
             assertTrue("closed", tower.dropSelection())
             assertEquals("put down", original, looks())
         }

@@ -9,6 +9,8 @@ import com.ethran.notable.data.db.Stroke
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 import java.util.concurrent.ConcurrentHashMap
@@ -68,11 +70,7 @@ internal class StrokeRecorder(
 
     /** The same for the strokes of several [pages], each with the area in view in the coordinates of its page. */
     suspend fun recordAhead(pages: List<Pair<List<Stroke>, Rect>>) {
-        val nearestFirst = pages
-            .flatMap { (strokes, areaInView) -> worthRecording(strokes).map { it to it.distanceFrom(areaInView) } }
-            .sortedBy { (_, distance) -> distance }
-            .map { (stroke, _) -> stroke }
-        val missing = Room().toRecord(nearestFirst)
+        val missing = Room().toRecord(nearestFirst(pages))
         if (missing.isEmpty()) return
         val waiting = ConcurrentLinkedQueue(missing)
         val time = measureTime {
@@ -91,10 +89,37 @@ internal class StrokeRecorder(
         log.d("Recorded ${missing.size} strokes in ${time.inWholeMilliseconds} ms")
     }
 
-    // Only slow pens. A see-through pencil or charcoal would get a wrong colour from its recording.
+    /**
+     * [recordAhead] for a page that is shown already: after that it merges the shapes in the recordings
+     * of [strokes] ([StrokeRecording.merged]), which takes about 6 ms a stroke on a Note Air 4C.
+     */
+    suspend fun recordAndMerge(strokes: List<Stroke>, areaInView: Rect) = recordAndMerge(listOf(strokes to areaInView))
+
+    /** The same for the strokes of several [pages], as in [recordAhead]. */
+    suspend fun recordAndMerge(pages: List<Pair<List<Stroke>, Rect>>) {
+        recordAhead(pages)
+        // A snapshot, because a lookup would mark each recording as drawn just now.
+        val recorded = recordings.snapshot()
+        for (stroke in nearestFirst(pages)) {
+            currentCoroutineContext().ensureActive()
+            val recording = recorded.remove(stroke.id) ?: continue
+            val merged = recording.merged() ?: continue
+            // Dropped or replaced in the meantime, it stays so: back in, it would push out others.
+            synchronized(recordings) {
+                if (recordings[stroke.id] === recording) recordings.put(stroke.id, merged)
+            }
+        }
+    }
+
+    /** The strokes of [pages] that are worth recording, those in view first. */
+    private fun nearestFirst(pages: List<Pair<List<Stroke>, Rect>>): List<Stroke> = pages
+        .flatMap { (strokes, areaInView) -> worthRecording(strokes).map { it to it.distanceFrom(areaInView) } }
+        .sortedBy { (_, distance) -> distance }
+        .map { (stroke, _) -> stroke }
+
+    // Only slow pens, and only opaque ink: see-through ink could get a wrong colour from its recording.
     private fun worthRecording(strokes: List<Stroke>): List<Stroke> = strokes.filter {
-        StrokeStyleRegistry.forPen(it.pen)?.worthRecording == true &&
-            (Color.alpha(it.color) == 255 || !it.pen.isTextured)
+        StrokeStyleRegistry.forPen(it.pen)?.worthRecording == true && Color.alpha(it.color) == 255
     }
 
     /**

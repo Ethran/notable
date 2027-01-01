@@ -34,7 +34,7 @@ com.ethran.notable/
         - CanvasObserverRegistry.kt — The flows the canvas reacts to (ViewModel state, CanvasEventBus).
         - CanvasEventBus.kt — App-wide canvas signals (redraw, refresh, resumed/focus state).
         - QuickNavScrubs.kt — QuickNav scrubs and their page previews; each scrub has its own id (`CanvasEventBus.quickNav`).
-    - drawing/ — Rendering: page drawing (pageDrawing.kt), backgrounds (backgrounds.kt), dry-stroke renderers (StrokeRenderer.kt, AppStrokeRenderer.kt, onyx/ with the Onyx pen wrappers), what slow pens drew, kept for later redraws (StrokeRecorder.kt, StrokeRecording.kt), where strokes have ink (InkBounds.kt), pen styles (StrokeStyleRegistry.kt, penStrokes.kt), OpenGLRenderer/LineRenderer (front-buffered drawing on non-Onyx devices).
+    - drawing/ — Rendering: page drawing (pageDrawing.kt), backgrounds (backgrounds.kt), dry-stroke renderers (StrokeRenderer.kt, AppStrokeRenderer.kt, onyx/ with the Onyx pen wrappers), what a view draws its strokes and images with (InkPainter.kt), which keeps what slow pens drew (StrokeRecorder.kt, StrokeRecording.kt) and the bitmaps of images (ImageCache.kt), where strokes have ink (InkBounds.kt), pen styles (StrokeStyleRegistry.kt, penStrokes.kt), OpenGLRenderer/LineRenderer (front-buffered drawing on non-Onyx devices).
     - notebook/ — A notebook shown as one vertical strip (see `docs/editor-state-and-view.md`):
         - NotebookLayout.kt — Where the pages lie along the strip.
         - StripViewport.kt — The strip as a view shows it: each page's viewport and place on the screen.
@@ -43,10 +43,10 @@ com.ethran.notable/
         - NotebookStrip.kt — The pages of a notebook that can be shown as a strip.
         - VerticalNotebook.kt — The strip a PageView shows, if any, and where the view is on it; ties the classes here together.
         - NearbyPages.kt — The pages near the view: their leases and loads, and the thumbnails shown until then.
-        - StripPageReader.kt — Gets one page of a strip ready to draw: its data, background, strokes and thumbnail.
+        - StripPageReader.kt — Gets one page of a strip ready to draw: its data, background, images, strokes and thumbnail.
         - StripRenderer.kt — Draws a strip: the desk, all paper, then all ink.
     - state/ — Editor-specific state management:
-        - History.kt — Makes the edits of strokes and images, and undoes and redoes them.
+        - History.kt — Makes and draws the edits of strokes and images, and undoes and redoes them.
         - UndoSteps.kt — The steps to undo and redo: a line for each page, or for all pages of a strip.
         - Clipboard.kt — Copy/Paste support for strokes and images (`ClipboardStore`).
         - SelectionState.kt — The open selection and page cuts: state only, changed by the SelectionController.

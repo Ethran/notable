@@ -28,8 +28,11 @@ internal interface PageReader {
     /** Gets the page ready to draw. Returns also when that failed. */
     suspend fun load(pageId: String)
 
-    /** Records the strokes of the loaded pages [pageIds], the nearest to the view first, so that a scroll is quick. */
-    suspend fun recordAhead(pageIds: Set<String>)
+    /**
+     * Reads the images of the loaded pages [pageIds] and records their strokes, the nearest to the view first, so
+     * that a scroll is quick.
+     */
+    suspend fun prepareAhead(pageIds: Set<String>)
 
     /**
      * The page's preview, at least [width] pixels wide if it is stored so, or null if it has none that shows it as
@@ -83,13 +86,16 @@ internal class NearbyPages(
     // The pages on the screen and next to it.
     private val near = HashMap<String, Near>()
 
-    // Records the strokes of the pages that are ready. One for all of them, as they share the memory.
-    private var recording: Job? = null
+    // Prepares the ink of the pages that are ready. One for all of them, as they share the memory.
+    private var preparing: Job? = null
 
     fun isHeld(pageId: String): Boolean = near[pageId]?.lease != null
 
     /** Whether [pageId] is held, and its load has ended. */
     fun isReady(pageId: String): Boolean = near[pageId]?.ready == true
+
+    /** The pages whose ink can be drawn: held, and their loads have ended. */
+    val readyPageIds: Set<String> get() = near.filterValues { it.ready }.keys
 
     /** Whether every page that [view] shows takes edits. In an overview they are too small to. */
     fun allReady(view: StripViewport): Boolean = !view.isOverview && view.pagesBetween().all { isReady(it.pageId) }
@@ -131,7 +137,7 @@ internal class NearbyPages(
 
     /** Lets every page go. */
     fun clear() {
-        recording?.cancel()
+        preparing?.cancel()
         near.keys.toList().forEach(::letGo)
     }
 
@@ -152,15 +158,15 @@ internal class NearbyPages(
                     onRead(pageId)
                 }
             }
-            withContext(Dispatchers.Main) { recordAhead() }
+            withContext(Dispatchers.Main) { prepareAhead() }
         }
     }
 
     /** Starts over with the pages that are ready by now. */
-    private fun recordAhead() {
-        recording?.cancel()
-        val ready = near.filterValues { it.ready }.keys
-        recording = scope.launch(Dispatchers.Default) { reader.recordAhead(ready) }
+    private fun prepareAhead() {
+        preparing?.cancel()
+        val ready = readyPageIds
+        preparing = scope.launch(Dispatchers.Default) { reader.prepareAhead(ready) }
     }
 
     /** Shows the preview of [pageId] once it is read ([PageReader.readPreview]). Returns whether there is one. */

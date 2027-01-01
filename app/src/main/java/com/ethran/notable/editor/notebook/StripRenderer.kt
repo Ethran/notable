@@ -1,6 +1,5 @@
 package com.ethran.notable.editor.notebook
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -12,11 +11,12 @@ import androidx.core.graphics.withScale
 import com.ethran.notable.data.Ink
 import com.ethran.notable.editor.OpenPage
 import com.ethran.notable.editor.PageViewport
+import com.ethran.notable.editor.drawing.InkPainter
 import com.ethran.notable.editor.drawing.SHEET_EDGE
 import com.ethran.notable.editor.drawing.StrokeRecorder
 import com.ethran.notable.editor.drawing.drawDesk
-import com.ethran.notable.editor.drawing.drawInk
 import com.ethran.notable.editor.drawing.drawSheetEdge
+import com.ethran.notable.editor.drawing.reaching
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.plus
 import io.shipbook.shipbooksdk.ShipBook
@@ -33,15 +33,14 @@ import kotlin.math.floor
  * screen it exposed needs drawing, and that part comes out as in a drawing of the whole screen.
  *
  * @param inkOf a page's ink, what of it is to be drawn.
- * @param strokeRecorder draws the strokes.
+ * @param inkPainter draws that. Images it has not read yet are left out.
  * @param paper draws a page's background, in page units.
  * @param previewOf what stands in for a page, or null.
  * @param isReady whether a page's ink can be drawn.
  */
 internal class StripRenderer(
-    private val context: Context,
     private val inkOf: (pageId: String) -> Ink,
-    private val strokeRecorder: StrokeRecorder,
+    private val inkPainter: InkPainter,
     private val paper: (canvas: Canvas, page: OpenPage, viewport: PageViewport) -> Unit,
     private val previewOf: (pageId: String) -> Bitmap?,
     private val isReady: (pageId: String) -> Boolean,
@@ -75,7 +74,7 @@ internal class StripRenderer(
                     }
                     drawSheetEdge(this, sheet)
                 }
-                val room = strokeRecorder.Room()
+                val room = inkPainter.newRoom()
                 for (page in view.pagesReaching(area.top, area.bottom)) {
                     if (page.pageId in previewed || !isReady(page.pageId)) continue
                     val shown = view.inkArea(page).toAndroidRect()
@@ -103,8 +102,11 @@ internal class StripRenderer(
         var error: DomainError? = null
         canvas.withClip(shown) {
             withScale(zoom, zoom) {
-                error = drawInk(context, this, ink, scroll, onPage) { onto, strokes, offset ->
-                    strokeRecorder.drawStrokes(onto, strokes, offset, room)
+                error = try {
+                    inkPainter.draw(this, ink.reaching(onPage), scroll, room)
+                } catch (e: Exception) {
+                    log.e("Drawing the ink of a page failed", e)
+                    DomainError.DrawingError("Strokes failed: ${e.message ?: e.toString()}")
                 }
             }
         }

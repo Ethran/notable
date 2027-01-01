@@ -15,11 +15,12 @@ import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.db.getBackgroundType
+import com.ethran.notable.data.db.imageAddress
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.BackgroundType.Native
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawTemplate
-import com.ethran.notable.editor.drawing.drawImage
+import com.ethran.notable.editor.drawing.drawInk
 import com.ethran.notable.editor.drawing.StrokeRenderers
 import com.ethran.notable.editor.notebook.NotebookStrip
 import com.ethran.notable.screenLongSide
@@ -181,10 +182,13 @@ class PageContentRenderer @Inject constructor(
                 repeat = resolvedBackgroundType is BackgroundType.ImageRepeating
             )
 
-            for (ink in shown) {
-                ink.images.forEach { drawImage(context, canvas, it, -scroll) }
-                ink.strokes.forEach { StrokeRenderers.current.drawStroke(canvas, it, -scroll) }
-            }
+            for (ink in shown) drawInk(
+                canvas, ink, scroll,
+                bitmapOf = { image -> image.uri?.let { uriToBitmap(context, imageAddress(it)) } },
+                drawStrokes = { onto, strokes, offset ->
+                    strokes.forEach { StrokeRenderers.current.drawStroke(onto, it, offset) }
+                },
+            )
         }
     }
 }

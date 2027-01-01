@@ -24,18 +24,27 @@ internal class PageBackground(context: Context, private val pageDataManager: Pag
     /** Draws a background as it is by now. With [render] a file is rendered as wide as it shows, if it isn't yet. */
     fun drawForEditor(canvas: Canvas, page: OpenPage, viewport: PageViewport, render: Boolean = true) =
         draw(canvas, page, viewport) { path, pageNumber ->
-            val zoom = viewport.zoom
-            val renderScale = (zoom * BACKGROUND_ZOOM_HEADROOM).coerceAtLeast(zoom + 0.1f)
-            pageDataManager.backgroundForDraw(
-                page.pageId, path, pageNumber,
-                backgroundRenderWidth(page.sheet, zoom), backgroundRenderWidth(page.sheet, renderScale), render,
-            )
+            val widths = widthsFor(page, viewport)
+            pageDataManager.backgroundForDraw(page.pageId, path, pageNumber, widths.first, widths.last, render)
         }
 
     /** Draws a background that needs no file, and plain paper for one that does. */
     fun drawWithoutFile(canvas: Canvas, page: OpenPage, viewport: PageViewport) =
         draw(canvas, page, viewport) { _, _ -> null }
 
+    /** Renders what [drawForEditor] needs at [viewport], if it isn't there yet, and waits for it. */
+    suspend fun prepareForEditor(page: OpenPage, viewport: PageViewport) {
+        val filePage = page.backgroundFilePage ?: return
+        val widths = widthsFor(page, viewport)
+        pageDataManager.renderBackground(page.pageId, page.backgroundName, filePage, widths.first, widths.last)
+    }
+
+    /** From how wide a render of [page]'s background has to be at [viewport] to how wide a new one is made. */
+    private fun widthsFor(page: OpenPage, viewport: PageViewport): IntRange {
+        val zoom = viewport.zoom
+        val renderScale = (zoom * BACKGROUND_ZOOM_HEADROOM).coerceAtLeast(zoom + 0.1f)
+        return backgroundRenderWidth(page.sheet, zoom)..backgroundRenderWidth(page.sheet, renderScale)
+    }
     private inline fun draw(
         canvas: Canvas,
         page: OpenPage,

@@ -83,18 +83,31 @@ until a save succeeds. Discard edits to pages deleted in the meantime.
   can lend a completed frame to the next view through a soft reference.
   Never cache a first paint as a finished page. A second view needs its own
   bitmap if the first is still using one.
+- **Images.** Each editor view keeps the bitmaps of images, up to 1/8 of the
+  heap limit ([ImageCache](../app/src/main/java/com/ethran/notable/editor/drawing/ImageCache.kt)),
+  as large as they are shown, or smaller if those in view need more. Zooming in
+  reads an image again. A draw never reads a file: it takes the best bitmaps
+  there are, and is repeated when better ones come. So those in view are read
+  before a page is drawn, when it opens and at another zoom, the others once it
+  has loaded. A file that fails is tried again the next time. The picture of a
+  selection is drawn the same way, and can't be shared or copied while its
+  images are still being read, or if one can't be read.
 - **Stroke recordings.** Each editor view keeps what slow pens drew, up to an
   estimated 1/8 of the heap limit ([StrokeRecorder](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt)).
-  A texture takes one byte for each pixel of its stroke's area, a shape about 130 for each point.
+  A texture takes one byte for each pixel of its stroke's area, a shape about 130 for each point,
+  and a fifth of that once it is merged.
   Once full, it drops those not drawn for the longest time. Strokes in view are
-  recorded before the loaded page is drawn, the rest of the page afterward. A
-  recording stays valid when its stroke is moved or its page is loaded again,
-  unless rounding changes the stroke's hash. An edit that changes how the stroke
-  looks makes the pen run again.
+  recorded before the page is drawn, when it opens and at another zoom, the
+  others once it has loaded. A recording stays valid when its stroke is moved or
+  its page is loaded again, unless rounding changes the stroke's hash. An edit
+  that changes how the stroke looks makes the pen run again.
 - **Backgrounds.** Pages sharing a file and PDF page share a separate bitmap
-  budget. A replacement from the PDF receiver or file watcher invalidates older
-  renders and repaints held pages. After a failed render, a change in file size
-  or modification time allows a retry.
+  budget. A draw never renders one: it takes the best there is, asks for a wider
+  one if a PDF page needs that, and is repeated when it comes. So opening a page
+  gets it ready first, as it does images. Zooming does too, but waits for both no
+  longer than 200 ms, or until there is new input. A replacement from the PDF
+  receiver or file watcher invalidates older renders and repaints held pages.
+  After a failed render, a change in file size or modification time allows a retry.
 - **Thumbnails.** `ThumbnailQueue` works from committed revisions, one page at
   a time. Reuse in-memory content only when it matches the saved revision.
   Otherwise read Room. After navigation settles, the queue admits neighbors

@@ -18,14 +18,16 @@ data class Selection(
     val pageId: String,
     val ink: Ink,
     /**
-     * The ink as it is on its pages, which have it until the selection is put down and are drawn without it. Empty for
-     * ink that no page has yet: a paste, a copy or a new photo.
+     * The ink as it is on its pages, which have it until the selection is put down, and are drawn without it. Empty for
+     * ink that isn't on a page yet: a paste, a copy or a new photo.
      */
-    val lifted: Ink = ink,
+    val lifted: Ink,
     /** The part of the page that [picture] shows, before [displacement]. */
     val bounds: Rect,
     /** The [ink], drawn for the zoom it is shown at. */
     val picture: Bitmap,
+    /** Whether [picture] has all images of the [ink]. If not, they weren't read when it was drawn, or can't be. */
+    val isPictureWhole: Boolean,
     /** How far it has moved from [bounds]. */
     val displacement: IntOffset = IntOffset.Zero,
     val isResized: Boolean = false,

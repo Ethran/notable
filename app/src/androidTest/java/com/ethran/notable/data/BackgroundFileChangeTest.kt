@@ -27,6 +27,7 @@ import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.io.canonicalPath
+import com.ethran.notable.io.loadBackgroundBitmap
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.ui.SnackState
@@ -120,7 +121,8 @@ class BackgroundFileChangeTest {
             snackManager = SnackState(),
             onPageShown = {},
         )
-        assertTrue(waitForCondition(5000) { pageDataManager.validatePageDataLoaded(pageId) })
+        // Until it is open, the page draws a file that appears by itself, without asking for a repaint.
+        assertTrue("opened", waitForView { view.pageReady })
         val surface = createBitmap(400, 600)
         fun drawBackground(): Int {
             surface.eraseColor(Color.WHITE)
@@ -220,8 +222,9 @@ class BackgroundFileChangeTest {
             first, 450, 600, SnackState())
         val renderedOnMain = AtomicBoolean(false)
         val filePath = pdf.canonicalPath
-        CachedBackground.onRender = {
-            if (it.path == filePath && Looper.myLooper() == Looper.getMainLooper()) renderedOnMain.set(true)
+        CachedBackground.read = { path, pageNumber, renderWidth ->
+            if (path == filePath && Looper.myLooper() == Looper.getMainLooper()) renderedOnMain.set(true)
+            loadBackgroundBitmap(path, pageNumber, renderWidth)
         }
         try {
             suspend fun showsInView(pageId: String, color: Int): Boolean = waitForView {
@@ -254,7 +257,7 @@ class BackgroundFileChangeTest {
                 repaints.cancel()
             }
         } finally {
-            CachedBackground.onRender = null
+            CachedBackground.read = ::loadBackgroundBitmap
             withContext(Dispatchers.Main) { view.disposeOldPage() }
             GlobalAppSettings.updateInMemory { originalSettings }
         }
@@ -270,9 +273,10 @@ class BackgroundFileChangeTest {
         val decoding = CompletableDeferred<Unit>()
         val releaseDecode = CountDownLatch(1)
         val current = AtomicBoolean(true)
-        CachedBackground.onRender = {
+        CachedBackground.read = { path, pageNumber, renderWidth ->
             decoding.complete(Unit)
             check(releaseDecode.await(5, TimeUnit.SECONDS))
+            loadBackgroundBitmap(path, pageNumber, renderWidth)
         }
         val refresh = async {
             pageDataManager.refreshReceivedBackground(pdf.path, null) { commit ->
@@ -287,7 +291,7 @@ class BackgroundFileChangeTest {
             assertEquals(Color.RED, pageDataManager.getBackground(page).bitmap?.center())
         } finally {
             releaseDecode.countDown()
-            CachedBackground.onRender = null
+            CachedBackground.read = ::loadBackgroundBitmap
             pageDataManager.release(page)
         }
     }
@@ -437,20 +441,15 @@ class BackgroundFileChangeTest {
         val shelf = createBitmap(400, 600).apply { eraseColor(Color.RED) }
         val style = OpenPage(pageId, data.db.pageDao().getById(pageId)).backgroundStyle
         pageDataManager.onExit(pageId, shelf, PageViewport(), ready.copy(renderWidth = ready.renderWidth / 2, style = style))
-        val repainted = CompletableDeferred<Unit>()
-        val repaints = viewScope.launch(Dispatchers.Main, start = CoroutineStart.UNDISPATCHED) {
-            CanvasEventBus.refreshUi.collect { repainted.complete(Unit) }
-        }
         val view = PageView(app, viewScope, pageDataManager, PageLeases(pageDataManager), data.appRepository,
             pageId, 400, 600, SnackState())
         try {
-            withTimeout(5000) { repainted.await() }
+            assertTrue("loaded", waitForView { view.pageReady })
             withContext(Dispatchers.Main) {
                 assertTrue("opened from the shelf", view.windowedBitmap === shelf)
                 assertEquals("redrawn once loaded", Color.BLUE, view.windowedBitmap.center())
             }
         } finally {
-            repaints.cancel()
             withContext(Dispatchers.Main) { view.disposeOldPage() }
         }
     }

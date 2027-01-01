@@ -19,6 +19,7 @@ Choose the check according to the work.
 | Save an accepted edit | Edited page ID | Save to that page even if the user has left it. |
 | Read several properties of the visible page | One `PageView.openPage` snapshot | Use its ID, record and position together. `OpenPage.withLoaded` rejects a record for another page. |
 | Pan or zoom | Page ID at gesture start | After waiting for drawing, `commitViewport` checks the page on the main thread. |
+| Redraw at another zoom | A job of its own, `redrawJob` in `PageView` | Nothing. Another page, a resize or closing the view cancels the job while it waits for a PDF, images or slow pens. |
 | Change pages | Numbered `PageRequest` | A later request can supersede an earlier one, even if both target A. Use `shownRequests` to follow progress. |
 
 [PageView](../app/src/main/java/com/ethran/notable/editor/PageView.kt) collects
@@ -26,7 +27,9 @@ requests serially. A sequence A, B, A can skip B. Use this pattern where only
 the latest request matters. A sequence of undo commands needs every step.
 
 Keep the check and the UI update together on the main thread. If the code
-suspends between them, the page can change again. See the
+suspends between them, the page can change again. A check at the end isn't
+enough for a long wait that holds something, as a zoom holds the pen off.
+Make that wait a job and cancel it when its page or size is gone. See the
 [page loading flow](editor-data-flow.md) for what runs off the main thread.
 
 ## Give each fact one writer

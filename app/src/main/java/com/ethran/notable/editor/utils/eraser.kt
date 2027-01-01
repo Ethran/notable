@@ -131,20 +131,17 @@ fun handleScribbleToErase(
 
 
     val pages = page.shownPages
-    val scribble = Ink(listOf(strokeThrough(page.currentPageId, touchPoints, strokeSize, color, pen)))
-    val deletedStrokes = pages.under(pages.areaOf(scribble)).flatMap { (pageId, _) ->
-        val onPage = pages.onto(pageId, scribble).strokes.single().points
+    val scribble = strokeThrough(page.currentPageId, touchPoints, strokeSize, color, pen)
+    val drawn = Ink(listOf(scribble))
+    val deletedStrokes = pages.under(pages.areaOf(drawn)).flatMap { (pageId, _) ->
+        val onPage = pages.onto(pageId, drawn).strokes.single().points
         strokesScribbledOver(page.pageDataManager.getStrokes(pageId), onPage, strokeSizeForDetection)
     }
 
     // If strokes were found, remove them and update history
     if (deletedStrokes.isNotEmpty()) {
-        // The scribble is a stroke like any other, erased together with what it crosses. Two steps, so
-        // the first undo brings back both, and the second takes the scribble away again.
-        val drawn = history.commitWithoutDrawing(InkEdit(added = scribble))
-        // On the screen, as in handleErase. The caller adds the scribble's own track, so the firmware's
-        // ink is cleared in the same post.
-        return history.commit(InkEdit(removed = Ink(deletedStrokes) + drawn.added))
+        // The caller adds the scribble's own track, so the firmware's ink is cleared in the same post.
+        return history.commitScribble(scribble, Ink(deletedStrokes))
     }
     return null
 }

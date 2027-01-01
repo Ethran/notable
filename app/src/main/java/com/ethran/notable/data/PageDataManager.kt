@@ -66,8 +66,8 @@ private data class BackgroundDecode(val source: BackgroundPage, val width: Int, 
  * All in-memory state for a single cached page, owned by [PageDataManager] behind its single
  * [PageDataManager.lock]. One object per page, so a page's fields can't disagree with each other.
  *
- * Nullable collections: null == nothing in memory, empty list == loaded-but-empty. An edit made before the
- * page is loaded puts in only what it adds ([loaded]).
+ * [strokes] and [images] are null while nothing of them is in memory. Until the page is [loaded] they have
+ * only what was added meanwhile.
  */
 private class PageCacheEntry(val pageId: String) {
     // Replaced on every change, never modified in place: readers keep the list they got without
@@ -133,15 +133,16 @@ internal data class PageSaveTimestamps(val before: Long, val after: Long)
 /**
  * Changes to one page that are not in the database yet: the latest version of each changed stroke
  * and image by id, or null for one that was removed. Only the outcome per id is kept, so edits that
- * touch the same ids repeatedly — a page cut and its undo, a move — reduce to their result, and
- * writing them doesn't depend on the order the edits were made in.
+ * touch the same ids repeatedly — a page cut and its undo, a move — reduce to their result.
+ * The ids stay in the order they first came into this batch, and a later edit replaces the value in
+ * its place, so new strokes reach the saver in the order they were drawn.
  *
  * Guarded by [PageDataManager]'s lock while it collects edits. Once handed to [PageSaver] by
  * [PageDataManager.takeUnsaved] it is only read, until [PageDataManager.finishSaving].
  */
 internal class PageChanges {
-    val strokes = HashMap<String, Stroke?>()
-    val images = HashMap<String, Image?>()
+    val strokes = LinkedHashMap<String, Stroke?>()
+    val images = LinkedHashMap<String, Image?>()
 
     /**
      * The pages that an edit changed at the same time, this one too: they are saved together or not at all. Saved
@@ -166,7 +167,6 @@ internal class PageChanges {
         edit.added.images.forEach { images[it.id] = it }
         editedAtMs = System.currentTimeMillis()
     }
-
     /** Adds [newer] on top of these changes; where both changed an id, [newer] wins. */
     fun putAll(newer: PageChanges) {
         strokes.putAll(newer.strokes)
@@ -1024,7 +1024,8 @@ class PageDataManager @Inject constructor(
     /**
      * Makes [edit] on all its pages and notes it for [PageSaver], in one critical section: the database
      * ends up with exactly what the cache shows, and no save holds a part of an edit. Returns the edit as
-     * made, so that its inverse gives back what was there: what the pages really had, as they had it.
+     * made: with what the pages really had, so that its inverse gives that back. On a page not loaded that
+     * isn't known, so there it is made in full.
      */
     fun edit(edit: InkEdit): InkEdit = synchronized(lock) {
         val made = edit.pageIds.map { pageId -> editPageLocked(pageId, edit.onPages { it == pageId }) }
@@ -1034,16 +1035,15 @@ class PageDataManager @Inject constructor(
         made
     }.also { unsavedSignal.trySend(Unit) }
 
-    /** Makes [edit], all of it on [pageId]. What a page not loaded has isn't known: there it counts as made in full. */
+    /** Makes [edit], all of it on [pageId]. */
     private fun editPageLocked(pageId: String, edit: InkEdit): InkEdit {
         val entry = getOrCreateEntryLocked(pageId)
-        val strokes = entry.strokes.orEmpty().edited(edit.removed.strokes, edit.added.strokes, Stroke::id)
-        val images = entry.images.orEmpty().edited(edit.removed.images, edit.added.images, Image::id)
+        val strokes = entry.strokes.orEmpty().edited(edit.removed.strokes, edit.added.strokes, entry.loaded, Stroke::id)
+        val images = entry.images.orEmpty().edited(edit.removed.images, edit.added.images, entry.loaded, Image::id)
         entry.strokes = strokes.items
         entry.images = images.items
         recomputeEntrySizeLocked(entry)
-        val made = if (!entry.loaded) edit
-        else InkEdit(Ink(strokes.removed, images.removed), Ink(strokes.added, images.added))
+        val made = InkEdit(Ink(strokes.removed, images.removed), Ink(strokes.added, images.added))
         if (!made.isEmpty) unsavedLocked(pageId).note(made)
         return made
     }
@@ -1181,7 +1181,7 @@ class PageDataManager @Inject constructor(
             val request = requestBackgroundLocked(entry, path, pageNumber, renderWidth, keep = width..renderWidth)
             val ready = entry.backgroundSource?.let(backgroundCache::get)
             val revision = entry.backgroundSource?.let { versionOfLocked(it.path).number }
-            val enough = ready != null && ready.frame.revision == revision && ready.isWideEnough(width)
+            val enough = currentBackgroundLocked(entry, width) != null
             val failed = entry.failedBackground?.takeIf { it.frame.revision == revision && it.renderWidth <= request.width }
             val now = SystemClock.elapsedRealtime()
             val canRetry = failed == null || now >= entry.checkBackgroundAfter
@@ -1208,14 +1208,38 @@ class PageDataManager @Inject constructor(
         if (loaded?.bitmap != null && repaint) CanvasEventBus.forceUpdate.emit(setOf(entry.pageId))
     }
 
-    /** Requests and waits for a page background on a worker. The render stays in the cache. */
+    /**
+     * Requests a page background and waits for it: the one in the cache if it will do for a page
+     * [width] wide, or else a render on a worker, up to [renderWidth] wide. It stays in the cache.
+     *
+     * The caller draws the page next. So the redraw that a draw before has asked for, once that render
+     * is ready ([backgroundForDraw]), is dropped: the page would be drawn twice. The render goes on.
+     */
     @IgnorableReturnValue
-    internal suspend fun renderBackground(pageId: String, path: String, pageNumber: Int, renderWidth: Int): Bitmap? {
+    internal suspend fun renderBackground(
+        pageId: String,
+        path: String,
+        pageNumber: Int,
+        width: Int,
+        renderWidth: Int = width,
+    ): Bitmap? {
         val (entry, request) = synchronized(lock) {
             val entry = getOrCreateEntryLocked(pageId)
-            entry to requestBackgroundLocked(entry, path, pageNumber, renderWidth)
+            entry.backgroundJob?.cancel()
+            entry.backgroundJob = null
+            val request = requestBackgroundLocked(entry, path, pageNumber, renderWidth, keep = width..renderWidth)
+            val ready = currentBackgroundLocked(entry, width)
+            entry to if (ready == null) request else request.copy(width = ready.renderWidth)
         }
         return loadBackground(entry, request)?.bitmap
+    }
+
+    /** [entry]'s background in the cache, if it shows its file as it is now and will do for a page [width] wide. */
+    private fun currentBackgroundLocked(entry: PageCacheEntry, width: Int): CachedBackground? {
+        val source = entry.backgroundSource ?: return null
+        return backgroundCache[source]?.takeIf {
+            it.frame.revision == versionOfLocked(source.path).number && it.isWideEnough(width)
+        }
     }
 
     /**

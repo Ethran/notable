@@ -9,6 +9,7 @@ import android.graphics.Region
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
 import androidx.core.graphics.toRegion
+import com.ethran.notable.data.Ink
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
@@ -178,6 +179,10 @@ fun offsetImage(image: Image, offset: Offset): Image {
         pageId = image.pageId
     )
 }
+
+/** This ink, moved by [offset]. */
+fun Ink.movedBy(offset: Offset): Ink =
+    Ink(strokes.map { offsetStroke(it, offset) }, images.map { offsetImage(it, offset) })
 
 fun getModifiedStrokeEndpoints(
     points: List<TouchPoint>,

@@ -2,22 +2,26 @@ package com.ethran.notable.editor.notebook
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import com.ethran.notable.data.Ink
 import com.ethran.notable.data.PageDataManager
+import com.ethran.notable.data.db.Image
 import com.ethran.notable.editor.FirstPaint
 import com.ethran.notable.editor.OpenPage
-import com.ethran.notable.editor.drawing.StrokeRecorder
+import com.ethran.notable.editor.drawing.InkPainter
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Previews read at a time. The pages' own loads run meanwhile.
 private val reading = Dispatchers.IO.limitedParallelism(2)
 
 /**
- * Gets a page of the strip shown ready to draw: loads its data, renders its background as wide as it shows, and
- * records its strokes. Until then it reads the preview that stands in for the page.
+ * Gets a page of the strip shown ready to draw: loads its data, renders its background as wide as it shows, reads
+ * its images and records its strokes. Until then it reads the preview that stands in for the page.
  *
  * @param pageOf a page of the strip shown, or null if another strip is shown by now.
  * @param viewport the strip as it shows now, or null if none does. Asked for on any thread.
@@ -25,7 +29,7 @@ private val reading = Dispatchers.IO.limitedParallelism(2)
 internal class StripPageReader(
     private val pageDataManager: PageDataManager,
     private val firstPaint: FirstPaint,
-    private val strokeRecorder: StrokeRecorder,
+    private val inkPainter: InkPainter,
     private val pageOf: (pageId: String) -> OpenPage?,
     private val viewport: () -> StripViewport?,
 ) : PageReader {
@@ -47,7 +51,7 @@ internal class StripPageReader(
             page.backgroundFilePage?.let {
                 pageDataManager.renderBackground(pageId, page.backgroundName, it, renderWidth(page))
             }
-            recordInView(pageId)
+            prepareInView(pageId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -57,23 +61,41 @@ internal class StripPageReader(
     }
 
     /**
-     * Records the strokes in view before the page is shown: drawing them for the first time would hold the main
-     * thread up. A scroll may go on meanwhile, so until the view has stayed where it is.
+     * Reads the images in view and records the strokes there before the page is shown: without its images it would
+     * be drawn twice, and drawing strokes for the first time would hold the main thread up. A scroll may go on
+     * meanwhile, so until the view has stayed where it is.
      */
-    private suspend fun recordInView(pageId: String) {
+    private suspend fun prepareInView(pageId: String) {
         do {
             val view = viewport() ?: return
             val shown = view.areaOn(view.layout[pageId] ?: return)
             val strokes = pageDataManager.getStrokesInRectangle(shown, pageId, byBounds = true).orEmpty()
-            strokeRecorder.recordAhead(strokes, shown)
+            coroutineScope {
+                launch {
+                    val images = pageDataManager.getImagesInRectangle(shown, pageId).orEmpty()
+                    inkPainter.readImages(images, view.viewport.zoom)
+                }
+                inkPainter.recordStrokes(listOf(strokes to shown))
+            }
         } while (viewport() !== view)
     }
 
-    override suspend fun recordAhead(pageIds: Set<String>) {
+    override suspend fun prepareAhead(pageIds: Set<String>) {
         val view = viewport() ?: return
+        readImages(view, pageIds)
         // In the order they are drawn in: if not all that is in view fits in memory, both choose the same strokes.
         val pages = pageIds.mapNotNull { view.layout[it] }.sortedBy { it.index }
-        strokeRecorder.recordAhead(pages.map { pageDataManager.getStrokes(it.pageId) to view.areaOn(it) })
+        inkPainter.recordAndMergeStrokes(pages.map { pageDataManager.getStrokes(it.pageId) to view.areaOn(it) })
+    }
+
+    /** Reads the images of the loaded pages [pageIds]: those [view] shows, then what fits of the others. Together, as they share the memory. */
+    suspend fun readImages(view: StripViewport, pageIds: Collection<String>) {
+        fun together(images: List<Image>) = view.layout.onto(view.focus, Ink(images = images)).images
+        val inView = pageIds.mapNotNull { view.layout[it] }
+            .flatMap { pageDataManager.getImagesInRectangle(view.areaOn(it), it.pageId).orEmpty() }
+        inkPainter.readImages(together(inView), view.viewport.zoom)
+        val all = pageIds.flatMap(pageDataManager::getImages)
+        inkPainter.readOtherImages(together(all), view.viewport.zoom, view.areaOn(view.focus))
     }
 
     override suspend fun readPreview(pageId: String, width: Int, wait: Boolean): Bitmap? =

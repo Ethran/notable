@@ -14,6 +14,7 @@ class UndoStepsTest {
     private val steps = UndoSteps()
     private val noPoints = emptyList<StrokePoint>().toStrokePoints()
     private val pages = mutableSetOf("A", "B", "C", "D")
+    private val gone = mutableSetOf<String>()
 
     private fun ink(vararg ids: String, page: String = "A") = Ink(ids.map {
         Stroke(id = it, size = 1f, pen = Pen.BALLPEN, top = 0f, bottom = 1f, left = 0f, right = 1f, points = noPoints, pageId = page)
@@ -21,9 +22,10 @@ class UndoStepsTest {
 
     private fun drawn(vararg ids: String, page: String = "A") = InkEdit(added = ink(*ids, page = page))
 
-    // Every edit is made as asked for. What went and what came, by id.
-    private fun undo() = steps.undo("strip", pages::contains) { it }.said()
-    private fun redo() = steps.redo("strip", pages::contains) { it }.said()
+    // Makes every edit as asked for, but for the strokes that are gone. What went and what came, by id.
+    private fun make(edit: InkEdit) = InkEdit(Ink(edit.removed.strokes.filterNot { it.id in gone }), edit.added)
+    private fun undo() = steps.undo("strip", pages::contains, ::make).said()
+    private fun redo() = steps.redo("strip", pages::contains, ::make).said()
     private fun InkEdit?.said() = this?.run {
         removed.strokes.joinToString("") { "-${it.id}" } + added.strokes.joinToString("") { "+${it.id}" }
     }
@@ -48,6 +50,16 @@ class UndoStepsTest {
         steps.add("strip", InkEdit(removed = ink("1")))
         steps.addDrawn("strip", drawn("5"), nowMs = 1010)
         assertEquals(listOf("-5", "+1", "-4", "-1-2-3", null), List(5) { undo() })
+    }
+
+    /** A newer version of the page was downloaded, without the stroke. */
+    @Test
+    fun `a step whose ink is gone is passed over`() {
+        steps.add("strip", drawn("1"))
+        steps.add("strip", drawn("2"))
+        gone += "2"
+        assertEquals(listOf("-1", null), List(2) { undo() })
+        assertEquals(listOf("+1", null), List(2) { redo() })
     }
 
     /** Undoing the first move here would bring the ink back where it began, though it is on the last page still. */

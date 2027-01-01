@@ -112,6 +112,7 @@ class DrawCanvas(
         postToSurface = { area, preview, force ->
             surfaceWriter.write(area?.toRect(), preview, force).also { if (it && preview == null) pagePosted(area) }
         },
+        pagePicture = surfaceWriter::pagePicture,
         timer = ScopeMainTimer(coroutineScope),
         postSettleMillis = DeviceCompat::postSettleMillis,
         eraseSettleMillis = DeviceCompat::eraseSettleMillis,
@@ -138,6 +139,12 @@ class DrawCanvas(
         log.d("refreshUi: scroll: ${page.scroll}, zoom: ${page.zoom}")
         val area = dirtyRect?.toScreenArea()
         post { rawDrawing.showPage(area) }
+    }
+
+    /** [refreshUi] of the whole page, unless it is shown already ([RawDrawingController.showPageIfChanged]). */
+    fun refreshUiIfChanged() {
+        log.d("refreshUiIfChanged: scroll: ${page.scroll}, zoom: ${page.zoom}")
+        post { rawDrawing.showPageIfChanged() }
     }
 
     /** [refreshUi] of the whole page, after the stroke being drawn (if any) is in the bitmap. */

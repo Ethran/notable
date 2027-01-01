@@ -1,6 +1,5 @@
 package com.ethran.notable.editor.notebook
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
@@ -18,7 +17,7 @@ import com.ethran.notable.editor.PageBackground
 import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageMove
 import com.ethran.notable.editor.PageViewport
-import com.ethran.notable.editor.drawing.StrokeRecorder
+import com.ethran.notable.editor.drawing.InkPainter
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.ensureNotMainThread
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +32,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -44,20 +44,19 @@ private val ASKED_FOR = 300.milliseconds
  * itself ([strip] is null). It ties together what is read of the pages ([NearbyPages], [StripPageReader]), how they
  * are drawn ([StripRenderer]) and where a request for one goes ([StripMoves]).
  *
- * @param strokeRecorder draws the view's strokes. Those of the pages held are recorded before they scroll into view.
+ * @param inkPainter draws the view's ink. That of the pages held is prepared before they scroll into view.
  * @param inkOf a page's ink, what of it is to be drawn. Main thread.
  * @param onPageRead a page on the screen or next to it has more to show: it was loaded, or its preview
  * was read. Main thread.
  */
 internal class VerticalNotebook(
-    private val context: Context,
     scope: CoroutineScope,
     private val pageDataManager: PageDataManager,
     pageLeases: PageLeases,
     private val appRepository: AppRepository,
     private val background: PageBackground,
     firstPaint: FirstPaint,
-    private val strokeRecorder: StrokeRecorder,
+    private val inkPainter: InkPainter,
     inkOf: (pageId: String) -> Ink,
     onPageRead: (pageId: String) -> Unit,
 ) {
@@ -74,14 +73,14 @@ internal class VerticalNotebook(
     private var beforeQuickNav: StripViewport? = null
 
     private val reader = StripPageReader(
-        pageDataManager, firstPaint, strokeRecorder,
+        pageDataManager, firstPaint, inkPainter,
         pageOf = { pageId -> strip?.takeIf { pageId in it }?.page(pageId) }, viewport = { viewport },
     )
 
     private val nearby = NearbyPages(scope, pageLeases, reader, onRead = onPageRead)
 
     private val renderer = StripRenderer(
-        context, inkOf, strokeRecorder, paper = ::drawPaper, previewOf = nearby::previewOf, isReady = nearby::isReady,
+        inkOf, inkPainter, paper = ::drawPaper, previewOf = nearby::previewOf, isReady = nearby::isReady,
     )
 
     /**
@@ -148,6 +147,18 @@ internal class VerticalNotebook(
         nearby.show(view, scrolled)
     }
 
+    /** The pages whose ink is drawn from their data, on the screen or next to it, as [view] shows them. */
+    @MainThread
+    fun drawnPages(view: StripViewport): List<ShownPage> = ShownPages(view).let { pages -> nearby.readyPageIds.mapNotNull { pages[it] } }
+
+    /** Renders the backgrounds of the pages that [view] shows, if they aren't there yet, and waits for them. */
+    @MainThread
+    suspend fun prepareBackgrounds(view: StripViewport): Unit = coroutineScope {
+        val strip = strip ?: return@coroutineScope
+        for (page in view.pagesBetween()) if (nearby.isReady(page.pageId))
+            launch { background.prepareForEditor(strip.page(page.pageId), view.viewportOf(page)) }
+    }
+
     /** Whether every page on the screen takes edits ([NearbyPages.allReady]). */
     val allReady: Boolean get() = viewport?.let(nearby::allReady) == true
 
@@ -166,8 +177,9 @@ internal class VerticalNotebook(
     suspend fun firstPicture(strip: NotebookStrip, view: StripViewport): Bitmap {
         ensureNotMainThread("VerticalNotebook.firstPicture")
         val read = readPreviews(strip, view, view.pagesBetween())
+        reader.readImages(view, view.pagesReaching().map { it.pageId }.filter { it !in read && pageDataManager.isInMemory(it) })
         val renderer = StripRenderer(
-            context, inkOf = pageDataManager::inkOf, strokeRecorder, paper = background::drawReady,
+            inkOf = pageDataManager::inkOf, inkPainter, paper = background::drawReady,
             previewOf = read::get, isReady = pageDataManager::isInMemory,
         )
         val picture = createBitmap(view.width, view.height)

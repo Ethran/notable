@@ -3,7 +3,6 @@ package com.ethran.notable.io
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import com.ethran.notable.data.Ink
 import com.ethran.notable.data.InkEdit
 import com.ethran.notable.data.PageSaver
@@ -31,6 +30,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -74,7 +74,7 @@ class ThumbnailQueueTest {
 
     // Opens an editor view on [pageId], waits until the page is loaded, lets [edit] change it, and
     // closes the view and its scope, as closing the editor does.
-    private fun showAndClose(queue: ThumbnailQueue, pageId: String, edit: (PageView) -> Unit) {
+    private suspend fun showAndClose(queue: ThumbnailQueue, pageId: String, edit: (PageView) -> Unit) {
         val viewScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val view = PageView(
             context = app,
@@ -92,7 +92,7 @@ class ThumbnailQueueTest {
             assertTrue(waitForCondition(5000) {
                 view.isTransformationAllowed && data.pageDataManager.validatePageDataLoaded(pageId)
             })
-            InstrumentationRegistry.getInstrumentation().runOnMainSync { edit(view) }
+            withContext(Dispatchers.Main) { edit(view) }
         } finally {
             view.disposeOldPage()
             viewScope.cancel()

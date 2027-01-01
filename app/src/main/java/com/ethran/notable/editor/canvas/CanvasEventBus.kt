@@ -14,9 +14,16 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.system.measureTimeMillis
 
 object CanvasEventBus {
-    /** The backgrounds of these pages (ids) have come or changed: draw what is shown of them again, and show it. */
+    /** These pages (ids) have more to show, a background or images, or changed: draw what is shown of them again, and show it. */
     val forceUpdate = MutableSharedFlow<Set<String>>()
+
+    /**
+     * Show the page again once the stroke being drawn is in it, also when it looks the same: the pen
+     * goes off for that, so a change in the toolbar shows too.
+     */
     val refreshUi = MutableSharedFlow<Unit>()
+
+    /** Show the page now, unless it is on the screen already. */
     val refreshUiImmediately = MutableSharedFlow<Unit>(
         replay = 1, extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST
     )

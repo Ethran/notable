@@ -69,10 +69,15 @@ internal class Edited<T>(val items: List<T>, val removed: List<T>, val added: Li
 /**
  * One page's items with [removed] out and [added] in. What is in both, by its [id], changes in its place;
  * once the page has lost it, it stays away: moving ink doesn't bring back what was erased meanwhile.
+ * What is only [added] goes to the end, or replaces the item that has its id already.
+ *
+ * @param complete Whether these are all the items of the page. If not, the edit counts as made in full.
  */
-internal fun <T> List<T>.edited(removed: List<T>, added: List<T>, id: (T) -> String): Edited<T> {
+internal fun <T> List<T>.edited(
+    removed: List<T>, added: List<T>, complete: Boolean, id: (T) -> String,
+): Edited<T> {
     if (removed.isEmpty() && added.isEmpty()) return Edited(this, removed, added)
-    val leaving = removed.mapTo(HashSet(), id)
+    val leaving = removed.associateByTo(LinkedHashMap(), id)
     val coming = added.associateByTo(LinkedHashMap(), id)
     val items = ArrayList<T>(size + added.size)
     val gone = ArrayList<T>()
@@ -80,19 +85,19 @@ internal fun <T> List<T>.edited(removed: List<T>, added: List<T>, id: (T) -> Str
     for (item in this) {
         val key = id(item)
         val changed = coming.remove(key)
-        when {
-            changed != null -> {
-                gone += item
-                new += changed
-                items += changed
-            }
-            key in leaving -> gone += item
-            else -> items += item
+        if (leaving.remove(key) == null && changed == null) {
+            items += item
+            continue
+        }
+        gone += item
+        if (changed != null) {
+            new += changed
+            items += changed
         }
     }
-    for ((key, item) in coming) if (key !in leaving) {
-        new += item
-        items += item
-    }
+    // What is left to go isn't here: the page has lost it, or hasn't loaded it yet.
+    if (complete) coming -= leaving.keys else gone += leaving.values
+    new += coming.values
+    items += coming.values
     return Edited(items, gone, new)
 }

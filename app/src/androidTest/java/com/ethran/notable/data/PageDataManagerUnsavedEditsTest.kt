@@ -14,6 +14,7 @@ import com.ethran.notable.testing.testStroke
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -102,6 +103,7 @@ class PageDataManagerUnsavedEditsTest {
         val storedMoved = stored.first().movedDown(500f)
         pageDataManager.add(drawn, drawnThenErased, storedMoved)
         pageDataManager.remove(drawnThenErased)
+        assertFalse("taken for the whole page", pageDataManager.validatePageDataLoaded(pageId))
 
         // Drawn as the load is about to read the database, and saved before the read: the rows
         // have it, and it is no longer pending.
@@ -138,7 +140,8 @@ class PageDataManagerUnsavedEditsTest {
             val storedMoved = stored[1].movedDown(500f)
             val editAndSave: suspend () -> Unit = {
                 pageDataManager.remove(drawnEarly, stored[0])
-                pageDataManager.add(drawnLater, storedMoved)
+                pageDataManager.add(drawnLater)
+                pageDataManager.move(stored[1], storedMoved)
                 pageDataManager.takeUnsaved().values.forEach { write(it) }
                 pageDataManager.finishSaving(failedPageIds = emptySet())
             }

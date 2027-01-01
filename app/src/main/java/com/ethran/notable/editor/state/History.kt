@@ -38,7 +38,8 @@ class History @AssistedInject constructor(
     @IgnorableReturnValue
     fun commit(edit: InkEdit): Rect = pageView.drawEdited(commitWithoutDrawing(edit))
 
-    /** As [commit], but for the drawing: the next edit is about the same ink. Returns the edit as made. */
+    /** As [commit], for when the screen needs no more than the caller draws. Returns the edit as made. */
+    @IgnorableReturnValue
     fun commitWithoutDrawing(edit: InkEdit): InkEdit =
         make(edit.placed(pageView.shownPages::placed)).also { steps.add(pageView.undoScope, it) }
 
@@ -49,22 +50,42 @@ class History @AssistedInject constructor(
         return pageView.drawEdited(made)
     }
 
+    /**
+     * Erases [ink] that the stroke [scribble] was drawn over. The first undo brings back both, the second takes the
+     * scribble away again: two steps, as if it had been drawn and then erased with the ink. It never was on a page.
+     * Returns the area of the screen that changed.
+     */
+    fun commitScribble(scribble: Stroke, ink: Ink): Rect {
+        val made = make(InkEdit(removed = ink))
+        val drawn = pageView.shownPages.placed(Ink(listOf(scribble)))
+        record(InkEdit(added = drawn))
+        record(made + InkEdit(removed = drawn))
+        return pageView.drawEdited(made)
+    }
+
     /** Takes [edit] as a step of its own, without making or drawing it. */
     fun record(edit: InkEdit) = steps.add(pageView.undoScope, edit)
 
-    /** Undoes the last step of what is shown, and scrolls a strip to it. Returns whether there was one. */
-    fun undo(): Boolean =
-        show(steps.undo(pageView.undoScope, pageView::shows, ::make), R.string.no_undo_to_perform)
+    /**
+     * Undoes the last step of what is shown, and scrolls a strip to it, or says that there is none. Returns
+     * whether anything changed.
+     */
+    fun undo(): Boolean = move(R.string.no_undo_to_perform, steps::undo)
 
     /** Makes the last step undone again, as [undo] does it. */
-    fun redo(): Boolean =
-        show(steps.redo(pageView.undoScope, pageView::shows, ::make), R.string.no_redo_to_perform)
+    fun redo(): Boolean = move(R.string.no_redo_to_perform, steps::redo)
 
     private fun make(edit: InkEdit): InkEdit = pageView.edit(edit).also { made ->
         log.d("On ${made.pageIds}: out ${made.removed.summary()}, in ${made.added.summary()}")
     }
 
-    private fun show(made: InkEdit?, nothingLeft: Int): Boolean {
+    private fun move(
+        nothingLeft: Int,
+        step: (scope: String, exists: (pageId: String) -> Boolean, make: (InkEdit) -> InkEdit) -> InkEdit?,
+    ): Boolean {
+        // A step reads and writes the ink of the page shown, so that has to be loaded.
+        if (!pageView.isDrawable) return false
+        val made = step(pageView.undoScope, pageView::shows, ::make)
         if (made == null) appEventBus.tryEmit(AppEvent.ActionHint(pageView.context.getString(nothingLeft), 3000))
         else if (!pageView.reveal(made)) pageView.drawEdited(made)
         return made != null

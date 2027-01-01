@@ -16,7 +16,7 @@ class InkTest {
     )
 
     private fun edited(items: List<Stroke>, removed: List<Stroke> = emptyList(), added: List<Stroke> = emptyList()) =
-        items.edited(removed, added, Stroke::id)
+        items.edited(removed, added, complete = true, Stroke::id)
 
     private val page = listOf(stroke("1"), stroke("2"), stroke("3"))
 

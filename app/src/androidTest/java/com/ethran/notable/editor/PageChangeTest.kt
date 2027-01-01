@@ -10,7 +10,6 @@ import com.ethran.notable.data.MemorySnapshot
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageMemoryRow
 import com.ethran.notable.data.datastore.GlobalAppSettings
-import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.createEditorViewModelForTest
@@ -22,20 +21,19 @@ import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -43,7 +41,6 @@ import org.junit.runner.RunWith
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -130,15 +127,15 @@ class PageChangeTest {
             readStarted[pageId]?.complete(Unit)
             release[pageId]?.await()
         }
-        val redraws = AtomicInteger()
-        val counting = viewScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            CanvasEventBus.refreshUi.collect { redraws.incrementAndGet() }
-        }
         try {
             val view = createPageView(first) {}
             withTimeout(5000) { readStarted.getValue(first).await() }
             view.changePage(PageRequest.to(next))
             withTimeout(5000) { readStarted.getValue(next).await() }
+            // Another number each time the page on the screen is drawn on.
+            suspend fun picture() = withContext(Dispatchers.Main) { view.windowedBitmap.generationId }
+            assertTrue(waitForCondition(5000) { view.currentPageId == next })
+            val firstPaint = picture()
 
             // The page left finishes loading; anything it posts to the main thread runs first.
             release.getValue(first).complete(Unit)
@@ -148,15 +145,15 @@ class PageChangeTest {
                 // As a background render finishing now asks: left to the load.
                 assertFalse("drawn without its strokes", view.redrawIfLoaded())
             }
-            assertEquals("redrawn for the page left", 0, redraws.get())
+            assertEquals("redrawn for the page left", firstPaint, picture())
 
             release.getValue(next).complete(Unit)
-            assertTrue("redrawn once its data is in", waitForCondition(5000) { redraws.get() > 0 })
+            assertTrue("takes input once loaded", waitForCondition(5000) { view.pageReady })
+            assertNotEquals("redrawn once its data is in", firstPaint, picture())
             assertTrue(view.isPageDataLoaded)
             assertEquals(data.storedStrokes(next).rows(), view.strokes.rows())
         } finally {
             release.values.forEach { it.complete(Unit) }
-            counting.cancel()
         }
     }
 

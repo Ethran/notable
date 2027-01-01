@@ -1,6 +1,5 @@
 package com.ethran.notable.editor.drawing
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -8,23 +7,18 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.graphics.toRect
 import androidx.core.graphics.withClip
 import com.ethran.notable.data.Ink
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
-import com.ethran.notable.data.db.imageAddress
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.utils.imageBounds
 import com.ethran.notable.editor.utils.plus
-import com.ethran.notable.io.uriToBitmap
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
-import com.ethran.notable.utils.onError
 import com.ethran.notable.utils.plus
 import io.shipbook.shipbooksdk.ShipBook
 
@@ -32,61 +26,21 @@ private val pageDrawingLog = ShipBook.getLogger("PageDrawingLog")
 
 
 /**
- * Draws an image onto the provided [Canvas] at the location and size specified by the [Image] object.
- *
- * The drawing process includes:
- * 1. Resolving the [image] URI into a [Bitmap].
- * 2. Creating a software-backed copy of the bitmap for compatibility with the [Canvas].
- * 3. Drawing the bitmap into a destination rectangle calculated from the image's position
- *    and dimensions, adjusted by the provided [offset].
- * 4. Logging the outcome of the operation.
- *
- * @param context The context used to resolve the image URI.
- * @param canvas The Android [Canvas] where the image will be rendered.
- * @param image The data model containing the URI, coordinates (`x`, `y`), and size.
- * @param offset An [Offset] applied to the drawing coordinates (typically representing scroll position).
- * @return An [AppResult] indicating success ([Unit]) or a [DomainError] (e.g., if the URI is invalid
- * or the bitmap fails to load). Failures are logged here, so it may be ignored.
+ * Draws [bitmap] where [image] lies on the page, moved by [offset]. Returns what went wrong, or null if nothing
+ * did, and logs it. Without a [bitmap], the image's file couldn't be read.
  */
-@IgnorableReturnValue
-fun drawImage(
-    context: Context, canvas: Canvas, image: Image, offset: Offset
-): AppResult<Unit, DomainError> {
-    val uriString = image.uri
-    if (uriString.isNullOrEmpty()) {
-        pageDrawingLog.e("Image ${image.id} has no URI")
-        return AppResult.Error(DomainError.NotFound("Image URI"))
+fun drawImage(canvas: Canvas, image: Image, bitmap: Bitmap?, offset: Offset): DomainError? {
+    if (bitmap == null) {
+        pageDrawingLog.e("Could not get image ${image.id} from: ${image.uri}")
+        return DomainError.NotFound("Image file at ${image.uri}")
     }
-
-    // Attempt to load the bitmap
-    val imageBitmap = try {
-        uriToBitmap(context, imageAddress(uriString))?.asImageBitmap()
-    } catch (e: Exception) {
-        pageDrawingLog.e("Could not load image from: $uriString", e)
-        return AppResult.Error(DomainError.DrawingError("System error loading bitmap: ${e.message}"))
-    }
-
-    if (imageBitmap == null) {
-        pageDrawingLog.e("Could not get image from: $uriString")
-        return AppResult.Error(DomainError.NotFound("Image file at $uriString"))
-    }
-
     return try {
-        // Convert to software-backed bitmap
-        val softwareBitmap = imageBitmap.asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, true)
-
-        val rectOnImage = Rect(0, 0, imageBitmap.width, imageBitmap.height)
-        val rectOnCanvas = Rect(
-            image.x, image.y, image.x + image.width, image.y + image.height
-        ) + offset
-        // Draw the bitmap on the canvas at the center of the page
-        canvas.drawBitmap(softwareBitmap, rectOnImage, rectOnCanvas, null)
-
-        pageDrawingLog.i("Image drawn successfully!")
-        AppResult.Success(Unit)
+        val rectOnCanvas = Rect(image.x, image.y, image.x + image.width, image.y + image.height) + offset
+        canvas.drawBitmap(bitmap, null, rectOnCanvas, null)
+        null
     } catch (e: Exception) {
         pageDrawingLog.e("Failed to render bitmap to canvas", e)
-        AppResult.Error(DomainError.DrawingError("Canvas rendering failed: ${e.message}"))
+        DomainError.DrawingError("Canvas rendering failed: ${e.message}")
     }
 }
 
@@ -153,9 +107,8 @@ fun drawOnCanvasFromPage(
     val backgroundType = shown.backgroundType ?: BackgroundType.Native
     val background = shown.backgroundName
     pageDrawingLog.d("drawOnCanvasFromPage, zoom: $zoomLevel, background: $background, type: $backgroundType")
-    val ink = page.inkToDraw(shown.pageId)
 
-    var persistentError: DomainError? = null
+    var error: DomainError? = null
 
     // Canvas is scaled, it will scale page area.
     canvas.withClip(canvasClipBounds) {
@@ -168,48 +121,40 @@ fun drawOnCanvasFromPage(
         if (GlobalAppSettings.current.debugMode) {
             drawDebugRectWithLabels(canvas, RectF(canvasClipBounds), Color.BLACK)
         }
-        persistentError = drawInk(page.context, this, ink, page.scroll, pageArea, page.strokeRecorder::drawStrokes)
+        error = try {
+            page.inkPainter.draw(this, page.inkToDraw(shown.pageId).reaching(pageArea), page.scroll)
+        } catch (e: Exception) {
+            pageDrawingLog.e("Drawing the ink of page ${shown.pageId} failed", e)
+            DomainError.DrawingError("Strokes failed: ${e.message ?: e.toString()}")
+        }
     }
     pageDrawingLog.d(
         "drawOnCanvasFromPage, finished drawing to canvas: ${canvas.hashCode()}"
     )
-    return persistentError?.let { AppResult.Error(it) } ?: AppResult.Success(Unit)
+    return error?.let { AppResult.Error(it) } ?: AppResult.Success(Unit)
 }
 
+/** This ink of a page, as far as it reaches into [area] of it. */
+internal fun Ink.reaching(area: Rect): Ink = Ink(
+    strokes = strokes.filter { largestInkBounds(it).intersect(area) },
+    images = images.filter { imageBounds(it).toRect().intersect(area) },
+)
+
 /**
- * Draws what of a page's [ink] lies in [pageArea] into [canvas], which is scaled to page pixels and has
- * the page point [scroll] at its top left corner: the images, and over them the strokes, with
- * [drawStrokes]. Returns what went wrong, or null; the rest is drawn all the same.
+ * Draws [ink] into [canvas], which is scaled to page pixels and has the page point [scroll] at its top left
+ * corner: the images, with the bitmaps of [bitmapOf], and over them the strokes, with [drawStrokes]. Returns
+ * which images failed, or null if none did; the rest is drawn all the same. They are logged, so the result may
+ * be ignored.
  */
+@IgnorableReturnValue
 fun drawInk(
-    context: Context, canvas: Canvas, ink: Ink, scroll: Offset, pageArea: Rect,
-    drawStrokes: (Canvas, List<Stroke>, Offset) -> Unit,
+    canvas: Canvas,
+    ink: Ink,
+    scroll: Offset,
+    bitmapOf: (Image) -> Bitmap?,
+    drawStrokes: (canvas: Canvas, strokes: List<Stroke>, offset: Offset) -> Unit,
 ): DomainError? {
-    var persistentError: DomainError? = null
-    try {
-        ink.images.forEach { image ->
-            // Skip an image outside the area.
-            if (!imageBounds(image).toRect().intersect(pageArea)) return@forEach
-            drawImage(context, canvas, image, -scroll).onError { error ->
-                pageDrawingLog.e("Individual image failed: ${error.userMessage}")
-                persistentError = persistentError?.let { it + error } ?: error
-            }
-        }
-    } catch (e: Exception) {
-        pageDrawingLog.e("Drawing images failed", e)
-        val error = if (e.message?.contains("permission") == true) {
-            DomainError.DrawingError("Permission denied: Unable to access image.")
-        } else {
-            DomainError.DrawingError("Failed to load images.")
-        }
-        persistentError = persistentError?.let { it + error } ?: error
-    }
-    try {
-        drawStrokes(canvas, ink.strokes.filter { largestInkBounds(it).intersect(pageArea) }, -scroll)
-    } catch (e: Exception) {
-        val error = DomainError.DrawingError("Strokes failed: ${e.message ?: e.toString()}")
-        pageDrawingLog.e(error.userMessage, e)
-        persistentError = persistentError?.let { it + error } ?: error
-    }
-    return persistentError
+    val errors = ink.images.mapNotNull { drawImage(canvas, it, bitmapOf(it), -scroll) }
+    drawStrokes(canvas, ink.strokes, -scroll)
+    return errors.reduceOrNull { all, error -> all + error }
 }

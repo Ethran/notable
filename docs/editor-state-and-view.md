@@ -14,14 +14,14 @@ Derive `isDrawing` from the current snapshot so a menu or selection blocks
 drawing immediately. See [editor concurrency](editor-concurrency.md) for timer
 and page-switch rules.
 
-`EditorControlTower` handles finger gestures and undo. A change of strokes and images is one
-[InkEdit](../app/src/main/java/com/ethran/notable/data/Ink.kt): what goes and what
-comes, on however many pages. Give the edit of a gesture to `commit` of
-[History](../app/src/main/java/com/ethran/notable/editor/state/History.kt). It makes
-the edit, draws it into the view and keeps it as one undo step. Then post the
-area it returns, once for the gesture. `History` joins strokes drawn less than
-150 ms apart, and keeps the steps of the three pages (a strip counts as one) last
-edited or undone. Preserve the order of undo commands.
+`EditorControlTower` handles finger gestures and undo. Every change of strokes and
+images is an [InkEdit](../app/src/main/java/com/ethran/notable/data/Ink.kt): what
+goes and what comes, on however many pages. Give it to
+[History](../app/src/main/java/com/ethran/notable/editor/state/History.kt), which
+makes it, draws it and keeps it as one undo step. Then post the area it returns,
+once for each gesture. Strokes drawn less than 150 ms apart are one step. Only the
+three pages (a strip counts as one) last edited or undone on keep their steps.
+Preserve the order of undo commands.
 
 ## PageView
 
@@ -59,7 +59,11 @@ the same page point stays between them. With a page cut open, pans move the cut.
 During a pan, shift the bitmap and draw only exposed strips. Once a pinch
 starts, scale a preview of the original screen. A pause allows a sharper render
 to replace that preview. On release, snap near the fit or 100% and render the
-final viewport. See [ScreenTransformTest](../app/src/test/java/com/ethran/notable/editor/ScreenTransformTest.kt)
+final viewport. Both renders, and a return to the fit, first wait for the
+recordings of the strokes in view, and up to 200 ms for the background and the
+images at the new zoom. If those are ready by then, the page is drawn once. New
+input ends the wait for them. Another page, a resize or closing the editor drops
+a render that still waits, so it doesn't hold the pen off there. See [ScreenTransformTest](../app/src/test/java/com/ethran/notable/editor/ScreenTransformTest.kt)
 for bounds and snapping.
 
 One-finger scrolling and two-finger gestures hold the pen off through the

@@ -1,5 +1,6 @@
 package com.ethran.notable.editor
 
+import android.graphics.Bitmap
 import androidx.annotation.MainThread
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
@@ -9,14 +10,12 @@ import androidx.compose.ui.unit.toOffset
 import com.ethran.notable.data.Ink
 import com.ethran.notable.data.InkEdit
 import com.ethran.notable.editor.canvas.CanvasEventBus
-import com.ethran.notable.editor.state.ClipboardContent
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Selection
 import com.ethran.notable.editor.state.SelectionState
 import com.ethran.notable.editor.utils.imageBoundsInt
-import com.ethran.notable.editor.utils.offsetImage
-import com.ethran.notable.editor.utils.offsetStroke
+import com.ethran.notable.editor.utils.movedBy
 import com.ethran.notable.editor.utils.pictureScale
 import com.ethran.notable.editor.utils.selectionBitmap
 import com.ethran.notable.editor.utils.selectionBounds
@@ -26,6 +25,7 @@ import com.ethran.notable.io.shareBitmap
 import com.ethran.notable.utils.checkMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Date
 import java.util.UUID
@@ -78,11 +78,10 @@ class SelectionController(
             }
 
             SelectionAction.PutDown -> drop()
-            SelectionAction.Share -> state.selection?.let { shareBitmap(page.context, it.picture) }
+            SelectionAction.Share -> pictureToSend()?.let { shareBitmap(page.context, it) }
             SelectionAction.Delete -> delete()
             is SelectionAction.Resize -> resize(action.percent)
-            SelectionAction.Cut -> {
-                copyToClipboard()
+            SelectionAction.Cut -> if (copyToClipboard()) {
                 delete()
                 viewModel.showHint("Content cut to clipboard")
             }
@@ -97,19 +96,21 @@ class SelectionController(
         get() = viewModel.pageRequest.value.let { it != null && it.pageId != page.currentPageId }
 
     /**
-     * Selects [ink] of the pages shown, unless another page is opening. What is selected now is put down. The pages are
-     * drawn without what is [lifted] off them: nothing if no page has the ink yet, which is then put down as a paste.
+     * Selects [ink] of the pages shown, unless another page is opening. What is selected now is put down. [lifted] is the
+     * part of the ink that is on the pages already, as they have it: all of it, or nothing for a paste or a new photo.
      */
     fun select(ink: Ink, lifted: Ink = ink) {
-        log.v("select: images=${ink.images.size}, strokes=${ink.strokes.size}, paste=${lifted.isEmpty}")
+        log.v("select: images=${ink.images.size}, strokes=${ink.strokes.size}, from the page=${!lifted.isEmpty}")
         if (isPageLeaving) return
         // It floats in the coordinates of one page, and goes to the pages it is put down on.
         val pageId = page.currentPageId
         val floating = page.shownPages.onto(pageId, ink)
         val bounds = selectionBounds(floating)
-        open(Selection(pageId, floating, lifted, bounds, selectionBitmap(page, bounds, floating)))
+        val picture = selectionBitmap(page, bounds, floating)
+        open(Selection(pageId, floating, lifted, bounds, picture, isPictureWhole = areAllRead(floating)))
         page.drawAreaPageCoordinates(bounds)
         refreshPage()
+        fillInPicture()
     }
 
     /** Puts the open selection down where it is. Returns whether there was one. */
@@ -128,21 +129,8 @@ class SelectionController(
             viewModel.showNotReady(page.isOverview)
             return
         }
-        val (strokes, images) = clipboardStore.get() ?: return
-        val now = Date()
-        val scroll = page.scroll
-        val pageId = page.currentPageId
-        // What is pasted is a copy, so it gets new ids.
-        val pasted = Ink(
-            strokes = strokes.map { offsetStroke(it, scroll).copy(id = newId(), createdAt = now, pageId = pageId) },
-            images = images.map {
-                it.copy(
-                    id = newId(), x = it.x + scroll.x.toInt(), y = it.y + scroll.y.toInt(),
-                    createdAt = now, pageId = pageId,
-                )
-            },
-        )
-        select(pasted, lifted = Ink())
+        val copied = clipboardStore.get() ?: return
+        select(copied.movedBy(page.scroll).asNew(page.currentPageId), lifted = Ink())
         viewModel.showHint("Pasted content from clipboard")
     }
 
@@ -151,15 +139,54 @@ class SelectionController(
         val selection = state.selection ?: return
         val size = selection.bounds.sizeAt(pictureScale(selection.bounds, page.zoom))
         if (size == IntSize(selection.picture.width, selection.picture.height)) return
-        state.update { it.withPictureRedrawn() }
+        redrawPicture()
+    }
+
+    private fun redrawPicture() {
+        state.update { it.withPictureRedrawn() ?: it }
+        fillInPicture()
+    }
+
+    private var imagesJob: Job? = null
+
+    /**
+     * If the picture lacks images, or pixels of them, reads those and draws it again, as the selection is by then.
+     * Drawn with them it lacks nothing any more, so it ends there.
+     */
+    private fun fillInPicture() {
+        imagesJob?.cancel()
+        val selection = state.selection ?: return
+        val scale = pictureScale(selection.bounds, page.zoom)
+        if (!page.inkPainter.lacksImages(selection.ink.images, scale, selection.bounds)) return
+        imagesJob = scope.launch {
+            page.inkPainter.readImages(selection.ink.images, scale)
+            redrawPicture()
+        }
+    }
+
+    /** Whether a picture of [ink] drawn now has all its images. */
+    private fun areAllRead(ink: Ink): Boolean = ink.images.all(page.inkPainter::hasImage)
+
+    /** The selection's picture, for another app; null, with a message, while its images are read or if it lacks one. */
+    private fun pictureToSend(): Bitmap? {
+        val selection = state.selection ?: return null
+        val problem = when {
+            imagesJob?.isActive == true -> "An image is still loading"
+            // Its file can't be read, or there was no memory to draw the picture again with it.
+            !selection.isPictureWhole -> "An image in the selection couldn't be loaded"
+            else -> return selection.picture
+        }
+        viewModel.showHint(problem)
+        return null
     }
 
     private fun delete() {
         checkMainThread("SelectionController.delete")
         val selection = state.selection ?: return
-        // Undo brings a moved or resized selection back as it was, a copy or paste (on no page yet) where it was shown.
+        // Undo brings a moved or resized selection back as it was, and a copy or paste, which isn't on a page yet,
+        // where it was shown.
         if (selection.lifted.isEmpty) history.record(InkEdit(removed = page.shownPages.placed(selection.moved())))
-        else history.commit(InkEdit(removed = selection.lifted))
+        else history.commitWithoutDrawing(InkEdit(removed = selection.lifted))
         state.reset()
         refreshIfPenStaysOff()
     }
@@ -171,31 +198,26 @@ class SelectionController(
         }
         // It grows and shrinks around its middle: moved back by half the size change.
         val back = IntOffset(image.width * percent / 200, image.height * percent / 200)
-        val resized = try {
-            selection.copy(
-                ink = Ink(images = listOf(image)),
-                bounds = imageBoundsInt(listOf(image)),
-                displacement = selection.displacement - back,
-                isResized = true,
-            ).withPictureRedrawn()
-        } catch (e: OutOfMemoryError) {
-            log.e("No memory for the resized picture", e)
+        val resized = selection.copy(
+            ink = Ink(images = listOf(image)),
+            bounds = imageBoundsInt(listOf(image)),
+            displacement = selection.displacement - back,
+            isResized = true,
+        ).withPictureRedrawn()
+        if (resized == null) {
             viewModel.showHint("Image is too large to resize.", durationMs = 3000)
             return
         }
         state.update { resized }
         refreshPage()
+        fillInPicture()
     }
 
     private fun duplicate() {
         val selection = state.selection ?: return
-        val now = Date()
         open(
             selection.copy(
-                ink = Ink(
-                    selection.ink.strokes.map { it.copy(id = newId(), createdAt = now) },
-                    selection.ink.images.map { it.copy(id = newId(), createdAt = now) },
-                ),
+                ink = selection.ink.asNew(selection.pageId),
                 lifted = Ink(),
                 displacement = selection.displacement + IntOffset(DUPLICATE_SHIFT, DUPLICATE_SHIFT),
             )
@@ -203,16 +225,15 @@ class SelectionController(
         refreshPage()
     }
 
-    private fun copyToClipboard() {
-        val selection = state.selection ?: return
+    /** Copies the selection for this app, and its picture for others. Returns whether it did: not without the picture. */
+    @IgnorableReturnValue
+    private fun copyToClipboard(): Boolean {
+        val selection = state.selection ?: return false
+        val picture = pictureToSend() ?: return false
+        copyBitmapToClipboard(page.context, picture)
         val scroll = page.shownPages[selection.pageId]?.viewport?.scroll ?: page.scroll
-        copyBitmapToClipboard(page.context, selection.picture)
-        clipboardStore.set(
-            ClipboardContent(
-                strokes = selection.ink.strokes.map { offsetStroke(it, -scroll) },
-                images = selection.ink.images.map { it.copy(x = it.x - scroll.x.toInt(), y = it.y - scroll.y.toInt()) },
-            )
-        )
+        clipboardStore.set(selection.ink.movedBy(-scroll))
+        return true
     }
 
     /** Opens [new]. The selection open before is put down where it is; the screen stays on fast refresh. */
@@ -226,18 +247,31 @@ class SelectionController(
     /** Writes [selection] to the pages where it is now, as one undo step. They must draw its ink again by then. */
     private fun write(selection: Selection) {
         checkMainThread("SelectionController.write")
-        if (selection.isChanged) history.commit(InkEdit(removed = selection.lifted, added = selection.moved()))
-        else page.drawEdited(InkEdit(removed = selection.lifted))
+        val put = if (!selection.isChanged) selection.lifted
+        else history.commitWithoutDrawing(InkEdit(removed = selection.lifted, added = selection.moved())).added
+        // Where it was lifted off, the pages have been drawn without it since.
+        page.drawEdited(InkEdit(added = put))
     }
 
     /** Its ink where it is now. */
-    private fun Selection.moved(): Ink {
-        val offset = displacement.toOffset()
-        return Ink(ink.strokes.map { offsetStroke(it, offset) }, ink.images.map { offsetImage(it, offset) })
+    private fun Selection.moved(): Ink = ink.movedBy(displacement.toOffset())
+
+    /** A copy of this ink for the page [pageId], with ids of its own. */
+    private fun Ink.asNew(pageId: String): Ink {
+        val now = Date()
+        return Ink(
+            strokes.map { it.copy(id = newId(), createdAt = now, pageId = pageId) },
+            images.map { it.copy(id = newId(), createdAt = now, pageId = pageId) },
+        )
     }
 
-    /** The same selection with its picture drawn again: after its content changed, or for another zoom. */
-    private fun Selection.withPictureRedrawn() = copy(picture = selectionBitmap(page, bounds, ink))
+    /** The same selection with its picture drawn again, or null if there is no memory for that. */
+    private fun Selection.withPictureRedrawn(): Selection? = try {
+        copy(picture = selectionBitmap(page, bounds, ink), isPictureWhole = areAllRead(ink))
+    } catch (e: OutOfMemoryError) {
+        log.e("No memory for the selection's picture", e)
+        null
+    }
 
     private fun newId() = UUID.randomUUID().toString()
 

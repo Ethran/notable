@@ -40,10 +40,12 @@ internal class UndoSteps {
 
     /** As [add], for a stroke drawn at [nowMs]: with the one drawn just before it, a single step. */
     fun addDrawn(scope: String, edit: InkEdit, nowMs: Long) {
-        val done = lines[scope]?.done
-        val joined = drawnLast?.takeIf { it === done?.lastOrNull() && nowMs - drawnAtMs < GROUP_DRAWN_STROKES_MS }
-        if (joined != null) done?.removeLast()
-        drawnLast = (if (joined == null) edit else joined + edit).also { add(scope, it) }
+        val done = lines.getOrPut(scope) { Line() }.done
+        // After an undo or another edit, the last step isn't the one drawn last.
+        val isJoined = done.isNotEmpty() && done.last() === drawnLast && nowMs - drawnAtMs < GROUP_DRAWN_STROKES_MS
+        val step = if (isJoined) done.removeLast() + edit else edit
+        add(scope, step)
+        drawnLast = step
         drawnAtMs = nowMs
     }
 

@@ -42,7 +42,6 @@
     <ID>CyclomaticComplexMethod:ToolbarSettings.kt:@Composable private fun ToolbarPreview</ID>
     <ID>CyclomaticComplexMethod:WebDavXml.kt:WebDavXml$fun parseEntries: List&lt;DavEntry&gt;</ID>
     <ID>CyclomaticComplexMethod:XoppFile.kt:XoppFile$private suspend fun writePage</ID>
-    <ID>CyclomaticComplexMethod:pageDrawing.kt:fun drawOnCanvasFromPage: AppResult&lt;Unit, DomainError&gt;</ID>
     <ID>CyclomaticComplexMethod:renderPdf.kt:@WorkerThread fun renderPdfPageAndroid: Bitmap?</ID>
     <ID>CyclomaticComplexMethod:renderPdf.kt:@WorkerThread fun renderPdfPageMuPdf: Bitmap?</ID>
     <ID>DestructuringDeclarationWithTooManyEntries:BugReportGenerator.kt:BugReportGenerator$val (datetime, _, _, level, tag, message) = match.destructured</ID>

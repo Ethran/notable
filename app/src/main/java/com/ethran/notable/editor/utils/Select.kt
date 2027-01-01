@@ -17,7 +17,6 @@ import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
-import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
@@ -100,16 +99,14 @@ private const val MAX_PICTURE_PIXELS = 20_000_000f
 fun pictureScale(pageBounds: Rect, zoom: Float): Float =
     min(zoom, sqrt(MAX_PICTURE_PIXELS / pageBounds.width() / pageBounds.height()))
 
-/** The selection's picture: [ink] drawn over [pageBounds], at [pictureScale]. */
+/** The selection's picture: [ink] drawn over [pageBounds], at [pictureScale]. Images that aren't read yet are left out. */
 fun selectionBitmap(page: PageView, pageBounds: Rect, ink: Ink): Bitmap {
     val scale = pictureScale(pageBounds, page.zoom)
     val size = pageBounds.sizeAt(scale)
     val bitmap = createBitmap(size.width, size.height)
     val canvas = Canvas(bitmap)
     canvas.scale(scale, scale)
-    val origin = -pageBounds.takeTopLeftCornel().toOffset()
-    ink.images.forEach { drawImage(page.context, canvas, it, origin) }
-    page.strokeRecorder.drawStrokes(canvas, ink.strokes, origin)
+    page.inkPainter.draw(canvas, ink, pageBounds.takeTopLeftCornel().toOffset())
     return bitmap
 }
 

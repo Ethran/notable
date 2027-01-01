@@ -69,11 +69,14 @@ class PageSaverTest {
         // What the pages should hold, kept apart from the code under test.
         val strokes = pages.flatMap { pageDataManager.getStrokes(it) }.associateByTo(HashMap()) { it.id }
         val images = HashMap<String, Image>()
+        val erased = HashMap<String, Stroke>()
         val made = ArrayDeque<InkEdit>()
 
         fun make(edit: InkEdit): InkEdit {
-            edit.removed.strokes.forEach { strokes -= it.id }
-            edit.added.strokes.forEach { strokes[it.id] = it }
+            // Moving what was erased since doesn't bring it back.
+            val lost = edit.removed.ids - strokes.keys - images.keys
+            edit.removed.strokes.forEach { stroke -> strokes.remove(stroke.id)?.let { erased[it.id] = it } }
+            edit.added.strokes.forEach { if (it.id !in lost) strokes[it.id] = it }
             edit.removed.images.forEach { images -= it.id }
             edit.added.images.forEach { images[it.id] = it }
             return pageDataManager.edit(edit)
@@ -81,9 +84,17 @@ class PageSaverTest {
 
         fun <T> Collection<T>.pick(max: Int): List<T> = shuffled(random).take(random.nextInt(1, max + 1))
 
+        suspend fun saveAndCompare() {
+            assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
+            for (pageId in pages) {
+                assertEquals(strokes.values.filter { it.pageId == pageId }.rows(), data.storedStrokes(pageId).rows())
+                assertEquals(images.values.filter { it.pageId == pageId }.imageRows(), data.storedImages(pageId).imageRows())
+            }
+        }
+
         repeat(300) { step ->
             val some = Ink(strokes.values.pick(5), images.values.pick(2))
-            when (random.nextInt(8)) {
+            when (random.nextInt(9)) {
                 0, 1 -> testStroke(pages.random(random), x = random.nextFloat() * 800, y = step * 5f)
                     .let { made += make(InkEdit(added = Ink(listOf(it)))) }
 
@@ -97,14 +108,14 @@ class PageSaverTest {
                     some.images.map { it.copy(y = it.y + 40, pageId = pages.random(random)) },
                 ).let { moved -> made += make(InkEdit(some, moved).placed { it }) }
 
+                // Undo of the last edit not undone yet.
                 5 -> made.removeLastOrNull()?.let { make(it.inverse) }
 
-                6 -> {
-                    assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
-                    for (pageId in pages) {
-                        assertEquals(strokes.values.filter { it.pageId == pageId }.rows(), data.storedStrokes(pageId).rows())
-                        assertEquals(images.values.filter { it.pageId == pageId }.imageRows(), data.storedImages(pageId).imageRows())
-                    }
+                6 -> saveAndCompare()
+
+                // On its own page: with a new id on another one it would be new ink.
+                8 -> erased.values.pick(3).let { lost ->
+                    made += make(InkEdit(Ink(lost), Ink(lost.map { it.movedDown(30f) })))
                 }
 
                 7 -> pages.random(random).let {
@@ -117,6 +128,7 @@ class PageSaverTest {
                 assertEquals("step $step", images.values.filter { it.pageId == pageId }.imageRows(), pageDataManager.getImages(pageId).imageRows())
             }
         }
+        saveAndCompare()
     }
 
     @Test(timeout = 30000)

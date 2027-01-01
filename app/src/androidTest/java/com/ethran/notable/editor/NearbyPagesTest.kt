@@ -48,7 +48,7 @@ class NearbyPagesTest {
             asked += "load $pageId"
             loadOf(pageId).await()
         }
-        override suspend fun recordAhead(pageIds: Set<String>) = Unit
+        override suspend fun prepareAhead(pageIds: Set<String>) = Unit
         override suspend fun readPreview(pageId: String, width: Int, wait: Boolean): Bitmap? {
             asked += if (wait) "make $pageId" else "read $pageId"
             return if (wait || pageId !in withoutPreview) createBitmap(width, 10) else null
