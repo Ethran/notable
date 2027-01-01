@@ -14,6 +14,7 @@ import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.utils.plus
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.plus
@@ -89,21 +90,21 @@ fun drawDebugRectWithLabels(
 
 
 /**
- * Draws [page]'s content in [pageArea], within [canvasClipBounds] of the scaled [canvas], over its
+ * Draws [page]'s content at [viewport] in [pageArea], within [canvasClipBounds] of the scaled [canvas], over its
  * background within [backgroundClipBounds] (none if null). Returns what went wrong, or null.
  */
 fun drawOnCanvasFromPage(
     page: PageView,
     canvas: Canvas,
+    viewport: PageViewport,
     canvasClipBounds: Rect,
     backgroundClipBounds: Rect?,
     pageArea: Rect,
 ): DomainError? {
-    val zoomLevel = page.zoom
     val shown = page.openPage
     val backgroundType = shown.backgroundType ?: BackgroundType.Native
     val background = shown.backgroundName
-    pageDrawingLog.d("drawOnCanvasFromPage, zoom: $zoomLevel, background: $background, type: $backgroundType")
+    pageDrawingLog.d("drawOnCanvasFromPage, zoom: ${viewport.zoom}, background: $background, type: $backgroundType")
 
     var error: DomainError? = null
 
@@ -112,14 +113,14 @@ fun drawOnCanvasFromPage(
         backgroundClipBounds?.let {
             withClip(it) {
                 drawColor(Color.WHITE)
-                page.drawBgToCanvas(this)
+                page.drawBgToCanvas(this, viewport)
             }
         }
         if (GlobalAppSettings.current.debugMode) {
             drawDebugRectWithLabels(canvas, RectF(canvasClipBounds), Color.BLACK)
         }
         error = try {
-            page.contentPainter.draw(this, page.contentToDraw(pageArea), page.scroll)
+            page.contentPainter.draw(this, page.contentToDraw(pageArea), viewport.scroll)
         } catch (e: Exception) {
             pageDrawingLog.e("Drawing the strokes and images of page ${shown.pageId} failed", e)
             DomainError.DrawingError("Strokes and images failed: ${e.message ?: e}")
