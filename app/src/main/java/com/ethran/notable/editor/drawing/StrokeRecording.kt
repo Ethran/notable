@@ -14,6 +14,7 @@ import androidx.core.graphics.withTranslation
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.editor.utils.takeTopLeftCornel
+import com.ethran.notable.utils.ensureNotMainThread
 import com.ethran.notable.utils.onFailure
 import java.lang.ref.WeakReference
 import kotlin.math.roundToInt
@@ -64,9 +65,10 @@ internal class StrokeRecording private constructor(
     /**
      * This recording with its pen's many overlapping shapes merged into one. It looks the same, takes
      * a fifth of the memory and is drawn about four times as fast. Null if there is nothing to merge or
-     * Android fails to. Takes longer than the pen itself, so not for the main thread.
+     * Android fails to.
      */
     fun merged(): StrokeRecording? {
+        ensureNotMainThread("StrokeRecording.merged")
         val merged = shapes?.merged() ?: return null
         return StrokeRecording(
             look, inset,
