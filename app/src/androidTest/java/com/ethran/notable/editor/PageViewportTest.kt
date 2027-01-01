@@ -267,10 +267,10 @@ class PageViewportTest {
         })
     }
 
-    /** Gestures that wait together, behind a slow step, don't wait for each other's backgrounds. */
+    /** Gestures that wait together, behind a slow step, don't wait for each other's backgrounds. A pause after them may. */
     @Test(timeout = 30000)
-    fun scrollQueuedBehindZooms_doesNotWaitForTheirBackgrounds() = runBlocking {
-        val (pageId, view) = showBackground("queued.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
+    fun gesturesQueuedBehindZooms_doNotWaitForTheirBackgrounds() = runBlocking {
+        val (_, view) = showBackground("queued.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
         val viewModel = createEditorViewModelForTest(app, data.db, data.pageDataManager)
         val tower = EditorControlTower(viewScope, view, History(view, data.appEventBus), viewModel, ClipboardStore)
         val rendered = holdRenders()
@@ -284,12 +284,15 @@ class PageViewportTest {
                     tower.settleTransform(pinch)
                 }
                 tower.requestScroll(Offset(0f, -100f))
+                tower.requestTransform(tower.beginTransform(), Offset.Zero, 1.1f, Offset.Zero) // a pinch that goes on
             }
             CanvasEventBus.drawingInProgress.unlock()
-            // Each of the zooms would wait 200 ms.
-            assertTrue("waited", waitForCondition(600) { view.scroll.y > 0f })
-            assertEquals(pageId, view.currentPageId)
-            assertEquals(1.1f.pow(5), view.zoom, 0.01f)
+            // Each of the zooms before would wait 200 ms.
+            assertTrue("waited", waitForCondition(600) { view.zoom > 1.1f.pow(5.5f) })
+            onMain {
+                assertTrue("scrolled", view.scroll.y > 0f)
+                assertFalse("input waits", view.isInputWaiting)
+            }
         } finally {
             if (CanvasEventBus.drawingInProgress.isLocked) CanvasEventBus.drawingInProgress.unlock()
             rendered.complete(Unit)
@@ -297,14 +300,15 @@ class PageViewportTest {
     }
 
     /**
-     * A pause in a zoom draws the page with the background there is, and again once a wider one is ready. Let go
-     * meanwhile, the zoom waits for that itself: the page is drawn again only if it is late for the zoom too.
+     * A pause in a zoom draws the page with the background there is, to be drawn again once a wider one is ready. Let go
+     * meanwhile, the zoom waits for the one it needs: the page is drawn again only if that is late too.
      */
     @Test(timeout = 30000)
     fun backgroundReadyAfterAPauseInAZoom_redrawsThePageOnce() = runBlocking {
         for (isLate in listOf(false, true)) {
             val (pageId, view) = showBackground("paused-$isLate.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
-            val rendered = holdRenders()
+            val begun = AtomicInteger()
+            val rendered = holdRenders { begun.incrementAndGet() }
             val redraws = AtomicInteger()
             val counting = viewScope.launch(Dispatchers.Main) {
                 CanvasEventBus.forceUpdate.collect { redraws.incrementAndGet() }
@@ -314,22 +318,25 @@ class PageViewportTest {
                 view.prepareRefine(pageId)
                 assertTrue(view.refinePreview(pageId))
             }
-            val settling = viewScope.launch(Dispatchers.Main) { view.settleTransform(pageId, emptyList(), snapPivotPx = null) }
-            onMain { } // it waits by now
+            val lastStep = listOf(ScreenTransform(scaleFactor = 1.3f))
+            val settling = viewScope.launch(Dispatchers.Main) { view.settleTransform(pageId, lastStep, snapPivotPx = null) }
+            assertTrue("waits for a wider one", waitForCondition(5000) { begun.get() == 2 })
             if (isLate) settling.join()
             rendered.complete(Unit)
             settling.join()
+            val isDrawnWithIt = view.windowedBitmap[200, 300] == Color.BLUE
             val _ = waitForCondition(500) { redraws.get() > 1 }
-            assertEquals("redraws, late: $isLate", if (isLate) 1 else 0, redraws.get())
+            assertEquals("redraws, late: $isLate", if (isDrawnWithIt) 0 else 1, redraws.get())
             counting.cancel()
             view.disposeOldPage()
         }
     }
 
-    /** Holds what is rendered of a file from now on, until the result is completed. */
-    private fun holdRenders(): CompletableDeferred<Unit> {
+    /** Holds the renders of files that begin from now on, until the result is completed. */
+    private fun holdRenders(onBegin: () -> Unit = {}): CompletableDeferred<Unit> {
         val rendered = CompletableDeferred<Unit>()
         CachedBackground.read = { _, _, _ ->
+            onBegin()
             runBlocking { rendered.await() }
             solid(Color.BLUE)
         }

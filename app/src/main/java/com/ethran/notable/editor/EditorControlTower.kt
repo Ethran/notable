@@ -114,14 +114,13 @@ class EditorControlTower(
         // held off for it (a moving page's start and settle would post the page twice).
         val token = ++lastTransformToken
         val pageId = page.currentPageId
-        addWork(
-            ViewportCommand.Sample(pageId, token, ScreenTransform(pan = delta)),
-            ViewportCommand.Settle(pageId, token, snapPivotPx = null),
-        )
+        // Together, so that one pass renders both.
+        pendingWork += ViewportCommand.Sample(pageId, token, ScreenTransform(pan = delta))
+        addWork(ViewportCommand.Settle(pageId, token, snapPivotPx = null))
     }
 
-    private fun addWork(vararg commands: ViewportCommand) {
-        pendingWork += commands
+    private fun addWork(command: ViewportCommand) {
+        pendingWork += command
         // A page that is settling must not hold up what comes after it.
         page.isInputWaiting = true
         workAdded.trySend(Unit)
@@ -172,9 +171,9 @@ class EditorControlTower(
                 if (commands.isEmpty()) continue
                 // New input: the fingers are not resting, a pending render would only slow them.
                 refineJob?.cancel()
+                // All of them are shown after this, so a pause that follows may wait for its background again.
                 val settled = viewportMutex.withLock {
-                    page.isInputWaiting = pendingWork.isNotEmpty()
-                    render(commands)
+                    render(commands).also { page.isInputWaiting = pendingWork.isNotEmpty() }
                 }
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
