@@ -13,7 +13,6 @@ import com.ethran.notable.editor.drawing.StrokeRenderer
 import com.ethran.notable.editor.drawing.StrokeStyleRegistry
 import com.ethran.notable.editor.drawing.drawBallPenStroke
 import com.ethran.notable.editor.drawing.drawMarkerStroke
-import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import com.onyx.android.sdk.data.note.ShapeCreateArgs
@@ -183,11 +182,10 @@ object OnyxStrokeRenderer : StrokeRenderer {
     }
 
     /** Only the fountain pen's. Those of calligraphy share edges, and [Path.op] can lose a part of them. */
-    override fun shapesOf(stroke: Stroke, offset: Offset): List<Path>? {
+    override fun shapesOf(stroke: Stroke): List<Path>? {
         if (StrokeStyleRegistry.forPen(stroke.pen)?.onyx != OnyxStrokeStyle.Fountain) return null
         val drawn = DrawnPaths()
-        // The points are moved, not the canvas: far from the corner, coordinates are too coarse to merge shapes.
-        return when (drawStroke(drawn, offsetStroke(stroke, offset), Offset.Zero)) {
+        return when (drawStroke(drawn, stroke, Offset.Zero)) {
             is AppResult.Success -> drawn.paths
             is AppResult.Error -> null
         }

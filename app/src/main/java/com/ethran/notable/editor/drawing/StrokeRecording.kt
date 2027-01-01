@@ -13,6 +13,7 @@ import androidx.core.graphics.createBitmap
 import androidx.core.graphics.record
 import androidx.core.graphics.withTranslation
 import com.ethran.notable.data.db.Stroke
+import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.editor.utils.takeTopLeftCornel
 import com.ethran.notable.utils.onFailure
 import java.lang.ref.WeakReference
@@ -86,8 +87,9 @@ internal class StrokeRecording private constructor(
             val area = inkBounds(stroke)
             val corner = area.takeTopLeftCornel().toOffset()
             // See-through shapes are darker where they overlap, which merging would lose.
+            // Moved to the corner first: far from it, coordinates are too coarse to merge shapes.
             val shapes = if (Color.alpha(stroke.color) < 255 || stroke.pen.isTextured) null
-            else penRenderer.shapesOf(stroke, -corner)?.let { PenShapes(it, stroke.color) }
+            else penRenderer.shapesOf(offsetStroke(stroke, -corner))?.let { PenShapes(it, stroke.color) }
             val picture = Picture().record(area.width(), area.height()) {
                 if (stroke.pen.isTextured) {
                     // Where the ink is, one byte per pixel. The paint adds the stroke's full colour.

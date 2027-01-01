@@ -143,8 +143,8 @@ class StrokeRecorderTest {
             return pen.drawStroke(canvas, stroke, offset)
         }
 
-        override fun shapesOf(stroke: Stroke, offset: Offset): List<Path>? =
-            pen.shapesOf(stroke, offset)?.also {
+        override fun shapesOf(stroke: Stroke): List<Path>? =
+            pen.shapesOf(stroke)?.also {
                 runs.incrementAndGet()
                 onRun()
             }
@@ -238,8 +238,8 @@ class StrokeRecorderTest {
         var reads = 0
         val pen = CountingRenderer(object : StrokeRenderer by ShapesRenderer {
             // Read once to draw the recording, and once more to merge it.
-            override fun shapesOf(stroke: Stroke, offset: Offset): List<Path> {
-                val shapes = ShapesRenderer.shapesOf(stroke, offset)
+            override fun shapesOf(stroke: Stroke): List<Path> {
+                val shapes = ShapesRenderer.shapesOf(stroke)
                 if (stroke.id != left.id) return shapes
                 return object : List<Path> by shapes {
                     override fun iterator(): Iterator<Path> {
@@ -265,18 +265,18 @@ class StrokeRecorderTest {
             canvas: Canvas, stroke: Stroke, offset: Offset
         ): AppResult<Unit, DomainError> {
             val paint = Paint().apply { color = stroke.color }
-            shapesOf(stroke, offset).forEach { canvas.drawPath(it, paint) }
+            canvas.withTranslation(offset.x, offset.y) { shapesOf(stroke).forEach { drawPath(it, paint) } }
             return AppResult.Success(Unit)
         }
 
-        override fun shapesOf(stroke: Stroke, offset: Offset): List<Path> {
+        override fun shapesOf(stroke: Stroke): List<Path> {
             val parts = List(2) { Path() }
             stroke.points.forEachIndexed { i, point ->
                 val part = parts[2 * i / POINTS]
                 for (corner in 0 until 9) {
                     val angle = 2 * PI.toFloat() * corner / 9 + i
-                    val x = point.x + offset.x + stroke.size * cos(angle)
-                    val y = point.y + offset.y + stroke.size * sin(angle)
+                    val x = point.x + stroke.size * cos(angle)
+                    val y = point.y + stroke.size * sin(angle)
                     if (corner == 0) part.moveTo(x, y) else part.lineTo(x, y)
                 }
                 part.close()

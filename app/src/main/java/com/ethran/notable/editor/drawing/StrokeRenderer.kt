@@ -19,10 +19,10 @@ interface StrokeRenderer {
     fun drawStroke(canvas: Canvas, stroke: Stroke, offset: Offset): AppResult<Unit, DomainError>
 
     /**
-     * The shapes of [stroke] moved by [offset], if filling them one after the other with its colour is
-     * all that [drawStroke] does, and [Path.op] can merge them. Null for other pens, or if the pen fails.
+     * The shapes of [stroke], if filling them one after the other with its colour is all that
+     * [drawStroke] does, and [Path.op] can merge them. Null for other pens, or if the pen fails.
      */
-    fun shapesOf(stroke: Stroke, offset: Offset): List<Path>? = null
+    fun shapesOf(stroke: Stroke): List<Path>? = null
 }
 
 object StrokeRenderers {
