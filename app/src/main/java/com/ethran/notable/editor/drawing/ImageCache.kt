@@ -80,29 +80,35 @@ internal class ImageCache(private val context: Context, private val maxBytes: In
     suspend fun decodeAhead(images: List<Image>, zoom: Float, areaInView: Rect): Unit = withContext(Dispatchers.IO) {
         val (inView, others) = images.partition { it.distanceTo(areaInView) < 0 }
         val zoomToRead = zoomThatFits(inView, zoom)
-        for (image in tooSharp(inView, zoomToRead)) {
-            ensureActive()
-            read(image, zoomToRead, again = true)
-        }
-        // The largest copy of an image first: its bitmap mostly serves the others.
-        for (image in inView.sortedByDescending { it.width * it.height }) {
-            ensureActive()
-            read(image, zoomToRead)
+        // In one go: what is read for another draw in between could push some of them out again.
+        reading.withLock {
+            for (image in tooSharp(inView, zoomToRead)) {
+                ensureActive()
+                read(image, zoomToRead, again = true)
+            }
+            // The largest copy of an image first: its bitmap mostly serves the others.
+            for (image in inView.sortedByDescending { it.width * it.height }) {
+                ensureActive()
+                read(image, zoomToRead)
+            }
         }
         // More than fits would push out those in view.
         var free = maxBytes - inView.distinctBy { it.uri }.sumOf { bytesOf(it) }
         for (image in largestCopies(others.sortedBy { it.distanceTo(areaInView) })) {
             if (bytesAt(image, zoomToRead).coerceAtMost(maxBytes.toLong()) > free) continue
             ensureActive()
-            read(image, zoomToRead)
+            reading.withLock { read(image, zoomToRead) }
             free -= bytesOf(image)
         }
     }
 
-    /** Reads the file of [image] to show it at [zoom], unless what is kept will do and it isn't wanted [again]. */
-    private suspend fun read(image: Image, zoom: Float, again: Boolean = false): Unit = reading.withLock {
+    /**
+     * Reads the file of [image] to show it at [zoom], unless what is kept will do and it isn't wanted [again].
+     * Call it with [reading] held.
+     */
+    private suspend fun read(image: Image, zoom: Float, again: Boolean = false) {
         val uri = image.uri
-        if (uri == null || keptFor(image, zoom) != null && !again) return@withLock
+        if (uri == null || keptFor(image, zoom) != null && !again) return
         val decoded = decode(image, zoom)
         // On the main thread, so that no bitmap comes or goes during a draw. Once read, it is kept even if
         // nobody waits for it any more: the next one to ask for it doesn't read it again.

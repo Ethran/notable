@@ -17,6 +17,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.After
@@ -101,6 +103,15 @@ class ImageCacheTest {
         assertNotNull(cache.read(images[0], zoom = 1.7f))
         cache.decodeAhead(images, zoom = 1f, areaInView = view)
         assertFalse(cache.lacks(images, zoom = 1f, area = view))
+    }
+
+    /** As for the page and a selection pasted onto it. Read in turn, neither would have all its images in the end. */
+    @Test
+    fun imagesReadForTwoDrawsAtOnce_dontMix() = runBlocking {
+        val cache = ImageCache(context, maxBytes = 3 * 200 * 150 * 4)
+        val draws = List(2) { List(3) { image(y = 150 * it) } }
+        draws.map { images -> launch { cache.decodeAhead(images, zoom = 1f, areaInView = view) } }.joinAll()
+        assertTrue(draws.any { images -> images.all { cache.bitmapOf(it) != null } })
     }
 
     @Test

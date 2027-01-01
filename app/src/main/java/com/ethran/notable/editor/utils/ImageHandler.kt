@@ -15,6 +15,7 @@ import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -44,26 +45,34 @@ class ImageHandler(
         // must not take an image the user is adding.
         // Only this one: a URI sent meanwhile stays for the next round.
         CanvasEventBus.addImageByUri.compareAndSet(imageUri, null)
-        val size = withContext(Dispatchers.IO) { imageSize(context, imageUri) }
-        if (size == null) {
+        val image = readImage(imageUri)
+        if (image == null) {
             viewModel.snackDispatcher.showOrUpdateSnack(
                 SnackConf(text = "There was an error during image processing.", duration = 3000)
             )
             return
         }
-        val image = Image(
-            height = size.height, width = size.width, uri = imageUri.toString(), pageId = page.currentPageId
-        )
-        // Read first, so that it shows as soon as it is selected.
-        page.imageCache.decodeAhead(listOf(image), page.zoom, imageBoundsInt(image))
+        // A page that is being opened takes it: selected before that is shown, it would be lost.
+        val request = viewModel.pageRequest.value?.number ?: 0
+        val _ = page.shownRequests.first { it >= request }
         // The view may have moved meanwhile.
         val placed = image.copy(
-            x = (page.viewWidth - size.width) / 2 + page.scroll.x.toInt(),
-            y = (page.viewHeight - size.height) / 2 + page.scroll.y.toInt(),
+            x = (page.viewWidth - image.width) / 2 + page.scroll.x.toInt(),
+            y = (page.viewHeight - image.height) / 2 + page.scroll.y.toInt(),
             pageId = page.currentPageId
         )
         // image will be added to database when released, the same as with paste element.
         selection.select(images = listOf(placed), strokes = emptyList(), mode = PlacementMode.Paste)
         // make sure, that after regaining focus, we wont go back to drawing mode
+    }
+
+    /** The image at [uri], read already so that it shows as soon as it is selected; null if that fails. */
+    private suspend fun readImage(uri: Uri): Image? {
+        val size = withContext(Dispatchers.IO) { imageSize(context, uri) } ?: return null
+        val image = Image(
+            height = size.height, width = size.width, uri = uri.toString(), pageId = page.currentPageId
+        )
+        page.imageCache.decodeAhead(listOf(image), page.zoom, imageBoundsInt(image))
+        return image.takeIf { page.imageCache.bitmapOf(it) != null }
     }
 }

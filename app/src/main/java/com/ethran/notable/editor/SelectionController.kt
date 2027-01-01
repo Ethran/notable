@@ -1,5 +1,6 @@
 package com.ethran.notable.editor
 
+import android.graphics.Bitmap
 import androidx.annotation.MainThread
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
@@ -81,7 +82,7 @@ class SelectionController(
             }
 
             SelectionAction.PutDown -> drop()
-            SelectionAction.Share -> state.selection?.let { shareBitmap(page.context, it.picture) }
+            SelectionAction.Share -> withWholePicture { shareBitmap(page.context, it) }
             SelectionAction.Delete -> delete()
             is SelectionAction.Resize -> resize(action.percent)
             SelectionAction.Cut -> {
@@ -150,10 +151,12 @@ class SelectionController(
         val size = selection.bounds.sizeAt(pictureScale(selection.bounds, page.zoom))
         if (size == IntSize(selection.picture.width, selection.picture.height)) return
         redrawPicture()
-        fillInPicture()
     }
 
-    private fun redrawPicture() = state.update { it.withPictureRedrawn() ?: it }
+    private fun redrawPicture() {
+        state.update { it.withPictureRedrawn() ?: it }
+        fillInPicture()
+    }
 
     private var imagesJob: Job? = null
 
@@ -164,8 +167,21 @@ class SelectionController(
         val scale = pictureScale(selection.bounds, page.zoom)
         if (!page.imageCache.lacks(selection.images, scale, selection.bounds)) return
         imagesJob = scope.launch {
-            page.imageCache.decodeAhead(selection.images, scale, selection.bounds)
+            readImages(selection)
             redrawPicture()
+        }
+    }
+
+    private suspend fun readImages(selection: Selection) =
+        page.imageCache.decodeAhead(selection.images, pictureScale(selection.bounds, page.zoom), selection.bounds)
+
+    /** Calls [use] with the open selection's picture once that has all its images. By then, the selection can be gone. */
+    private fun withWholePicture(use: (Bitmap) -> Unit) {
+        val selection = state.selection ?: return
+        if (imagesJob?.isActive != true) return use(selection.picture)
+        scope.launch {
+            readImages(selection)
+            use((selection.withPictureRedrawn() ?: selection).picture)
         }
     }
 
@@ -226,7 +242,7 @@ class SelectionController(
     private fun copyToClipboard() {
         val selection = state.selection ?: return
         val scroll = page.scroll
-        copyBitmapToClipboard(page.context, selection.picture)
+        withWholePicture { copyBitmapToClipboard(page.context, it) }
         clipboardStore.set(
             ClipboardContent(
                 strokes = selection.strokes.map { offsetStroke(it, -scroll) },
