@@ -53,7 +53,7 @@ class ImageCacheTest {
 
     /** What [image] is drawn with at [zoom], once its file is read. */
     private suspend fun ImageCache.read(image: Image, zoom: Float): Bitmap? {
-        decodeAhead(listOf(image), zoom, view)
+        decodeAhead(listOf(image), zoom)
         return bitmapOf(image)
     }
 
@@ -78,14 +78,16 @@ class ImageCacheTest {
     }
 
     @Test
-    fun decodeAhead_keepsThoseInViewFirst() = runBlocking {
-        val cache = ImageCache(context, maxBytes = 2 * 200 * 150 * 4)
-        val outside = listOf(image(y = 5000), image(y = 425).copy(x = 2000))
-        val near = listOf(image(y = 100), image(y = 900))
-        val smallerCopy = near[0].copy(y = 450, width = 100, height = 75)
-        cache.decodeAhead(outside + smallerCopy + near, zoom = 1f, areaInView = view)
-        near.forEach { assertNotNull("at ${it.y}", cache.bitmapOf(it)) }
-        outside.forEach { assertNull("at ${it.x}, ${it.y}", cache.bitmapOf(it)) }
+    fun thoseOutsideTheView_areReadNearestFirst_besideThoseInView() = runBlocking {
+        val cache = ImageCache(context, maxBytes = 3 * 200 * 150 * 4)
+        val inView = listOf(image(y = 100), image(y = 900))
+        val smallerCopy = inView[0].copy(y = 450, width = 100, height = 75)
+        val far = image(y = 5000)
+        val near = image(y = 425).copy(x = 2000)
+        cache.decodeAhead(inView + smallerCopy, zoom = 1f)
+        cache.decodeOthers(listOf(far, near, smallerCopy) + inView, zoom = 1f, areaInView = view)
+        (inView + near).forEach { assertNotNull("at ${it.x}, ${it.y}", cache.bitmapOf(it)) }
+        assertNull(cache.bitmapOf(far))
     }
 
     @Test
@@ -93,7 +95,7 @@ class ImageCacheTest {
         val cache = ImageCache(context, maxBytes = 2 * 200 * 150 * 4)
         // Not quite the shape of their files, as a resize rounds to whole pixels.
         val images = List(3) { image(y = 150 * it).copy(height = 145) }
-        cache.decodeAhead(images, zoom = 1f, areaInView = view)
+        cache.decodeAhead(images, zoom = 1f)
         images.forEach { assertNotNull("at ${it.y}", cache.bitmapOf(it)) }
         assertFalse(cache.lacks(images, zoom = 1f, area = view))
     }
@@ -104,7 +106,7 @@ class ImageCacheTest {
         val cache = ImageCache(context, maxBytes = 3 * 200 * 150 * 4)
         val images = List(3) { image(y = 150 * it) }
         assertNotNull(cache.read(images[0], zoom = 1.7f))
-        cache.decodeAhead(images, zoom = 1f, areaInView = view)
+        cache.decodeAhead(images, zoom = 1f)
         assertFalse(cache.lacks(images, zoom = 1f, area = view))
     }
 
@@ -113,7 +115,7 @@ class ImageCacheTest {
     fun imagesReadForTwoDrawsAtOnce_dontMix() = runBlocking {
         val cache = ImageCache(context, maxBytes = 3 * 200 * 150 * 4)
         val draws = List(2) { List(3) { image(y = 150 * it) } }
-        draws.map { images -> launch { cache.decodeAhead(images, zoom = 1f, areaInView = view) } }.joinAll()
+        draws.map { images -> launch { cache.decodeAhead(images, zoom = 1f) } }.joinAll()
         assertTrue(draws.any { images -> images.all { cache.bitmapOf(it) != null } })
     }
 
@@ -126,12 +128,12 @@ class ImageCacheTest {
         // The other one's bitmap is kept on the main thread, so its read can't end before that is free.
         val freeMain = CountDownLatch(1)
         launch(Dispatchers.Main) { freeMain.await() }
-        launch(Dispatchers.Default) { cache.decodeAhead(listOf(image()), zoom = 1f, areaInView = view) }
+        launch(Dispatchers.Default) { cache.decodeAhead(listOf(image()), zoom = 1f) }
         delay(200)
         try {
             withTimeout(5000) {
-                cache.decodeAhead(emptyList(), zoom = 1f, areaInView = view)
-                cache.decodeAhead(listOf(there), zoom = 1f, areaInView = view)
+                cache.decodeAhead(emptyList(), zoom = 1f)
+                cache.decodeAhead(listOf(there), zoom = 1f)
             }
         } finally {
             freeMain.countDown()

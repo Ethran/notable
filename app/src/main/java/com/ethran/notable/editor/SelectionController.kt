@@ -1,8 +1,6 @@
 package com.ethran.notable.editor
 
-import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.Rect
 import androidx.annotation.MainThread
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
@@ -31,7 +29,6 @@ import com.ethran.notable.io.shareBitmap
 import com.ethran.notable.utils.checkMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Date
@@ -85,11 +82,10 @@ class SelectionController(
             }
 
             SelectionAction.PutDown -> drop()
-            SelectionAction.Share -> state.selection?.let { sendPicture(it, ::shareBitmap) }
+            SelectionAction.Share -> pictureToSend()?.let { shareBitmap(page.context, it) }
             SelectionAction.Delete -> delete()
             is SelectionAction.Resize -> resize(action.percent)
-            SelectionAction.Cut -> {
-                copyToClipboard()
+            SelectionAction.Cut -> if (copyToClipboard()) {
                 delete()
                 viewModel.showHint("Content cut to clipboard")
             }
@@ -108,8 +104,7 @@ class SelectionController(
         log.v("select: images=${images.size}, strokes=${strokes.size}, mode=$mode")
         if (isPageLeaving) return
         val bounds = selectionBounds(images, strokes)
-        val picture = selectionBitmap(page, bounds, images, strokes)
-        open(Selection(images, strokes, mode, bounds, picture, isPictureWhole = areAllRead(images, bounds)))
+        open(Selection(images, strokes, mode, bounds, selectionBitmap(page, bounds, images, strokes)))
         page.drawAreaPageCoordinates(bounds)
         refreshPage()
         fillInPicture()
@@ -164,45 +159,29 @@ class SelectionController(
 
     private var imagesJob: Job? = null
 
-    /** If the picture lacks images, or pixels of them, reads those and draws it again as the selection is by then. */
+    /**
+     * If the picture lacks images, or pixels of them, reads those and draws it again, as the selection is by then.
+     * Drawn with them it lacks nothing any more, so it ends there.
+     */
     private fun fillInPicture() {
         imagesJob?.cancel()
         val selection = state.selection ?: return
         val scale = pictureScale(selection.bounds, page.zoom)
         if (!page.imageCache.lacks(selection.images, scale, selection.bounds)) return
         imagesJob = scope.launch {
-            readImages(selection)
+            page.imageCache.decodeAhead(selection.images, scale)
             redrawPicture()
         }
     }
 
-    private suspend fun readImages(selection: Selection) =
-        page.imageCache.decodeAhead(selection.images, pictureScale(selection.bounds, page.zoom), selection.bounds)
-
-    /** Whether a picture of [bounds] drawn now has all of [images], with all the pixels they can have. */
-    private fun areAllRead(images: List<Image>, bounds: Rect): Boolean =
-        images.all { page.imageCache.bitmapOf(it) != null } &&
-            !page.imageCache.lacks(images, pictureScale(bounds, page.zoom), bounds)
-
-    /**
-     * Hands [selection]'s picture to [receiver]: at once if it has all its images, or when they are read. By then the
-     * selection can be gone. Says so if an image is missing all the same, or if nothing is sent.
-     */
-    @IgnorableReturnValue
-    private fun sendPicture(selection: Selection, receiver: (Context, Bitmap) -> Unit): Job =
-        scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val sent = if (selection.isPictureWhole) selection else {
-                readImages(selection)
-                selection.withPictureRedrawn()
-            }
-            sent?.let { receiver(page.context, it.picture) }
-            val problem = when {
-                sent == null -> "Not enough memory for the selection's picture."
-                !sent.isPictureWhole -> "An image that can't be read is missing from the picture."
-                else -> return@launch
-            }
-            viewModel.showHint(problem, durationMs = 3000)
+    /** The selection's picture, for another app; null, with a message, while its images are still being read. */
+    private fun pictureToSend(): Bitmap? {
+        if (imagesJob?.isActive == true) {
+            viewModel.showHint("An image is still loading")
+            return null
         }
+        return state.selection?.picture
+    }
 
     private fun delete() {
         checkMainThread("SelectionController.delete")
@@ -258,20 +237,20 @@ class SelectionController(
         refreshPage()
     }
 
-    private var copyJob: Job? = null
-
-    private fun copyToClipboard() {
-        val selection = state.selection ?: return
+    /** Copies the selection for this app, and its picture for others. Returns whether it did: not without the picture. */
+    @IgnorableReturnValue
+    private fun copyToClipboard(): Boolean {
+        val selection = state.selection ?: return false
+        val picture = pictureToSend() ?: return false
         val scroll = page.scroll
-        // A copy that still waits for its images would replace this one.
-        copyJob?.cancel()
-        copyJob = sendPicture(selection, ::copyBitmapToClipboard)
+        copyBitmapToClipboard(page.context, picture)
         clipboardStore.set(
             ClipboardContent(
                 strokes = selection.strokes.map { offsetStroke(it, -scroll) },
                 images = selection.images.map { it.copy(x = it.x - scroll.x.toInt(), y = it.y - scroll.y.toInt()) },
             )
         )
+        return true
     }
 
     /** Opens [new]. The selection open before is put down where it is; the screen stays on fast refresh. */
@@ -318,7 +297,7 @@ class SelectionController(
 
     /** The same selection with its picture drawn again, or null if there is no memory for that. */
     private fun Selection.withPictureRedrawn(): Selection? = try {
-        copy(picture = selectionBitmap(page, bounds, images, strokes), isPictureWhole = areAllRead(images, bounds))
+        copy(picture = selectionBitmap(page, bounds, images, strokes))
     } catch (e: OutOfMemoryError) {
         log.e("No memory for the selection's picture", e)
         null

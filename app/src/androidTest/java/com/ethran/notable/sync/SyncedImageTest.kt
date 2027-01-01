@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Rect
 import android.net.Uri
 import androidx.compose.ui.geometry.Offset
 import androidx.test.core.app.ApplicationProvider
@@ -96,7 +95,7 @@ class SyncedImageTest {
             val image = databases[1].pageDao().getPageWithDataById(pageId)!!.images.single()
             val page = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888)
             val cache = ImageCache(context)
-            cache.decodeAhead(listOf(image), zoom = 1f, areaInView = Rect(0, 0, 4, 4))
+            cache.decodeAhead(listOf(image), zoom = 1f)
             val drawn = drawImage(Canvas(page), image, cache.bitmapOf(image), Offset.Zero)
             assertTrue("$drawn", drawn is AppResult.Success)
             assertEquals(Color.RED, page.getPixel(1, 1))

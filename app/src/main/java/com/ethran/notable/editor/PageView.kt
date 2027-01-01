@@ -597,22 +597,21 @@ class PageView(
     private fun stopReadingImages() = imageJobs.forEach { it.cancel() }
 
     /**
-     * Has [pageId]'s images read for [viewport], in place of what was being read for the view before: those
-     * in view, after which it calls [whenRead], then the others, nearest first, as far as there is memory.
-     * Returns the job of those in view. To give up waiting for that doesn't stop it.
+     * Starts to read [pageId]'s images for [viewport], instead of those for the view before: first the ones in
+     * view, after which it calls [whenRead], then the others. Returns the job of those in view, which goes on
+     * when nobody waits for it any more.
      */
     @IgnorableReturnValue
     @MainThread
     private fun readImages(pageId: String, viewport: PageViewport, whenRead: suspend () -> Unit = {}): Job {
         stopReadingImages()
-        val area = areaInView(viewport)
         val inView = coroutineScope.launch(Dispatchers.Main) {
-            imageCache.decodeAhead(imagesInView(pageId, viewport), viewport.zoom, area)
+            imageCache.decodeAhead(imagesInView(pageId, viewport), viewport.zoom)
             whenRead()
         }
         val others = coroutineScope.launch(Dispatchers.Main) {
             inView.join()
-            imageCache.decodeAhead(pageDataManager.getImages(pageId), viewport.zoom, area)
+            imageCache.decodeOthers(pageDataManager.getImages(pageId), viewport.zoom, areaInView(viewport))
         }
         imageJobs = listOf(inView, others)
         return inView

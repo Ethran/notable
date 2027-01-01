@@ -19,19 +19,39 @@ import com.ethran.notable.navigation.toMarkup
 import com.ethran.notable.ui.SnackConf
 import io.shipbook.shipbooksdk.ShipBook
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 
 private val log = ShipBook.getLogger("share")
 
-// How many shared and copied pictures to keep: another app can still ask for one long after it was sent.
-private const val PICTURES_KEPT = 10
-
 fun shareBitmap(context: Context, bitmap: Bitmap) {
-    val uri = savePicture(context, bitmap) ?: return
+    val bmpWithBackground = createBitmap(bitmap.width, bitmap.height)
+    val canvas = Canvas(bmpWithBackground)
+    canvas.drawColor(Color.WHITE)
+    canvas.drawBitmap(bitmap, 0f, 0f, null)
+
+    val cachePath = File(context.cacheDir, "images")
+    log.i(cachePath.toString())
+    cachePath.mkdirs()
+    try {
+        val stream = FileOutputStream(File(cachePath, "share.png"))
+        bmpWithBackground.compress(Bitmap.CompressFormat.PNG, 100, stream)
+        stream.close()
+    } catch (e: IOException) {
+        log.e("Failed to save shared image: ${e.message}", e)
+        return
+    }
+
+    val bitmapFile = File(cachePath, "share.png")
+    val contentUri = FileProvider.getUriForFile(
+        context,
+        "com.ethran.notable.provider", //(use your app signature + ".provider" )
+        bitmapFile
+    )
 
     // Use ShareCompat for safe sharing
     val shareIntent = ShareCompat.IntentBuilder(context)
-        .setStream(uri)
+        .setStream(contentUri)
         .setType("image/png")
         .intent
         .apply {
@@ -43,7 +63,8 @@ fun shareBitmap(context: Context, bitmap: Bitmap) {
 
 
 fun copyBitmapToClipboard(context: Context, bitmap: Bitmap) {
-    val uri = savePicture(context, bitmap) ?: return
+    // Save bitmap to cache and get a URI
+    val uri = saveBitmapToCache(context, bitmap) ?: return
 
     // Grant temporary permission to read the URI
     context.grantUriPermission(
@@ -60,30 +81,35 @@ fun copyBitmapToClipboard(context: Context, bitmap: Bitmap) {
     clipboard.setPrimaryClip(clipData)
 }
 
-/**
- * Saves [bitmap] on a white background and returns its address, or null if that fails. Each picture gets a file of its
- * own, so that it doesn't replace one that another app is still to read.
- */
-private fun savePicture(context: Context, bitmap: Bitmap): Uri? {
-    val onWhite = createBitmap(bitmap.width, bitmap.height)
-    val canvas = Canvas(onWhite)
+private fun saveBitmapToCache(context: Context, bitmap: Bitmap): Uri? {
+    val bmpWithBackground = createBitmap(bitmap.width, bitmap.height)
+    val canvas = Canvas(bmpWithBackground)
     canvas.drawColor(Color.WHITE)
     canvas.drawBitmap(bitmap, 0f, 0f, null)
 
-    val folder = File(context.cacheDir, "images")
-    return try {
-        folder.mkdirs()
-        val file = File.createTempFile("share", ".png", folder)
-        file.outputStream().use { onWhite.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        folder.listFiles()?.sortedByDescending { it.lastModified() }?.drop(PICTURES_KEPT)?.forEach { it.delete() }
-        // The other app shows it under this name.
-        FileProvider.getUriForFile(context, "com.ethran.notable.provider", file, "share.png")
+    val cachePath = File(context.cacheDir, "images")
+    log.i(cachePath.toString())
+    cachePath.mkdirs()
+    try {
+        val stream =
+            FileOutputStream("$cachePath/share.png")
+        bmpWithBackground.compress(
+            Bitmap.CompressFormat.PNG,
+            100,
+            stream
+        )
+        stream.close()
     } catch (e: IOException) {
-        log.e("Failed to save a picture to share", e)
-        null
+        log.e("Failed to save PDF preview image: ${e.message}", e)
     }
-}
 
+    val bitmapFile = File(cachePath, "share.png")
+    return FileProvider.getUriForFile(
+        context,
+        "com.ethran.notable.provider", //(use your app signature + ".provider" )
+        bitmapFile
+    )
+}
 /**
  * Puts [link] on the clipboard as markup in the format chosen in settings, shown as [title]. Below
  * Android 13 it confirms with [showSnack]; from 13 the system confirms a copy itself.

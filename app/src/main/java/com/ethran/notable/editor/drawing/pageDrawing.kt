@@ -130,7 +130,7 @@ fun drawOnCanvasFromPage(
                 // if stroke is not inside page section
                 if (!bounds.toRect().intersect(pageArea)) return@forEach
                 // Left out until it is read: the page is drawn again then.
-                if (page.imageCache.isToCome(image)) return@forEach
+                if (page.imageCache.isPending(image)) return@forEach
                 drawImage(this, image, page.imageCache.bitmapOf(image), -page.scroll).onError { error ->
                     pageDrawingLog.e("Individual image failed: ${error.userMessage}")
                     persistentError = persistentError?.let { it + error } ?: error

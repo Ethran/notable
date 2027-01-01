@@ -63,16 +63,18 @@ class ImageHandler(
         )
         // image will be added to database when released, the same as with paste element.
         selection.select(images = listOf(placed), strokes = emptyList(), mode = PlacementMode.Paste)
-        // make sure, that after regaining focus, we wont go back to drawing mode
     }
 
-    /** The image at [uri], read already so that it shows as soon as it is selected; null if that fails. */
+    /**
+     * The image at [uri], read already so that it shows as soon as it is selected; null if that fails.
+     * Its place and its page are still to be set.
+     */
     private suspend fun readImage(uri: Uri): Image? {
         val size = withContext(Dispatchers.IO) { imageSize(context, uri) } ?: return null
         val image = Image(
             height = size.height, width = size.width, uri = uri.toString(), pageId = page.currentPageId
         )
-        page.imageCache.decodeAhead(listOf(image), page.zoom, imageBoundsInt(image))
+        page.imageCache.decodeAhead(listOf(image), page.zoom)
         return image.takeIf { page.imageCache.bitmapOf(it) != null }
     }
 }

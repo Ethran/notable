@@ -30,8 +30,6 @@ data class Selection(
     val originalImages: List<Image> = images,
     /** For [PlacementMode.Move]: the strokes as they were on the page, which undo puts back. */
     val originalStrokes: List<Stroke> = strokes,
-    /** Whether [picture] has all the [images]. If not, they weren't read when it was drawn, or can't be. */
-    val isPictureWhole: Boolean = true,
 ) {
     /** Where it is now: [bounds] moved by [displacement]. */
     val movedBounds: Rect get() = Rect(bounds).apply { offset(displacement.x, displacement.y) }

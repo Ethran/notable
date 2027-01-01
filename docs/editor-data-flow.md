@@ -88,8 +88,8 @@ save succeeds. Discard edits to pages deleted in the meantime.
   there are, and is repeated when better ones come. So those in view are read
   before a page is drawn, when it opens and at another zoom, the others once it
   has loaded. A file that fails is tried again the next time. The picture of a
-  selection is drawn the same way, and is shared or copied once it has all its
-  images. One that can't be read is left out, with a message.
+  selection is drawn the same way, and can't be shared or copied while its
+  images are still being read.
 - **Stroke recordings.** Each editor view keeps what slow pens drew, up to an
   estimated 1/8 of the heap limit ([StrokeRecorder](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt)).
   A texture takes one byte for each pixel of its stroke's area, a shape about 130 for each point,

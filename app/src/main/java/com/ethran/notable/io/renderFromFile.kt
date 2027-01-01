@@ -54,11 +54,12 @@ fun uriToBitmap(context: Context, uri: Uri, setUp: ImageDecoder.(Size) -> Unit =
 /** How large the image at [uri] is, or null if it can't be read. */
 fun imageSize(context: Context, uri: Uri): Size? {
     var size: Size? = null
+    // A decoder gives the size only along with the image, so that is read as a single pixel.
     val pixel = uriToBitmap(context, uri) {
         size = it
         setTargetSize(1, 1)
     }
-    return size.takeIf { pixel != null }
+    return if (pixel != null) size else null
 }
 
 /**
