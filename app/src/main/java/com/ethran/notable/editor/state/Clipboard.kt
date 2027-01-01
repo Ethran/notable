@@ -1,30 +1,21 @@
 package com.ethran.notable.editor.state
 
-import com.ethran.notable.data.db.Image
-import com.ethran.notable.data.db.Stroke
+import com.ethran.notable.data.PageContent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Clipboard payload shared across the editor.
- */
-data class ClipboardContent(
-    val strokes: List<Stroke> = emptyList(),
-    val images: List<Image> = emptyList(),
-)
-
-/**
- * Process-wide clipboard store used by the editor.
+ * What was copied last, or null if nothing has been copied since the app started. Its place is counted from the
+ * corner of the view it was copied in, so that a paste lands at the same place on the screen.
  */
 object ClipboardStore {
-    private val _content = MutableStateFlow<ClipboardContent?>(null)
-    val content: StateFlow<ClipboardContent?> = _content.asStateFlow()
+    private val _content = MutableStateFlow<PageContent?>(null)
+    val content: StateFlow<PageContent?> = _content.asStateFlow()
 
-    fun set(value: ClipboardContent?) {
-        _content.value = value
+    fun set(content: PageContent) {
+        _content.value = content
     }
 
-    fun get(): ClipboardContent? = _content.value
+    fun get(): PageContent? = _content.value
 }
-

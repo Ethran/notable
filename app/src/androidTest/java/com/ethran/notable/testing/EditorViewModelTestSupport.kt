@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.os.Looper
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.core.graphics.createBitmap
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.datastore.EditorSettingCacheManager
@@ -16,7 +17,6 @@ import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.state.History
-import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.state.Selection
 import com.ethran.notable.editor.state.SelectionState
 import com.ethran.notable.editor.utils.Pen
@@ -90,14 +90,11 @@ internal fun dummyStroke(pageId: String): Stroke {
 }
 
 /** A selection of one stroke. */
-internal fun dummySelection(pageId: String) = Selection(
-    images = emptyList(),
-    strokes = listOf(dummyStroke(pageId)),
-    mode = PlacementMode.Move,
-    bounds = Rect(10, 10, 30, 14),
-    picture = createBitmap(20, 4),
-    isPictureWhole = true,
-)
+internal fun dummySelection(pageId: String): Selection {
+    val content = PageContent(listOf(dummyStroke(pageId)))
+    val bounds = Rect(10, 10, 30, 14)
+    return Selection(content, lifted = content, bounds, picture = createBitmap(20, 4), isPictureWhole = true)
+}
 
 /** Records every write to one of [SelectionState]'s snapshot delegates that happens off the main thread. */
 internal class OffMainThreadWriteObserver(

@@ -3,7 +3,9 @@ package com.ethran.notable.testing
 import android.content.Context
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.BackgroundFileWatcher
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.PageDataManager
+import com.ethran.notable.data.PageEdit
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.data.db.BookRepository
@@ -117,6 +119,16 @@ internal class PageDataTestHarness(context: Context) {
 
     fun close() = db.close()
 }
+
+/** Edits as the editor makes them. */
+internal fun PageDataManager.add(pageId: String, vararg strokes: Stroke) =
+    applyEdit(pageId, PageEdit(added = PageContent(strokes.asList())))
+
+internal fun PageDataManager.remove(pageId: String, vararg strokes: Stroke) =
+    applyEdit(pageId, PageEdit(removed = PageContent(strokes.asList())))
+
+internal fun PageDataManager.move(pageId: String, from: Stroke, to: Stroke) =
+    applyEdit(pageId, PageEdit(removed = PageContent(listOf(from)), added = PageContent(listOf(to))))
 
 /** What identifies a stroke's stored state: its id, page and geometry. */
 internal data class StrokeRow(

@@ -6,38 +6,38 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntOffset
-import com.ethran.notable.data.db.Image
-import com.ethran.notable.data.db.Stroke
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 
 /**
- * Images and strokes that float over the page until they are put down, in page coordinates. A move or a resize makes a
- * new one: don't change [bounds] or [picture] in place.
+ * Strokes and images that float over the page until they are put down, in page coordinates. A move or a resize
+ * makes a new one: don't change [bounds] or [picture] in place.
  */
 data class Selection(
-    val images: List<Image>,
-    val strokes: List<Stroke>,
-    /** Whether putting it down moves what is on the page, or adds to it. */
-    val mode: PlacementMode,
+    val content: PageContent,
+    /**
+     * The [content] as it is on the page, which has it until the selection is put down, and is drawn without it.
+     * Empty for what isn't on the page yet: a paste, a copy or a new photo.
+     */
+    val lifted: PageContent,
     /** The part of the page that [picture] shows, before [displacement]. */
     val bounds: Rect,
-    /** The [images] and [strokes], drawn for the zoom they are shown at. */
+    /** The [content], drawn for the zoom it is shown at. */
     val picture: Bitmap,
-    /** Whether [picture] has all the [images]. If not, they weren't read when it was drawn, or can't be. */
+    /** Whether [picture] has all images of the [content]. If not, they weren't read when it was drawn, or can't be. */
     val isPictureWhole: Boolean,
     /** How far it has moved from [bounds]. */
     val displacement: IntOffset = IntOffset.Zero,
-    /** For [PlacementMode.Move]: the images as they were on the page, which undo puts back. */
-    val originalImages: List<Image> = images,
-    /** For [PlacementMode.Move]: the strokes as they were on the page, which undo puts back. */
-    val originalStrokes: List<Stroke> = strokes,
 ) {
     /** Where it is now: [bounds] moved by [displacement]. */
     val movedBounds: Rect get() = Rect(bounds).apply { offset(displacement.x, displacement.y) }
 
+    /** Whether putting it down changes the page. */
+    val isChanged: Boolean get() = displacement != IntOffset.Zero || content != lifted
+
     /** Only a single image can be resized. */
-    val isResizable: Boolean get() = images.size == 1 && strokes.isEmpty()
+    val isResizable: Boolean get() = content.images.size == 1 && content.strokes.isEmpty()
 }
 
 /**
@@ -68,7 +68,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         // A page cut left open would take the next drag, and drop the selection with it.
         firstPageCut = null
         secondPageCut = null
-        liftedIds = (new.images.map { it.id } + new.strokes.map { it.id }).toSet()
+        liftedIds = new.lifted.ids
         if (refreshHandle == null) refreshHandle = EpdRefreshArbiter.acquire("selection")
         show(new)
     }
@@ -78,14 +78,14 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         selection = selection?.let(change)
     }
 
-    /** From here on the page is drawn with the lifted ink again. The selection is still open. */
-    fun returnInk() {
+    /** From here on the page is drawn with what was lifted again. The selection is still open. */
+    fun returnLifted() {
         liftedIds = emptySet()
     }
 
     /** Closes the selection and the page cuts. Saves nothing. */
     fun reset() {
-        returnInk()
+        returnLifted()
         firstPageCut = null
         secondPageCut = null
         show(null)
