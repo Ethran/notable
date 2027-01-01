@@ -8,17 +8,20 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PageChangesTest {
-    private fun stroke() = Stroke(
-        size = 1f, pen = Pen.BALLPEN, top = 0f, bottom = 1f, left = 0f, right = 1f,
+    private fun stroke(id: String, top: Float = 0f) = Stroke(
+        id = id, size = 1f, pen = Pen.BALLPEN, top = top, bottom = top + 1, left = 0f, right = 1f,
         points = emptyList<StrokePoint>().toStrokePoints(), pageId = "page",
     )
 
-    /** They are saved in this order, and come back from the database in the order they were saved. */
+    private fun changes(vararg changed: Stroke) = PageChanges().apply { changed.forEach { strokes[it.id] = it } }
+
+    /** While red and blue failed to save, red was moved and green drawn. With these ids a HashMap mixes them up. */
     @Test
-    fun `strokes stay in the order they were drawn, also after a save that failed`() {
-        val drawn = List(50) { stroke() }
-        val failed = PageChanges().apply { drawn.take(25).forEach { strokes[it.id] = it } }
-        val newer = PageChanges().apply { drawn.drop(25).forEach { strokes[it.id] = it } }
-        assertEquals(drawn, failed.apply { putAll(newer) }.strokes.values.toList())
+    fun `strokes reach the saver in the order they were drawn, also after a failed save`() {
+        val blue = stroke("blue")
+        val movedRed = stroke("red", top = 50f)
+        val green = stroke("green")
+        val retry = changes(stroke("red"), blue).apply { putAll(changes(movedRed, green)) }
+        assertEquals(listOf(movedRed, blue, green), retry.strokes.values.toList())
     }
 }
