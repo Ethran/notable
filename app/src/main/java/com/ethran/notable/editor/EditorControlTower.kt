@@ -114,13 +114,15 @@ class EditorControlTower(
         // held off for it (a moving page's start and settle would post the page twice).
         val token = ++lastTransformToken
         val pageId = page.currentPageId
+        // Together, so that one pass renders both.
         pendingWork += ViewportCommand.Sample(pageId, token, ScreenTransform(pan = delta))
-        pendingWork += ViewportCommand.Settle(pageId, token, snapPivotPx = null)
-        workAdded.trySend(Unit)
+        addWork(ViewportCommand.Settle(pageId, token, snapPivotPx = null))
     }
 
     private fun addWork(command: ViewportCommand) {
         pendingWork += command
+        // A page that is settling must not hold up what comes after it.
+        page.isInputWaiting = true
         workAdded.trySend(Unit)
     }
 
@@ -169,7 +171,10 @@ class EditorControlTower(
                 if (commands.isEmpty()) continue
                 // New input: the fingers are not resting, a pending render would only slow them.
                 refineJob?.cancel()
-                val settled = viewportMutex.withLock { render(commands) }
+                // All of them are shown after this, so a pause that follows may wait for its background again.
+                val settled = viewportMutex.withLock {
+                    render(commands).also { page.isInputWaiting = pendingWork.isNotEmpty() }
+                }
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
                 (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
@@ -186,6 +191,8 @@ class EditorControlTower(
     private fun refineWhenResting(sample: ViewportCommand.Sample) {
         refineJob = scope.launch(Dispatchers.Main.immediate) {
             delay(PREVIEW_REFINE_DELAY_MS)
+            // Before the lock, so that new input, which cancels this, doesn't wait for what it is reading.
+            page.prepareRefine(sample.pageId)
             // Only a zoom has a preview; a scroll or a drag was drawn as it went.
             if (viewportMutex.withLock { page.refinePreview(sample.pageId) })
                 CanvasEventBus.refreshUiImmediately.emit(Unit)
@@ -216,7 +223,7 @@ class EditorControlTower(
                     if (movedOpenPageCut(command.pageId, samples)) samples.clear()
                     val settle = commands.getOrNull(i) as? ViewportCommand.Settle
                     if (settle?.token == command.token) {
-                        renderSettle(settle, samples)
+                        renderSettle(settle, samples, isLast = i == commands.lastIndex)
                         settled += settle.token
                         i++
                     } else if (samples.isNotEmpty()) {
@@ -225,7 +232,7 @@ class EditorControlTower(
                 }
 
                 is ViewportCommand.Settle -> {
-                    renderSettle(command, emptyList())
+                    renderSettle(command, emptyList(), isLast = i == commands.lastIndex)
                     settled += command.token
                     i++
                 }
@@ -247,9 +254,12 @@ class EditorControlTower(
         return true
     }
 
-    // Snapped only if it zoomed, and only while zooming is allowed.
-    private suspend fun renderSettle(command: ViewportCommand.Settle, samples: List<ScreenTransform>) =
+    /** Settles a transform. What came after it must not wait for its background, be it drained with it ([isLast]) or since. */
+    private suspend fun renderSettle(command: ViewportCommand.Settle, samples: List<ScreenTransform>, isLast: Boolean) {
+        page.isInputWaiting = !isLast || pendingWork.isNotEmpty()
+        // Snapped only if it zoomed, and only while zooming is allowed.
         page.settleTransform(command.pageId, samples, command.snapPivotPx?.takeIf { isZoomAllowed() })
+    }
 
     /**
      * The transforms [tokens] have settled. Once none is left the page has settled: the controller

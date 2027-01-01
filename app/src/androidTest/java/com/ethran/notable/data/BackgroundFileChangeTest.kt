@@ -27,6 +27,7 @@ import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.io.canonicalPath
+import com.ethran.notable.io.loadBackgroundBitmap
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.waitForCondition
 import com.ethran.notable.ui.SnackState
@@ -220,8 +221,9 @@ class BackgroundFileChangeTest {
             first, 450, 600, SnackState())
         val renderedOnMain = AtomicBoolean(false)
         val filePath = pdf.canonicalPath
-        CachedBackground.onRender = {
-            if (it.path == filePath && Looper.myLooper() == Looper.getMainLooper()) renderedOnMain.set(true)
+        CachedBackground.read = { path, pageNumber, renderWidth ->
+            if (path == filePath && Looper.myLooper() == Looper.getMainLooper()) renderedOnMain.set(true)
+            loadBackgroundBitmap(path, pageNumber, renderWidth)
         }
         try {
             suspend fun showsInView(pageId: String, color: Int): Boolean = waitForView {
@@ -254,7 +256,7 @@ class BackgroundFileChangeTest {
                 repaints.cancel()
             }
         } finally {
-            CachedBackground.onRender = null
+            CachedBackground.read = ::loadBackgroundBitmap
             withContext(Dispatchers.Main) { view.disposeOldPage() }
             GlobalAppSettings.updateInMemory { originalSettings }
         }
@@ -270,9 +272,10 @@ class BackgroundFileChangeTest {
         val decoding = CompletableDeferred<Unit>()
         val releaseDecode = CountDownLatch(1)
         val current = AtomicBoolean(true)
-        CachedBackground.onRender = {
+        CachedBackground.read = { path, pageNumber, renderWidth ->
             decoding.complete(Unit)
             check(releaseDecode.await(5, TimeUnit.SECONDS))
+            loadBackgroundBitmap(path, pageNumber, renderWidth)
         }
         val refresh = async {
             pageDataManager.refreshReceivedBackground(pdf.path, null) { commit ->
@@ -287,7 +290,7 @@ class BackgroundFileChangeTest {
             assertEquals(Color.RED, pageDataManager.getBackground(page).bitmap?.center())
         } finally {
             releaseDecode.countDown()
-            CachedBackground.onRender = null
+            CachedBackground.read = ::loadBackgroundBitmap
             pageDataManager.release(page)
         }
     }

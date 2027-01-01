@@ -1213,7 +1213,7 @@ class PageDataManager @Inject constructor(
             val request = requestBackgroundLocked(entry, path, pageNumber, renderWidth, keep = width..renderWidth)
             val ready = entry.backgroundSource?.let(backgroundCache::get)
             val revision = entry.backgroundSource?.let { versionOfLocked(it.path).number }
-            val enough = ready != null && ready.frame.revision == revision && ready.isWideEnough(width)
+            val enough = currentBackgroundLocked(entry, width) != null
             val failed = entry.failedBackground?.takeIf { it.frame.revision == revision && it.renderWidth <= request.width }
             val now = SystemClock.elapsedRealtime()
             val canRetry = failed == null || now >= entry.checkBackgroundAfter
@@ -1240,14 +1240,38 @@ class PageDataManager @Inject constructor(
         if (loaded?.bitmap != null && repaint) CanvasEventBus.forceUpdate.emit(Unit)
     }
 
-    /** Requests and waits for a page background on a worker. The render stays in the cache. */
+    /**
+     * Requests a page background and waits for it: the one in the cache if it will do for a page
+     * [width] wide, or else a render on a worker, up to [renderWidth] wide. It stays in the cache.
+     *
+     * The caller draws the page next. So the redraw that a draw before has asked for, once that render
+     * is ready ([backgroundForDraw]), is dropped: the page would be drawn twice. The render goes on.
+     */
     @IgnorableReturnValue
-    internal suspend fun renderBackground(pageId: String, path: String, pageNumber: Int, renderWidth: Int): Bitmap? {
+    internal suspend fun renderBackground(
+        pageId: String,
+        path: String,
+        pageNumber: Int,
+        width: Int,
+        renderWidth: Int = width,
+    ): Bitmap? {
         val (entry, request) = synchronized(lock) {
             val entry = getOrCreateEntryLocked(pageId)
-            entry to requestBackgroundLocked(entry, path, pageNumber, renderWidth)
+            entry.backgroundJob?.cancel()
+            entry.backgroundJob = null
+            val request = requestBackgroundLocked(entry, path, pageNumber, renderWidth, keep = width..renderWidth)
+            val ready = currentBackgroundLocked(entry, width)
+            entry to if (ready == null) request else request.copy(width = ready.renderWidth)
         }
         return loadBackground(entry, request)?.bitmap
+    }
+
+    /** [entry]'s background in the cache, if it shows its file as it is now and will do for a page [width] wide. */
+    private fun currentBackgroundLocked(entry: PageCacheEntry, width: Int): CachedBackground? {
+        val source = entry.backgroundSource ?: return null
+        return backgroundCache[source]?.takeIf {
+            it.frame.revision == versionOfLocked(source.path).number && it.isWideEnough(width)
+        }
     }
 
     /**
