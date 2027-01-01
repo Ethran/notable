@@ -1,5 +1,6 @@
 package com.ethran.notable.editor
 
+import android.content.Context
 import android.graphics.Bitmap
 import androidx.annotation.MainThread
 import androidx.compose.ui.geometry.Offset
@@ -29,6 +30,7 @@ import com.ethran.notable.io.shareBitmap
 import com.ethran.notable.utils.checkMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Date
@@ -82,7 +84,7 @@ class SelectionController(
             }
 
             SelectionAction.PutDown -> drop()
-            SelectionAction.Share -> withWholePicture { shareBitmap(page.context, it) }
+            SelectionAction.Share -> state.selection?.let { sendPicture(it, ::shareBitmap) }
             SelectionAction.Delete -> delete()
             is SelectionAction.Resize -> resize(action.percent)
             SelectionAction.Cut -> {
@@ -175,15 +177,20 @@ class SelectionController(
     private suspend fun readImages(selection: Selection) =
         page.imageCache.decodeAhead(selection.images, pictureScale(selection.bounds, page.zoom), selection.bounds)
 
-    /** Calls [use] with the open selection's picture once that has all its images. By then, the selection can be gone. */
-    private fun withWholePicture(use: (Bitmap) -> Unit) {
-        val selection = state.selection ?: return
-        if (imagesJob?.isActive != true) return use(selection.picture)
-        scope.launch {
-            readImages(selection)
-            use((selection.withPictureRedrawn() ?: selection).picture)
+    /**
+     * Hands [selection]'s picture to [receiver]: at once if it has all its images, or when they are read. By then the
+     * selection can be gone.
+     */
+    @IgnorableReturnValue
+    private fun sendPicture(selection: Selection, receiver: (Context, Bitmap) -> Unit): Job =
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val whole = if (imagesJob?.isActive != true) selection else {
+                readImages(selection)
+                selection.withPictureRedrawn()
+            }
+            if (whole != null) receiver(page.context, whole.picture)
+            else viewModel.showHint("There is no memory for the selection's picture.", durationMs = 3000)
         }
-    }
 
     private fun delete() {
         checkMainThread("SelectionController.delete")
@@ -239,10 +246,14 @@ class SelectionController(
         refreshPage()
     }
 
+    private var copyJob: Job? = null
+
     private fun copyToClipboard() {
         val selection = state.selection ?: return
         val scroll = page.scroll
-        withWholePicture { copyBitmapToClipboard(page.context, it) }
+        // A copy that still waits for its images would replace this one.
+        copyJob?.cancel()
+        copyJob = sendPicture(selection, ::copyBitmapToClipboard)
         clipboardStore.set(
             ClipboardContent(
                 strokes = selection.strokes.map { offsetStroke(it, -scroll) },
