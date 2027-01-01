@@ -86,14 +86,16 @@ save succeeds. Discard edits to pages deleted in the meantime.
   A texture takes one byte for each pixel of its stroke's area, a shape about 130 for each point,
   and a fifth of that once it is merged.
   Once full, it drops those not drawn for the longest time. Strokes in view are
-  recorded before the loaded page is drawn, the rest of the page afterward. A
-  recording stays valid when its stroke is moved or its page is loaded again,
-  unless rounding changes the stroke's hash. An edit that changes how the stroke
-  looks makes the pen run again.
+  recorded before the page is drawn, when it opens and at another zoom, the
+  others once it has loaded. A recording stays valid when its stroke is moved or
+  its page is loaded again, unless rounding changes the stroke's hash. An edit
+  that changes how the stroke looks makes the pen run again.
 - **Backgrounds.** Pages sharing a file and PDF page share a separate bitmap
-  budget. A replacement from the PDF receiver or file watcher invalidates older
-  renders and repaints held pages. After a failed render, a change in file size
-  or modification time allows a retry.
+  budget. A draw never renders one: it takes the best there is, asks for a wider
+  one if a PDF page needs that, and is repeated when it comes. So opening a page
+  and zooming get it ready first. A replacement from the PDF receiver or file
+  watcher invalidates older renders and repaints held pages. After a failed
+  render, a change in file size or modification time allows a retry.
 - **Thumbnails.** `ThumbnailQueue` works from committed revisions, one page at
   a time. Reuse in-memory content only when it matches the saved revision.
   Otherwise read Room. After navigation settles, the queue admits neighbors

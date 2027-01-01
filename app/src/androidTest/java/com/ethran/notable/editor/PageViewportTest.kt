@@ -2,14 +2,21 @@ package com.ethran.notable.editor
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Matrix
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
+import com.ethran.notable.data.CachedBackground
+import com.ethran.notable.data.db.Page
+import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.editor.canvas.CanvasEventBus
+import com.ethran.notable.io.loadBackgroundBitmap
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.moveViewBy
@@ -38,6 +45,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -66,6 +75,7 @@ class PageViewportTest {
     fun tearDown() {
         viewScope.cancel()
         data.close()
+        CachedBackground.read = ::loadBackgroundBitmap
         SCREEN_WIDTH = screen.first
         SCREEN_HEIGHT = screen.second
     }
@@ -236,6 +246,68 @@ class PageViewportTest {
         assertSame(bitmap, view.windowedBitmap)
         view.disposeOldPage()
     }
+
+    /**
+     * A zoom that needs the page's PDF rendered wider waits for it, so the page is drawn once. Left
+     * meanwhile, the page keeps the screen rendered last, not the zoom's preview.
+     */
+    @Test(timeout = 30000)
+    fun zoomWaitsForItsBackground_andAPageLeftMeanwhileKeepsItsScreen() = runBlocking {
+        var colour = Color.RED
+        val (pageId, view) = showBackground("zoomed.pdf", BackgroundType.Pdf(0)) { solid(colour) }
+        val (other) = seedPages(1)
+        try {
+            // Each zoom needs a wider render than the one before. A busy device may take longer than
+            // a zoom waits, so one drawn with its own is enough.
+            assertTrue(listOf(Color.BLUE, Color.GREEN, Color.CYAN).any {
+                colour = it
+                onMain { view.pinchAndSettle(pageId, 1.3f) }
+                view.windowedBitmap[200, 300] == it
+            })
+
+            val (screen, viewport) = view.screen()
+            // Holding the drawing lock from the render on keeps the zoom from drawing until the page has changed.
+            CachedBackground.read = { _, _, _ ->
+                CanvasEventBus.drawingInProgress.tryLock()
+                solid(Color.BLACK)
+            }
+            val zoom = viewScope.launch(Dispatchers.Main) { view.pinchAndSettle(pageId, 1.3f) }
+            assertTrue(waitForCondition(5000) { CanvasEventBus.drawingInProgress.isLocked })
+            view.changePage(PageRequest.to(other))
+            assertTrue(waitForCondition(5000) { view.currentPageId == other })
+            CanvasEventBus.drawingInProgress.unlock()
+            withTimeout(5000) { zoom.join() }
+
+            assertEquals(PageViewport(), view.viewport.value)
+            val (kept, keptViewport) = data.pageDataManager.peekCachedBitmap(pageId)!!
+            assertEquals(viewport, keptViewport)
+            assertTrue("kept as rendered", kept.sameAs(screen))
+        } finally {
+            if (CanvasEventBus.drawingInProgress.isLocked) CanvasEventBus.drawingInProgress.unlock()
+        }
+    }
+
+    /** An image has all its pixels at any zoom. */
+    @Test(timeout = 30000)
+    fun zoom_readsNoImageBackgroundAgain() = runBlocking {
+        val reads = AtomicInteger()
+        val (pageId, view) = showBackground("zoomed.png", BackgroundType.Image) {
+            reads.incrementAndGet()
+            solid(Color.RED)
+        }
+        onMain { view.pinchAndSettle(pageId, 1.3f) }
+        assertEquals(1, reads.get())
+    }
+
+    /** A new page shown with [file] as its background, which [read] gives the bitmaps of. */
+    private suspend fun showBackground(file: String, type: BackgroundType, read: () -> Bitmap): Pair<String, PageView> {
+        CachedBackground.read = { _, _, _ -> read() }
+        val page = Page(background = File(app.cacheDir, file).path, backgroundType = type.key)
+        data.db.pageDao().create(page)
+        return page.id to createPageView(page.id).apply { showAndWait(page.id) }
+    }
+
+    private fun solid(colour: Int) = createBitmap(20, 20).apply { eraseColor(colour) }
 
     @Test(timeout = 30000)
     fun stepRunningWhileTheViewIsDisposed_changesNothing() = runBlocking {

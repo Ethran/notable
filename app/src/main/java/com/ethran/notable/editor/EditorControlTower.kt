@@ -114,13 +114,16 @@ class EditorControlTower(
         // held off for it (a moving page's start and settle would post the page twice).
         val token = ++lastTransformToken
         val pageId = page.currentPageId
-        pendingWork += ViewportCommand.Sample(pageId, token, ScreenTransform(pan = delta))
-        pendingWork += ViewportCommand.Settle(pageId, token, snapPivotPx = null)
-        workAdded.trySend(Unit)
+        addWork(
+            ViewportCommand.Sample(pageId, token, ScreenTransform(pan = delta)),
+            ViewportCommand.Settle(pageId, token, snapPivotPx = null),
+        )
     }
 
-    private fun addWork(command: ViewportCommand) {
-        pendingWork += command
+    private fun addWork(vararg commands: ViewportCommand) {
+        pendingWork += commands
+        // A page that is settling must not hold up what comes after it.
+        page.stopWaitingForBackground()
         workAdded.trySend(Unit)
     }
 
@@ -186,6 +189,8 @@ class EditorControlTower(
     private fun refineWhenResting(sample: ViewportCommand.Sample) {
         refineJob = scope.launch(Dispatchers.Main.immediate) {
             delay(PREVIEW_REFINE_DELAY_MS)
+            // Before the lock, so that new input, which cancels this, doesn't wait for what it is reading.
+            page.prepareRefine(sample.pageId)
             // Only a zoom has a preview; a scroll or a drag was drawn as it went.
             if (viewportMutex.withLock { page.refinePreview(sample.pageId) })
                 CanvasEventBus.refreshUiImmediately.emit(Unit)

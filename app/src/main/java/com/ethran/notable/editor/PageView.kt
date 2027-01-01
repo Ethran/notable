@@ -48,6 +48,7 @@ import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +59,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -73,6 +75,9 @@ private const val ZOOM_APPROX_EPSILON = 0.01f
 
 // How far, in page pixels, a view may be from framing its sheet and still count as framed.
 private const val FRAMED_SLACK_PX = 0.5f
+
+// How long a redraw at another zoom waits for its background. Without it the page is drawn twice: blurry, then sharp.
+private const val BACKGROUND_WAIT_MS = 200L
 
 /** What the toolbar shows of a [PageView]: the shown page's [sheet], the [fit] in force, and whether the view [isOffFit]. */
 data class ViewFit(val sheet: SheetSize?, val fit: FitMode, val isOffFit: Boolean)
@@ -543,20 +548,14 @@ class PageView(
                 }
                 logCache.d("Strokes loaded in $timeToLoad ms")
                 updateContentHeight()
-                // Warm the background at the view's zoom, off Main, for the redraw below.
                 val shown = openPage
                 if (shown.pageId != pageId) return@showSnackDuring false
-                shown.backgroundFilePage?.let { filePage ->
-                    pageDataManager.renderBackground(pageId, shown.backgroundName, filePage,
-                        backgroundRenderWidth(shown.sheet, viewport.value.zoom))
-                }
-                // The slow pens run here, off Main, so that the redraw below only replays them. A page
-                // already shown with its ink skips this, to take input sooner: [loadPage] records its
-                // strokes afterwards.
-                if (redraw) {
-                    val area = pageAreaInView
-                    val strokes = pageDataManager.getStrokesInRectangle(area, pageId, byBounds = true)
-                    strokeRecorder.recordAhead(strokes.orEmpty(), area)
+                val at = viewport.value
+                coroutineScope {
+                    launch { pageBackground.prepareForEditor(shown, at) }
+                    // A page already shown with its ink skips this, to take input sooner: [loadPage]
+                    // records its strokes afterwards.
+                    if (redraw) prepareInk(shown, at)
                 }
                 withContext(Dispatchers.Main) { finishPageLoad(shown, redraw) }
             }
@@ -569,6 +568,13 @@ class PageView(
         }
         // The post of the loaded page also turns the pen on, in that order.
         if (ready) CanvasEventBus.refreshUiImmediately.emit(Unit)
+    }
+
+    /** Records [page]'s strokes in view at [viewport]: a draw would run their slow pens on the main thread. */
+    private suspend fun prepareInk(page: OpenPage, viewport: PageViewport) = withContext(Dispatchers.Default) {
+        val area = viewport.toPage(Rect(0, 0, viewWidth, viewHeight))
+        val strokes = pageDataManager.getStrokesInRectangle(area, page.pageId, byBounds = true)
+        strokeRecorder.recordAhead(strokes.orEmpty(), area)
     }
 
     /** Draws [page] with its data, if it is still shown, and opens it to input. Returns whether it did. */
@@ -937,6 +943,13 @@ class PageView(
         return TransformPreview(source, viewport, windowedBackground).also { transformPreview = it }
     }
 
+    /** Gets ready what [refinePreview] needs for its render of [pageId], if there is a preview. */
+    @MainThread
+    suspend fun prepareRefine(pageId: String) {
+        checkMainThread("PageView.prepareRefine")
+        if (transformPreview != null) prepareRedraw(viewportStart(pageId) ?: return)
+    }
+
     /**
      * Renders [pageId] where the preview has taken it, while the fingers rest, and makes that the
      * preview's source: the next steps scale a rendered screen, not the one the zoom started from.
@@ -973,16 +986,10 @@ class PageView(
         checkMainThread("PageView.settleTransform")
         waitForDrawingWithSnack()
         val start = viewportStart(pageId) ?: return
-        val preview = transformPreview
         // A transform that only panned was drawn as it went; its last pans are drawn the same way.
-        if (preview == null && snapPivotPx == null && samples.all { it.scaleFactor == 1f }) {
+        if (transformPreview == null && snapPivotPx == null && samples.all { it.scaleFactor == 1f }) {
             if (samples.isNotEmpty()) previewTransform(pageId, samples)
             return
-        }
-        // The preview's source is no longer shown: it is the next spare buffer.
-        if (preview != null) {
-            if (viewportBackBuffer == null) viewportBackBuffer = preview.bitmap
-            transformPreview = null
         }
         val moved = afterSamples(start, samples)
         val zoom = if (snapPivotPx != null) snappedZoom(moved.zoom, fitZoom) else moved.zoom
@@ -1005,10 +1012,6 @@ class PageView(
         // Drawn before its data is in, the page would lose its first paint: the reset waits for
         // the load.
         synchronized(pageLock) { loadingJob }?.join()
-        waitForDrawingWithSnack()
-        // After the last wait, in the main-thread task that redraws: whichever showing of the page
-        // is up now has its data, or the reset is dropped (a failed load, another page shown).
-        if (!pageReady) return
         val start = viewportStart(pageId) ?: return
         redrawAt(pageId, framed(PageViewport(Offset(0f, start.scroll.y), fitZoom)))
     }
@@ -1025,8 +1028,21 @@ class PageView(
         resetView(pageId)
     }
 
-    /** Moves [pageId]'s view to [target], as fitted by [commitViewport], and redraws it whole. */
-    private fun redrawAt(pageId: String, target: PageViewport) {
+    /**
+     * Moves [pageId]'s view to [target], as fitted by [commitViewport], and redraws it whole, once what
+     * that needs is ready ([prepareRedraw]). Until then it shows what it did before, as a zoom's preview.
+     */
+    private suspend fun redrawAt(pageId: String, target: PageViewport) {
+        val start = viewportStart(pageId) ?: return
+        prepareRedraw(target)
+        waitForDrawingWithSnack()
+        // After the last wait, in the main-thread task that redraws: whichever showing of the page
+        // is up now has its data, or the redraw is dropped (a failed load, another page shown). So
+        // it is if the view was resized, which redraws the page at its new fit.
+        if (!pageReady || viewportStart(pageId) != start) return
+        // A preview's source is no longer shown: it is the next spare buffer.
+        transformPreview?.let { if (viewportBackBuffer == null) viewportBackBuffer = it.bitmap }
+        transformPreview = null
         val next = commitViewport(pageId, target) ?: return
         // Create a scaled bitmap to represent zoomed view
         val scaledWidth = windowedCanvas.width
@@ -1053,6 +1069,35 @@ class PageView(
         drawAreaScreenCoordinates(redrawRect)
 
         log.i("Zoom and redraw completed")
+    }
+
+    /**
+     * Gets ready what the shown page needs to be drawn at [target]: its ink and, for [BACKGROUND_WAIT_MS]
+     * at most, its background. That may come later: it then redraws the page.
+     */
+    private suspend fun prepareRedraw(target: PageViewport) {
+        val page = openPage
+        val viewport = fittedToSheet(target, page.sheet, viewWidth, viewHeight)
+        try {
+            coroutineScope {
+                backgroundWait = launch {
+                    val _ = withTimeoutOrNull(BACKGROUND_WAIT_MS) { pageBackground.prepareForEditor(page, viewport) }
+                }
+                prepareInk(page, viewport)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.e("Preparing page ${page.pageId} for $target failed", e)
+        }
+    }
+
+    private var backgroundWait: Job? = null
+
+    /** Lets a redraw under way go on without its background: there is newer input to show. */
+    @MainThread
+    fun stopWaitingForBackground() {
+        backgroundWait?.cancel()
     }
 
 
