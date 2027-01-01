@@ -60,34 +60,9 @@ internal class StrokeRecorder(
      * done, so that drawing them doesn't run a slow pen. Those in [areaInView] come first, then the
      * nearest to it.
      */
-    suspend fun recordAhead(strokes: List<Stroke>, areaInView: Rect) =
-        recordMissing(nearestFirst(strokes, areaInView))
-
-    /**
-     * [recordAhead] for a page that is shown already: after that it merges the shapes in the recordings
-     * of [strokes] ([StrokeRecording.merged]), which takes about 6 ms a stroke on a Note Air 4C.
-     */
-    suspend fun recordAndMerge(strokes: List<Stroke>, areaInView: Rect) {
-        val nearestFirst = nearestFirst(strokes, areaInView)
-        recordMissing(nearestFirst)
-        // A snapshot, because a lookup would mark each recording as drawn just now.
-        val recorded = recordings.snapshot()
-        for (stroke in nearestFirst) {
-            currentCoroutineContext().ensureActive()
-            val recording = recorded.remove(stroke.id) ?: continue
-            val merged = recording.merged() ?: continue
-            // Dropped or replaced in the meantime, it stays so: back in, it would push out others.
-            synchronized(recordings) {
-                if (recordings[stroke.id] === recording) recordings.put(stroke.id, merged)
-            }
-        }
-    }
-
-    private fun nearestFirst(strokes: List<Stroke>, areaInView: Rect): List<Stroke> =
-        worthRecording(strokes).sortedBy { it.distanceFrom(areaInView) }
-
-    private suspend fun recordMissing(strokes: List<Stroke>) {
-        val missing = toRecord(strokes)
+    suspend fun recordAhead(strokes: List<Stroke>, areaInView: Rect) {
+        val nearestFirst = worthRecording(strokes).sortedBy { it.distanceFrom(areaInView) }
+        val missing = toRecord(nearestFirst)
         if (missing.isEmpty()) return
         val waiting = ConcurrentLinkedQueue(missing)
         val time = measureTime {
@@ -98,6 +73,25 @@ internal class StrokeRecorder(
             }
         }
         log.d("Recorded ${missing.size} strokes in ${time.inWholeMilliseconds} ms")
+    }
+
+    /**
+     * [recordAhead] for a page that is shown already: after that it merges the shapes in the recordings
+     * of [strokes] ([StrokeRecording.merged]), which takes about 6 ms a stroke on a Note Air 4C.
+     */
+    suspend fun recordAndMerge(strokes: List<Stroke>, areaInView: Rect) {
+        recordAhead(strokes, areaInView)
+        // A snapshot, because a lookup would mark each recording as drawn just now.
+        val recorded = recordings.snapshot()
+        for (stroke in strokes.sortedBy { it.distanceFrom(areaInView) }) {
+            currentCoroutineContext().ensureActive()
+            val recording = recorded.remove(stroke.id) ?: continue
+            val merged = recording.merged() ?: continue
+            // Dropped or replaced in the meantime, it stays so: back in, it would push out others.
+            synchronized(recordings) {
+                if (recordings[stroke.id] === recording) recordings.put(stroke.id, merged)
+            }
+        }
     }
 
     // Only slow pens. A see-through pencil or charcoal would get a wrong colour from its recording.
