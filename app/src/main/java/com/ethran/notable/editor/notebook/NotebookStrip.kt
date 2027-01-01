@@ -32,7 +32,7 @@ internal class NotebookStrip @VisibleForTesting constructor(
 
     fun page(pageId: String): OpenPage = pages.getValue(pageId)
 
-    fun placed(pageId: String): PlacedPage = checkNotNull(layout[pageId]) { "Page $pageId is not in the strip" }
+    fun placedPage(pageId: String): PlacedPage = checkNotNull(layout[pageId]) { "Page $pageId is not in the strip" }
 
     /** Keeps [page] as it was read again. Its sheet stays as laid out. */
     fun replace(page: OpenPage) {
@@ -41,7 +41,7 @@ internal class NotebookStrip @VisibleForTesting constructor(
 
     /** What a view moves over that has page [pageId] in focus. */
     fun extentFrom(pageId: String): Extent =
-        placed(pageId).let { Extent(it.sheet, whole = layout.areaFrom(it), framed = layout.frameFrom(it)) }
+        placedPage(pageId).let { Extent(it.sheet, whole = layout.areaFrom(it), framed = layout.frameFrom(it)) }
 
     /**
      * The pages its notebook lists by now, each time those aren't its [pageIds], or a sync has brought one of them
@@ -57,13 +57,13 @@ internal class NotebookStrip @VisibleForTesting constructor(
     }
 
     /** [pageId] if it is one of those [left] of this strip's pages, or else the one after it, or before it. */
-    fun nearest(pageId: String, left: List<String>): String? {
+    fun nearestRemaining(pageId: String, left: List<String>): String? {
         val at = pageIds.indexOf(pageId)
         return (pageIds.drop(at) + pageIds.take(at).asReversed()).firstOrNull { it in left && it in this }
     }
 
     /** Whether this is [other] with pages added at its end: all of its pages keep their numbers and places. */
-    fun goesOnFrom(other: NotebookStrip): Boolean = pageIds.take(other.pageIds.size) == other.pageIds &&
+    fun isExtensionOf(other: NotebookStrip): Boolean = pageIds.take(other.pageIds.size) == other.pageIds &&
         layout.pages.take(other.layout.pages.size) == other.layout.pages
 
     companion object {

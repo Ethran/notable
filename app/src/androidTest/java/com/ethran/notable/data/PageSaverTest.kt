@@ -70,16 +70,16 @@ class PageSaverTest {
         val strokes = pages.flatMap { pageDataManager.getStrokes(it) }.associateByTo(HashMap()) { it.id }
         val images = HashMap<String, Image>()
         val erased = HashMap<String, Stroke>()
-        val made = ArrayDeque<InkEdit>()
+        val made = ArrayDeque<PageEdit>()
 
-        fun make(edit: InkEdit): InkEdit {
+        fun make(edit: PageEdit): PageEdit {
             // Moving what was erased since doesn't bring it back.
             val lost = edit.removed.ids - strokes.keys - images.keys
             edit.removed.strokes.forEach { stroke -> strokes.remove(stroke.id)?.let { erased[it.id] = it } }
             edit.added.strokes.forEach { if (it.id !in lost) strokes[it.id] = it }
             edit.removed.images.forEach { images -= it.id }
             edit.added.images.forEach { images[it.id] = it }
-            return pageDataManager.edit(edit)
+            return pageDataManager.applyEdit(edit)
         }
 
         fun <T> Collection<T>.pick(max: Int): List<T> = shuffled(random).take(random.nextInt(1, max + 1))
@@ -93,20 +93,20 @@ class PageSaverTest {
         }
 
         repeat(300) { step ->
-            val some = Ink(strokes.values.pick(5), images.values.pick(2))
+            val some = PageContent(strokes.values.pick(5), images.values.pick(2))
             when (random.nextInt(9)) {
                 0, 1 -> testStroke(pages.random(random), x = random.nextFloat() * 800, y = step * 5f)
-                    .let { made += make(InkEdit(added = Ink(listOf(it)))) }
+                    .let { made += make(PageEdit(added = PageContent(listOf(it)))) }
 
                 2 -> testImage(pages.random(random), y = step * 3)
-                    .let { made += make(InkEdit(added = Ink(images = listOf(it)))) }
+                    .let { made += make(PageEdit(added = PageContent(images = listOf(it)))) }
 
-                3 -> made += make(InkEdit(removed = some))
+                3 -> made += make(PageEdit(removed = some))
 
-                4 -> Ink(
+                4 -> PageContent(
                     some.strokes.map { it.movedDown(random.nextFloat() * 50).copy(pageId = pages.random(random)) },
                     some.images.map { it.copy(y = it.y + 40, pageId = pages.random(random)) },
-                ).let { moved -> made += make(InkEdit(some, moved).placed { it }) }
+                ).let { moved -> made += make(PageEdit(some, moved).assignAdded { it }) }
 
                 // Undo of the last edit not undone yet.
                 5 -> made.removeLastOrNull()?.let { make(it.inverse) }
@@ -115,7 +115,7 @@ class PageSaverTest {
 
                 // On its own page: with a new id on another one it would be new ink.
                 8 -> erased.values.pick(3).let { lost ->
-                    made += make(InkEdit(Ink(lost), Ink(lost.map { it.movedDown(30f) })))
+                    made += make(PageEdit(PageContent(lost), PageContent(lost.map { it.movedDown(30f) })))
                 }
 
                 7 -> pages.random(random).let {
@@ -155,14 +155,14 @@ class PageSaverTest {
     fun inkMovedToAPageThatCannotBeSaved_isStillStoredOnItsOldOne_andOtherPagesAreSaved() = runBlocking {
         val (from, over, to) = List(3) { seedLoadedPage(strokes = 1) }
         val other = seedLoadedPage(strokes = 1)
-        val ink = pageDataManager.getStrokes(from).single()
+        val content = pageDataManager.getStrokes(from).single()
         fun moveTo(pageId: String, stroke: Stroke) = pageDataManager.move(stroke, stroke.copy(pageId = pageId)).added.strokes.single()
-        val moved = moveTo(to, moveTo(over, ink))
+        val moved = moveTo(to, moveTo(over, content))
         pageDataManager.add(testStroke(other))
         data.beforeStrokeWrite = { strokes -> if (strokes.any { it.pageId == to }) throw IOException("not now") }
 
         assertTrue(pageSaver.saveAll() is AppResult.Error)
-        assertEquals(listOf(ink.id), data.storedStrokes(from).map { it.id })
+        assertEquals(listOf(content.id), data.storedStrokes(from).map { it.id })
         assertEquals(2, data.storedStrokes(other).size)
 
         data.beforeStrokeWrite = {}

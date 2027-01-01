@@ -16,9 +16,9 @@ import kotlin.random.Random
 
 /** Before any action but those for what is selected, that is put down. */
 internal val PUT_DOWN = EditorAction("put down", onSelection = true) {
-    val before = notebook.inkCount()
+    val before = notebook.contentCount()
     tower.dropSelection()
-    promise("no ink is lost") { inkCount() >= before }
+    promise("no ink is lost") { contentCount() >= before }
 }
 
 /**

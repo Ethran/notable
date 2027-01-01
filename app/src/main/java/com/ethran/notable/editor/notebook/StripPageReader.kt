@@ -2,12 +2,12 @@ package com.ethran.notable.editor.notebook
 
 import android.graphics.Bitmap
 import android.graphics.Rect
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.editor.FirstPaint
 import com.ethran.notable.editor.OpenPage
-import com.ethran.notable.editor.drawing.InkPainter
+import com.ethran.notable.editor.drawing.ContentPainter
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import io.shipbook.shipbooksdk.ShipBook
 import kotlin.coroutines.cancellation.CancellationException
@@ -29,7 +29,7 @@ private val reading = Dispatchers.IO.limitedParallelism(2)
 internal class StripPageReader(
     private val pageDataManager: PageDataManager,
     private val firstPaint: FirstPaint,
-    private val inkPainter: InkPainter,
+    private val contentPainter: ContentPainter,
     private val pageOf: (pageId: String) -> OpenPage?,
     private val viewport: () -> StripViewport?,
 ) : PageReader {
@@ -73,9 +73,9 @@ internal class StripPageReader(
             coroutineScope {
                 launch {
                     val images = pageDataManager.getImagesInRectangle(shown, pageId).orEmpty()
-                    inkPainter.readImages(images, view.viewport.zoom)
+                    contentPainter.readImages(images, view.viewport.zoom)
                 }
-                inkPainter.recordStrokes(listOf(strokes to shown))
+                contentPainter.recordStrokes(listOf(strokes to shown))
             }
         } while (viewport() !== view)
     }
@@ -85,17 +85,17 @@ internal class StripPageReader(
         readImages(view, pageIds)
         // In the order they are drawn in: if not all that is in view fits in memory, both choose the same strokes.
         val pages = pageIds.mapNotNull { view.layout[it] }.sortedBy { it.index }
-        inkPainter.recordAndMergeStrokes(pages.map { pageDataManager.getStrokes(it.pageId) to view.areaOn(it) })
+        contentPainter.recordAndMergeStrokes(pages.map { pageDataManager.getStrokes(it.pageId) to view.areaOn(it) })
     }
 
     /** Reads the images of the loaded pages [pageIds]: those [view] shows, then what fits of the others. Together, as they share the memory. */
     suspend fun readImages(view: StripViewport, pageIds: Collection<String>) {
-        fun together(images: List<Image>) = view.layout.onto(view.focus, Ink(images = images)).images
+        fun together(images: List<Image>) = view.layout.inCoordinatesOf(view.focus, PageContent(images = images)).images
         val inView = pageIds.mapNotNull { view.layout[it] }
             .flatMap { pageDataManager.getImagesInRectangle(view.areaOn(it), it.pageId).orEmpty() }
-        inkPainter.readImages(together(inView), view.viewport.zoom)
+        contentPainter.readImages(together(inView), view.viewport.zoom)
         val all = pageIds.flatMap(pageDataManager::getImages)
-        inkPainter.readOtherImages(together(all), view.viewport.zoom, view.areaOn(view.focus))
+        contentPainter.readOtherImages(together(all), view.viewport.zoom, view.areaOn(view.focus))
     }
 
     override suspend fun readPreview(pageId: String, width: Int, wait: Boolean): Bitmap? =

@@ -13,8 +13,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.CachedBackground
-import com.ethran.notable.data.Ink
-import com.ethran.notable.data.InkEdit
+import com.ethran.notable.data.PageContent
+import com.ethran.notable.data.PageEdit
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.editor.canvas.CanvasEventBus
@@ -34,6 +34,7 @@ import com.ethran.notable.utils.AppResult
 import com.ethran.notable.ui.SnackState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
@@ -301,54 +302,31 @@ class PageViewportTest {
         }
     }
 
-    /**
-     * A pause in a zoom draws the page with the background there is, to be drawn again once a wider one is ready. Let go
-     * meanwhile, the zoom waits for the one it needs: the page is drawn again only if that is late too.
-     */
+    /** The page is drawn during a zoom too, and again once its background is ready at that zoom. */
     @Test(timeout = 30000)
-    fun backgroundReadyAfterAPauseInAZoom_redrawsThePageOnce() = runBlocking {
-        for (isLate in listOf(false, true)) {
-            val (pageId, view) = showBackground("paused-$isLate.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
-            val begun = AtomicInteger()
-            // The pause asks for the first, the zoom for the second: that one is ready at once, or only after the draw.
-            val rendered = holdRenders { if (begun.incrementAndGet() == 2 && !isLate) it.complete(Unit) }
-            val redraws = AtomicInteger()
-            val counting = viewScope.launch(Dispatchers.Main) {
-                CanvasEventBus.forceUpdate.collect { redraws.incrementAndGet() }
-            }
-            try {
-                val step = listOf(ScreenTransform(scaleFactor = 1.3f))
-                onMain {
-                    view.previewTransform(pageId, step)
-                    view.prepareRefine(pageId)
-                    assertTrue(view.refinePreview(pageId))
-                }
-                assertTrue("the pause asks for one", waitForCondition(5000) { begun.get() == 1 })
-                onMain { view.settleTransform(pageId, step, snapPivotPx = null) }
-                assertEquals("drawn, late: $isLate", if (isLate) Color.RED else Color.BLUE, view.windowedBitmap[200, 300])
-                rendered.complete(Unit)
-                if (isLate) assertTrue("redrawn with it", waitForCondition(5000) { redraws.get() == 1 })
-                assertFalse("redrawn too often, late: $isLate", waitForCondition(500) { redraws.get() > if (isLate) 1 else 0 })
-            } finally {
-                rendered.complete(Unit)
-                counting.cancel()
-            }
-            view.disposeOldPage()
+    fun zoom_showsItsBackgroundBeforeTheFingersAreLifted() = runBlocking {
+        var colour = Color.RED
+        val (pageId, view) = showBackground("pinched.pdf", BackgroundType.Pdf(0)) { solid(colour) }
+        val repaints = viewScope.launch(Dispatchers.Main, start = CoroutineStart.UNDISPATCHED) {
+            CanvasEventBus.forceUpdate.collect { val _ = view.redrawIfLoaded() }
         }
+        colour = Color.BLUE
+        onMain { view.previewTransform(pageId, listOf(ScreenTransform(scaleFactor = 1.3f))) }
+        assertTrue(waitForCondition(5000) { view.windowedBitmap[200, 300] == Color.BLUE })
+        repaints.cancel()
     }
 
-    /** Holds the renders of files that begin from now on, until the result is completed. Each calls [onBegin] with it. */
-    private fun holdRenders(onBegin: (CompletableDeferred<Unit>) -> Unit = {}): CompletableDeferred<Unit> {
+    /** Holds the renders of files that begin from now on, until the result is completed. */
+    private fun holdRenders(): CompletableDeferred<Unit> {
         val rendered = CompletableDeferred<Unit>()
         CachedBackground.read = { _, _, _ ->
-            onBegin(rendered)
             runBlocking { rendered.await() }
             solid(Color.BLUE)
         }
         return rendered
     }
 
-    /** The page left keeps the screen rendered last, not the zoom's preview. */
+    /** The page left keeps the screen drawn last, be that before the zoom or during it, not the scaled one. */
     @Test(timeout = 30000)
     fun zoomWaitingWhileThePageChanges_isDropped() = runBlocking {
         val (pageId, view) = showBackground("zoomed.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
@@ -360,8 +338,7 @@ class PageViewportTest {
         }
         assertEquals(PageViewport(), view.viewport.value)
         val (kept, keptViewport) = data.pageDataManager.peekCachedBitmap(pageId)!!
-        assertEquals(viewport, keptViewport)
-        assertTrue("kept as rendered", kept.sameAs(screen))
+        assertTrue("kept as drawn", keptViewport.zoom == 1.3f || keptViewport == viewport && kept.sameAs(screen))
     }
 
     /** Another height keeps the fit, so the viewport is the same before and after it. */
@@ -486,13 +463,13 @@ class PageViewportTest {
         val low = SCREEN_HEIGHT + 2000
         val stroke = testStroke(pageId, y = low.toFloat())
         val image = testImage(pageId, x = 10, y = low + 500)
-        val both = Ink(listOf(stroke), listOf(image))
-        val moved = Ink(listOf(stroke.movedDown(3000f)), listOf(image.copy(y = low + 1500)))
+        val both = PageContent(listOf(stroke), listOf(image))
+        val moved = PageContent(listOf(stroke.movedDown(3000f)), listOf(image.copy(y = low + 1500)))
         val edits = listOf(
-            "add" to InkEdit(added = both), "move" to InkEdit(both, moved), "remove" to InkEdit(removed = moved),
+            "add" to PageEdit(added = both), "move" to PageEdit(both, moved), "remove" to PageEdit(removed = moved),
         )
         for ((name, edit) in edits) {
-            onMain { view.edit(edit) }
+            onMain { view.applyEdit(edit) }
             assertEquals(name, expected(), view.contentHeight.value)
         }
         view.disposeOldPage()

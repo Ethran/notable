@@ -160,7 +160,7 @@ internal class PageChanges {
     var editedAtMs: Long = 0
 
     /** Adds the part of an edit made just now on this page. */
-    fun note(edit: InkEdit) {
+    fun add(edit: PageEdit) {
         edit.removed.strokes.forEach { strokes[it.id] = null }
         edit.added.strokes.forEach { strokes[it.id] = it }
         edit.removed.images.forEach { images[it.id] = null }
@@ -1006,7 +1006,7 @@ class PageDataManager @Inject constructor(
     }
 
     /** Page [pageId]'s strokes and images in memory. */
-    fun inkOf(pageId: String): Ink = synchronized(lock) { Ink(getStrokes(pageId), getImages(pageId)) }
+    fun getContent(pageId: String): PageContent = synchronized(lock) { PageContent(getStrokes(pageId), getImages(pageId)) }
 
     /**
      * [page]'s strokes and images from memory, if they match its updatedAt and have no unsaved
@@ -1024,28 +1024,28 @@ class PageDataManager @Inject constructor(
     /**
      * Makes [edit] on all its pages and notes it for [PageSaver], in one critical section: the database
      * ends up with exactly what the cache shows, and no save holds a part of an edit. Returns the edit as
-     * made: with what the pages really had, so that its inverse gives that back. On a page not loaded that
-     * isn't known, so there it is made in full.
+     * applied: with what the pages really had, so that its inverse gives that back. On a page not loaded that
+     * isn't known, so there it counts in full.
      */
-    fun edit(edit: InkEdit): InkEdit = synchronized(lock) {
-        val made = edit.pageIds.map { pageId -> editPageLocked(pageId, edit.onPages { it == pageId }) }
-            .fold(InkEdit(), InkEdit::plus)
-        val pageIds = made.pageIds
+    fun applyEdit(edit: PageEdit): PageEdit = synchronized(lock) {
+        val applied = edit.pageIds.map { pageId -> editPageLocked(pageId, edit.onPages { it == pageId }) }
+            .fold(PageEdit(), PageEdit::plus)
+        val pageIds = applied.pageIds
         for (pageId in pageIds) unsavedLocked(pageId).editedWith += pageIds
-        made
+        applied
     }.also { unsavedSignal.trySend(Unit) }
 
     /** Makes [edit], all of it on [pageId]. */
-    private fun editPageLocked(pageId: String, edit: InkEdit): InkEdit {
+    private fun editPageLocked(pageId: String, edit: PageEdit): PageEdit {
         val entry = getOrCreateEntryLocked(pageId)
-        val strokes = entry.strokes.orEmpty().edited(edit.removed.strokes, edit.added.strokes, entry.loaded, Stroke::id)
-        val images = entry.images.orEmpty().edited(edit.removed.images, edit.added.images, entry.loaded, Image::id)
+        val strokes = entry.strokes.orEmpty().applyEdit(edit.removed.strokes, edit.added.strokes, entry.loaded, Stroke::id)
+        val images = entry.images.orEmpty().applyEdit(edit.removed.images, edit.added.images, entry.loaded, Image::id)
         entry.strokes = strokes.items
         entry.images = images.items
         recomputeEntrySizeLocked(entry)
-        val made = InkEdit(Ink(strokes.removed, images.removed), Ink(strokes.added, images.added))
-        if (!made.isEmpty) unsavedLocked(pageId).note(made)
-        return made
+        val applied = PageEdit(PageContent(strokes.removed, images.removed), PageContent(strokes.added, images.added))
+        if (!applied.isEmpty) unsavedLocked(pageId).add(applied)
+        return applied
     }
 
     /** Records [position] as [pageId]'s position (the page point at the view's top-left), to be saved. */

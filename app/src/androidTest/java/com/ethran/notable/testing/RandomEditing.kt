@@ -1,6 +1,6 @@
 package com.ethran.notable.testing
 
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.editor.state.ClipboardStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
@@ -36,13 +36,13 @@ internal class RandomEditing(val notebook: TestNotebook, private val turns: List
     init {
         turns.forEach { it.editing = this }
         // Not what another test copied.
-        ClipboardStore.set(Ink(listOf(notebook.stroke(notebook.pages.first(), 100 to 100, 300 to 200, id = "copied"))))
+        ClipboardStore.set(PageContent(listOf(notebook.stroke(notebook.pages.first(), 100 to 100, 300 to 200, id = "copied"))))
     }
 
     // The edge of a photo or of the paper may be off by a pixel or two.
-    private suspend fun checkPicture(whenThis: String) = notebook.checkPicture(whenThis, lines = 2)
+    private suspend fun checkPicture(moment: String) = notebook.checkPicture(moment, ignoredLinePx = 2)
 
-    private fun said() = "after:\n" + done.joinToString("\n").ifEmpty { "nothing" } + "\n${notebook.whereItIs()}"
+    private fun describe() = "after:\n" + done.joinToString("\n").ifEmpty { "nothing" } + "\n${notebook.describeView()}"
 
     fun hasUndoLeft(): Boolean = edits.getOrDefault(view.undoScope, 0) < MAX_EDITS
     fun countEdit() {
@@ -54,25 +54,25 @@ internal class RandomEditing(val notebook: TestNotebook, private val turns: List
 
     /** One after another, each with a look at the rules. */
     suspend fun oneAfterAnother() {
-        var ink = notebook.allInk()
+        var content = notebook.allContent()
         suspend fun step(turn: Turn) {
             done += "$turn"
             turn.act()
-            for ((what, isKept) in turn.promises) assertTrue("$what, ${said()}", notebook.isKept())
+            for ((what, isKept) in turn.promises) assertTrue("$what, ${describe()}", notebook.isKept())
             rest()
-            checkPicture(said())
+            checkPicture(describe())
             // Until it is put down, what is selected is on no page.
             if (notebook.selection.selection != null) return
-            val before = ink
-            ink = notebook.allInk()
-            if (ink == before || turn.action.isHistory) return
+            val before = content
+            content = notebook.allContent()
+            if (content == before || turn.action.isHistory) return
             var steps = 0
-            while (notebook.allInk() != before && steps++ < 3) moveBy { notebook.tower.undo() }
-            assertSameInk("undo takes it back, ${said()}", before, notebook.allInk())
-            checkPicture("undone, ${said()}")
+            while (notebook.allContent() != before && steps++ < 3) moveBy { notebook.tower.undo() }
+            assertSameContent("undo takes it back, ${describe()}", before, notebook.allContent())
+            checkPicture("undone, ${describe()}")
             repeat(steps) { moveBy { notebook.tower.redo() } }
-            assertSameInk("redo makes it again, ${said()}", ink, notebook.allInk())
-            checkPicture("redone, ${said()}")
+            assertSameContent("redo makes it again, ${describe()}", content, notebook.allContent())
+            checkPicture("redone, ${describe()}")
         }
         fun isSelecting() = notebook.selection.selection != null
         for (turn in turns) {
@@ -94,7 +94,7 @@ internal class RandomEditing(val notebook: TestNotebook, private val turns: List
 
     /** Without waiting for anything, while pages load slowly. What lands where depends on the timing, so the end is checked. */
     suspend fun allAtOnce(pauses: Random, pagesChange: Boolean) {
-        val start = notebook.allInk()
+        val start = notebook.allContent()
         coroutineScope {
             for (turn in turns) {
                 launch(Dispatchers.Main) {
@@ -110,14 +110,14 @@ internal class RandomEditing(val notebook: TestNotebook, private val turns: List
         // What is undone by now is made again, so that [end] is the end of the line.
         goThroughAll { notebook.tower.redo() }
         checkAll("all redone")
-        val end = notebook.allInk()
+        val end = notebook.allContent()
         goThroughAll { notebook.tower.undo() }
         checkAll("all undone")
         // Steps on a page that was deleted are gone with it.
         if (pagesChange) return
-        assertSameInk("undone, all is as at the start, ${said()}", start, notebook.allInk())
+        assertSameContent("undone, all is as at the start, ${describe()}", start, notebook.allContent())
         goThroughAll { notebook.tower.redo() }
-        assertSameInk("redone, all is as at the end, ${said()}", end, notebook.allInk())
+        assertSameContent("redone, all is as at the end, ${describe()}", end, notebook.allContent())
     }
 
     /** Undoes or redoes until there is nothing left, on every page that has steps of its own. */
@@ -125,33 +125,33 @@ internal class RandomEditing(val notebook: TestNotebook, private val turns: List
         for (page in if (view.showsStrip) listOf(view.currentPageId) else notebook.pages.take(EDITED_PAGES)) {
             if (page != view.currentPageId) notebook.turnTo(page)
             val isAtItsEnd = (0..4).any {
-                val before = notebook.allInk()
+                val before = notebook.allContent()
                 repeat(MAX_EDITS) { step() }
                 rest()
-                notebook.allInk() == before
+                notebook.allContent() == before
             }
-            assertTrue("undo and redo come to an end on $page, ${said()}", isAtItsEnd)
+            assertTrue("undo and redo come to an end on $page, ${describe()}", isAtItsEnd)
         }
     }
 
-    private suspend fun checkAll(whenThis: String) {
+    private suspend fun checkAll(moment: String) {
         rest()
         for (page in if (view.showsStrip) listOf(view.currentPageId) else notebook.pages) {
             if (page != view.currentPageId) notebook.turnTo(page)
-            checkPicture("$whenThis, ${said()}")
+            checkPicture("$moment, ${describe()}")
         }
-        checkSaved(whenThis)
+        checkSaved(moment)
     }
 
-    private suspend fun checkSaved(whenThis: String) {
-        assertSameInk("$whenThis: all is saved, ${said()}", notebook.allInk(), notebook.pages.associateWith { notebook.editor.savedInk(it).asSeen() })
+    private suspend fun checkSaved(moment: String) {
+        assertSameContent("$moment: all is saved, ${describe()}", notebook.allContent(), notebook.pages.associateWith { notebook.editor.savedContent(it).asSeen() })
     }
 
     /** Waits until nothing goes on any more. */
     private suspend fun rest() {
         yield() // what was asked for has begun
-        notebook.settle(said())
-        assertTrue("the page in focus is on the screen, ${said()}", notebook.isFocusOnScreen())
+        notebook.settle(describe())
+        assertTrue("the page in focus is on the screen, ${describe()}", notebook.isFocusOnScreen())
     }
 }
 

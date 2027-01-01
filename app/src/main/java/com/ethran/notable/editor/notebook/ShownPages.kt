@@ -2,7 +2,7 @@ package com.ethran.notable.editor.notebook
 
 import androidx.compose.ui.unit.IntRect
 import androidx.core.graphics.toRectF
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.drawing.inkBounds
@@ -41,22 +41,22 @@ class ShownPages private constructor(
     }
 
     /** The page at height [y] of the screen, or the nearest. */
-    fun at(y: Float): ShownPage = strip?.run { shown(pageAt(y)) } ?: focus
+    fun pageAt(y: Float): ShownPage = strip?.run { shown(pageAt(y)) } ?: focus
 
     /** The pages whose ink may show in [area] of the screen: where a tool used there has to look. */
-    fun under(area: IntRect): List<ShownPage> =
-        strip?.run { pagesReaching(area.top, area.bottom).map { shown(it) } } ?: listOf(focus)
+    fun pagesUnder(area: IntRect): List<ShownPage> =
+        strip?.run { pagesWithContentBetween(area.top, area.bottom).map { shown(it) } } ?: listOf(focus)
 
-    /** [ink] of these pages with each stroke and image on the page it belongs to ([NotebookLayout.placed]). */
-    fun placed(ink: Ink): Ink = strip?.layout?.placed(ink) ?: ink
+    /** [content] of these pages with each stroke and image on the page it belongs to ([NotebookLayout.assignToPages]). */
+    fun assignToPages(content: PageContent): PageContent = strip?.layout?.assignToPages(content) ?: content
 
-    /** [ink] of these pages where it is, but all of it in the coordinates of page [pageId], as its. */
-    fun onto(pageId: String, ink: Ink): Ink = strip?.layout?.run { this[pageId]?.let { onto(it, ink) } } ?: ink
+    /** [content] of these pages where it is, but all of it in the coordinates of page [pageId], as its. */
+    fun inCoordinatesOf(pageId: String, content: PageContent): PageContent = strip?.layout?.run { this[pageId]?.let { inCoordinatesOf(it, content) } } ?: content
 
     private fun StripViewport.shown(page: PlacedPage) = ShownPage(page.pageId, viewportOf(page))
 
-    /** Where [ink] of these pages lies on the screen, not cut to the view; empty if there is none. */
-    fun areaOf(ink: Ink): IntRect {
+    /** Where [content] of these pages lies on the screen, not cut to the view; empty if there is none. */
+    fun screenAreaOf(content: PageContent): IntRect {
         var left = Float.POSITIVE_INFINITY
         var top = Float.POSITIVE_INFINITY
         var right = Float.NEGATIVE_INFINITY
@@ -68,11 +68,11 @@ class ShownPages private constructor(
             right = max(right, (itemRight - scroll.x) * zoom)
             bottom = max(bottom, (itemBottom - scroll.y) * zoom)
         }
-        for (stroke in ink.strokes) {
+        for (stroke in content.strokes) {
             val area = inkBounds(stroke).toRectF()
             add(stroke.pageId, area.left, area.top, area.right, area.bottom)
         }
-        for (image in ink.images) image.run {
+        for (image in content.images) image.run {
             add(pageId, x.toFloat(), y.toFloat(), (x + width).toFloat(), (y + height).toFloat())
         }
         if (left > right) return IntRect.Zero

@@ -58,7 +58,7 @@ class RandomEditingTest {
             else -> List(8) { SheetSize(900, 400) }
         } else List(4) { listOf(null, A6_SHEET, A4_SHEET)[seed % 3] }
         inNotebook(sheets, isStrip = isStrip, settings = { it.copy(writeBesideSheet = seed % 2 == 0) }) {
-            storeInk()
+            storeStrokes()
             storePhotos()
             open("p1")
             test()

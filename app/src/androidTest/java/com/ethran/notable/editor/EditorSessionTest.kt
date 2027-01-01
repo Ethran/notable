@@ -7,7 +7,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.core.graphics.get
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.data.model.SimplePointF
@@ -65,9 +65,9 @@ class EditorSessionTest {
     fun scrolling_zooming_turningPages_onPaper() = session(sheet = A6_SHEET) { scrollZoomAndTurnPages() }
 
     @Test(timeout = 60_000)
-    fun photos() = session(pen = Pen.FOUNTAIN, lines = 2) { addAndEditPhotos() }
+    fun photos() = session(pen = Pen.FOUNTAIN, ignoredLinePx = 2) { addAndEditPhotos() }
 
-    /** Undo would otherwise write to a page whose ink isn't there yet. What wasn't saved is there once it is loaded. */
+    /** Undo would otherwise write to a page whose content isn't there yet. What wasn't saved is there once it is loaded. */
     @Test(timeout = 60_000)
     fun aPageStillLoading_isNotChanged() = session {
         write(50 to 100, 350 to 100)
@@ -77,7 +77,7 @@ class EditorSessionTest {
         editor.data.beforePageRead = { read.await() }
         editor.data.pageDataManager.removePage(first)
         editor.viewModel.changePage(first)
-        editor.await("the page is shown, without its ink") { editor.view.currentPageId == first && !editor.view.isPageDataLoaded }
+        editor.await("the page is shown, without its content") { editor.view.currentPageId == first && !editor.view.isPageDataLoaded }
         assertFalse("undone", editor.history.undo())
         assertFalse("redone", editor.history.redo())
         read.complete(Unit)
@@ -119,7 +119,7 @@ class EditorSessionTest {
         undo()
         redo()
         redo()
-        erase(*everything()) { cleanAllStrokes(editor.view, editor.history) }
+        erase(*allIds()) { cleanAllStrokes(editor.view, editor.history) }
         write(300 to 300, 380 to 500)
         undoAndRedoEverything()
     }
@@ -174,7 +174,7 @@ class EditorSessionTest {
         view("turn the device") { editor.resize(600, 400) }
         write(30 to 350, 570 to 320)
         view("turn it back") { editor.resize(400, 600) }
-        select(blue) { editor.selection.select(Ink(editor.view.strokes.filter { it.id == blue })) }
+        select(blue) { editor.selection.select(PageContent(editor.view.strokes.filter { it.id == blue })) }
         view("zoom over a selection") { pinchAndSettle(currentPageId, 0.8f, Offset(100f, 200f)) }
         putDown(by = IntOffset(33, 47), moved = setOf(blue))
         view("back to the start") { resetView(currentPageId) }
@@ -194,11 +194,11 @@ class EditorSessionTest {
         redo()
         view("scroll") { moveViewBy(currentPageId, Offset(0f, 170f)) }
         view("zoom out") { pinchAndSettle(currentPageId, 0.7f, Offset(200f, 300f)) }
-        select(photo) { editor.selection.select(Ink(images = editor.view.images)) }
+        select(photo) { editor.selection.select(PageContent(images = editor.view.images)) }
         editor.selection.onAction(SelectionAction.Duplicate)
         val copy = putDownNew(by = IntOffset(60, 150))
         erase(copy) {
-            editor.selection.select(Ink(images = editor.view.images.filter { it.id == copy }))
+            editor.selection.select(PageContent(images = editor.view.images.filter { it.id == copy }))
             editor.selection.onAction(SelectionAction.Delete)
         }
         undo()
@@ -219,13 +219,13 @@ class EditorSessionTest {
     }
 
     private fun session(
-        inOrder: Boolean = false, pen: Pen = Pen.BALLPEN, sheet: SheetSize? = null, lines: Int = if (sheet == null) 0 else 1,
+        inOrder: Boolean = false, pen: Pen = Pen.BALLPEN, sheet: SheetSize? = null, ignoredLinePx: Int = if (sheet == null) 0 else 1,
         steps: suspend EditorSession.() -> Unit,
     ) =
         runBlocking {
             TestEditor().use { editor ->
                 editor.open(editor.newPage(sheet))
-                onMain { EditorSession(editor, inOrder, pen, lines).run { steps(); checkPenRuns() } }
+                onMain { EditorSession(editor, inOrder, pen, ignoredLinePx).run { steps(); checkPenRuns() } }
             }
         }
 }
@@ -249,11 +249,11 @@ private class PageStates {
 }
 
 /**
- * Steps of editing in [editor], each with its checks. [inOrder] checks the order of the strokes too, and [lines] is for
+ * Steps of editing in [editor], each with its checks. [inOrder] checks the order of the strokes too, and [ignoredLinePx] is for
  * [TestEditor.checkPicture].
  */
 private class EditorSession(
-    val editor: TestEditor, private val inOrder: Boolean, private val pen: Pen, private val lines: Int,
+    val editor: TestEditor, private val inOrder: Boolean, private val pen: Pen, private val ignoredLinePx: Int,
 ) {
     private val view get() = editor.view
     private val history get() = editor.history
@@ -266,7 +266,7 @@ private class EditorSession(
     private val names = HashMap<String, String>()
     private val log = mutableListOf<String>()
 
-    /* ---------------- steps that change the ink ---------------- */
+    /* ---------------- steps that change the content ---------------- */
 
     /** Draws a stroke through [at], and returns its id. */
     suspend fun write(vararg at: Pair<Int, Int>): String = writeWord(at.asList()).single()
@@ -292,16 +292,16 @@ private class EditorSession(
     /** [act] should take [strokes] off the page. */
     suspend fun erase(vararg strokes: String, act: suspend () -> Unit) {
         act()
-        step("erase ${named(*strokes)}") { before, _ -> before.filterNot { it.id in strokes } }
+        step("erase ${namesOf(*strokes)}") { before, _ -> before.filterNot { it.id in strokes } }
     }
 
-    fun everything(): Array<String> = page.strokes.map { it.id }.toTypedArray()
+    fun allIds(): Array<String> = page.strokes.map { it.id }.toTypedArray()
 
     /** [act] should leave pieces of [strokes], which lie one above the other, in their place. Returns those. */
     suspend fun trim(vararg strokes: String, act: suspend () -> Unit): List<StrokeRow> {
         act()
         var pieces = emptyList<StrokeRow>()
-        step("trim ${named(*strokes)}") { before, new ->
+        step("trim ${namesOf(*strokes)}") { before, new ->
             pieces = new
             val (below, rest) = before.indexOfFirst { it.id in strokes }.let { before.take(it) to before.drop(it) }
             below + new + rest.filterNot { it.id in strokes }
@@ -331,8 +331,8 @@ private class EditorSession(
     /** [act] should select [stroke]. */
     suspend fun select(stroke: String, act: suspend () -> Unit) {
         act()
-        assertEquals("selected", setOf(stroke), selected?.ink?.ids)
-        check("select ${named(stroke)}")
+        assertEquals("selected", setOf(stroke), selected?.content?.ids)
+        check("select ${namesOf(stroke)}")
     }
 
     fun selectWithLasso(vararg at: Pair<Int, Int>) =
@@ -341,8 +341,8 @@ private class EditorSession(
     /** [act] should select [stroke], and so put down the selection of [putsDown], which was dragged by [movedBy]. */
     suspend fun selectNext(stroke: String, putsDown: String, movedBy: IntOffset, act: suspend () -> Unit) {
         act()
-        assertEquals("selected", setOf(stroke), selected?.ink?.ids)
-        step("select ${named(stroke)} next") { before, _ -> before.map { if (it.id == putsDown) it.movedBy(movedBy) else it } }
+        assertEquals("selected", setOf(stroke), selected?.content?.ids)
+        step("select ${namesOf(stroke)} next") { before, _ -> before.map { if (it.id == putsDown) it.movedBy(movedBy) else it } }
     }
 
     /** Moves the selection on by [by], in page pixels. */
@@ -363,9 +363,9 @@ private class EditorSession(
 
     /** Pastes copies of [strokes] of this page. */
     suspend fun paste(vararg strokes: String) {
-        ClipboardStore.set(Ink(view.strokes.filter { it.id in strokes }))
+        ClipboardStore.set(PageContent(view.strokes.filter { it.id in strokes }))
         editor.selection.paste()
-        assertEquals("pasted", strokes.size, selected?.ink?.strokes?.size)
+        assertEquals("pasted", strokes.size, selected?.content?.strokes?.size)
         check("paste")
     }
 
@@ -401,7 +401,7 @@ private class EditorSession(
         val shownAt = selected!!.movedBounds
         assertEquals("its size", width to height, shownAt.width() to shownAt.height())
         editor.tower.dropSelection()
-        step("put down ${named(photo)} larger") { before, _ ->
+        step("put down ${namesOf(photo)} larger") { before, _ ->
             before.map {
                 if (it.id != photo) it
                 else it.copy(
@@ -450,40 +450,40 @@ private class EditorSession(
     /** An edit was made. [after] gives what the page should have now, from what it had and the strokes that are new. */
     private suspend fun step(name: String, after: (before: List<StrokeRow>, new: List<StrokeRow>) -> List<StrokeRow>) {
         val before = page.strokes
-        val new = Ink(view.strokes, view.images).rows().filter { stroke -> before.none { it.id == stroke.id } }
+        val new = PageContent(view.strokes, view.images).rows().filter { stroke -> before.none { it.id == stroke.id } }
         for (stroke in new) names.getOrPut(stroke.id) { "s${names.size + 1}" }
         page.add(after(before, new))
-        check(if (new.isEmpty()) name else "$name: ${named(*new.map { it.id }.toTypedArray())}")
+        check(if (new.isEmpty()) name else "$name: ${namesOf(*new.map { it.id }.toTypedArray())}")
     }
 
     suspend fun check(name: String) {
         log += name
         for (pageId in pages.keys) {
             if (editor.data.pageDataManager.validatePageDataLoaded(pageId))
-                checkInk(pageId, "in memory", editor.data.pageDataManager.run { Ink(getStrokes(pageId), getImages(pageId)) })
+                checkContent(pageId, "in memory", editor.data.pageDataManager.run { PageContent(getStrokes(pageId), getImages(pageId)) })
         }
-        editor.checkPicture(lines) { log.toString() }
+        editor.checkPicture(ignoredLinePx) { log.toString() }
         if (log.size % 5 == 0) checkSaved()
     }
 
     private suspend fun checkSaved() {
-        for (pageId in pages.keys) checkInk(pageId, "from the database", editor.savedInk(pageId))
+        for (pageId in pages.keys) checkContent(pageId, "from the database", editor.savedContent(pageId))
     }
 
     /** What was recorded has to do for every later drawing: moved, erased and undone, scrolled, and on another page. */
     fun checkPenRuns() {
-        val again = editor.penRuns.filterValues { it > 1 }.map { (id, runs) -> "${named(id)} $runs times" }
-        assertEquals("the slow pen ran again, $log", emptyList<String>(), again)
+        val repeated = editor.penRuns.filterValues { it > 1 }.map { (id, runs) -> "${namesOf(id)} $runs times" }
+        assertEquals("the slow pen ran again, $log", emptyList<String>(), repeated)
     }
 
-    private fun checkInk(pageId: String, where: String, ink: Ink) {
-        fun List<StrokeRow>.said() = map { "${named(it.id)} ${it.left}..${it.right} x ${it.top}..${it.bottom}, ${it.pointCount} points" }
+    private fun checkContent(pageId: String, where: String, content: PageContent) {
+        fun List<StrokeRow>.describe() = map { "${namesOf(it.id)} ${it.left}..${it.right} x ${it.top}..${it.bottom}, ${it.pointCount} points" }
             .let { if (inOrder) it else it.sorted() }.joinToString("\n")
         val number = pages.keys.indexOf(pageId) + 1
-        assertEquals("page $number $where, after $log\n", pages.getValue(pageId).strokes.said(), ink.rows().said())
+        assertEquals("page $number $where, after $log\n", pages.getValue(pageId).strokes.describe(), content.rows().describe())
     }
 
-    private fun named(vararg ids: String) = ids.joinToString(" ") { names[it] ?: it }
+    private fun namesOf(vararg ids: String) = ids.joinToString(" ") { names[it] ?: it }
 
     private fun StrokeRow.movedBy(by: IntOffset) =
         copy(top = top + by.y, bottom = bottom + by.y, left = left + by.x, right = right + by.x)

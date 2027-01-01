@@ -19,7 +19,7 @@ class NotebookStripTest {
     @Test
     fun `the nearest page is the one itself, one after it, or before it, that is here`() {
         val strip = strip("abcde", missing = "d")
-        val nearest = listOf("abcde", "abde", "abd", "xyz").map { left -> strip.nearest("c", left.map { "$it" }) }
+        val nearest = listOf("abcde", "abde", "abd", "xyz").map { left -> strip.nearestRemaining("c", left.map { "$it" }) }
         assertEquals(listOf("c", "e", "b", null), nearest)
     }
 
@@ -27,7 +27,7 @@ class NotebookStripTest {
     fun `a strip goes on from another only if none of its pages has moved`() {
         val strip = strip("abc")
         fun goesOn(ids: String, missing: String = "", width: (Char) -> Int = { 800 }) =
-            strip(ids, missing, width).goesOnFrom(strip)
+            strip(ids, missing, width).isExtensionOf(strip)
         assertEquals(listOf(true, true), listOf(goesOn("abcde"), goesOn("abcde", missing = "d")))
         assertEquals(listOf(false, false), listOf(goesOn("ab"), goesOn("axbc")))
         assertEquals("centred on a wider page", false, goesOn("abcd") { if (it == 'd') 900 else 800 })

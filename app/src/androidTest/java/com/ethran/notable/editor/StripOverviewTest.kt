@@ -44,7 +44,7 @@ class StripOverviewTest {
     @Test(timeout = 60_000)
     fun pagesStillLoading_showTheirPreviews() {
         for (hasPreviews in listOf(true, false)) inNotebook(List(5) { A4_SHEET }) {
-            storeInk()
+            storeStrokes()
             change("p0") { it.copy(positionY = 700) } // its end shows, and the start of p1
             if (hasPreviews) editor.renderPreviews(pages)
             // Changed since, elsewhere: its preview shows an older page.
@@ -54,7 +54,7 @@ class StripOverviewTest {
             open(awaitsPages = false)
             until("the strip opens") { view.showsStrip }
             delay(400)
-            assertEquals("still loading", false to listOf("p0", "p1"), view.pageReady to onScreen())
+            assertEquals("still loading", false to listOf("p0", "p1"), view.pageReady to pagesOnScreen())
             assertEquals("a preview shows, if there is one", hasPreviews, inkShownOn("p0") > 300)
             assertEquals("an old one doesn't", 0, inkShownOn("p1"))
             read.complete(Unit)
@@ -69,19 +69,19 @@ class StripOverviewTest {
     /** More pages show than are held. The others show as previews, which are rendered now. */
     @Test(timeout = 120_000)
     fun farOut_everyPageShows_andFewAreInMemory() = inNotebook(List(40) { SLIDE_SHEET }) {
-        storeInk()
+        storeStrokes()
         open("p9")
         suspend fun everyPageShows(what: String) {
-            val shown = onScreen()
-            until("$what: every page shows its ink, of $shown", ms = 20_000) { onScreen().drop(1).dropLast(1).all { inkShownOn(it) > 0 } }
+            val shown = pagesOnScreen()
+            until("$what: every page shows its ink, of $shown", ms = 20_000) { pagesOnScreen().drop(1).dropLast(1).all { inkShownOn(it) > 0 } }
             val numbers = shown.map { pages.indexOf(it) }
             val near = pages.subList((numbers.first() - 2).coerceAtLeast(0), numbers.last() + 3)
             assertTrue("$what: previews far from the screen are let go: ${previewed()}", previewed().all { it in near })
         }
         zoomTo(FAR_OUT)
-        assertTrue("many pages: ${onScreen()}", onScreen().size > 11)
+        assertTrue("many pages: ${pagesOnScreen()}", pagesOnScreen().size > 11)
         everyPageShows("zoomed out")
-        assertTrue("few are held: ${held()}", held().size < onScreen().size)
+        assertTrue("few are held: ${held()}", held().size < pagesOnScreen().size)
         assertFalse("the pen", view.pageReady)
         pan(0f, -300f)
         rest()
@@ -101,9 +101,9 @@ class StripOverviewTest {
         editor.renderPreviews(pages)
         open("p9")
         suspend fun check(what: String) {
-            until("$what: every page shows its picture", ms = 8000) { onScreen().drop(1).dropLast(1).all { showsPicture(it) } }
+            until("$what: every page shows its picture", ms = 8000) { pagesOnScreen().drop(1).dropLast(1).all { showsPicture(it) } }
             view.redrawIfLoaded()
-            assertTrue("$what: and when drawn anew", onScreen().drop(1).dropLast(1).all { showsPicture(it) })
+            assertTrue("$what: and when drawn anew", pagesOnScreen().drop(1).dropLast(1).all { showsPicture(it) })
         }
         zoomTo(.16f)
         check("zoomed out")
@@ -122,7 +122,7 @@ class StripOverviewTest {
         // A drag with a little zoom: the page that was at the middle stays on the screen.
         for ((by, scale) in listOf(-450f to .99f, -60f to 1.01f)) {
             view.settleTransform(view.currentPageId, listOf(ScreenTransform(pan = Offset(0f, by), scaleFactor = scale)), snapPivotPx = null)
-            view.focusAtCentre()
+            view.focusCentrePage()
         }
         check("dragged and zoomed")
     }
@@ -152,7 +152,7 @@ class StripOverviewTest {
     /** What QuickNav previews is what letting go shows, and its return button brings back what was there before. */
     @Test(timeout = 120_000)
     fun quickNav_picks_andReturns() = inNotebook {
-        storeInk()
+        storeStrokes()
         editor.renderPreviews(pages)
         open("p2")
         scroll(-400)
@@ -205,12 +205,12 @@ class StripOverviewTest {
     /** Far out, and while its data can't be read. */
     @Test(timeout = 60_000)
     fun aPagePicked_showsItsPreviewUntilItIsLoaded() = inNotebook(List(40) { SLIDE_SHEET }) {
-        storeInk()
+        storeStrokes()
         editor.renderPreviews(pages)
         open("p9")
         zoomTo(FAR_OUT)
         ready()
-        val page = onScreen().last { it !in held() }
+        val page = pagesOnScreen().last { it !in held() }
         val read = CompletableDeferred<Unit>()
         data.beforePageRead = { read.await() }
         val preview = withContext(Dispatchers.IO) { view.firstBitmap(page) }.pixels()
@@ -226,7 +226,7 @@ class StripOverviewTest {
     /** Most pages show as previews there: what is undone shows at once, and not once there is a new preview. */
     @Test(timeout = 120_000)
     fun editsUndoneFarOut_showAtOnce() = inNotebook(List(40) { SLIDE_SHEET }, settings = { it.copy(writeBesideSheet = true) }) {
-        storeInk()
+        storeStrokes()
         open("p2")
         select(Rect(100, 100, 700, 500))
         putDown(y = 2 * SLIDE_SHEET.height)
@@ -237,12 +237,12 @@ class StripOverviewTest {
         ready()
         zoomTo(FAR_OUT)
         delay(400)
-        assertTrue("far from it", listOf("p2", "p4").none { it in onScreen() })
+        assertTrue("far from it", listOf("p2", "p4").none { it in pagesOnScreen() })
         // Saving waits, so that there can't be new previews.
         val saves = CompletableDeferred<Unit>()
         data.beforeStrokeWrite = { saves.await() }
         suspend fun bothShow(what: String) = until("$what: p2 and p4 show their ink", ms = 2500) {
-            listOf("p2", "p4").all { it in onScreen() && nearby.isReady(it) && inkShownOn(it) > 60 }
+            listOf("p2", "p4").all { it in pagesOnScreen() && nearby.isReady(it) && inkShownOn(it) > 60 }
         }
         try {
             tower.undo()
@@ -257,11 +257,11 @@ class StripOverviewTest {
             bothShow("scrolled back")
 
             val page = view.currentPageId
-            val ink = inkShownOn(page)
+            val content = inkShownOn(page)
             cleanAllStrokes(view, editor.history)
-            assertTrue("cleared, but for ink of the pages next to it: ${inkShownOn(page)} of $ink", inkShownOn(page) < ink / 2)
+            assertTrue("cleared, but for ink of the pages next to it: ${inkShownOn(page)} of $content", inkShownOn(page) < content / 2)
             undo()
-            assertEquals("and back", ink, inkShownOn(page))
+            assertEquals("and back", content, inkShownOn(page))
         } finally {
             saves.complete(Unit) // the database can't be closed before
         }
@@ -270,7 +270,7 @@ class StripOverviewTest {
     /** A narrow page is at the height of the screen, but beside it. */
     @Test(timeout = 60_000)
     fun aPageThatShowsNothing_isWaitedFor_andItsLoadTurnsThePenOn() = inNotebook(listOf(A4_SHEET, SheetSize(300, 1400), A4_SHEET)) {
-        storeInk()
+        storeStrokes()
         val read = CompletableDeferred<Unit>()
         data.beforePageRead = { if (it == "p1") read.await() }
         open()
@@ -278,7 +278,7 @@ class StripOverviewTest {
         pan(9000f, -5200f)
         rest()
         delay(300)
-        assertFalse("still loading, ${whereItIs()}", view.pageReady)
+        assertFalse("still loading, ${describeView()}", view.pageReady)
         coroutineScope {
             val posts = AtomicInteger()
             val counting = launch(start = CoroutineStart.UNDISPATCHED) { CanvasEventBus.refreshUi.collect { posts.incrementAndGet() } }
@@ -298,7 +298,7 @@ class StripOverviewTest {
 
     private suspend fun TestNotebook.lookAround(seed: Int) {
         val random = Random(seed)
-        storeInk()
+        storeStrokes()
         storePictures()
         editor.renderPreviews(pages.filter { random.nextInt(8) != 0 })
         loadSlowly(upTo = 160)
@@ -327,11 +327,11 @@ class StripOverviewTest {
             }
         }
         rest()
-        until("seed $seed: every page shows its picture", ms = 10_000) { onScreen().all { showsPictureBeside(it) } }
+        until("seed $seed: every page shows its picture", ms = 10_000) { pagesOnScreen().all { showsPictureBeside(it) } }
         ready()
-        assertEquals("seed $seed: the pen is off in an overview alone, ${whereItIs()}", !view.isOverview, view.pageReady)
+        assertEquals("seed $seed: the pen is off in an overview alone, ${describeView()}", !view.isOverview, view.pageReady)
         view.redrawIfLoaded()
-        assertTrue("seed $seed: drawn anew too", onScreen().all { showsPictureBeside(it) })
+        assertTrue("seed $seed: drawn anew too", pagesOnScreen().all { showsPictureBeside(it) })
     }
 
     /** Whether the [page] has the colour of its picture somewhere on a line across its middle, ink aside, or that is off the screen. */

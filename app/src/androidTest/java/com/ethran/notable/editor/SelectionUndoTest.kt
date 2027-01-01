@@ -6,7 +6,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.state.ClipboardStore
@@ -60,7 +60,7 @@ class SelectionUndoTest {
         original = looks()
         onMain {
             tower.registerObservers()
-            selection.select(Ink(view.strokes))
+            selection.select(PageContent(view.strokes))
         }
     }
 
@@ -140,12 +140,12 @@ class SelectionUndoTest {
     @Test(timeout = 60000)
     fun cutWithAnImageThatCantBeRead_keepsTheSelectionAndTheClipboard() = runBlocking {
         val image = Image(width = 50, height = 50, uri = "file:///missing.png", pageId = view.currentPageId)
-        view.inkPainter.readImages(listOf(image), zoom = 1f)
+        view.contentPainter.readImages(listOf(image), zoom = 1f)
         val copiedBefore = ClipboardStore.get()
         onMain {
-            selection.select(Ink(images = listOf(image)), lifted = Ink())
+            selection.select(PageContent(images = listOf(image)), lifted = PageContent())
             selection.onAction(SelectionAction.Cut)
-            assertEquals("still selected", listOf(image), selection.state.selection?.ink?.images)
+            assertEquals("still selected", listOf(image), selection.state.selection?.content?.images)
             assertSame("what was copied before", copiedBefore, ClipboardStore.get())
         }
     }
@@ -155,7 +155,7 @@ class SelectionUndoTest {
         onMain {
             tower.dropSelection()
             viewModel.changePage("another page")
-            selection.select(Ink(view.strokes))
+            selection.select(PageContent(view.strokes))
             assertNull("selected on the page being left", selection.state.selection)
         }
     }
@@ -167,7 +167,7 @@ class SelectionUndoTest {
             for (y in listOf(0f, 600f)) {
                 handleSelect(view, selection, LassoMode.TOUCH, listOf(SimplePointF(10f, y), SimplePointF(390f, y)))
             }
-            assertEquals("selected", original.keys, selection.state.selection?.ink?.ids)
+            assertEquals("selected", original.keys, selection.state.selection?.content?.ids)
             assertTrue("closed", tower.dropSelection())
             assertEquals("put down", original, looks())
         }

@@ -12,7 +12,7 @@ import androidx.core.graphics.createBitmap
 import androidx.room.withTransaction
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Image
@@ -34,7 +34,7 @@ import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.handleDraw
 import com.ethran.notable.editor.utils.handleErase
-import com.ethran.notable.editor.utils.strokeThrough
+import com.ethran.notable.editor.utils.createStroke
 import com.ethran.notable.utils.AppResult
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -62,20 +62,20 @@ private const val DARK_FAR_OUT = 150
 internal typealias Place = Pair<Int, Int>
 
 /** Strokes and photos by page, place and size, and how many there are of each. */
-internal typealias InkSeen = Map<StrokeRow, Int>
+internal typealias SeenContent = Map<StrokeRow, Int>
 
 /** What is seen of this ink. Ids aren't: whether a stroke keeps its own is up to the app. */
-internal fun Ink.asSeen(): InkSeen = rows().groupingBy { it.copy(id = "") }.eachCount()
+internal fun PageContent.asSeen(): SeenContent = rows().groupingBy { it.copy(id = "") }.eachCount()
 
 /** Fails with what is missing on the pages and what is there too often, if the ink isn't the [expected]. */
-internal fun assertSameInk(whenThis: String, expected: Map<String, InkSeen>, actual: Map<String, InkSeen>) {
-    fun InkSeen.beyond(other: InkSeen) = filter { (row, count) -> count > other.getOrDefault(row, 0) }.keys
+internal fun assertSameContent(moment: String, expected: Map<String, SeenContent>, actual: Map<String, SeenContent>) {
+    fun SeenContent.beyond(other: SeenContent) = filter { (row, count) -> count > other.getOrDefault(row, 0) }.keys
         .map { "${if (it.pointCount == 0) "a photo" else "a stroke"} at ${it.left}, ${it.top}" }
     val wrong = (expected.keys + actual.keys).flatMap { page ->
         val (wanted, found) = expected[page].orEmpty() to actual[page].orEmpty()
         wanted.beyond(found).map { "$page lacks $it" } + found.beyond(wanted).map { "$page has too often $it" }
     }
-    if (wrong.isNotEmpty()) throw AssertionError("$whenThis\n" + wrong.joinToString("\n"))
+    if (wrong.isNotEmpty()) throw AssertionError("$moment\n" + wrong.joinToString("\n"))
 }
 
 /**
@@ -145,12 +145,12 @@ internal class TestNotebook(
 
     /** A stroke of the slow pen through [at] on [page], in its coordinates. */
     fun stroke(page: String, vararg at: Place, id: String): Stroke =
-        strokeThrough(page, pointsThrough(at.asList()), strokeSize = 5f, Color.BLACK, Pen.FOUNTAIN).copy(id = id)
+        createStroke(page, pointsThrough(at.asList()), strokeSize = 5f, Color.BLACK, Pen.FOUNTAIN).copy(id = id)
 
     suspend fun store(vararg strokes: Stroke) = data.db.strokeDao().create(strokes.asList())
 
     /** Stores ink on every page, some of it over the page's bottom, its top and its left side. */
-    suspend fun storeInk() {
+    suspend fun storeStrokes() {
         val random = Random(7)
         val strokes = pages.zip(sheets).flatMap { (page, sheet) ->
             val (width, height) = sheet ?: A4_SHEET
@@ -206,7 +206,7 @@ internal class TestNotebook(
     suspend fun until(what: String, ms: Long = 5000, condition: () -> Boolean) {
         val end = System.nanoTime() + ms * 1_000_000
         while (!condition()) {
-            assertTrue("$what: waited in vain, ${whereItIs()}", System.nanoTime() < end)
+            assertTrue("$what: waited in vain, ${describeView()}", System.nanoTime() < end)
             delay(5)
         }
     }
@@ -228,10 +228,10 @@ internal class TestNotebook(
         checkPicture(what)
     }
 
-    /** The screen must show what a new drawing of it shows, to the pixel if [isExact], or but for lines of up to [lines] pixels. */
-    suspend fun checkPicture(what: String, lines: Int = 0, isExact: Boolean = false) = editor.checkPicture(lines, isExact) { what }
+    /** The screen must show what a new drawing of it shows, to the pixel if [isExact], or but for lines of up to [ignoredLinePx] pixels. */
+    suspend fun checkPicture(what: String, ignoredLinePx: Int = 0, isExact: Boolean = false) = editor.checkPicture(ignoredLinePx, isExact) { what }
 
-    fun whereItIs() = "on ${view.currentPageId} at ${view.viewport.value}"
+    fun describeView() = "on ${view.currentPageId} at ${view.viewport.value}"
 
     /* ---------------- moving the view ---------------- */
 
@@ -241,12 +241,12 @@ internal class TestNotebook(
     /** The end of a scroll or a zoom. */
     suspend fun rest() {
         view.settleTransform(view.currentPageId, emptyList(), snapPivotPx = null)
-        view.focusAtCentre()
+        view.focusCentrePage()
     }
 
     suspend fun zoomTo(zoom: Float) {
         view.settleTransform(view.currentPageId, listOf(ScreenTransform(scaleFactor = zoom / view.zoom)), snapPivotPx = null)
-        view.focusAtCentre()
+        view.focusCentrePage()
     }
 
     /** A finger's scroll by [y] and [x] in [steps], as the gestures ask for it: it is done later. Goes on if not [ended]. */
@@ -325,7 +325,7 @@ internal class TestNotebook(
     /** Selects what is in [area], and returns the ids of its strokes. */
     fun select(area: Rect): Set<String> {
         tower.selectRectangle(area)
-        return selection.selection?.ink?.ids.orEmpty()
+        return selection.selection?.content?.ids.orEmpty()
     }
 
     fun moveSelection(x: Int = 0, y: Int = 0) = selection.update { it.copy(displacement = IntOffset(x, y)) }
@@ -386,25 +386,25 @@ internal class TestNotebook(
 
     /* ---------------- what there is now ---------------- */
 
-    private val vertical: VerticalNotebook get() = view.privately("vertical") as VerticalNotebook
-    private val stripView: StripViewport? get() = vertical.privately("viewport") as StripViewport?
+    private val vertical: VerticalNotebook get() = view.privateField("vertical") as VerticalNotebook
+    private val stripView: StripViewport? get() = vertical.privateField("viewport") as StripViewport?
 
     /** What is read of the pages on the screen and next to it. */
-    val nearby: NearbyPages get() = vertical.privately("nearby") as NearbyPages
+    val nearby: NearbyPages get() = vertical.privateField("nearby") as NearbyPages
 
     /** The pages on the screen, those aside of which only a few rows show. */
-    fun onScreen(): List<String> =
+    fun pagesOnScreen(): List<String> =
         checkNotNull(stripView).pagesBetween(SLIVER, view.viewHeight - SLIVER).map { it.pageId }
 
-    private fun blankPages() = onScreen().filterNot { nearby.isReady(it) || nearby.previewOf(it) != null }
+    private fun blankPages() = pagesOnScreen().filterNot { nearby.isReady(it) || nearby.previewOf(it) != null }
 
     /** The pages that show as their previews, or are about to. */
-    fun previewed(): List<String> = (nearby.privately("near") as Map<*, *>).keys.map { it as String }
+    fun previewed(): List<String> = (nearby.privateField("nearbyPages") as Map<*, *>).keys.map { it as String }
         .filter { !nearby.isHeld(it) || nearby.previewOf(it) != null }
 
     /** The pages that may not drop out of memory. */
     fun held(): Set<String> {
-        val held = data.pageDataManager.privately("held") as Set<*>
+        val held = data.pageDataManager.privateField("held") as Set<*>
         // It has a lock of its own, which isn't taken here.
         while (true) try {
             return held.mapTo(HashSet()) { it as String }
@@ -414,19 +414,19 @@ internal class TestNotebook(
 
     fun strokesOn(page: String): List<Stroke> = data.pageDataManager.getStrokes(page)
 
-    private fun inkOn(page: String) = Ink(strokesOn(page), data.pageDataManager.getImages(page))
+    private fun inkOn(page: String) = PageContent(strokesOn(page), data.pageDataManager.getImages(page))
 
     /** Reads every page that isn't in memory, and returns what ink each has. */
-    suspend fun allInk(): Map<String, InkSeen> {
+    suspend fun allContent(): Map<String, SeenContent> {
         for (page in pages) data.pageDataManager.requestPageLoadJoin(page)
         return pages.associateWith { inkOn(it).asSeen() }
     }
 
     /** How many strokes and photos all pages have. What is selected counts where it was, and what is pasted only once it is put down. */
-    suspend fun inkCount(): Int = allInk().values.sumOf { it.values.sum() }
+    suspend fun contentCount(): Int = allContent().values.sumOf { it.values.sum() }
 
     /** Whether the page that commands go to is on the screen, if only by the room beside it. */
-    fun isFocusOnScreen(): Boolean = !view.showsStrip || view.currentPageId in onScreen() ||
+    fun isFocusOnScreen(): Boolean = !view.showsStrip || view.currentPageId in pagesOnScreen() ||
         on(view.currentPageId, 0, 0, 1, checkNotNull(view.sheet).height).let { it.bottom > 0 && it.top < view.viewHeight }
 
     /** The ids of the strokes on each page that has some, of those in memory. */
@@ -471,15 +471,15 @@ internal class TestNotebook(
 
     /** How many pixels with ink [page] shows, also far out, apart from its edges. */
     fun inkShownOn(page: String): Int {
-        val sheet = checkNotNull(stripView).run { onScreen(checkNotNull(layout[page])) }
+        val sheet = checkNotNull(stripView).run { screenAreaOf(checkNotNull(layout[page])) }
         return darkIn(Rect(sheet.left + 3, sheet.top + 3, sheet.right - 3, sheet.bottom - 3), DARK_FAR_OUT)
     }
 
     /** In how many pixels [picture] differs from what shows now by more than a stroke's edge may. */
-    fun differenceTo(picture: IntArray): Int = picture().let { now -> now.indices.count { apart(now[it], picture[it]) > SHADING } }
+    fun differenceTo(picture: IntArray): Int = picture().let { now -> now.indices.count { colorDifference(now[it], picture[it]) > MAX_COLOR_DIFFERENCE } }
 
     fun checkShows(what: String, picture: IntArray) =
-        assertEquals("$what: pixels that differ, ${whereItIs()}", 0, differenceTo(picture))
+        assertEquals("$what: pixels that differ, ${describeView()}", 0, differenceTo(picture))
 
     private fun pointsThrough(at: List<Place>): List<StrokePoint> = at.zipWithNext().flatMap { (a, b) ->
         List(12) { StrokePoint(a.first + (b.first - a.first) * it / 12f, a.second + (b.second - a.second) * it / 12f, pressure = 0.5f) }

@@ -2,7 +2,7 @@ package com.ethran.notable.editor.drawing
 
 import android.graphics.Rect
 import androidx.core.graphics.toRect
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.imageBoundsInt
@@ -21,8 +21,8 @@ fun inkBounds(stroke: Stroke): Rect =
 /** Where [strokes] have ink: what to draw again after they were added, changed or removed. */
 fun inkBounds(strokes: List<Stroke>): Rect = Rect().apply { strokes.forEach { union(inkBounds(it)) } }
 
-/** As [inkBounds] of strokes, with the images of [ink] too. */
-fun inkBounds(ink: Ink): Rect = inkBounds(ink.strokes).apply { union(imageBoundsInt(ink.images)) }
+/** Where [content] has ink or images. */
+fun contentBounds(content: PageContent): Rect = inkBounds(content.strokes).apply { union(imageBoundsInt(content.images)) }
 
 /**
  * Where [stroke] can have ink at most, to find the strokes in an area. Every redraw does this for the

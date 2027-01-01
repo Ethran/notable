@@ -2,7 +2,7 @@ package com.ethran.notable.editor.notebook
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
@@ -57,9 +57,9 @@ class NotebookLayoutTest {
     fun `ink reaches the neighbours of its page and no further`() {
         val long = NotebookLayout(List(6) { "$it" to SheetSize(800, 1000) })
         val inPage3 = long.pages[3].top + 500.0
-        assertEquals("234", ids(long.pagesReaching(inPage3, inPage3 + 10)))
-        assertEquals(long.pages[2].top..long.pages[4].bottom, long.inkSpan(long.pages[3]))
-        assertEquals(0..long.pages[1].bottom, long.inkSpan(long.pages[0]))
+        assertEquals("234", ids(long.pagesWithContentBetween(inPage3, inPage3 + 10)))
+        assertEquals(long.pages[2].top..long.pages[4].bottom, long.contentSpan(long.pages[3]))
+        assertEquals(0..long.pages[1].bottom, long.contentSpan(long.pages[0]))
     }
 
     private fun stroke(page: String, left: Float, top: Float, bottom: Float) = Stroke(
@@ -71,45 +71,45 @@ class NotebookLayoutTest {
     @Test
     fun `ink belongs to the page at the middle of its height, whole and where it was`() {
         val image = Image(id = "i", x = 300, y = -200, width = 50, height = 100, pageId = "c")
-        val ink = Ink(
+        val content = PageContent(
             listOf(stroke("a", 300f, 850f, 1050f), stroke("a", 300f, 910f, 1110f), stroke("a", 300f, 2500f, 9000f)),
             listOf(image),
         )
-        val placed = layout.placed(ink)
-        assertEquals("over the break, the middle still on its page", ink.strokes[0], placed.strokes[0])
+        val placed = layout.assignToPages(content)
+        assertEquals("over the break, the middle still on its page", content.strokes[0], placed.strokes[0])
         assertEquals("the middle on the next page", stroke("b", 200f, -90f, 110f).copy(id = "a 910.0"), placed.strokes[1])
         assertEquals("far past the last page", "c", placed.strokes[2].pageId)
         assertEquals(image.copy(x = 200, y = 300, pageId = "b"), placed.images[0])
-        assertEquals("back in one page's coordinates", ink.strokes, layout.onto(a, placed).strokes)
-        val elsewhere = Ink(listOf(stroke("deleted", 0f, 0f, 9f)))
-        assertEquals("of a page the strip doesn't have", elsewhere, layout.placed(elsewhere))
+        assertEquals("back in one page's coordinates", content.strokes, layout.inCoordinatesOf(a, placed).strokes)
+        val elsewhere = PageContent(listOf(stroke("deleted", 0f, 0f, 9f)))
+        assertEquals("of a page the strip doesn't have", elsewhere, layout.assignToPages(elsewhere))
     }
 
     @Test
     fun `ink over a break shows whole`() {
         // Page a's end, all of b, c's start; the strip stands out of the view on the left.
         val view = StripViewport(layout, a, PageViewport(Offset(50f, 900f), 1f), 1000, 800)
-        assertEquals(IntRect(0, -900, 1000, 600), view.inkArea(a))
-        assertEquals(IntRect(0, -900, 1000, 1600), view.inkArea(b))
-        assertEquals("drawn on its sheet", IntRect(50, 100, 650, 600), view.partOf(b, ink = IntRect.Zero))
-        assertEquals("and over the next", IntRect(50, 100, 650, 720), view.partOf(b, ink = IntRect(100, 600, 200, 720)))
+        assertEquals(IntRect(0, -900, 1000, 600), view.contentArea(a))
+        assertEquals(IntRect(0, -900, 1000, 1600), view.contentArea(b))
+        assertEquals("drawn on its sheet", IntRect(50, 100, 650, 600), view.visibleAreaOf(b, content = IntRect.Zero))
+        assertEquals("and over the next", IntRect(50, 100, 650, 720), view.visibleAreaOf(b, content = IntRect(100, 600, 200, 720)))
     }
 
     @Test
     fun `to ink off the screen it is up or down, and sideways only if that lies beside`() {
         val view = StripViewport(layout, a, PageViewport(Offset.Zero, 1f), 1000, 800)
-        assertEquals(Offset(0f, 950f), view.wayTo(IntRect(700, 1300, 800, 1400)))
-        assertEquals(Offset(650f, 0f), view.wayTo(IntRect(1100, 300, 1200, 500)))
+        assertEquals(Offset(0f, 950f), view.scrollNeededFor(IntRect(700, 1300, 800, 1400)))
+        assertEquals(Offset(650f, 0f), view.scrollNeededFor(IntRect(1100, 300, 1200, 500)))
     }
 
     @Test
     fun `a tool looks on the pages whose ink shows where it is used`() {
         // Pages a, b and c from 0, 100 and 150 of the screen down.
         val view = StripViewport(layout, a, PageViewport(Offset.Zero, .1f), 80, 400)
-        fun under(area: IntRect) = ShownPages(view).under(area).joinToString("") { it.pageId }
+        fun under(area: IntRect) = ShownPages(view).pagesUnder(area).joinToString("") { it.pageId }
         assertEquals("ab", under(IntRect(20, 40, 60, 60)))
         assertEquals("abc", under(IntRect(20, 90, 60, 170)))
-        assertEquals("a", ShownPages("a", view.viewport).under(IntRect(20, 90, 60, 170)).single().pageId)
+        assertEquals("a", ShownPages("a", view.viewport).pagesUnder(IntRect(20, 90, 60, 170)).single().pageId)
     }
 
     @Test
@@ -120,7 +120,7 @@ class NotebookLayoutTest {
         assertEquals(PageViewport(Offset(-150f, 700.5f - 1000f), 1.5f), onB.viewport)
         for (page in layout.pages) {
             assertEquals(view.viewportOf(page), onB.viewportOf(page))
-            assertEquals(view.onScreen(page), onB.onScreen(page))
+            assertEquals(view.screenAreaOf(page), onB.screenAreaOf(page))
         }
         assertEquals(view.viewport, onB.focusedOn(a).viewport)
         assertEquals(IntRect(75, 0, 1200, 900), view.area)
@@ -155,9 +155,9 @@ class NotebookLayoutTest {
         val zoom = 1.37f
         var view = StripViewport(layout, a, PageViewport(Offset(-50.3f, 700.7f), zoom), 1200, 900)
         repeat(100) {
-            val from = view.onWholePixels()
+            val from = view.roundedToPixels()
             val next = StripViewport(layout, a, from.copy(scroll = from.scroll + Offset(3f, -7f) / zoom), 1200, 900)
-            for (page in layout.pages) assertEquals(view.onScreen(page).translate(-3, 7), next.onScreen(page))
+            for (page in layout.pages) assertEquals(view.screenAreaOf(page).translate(-3, 7), next.screenAreaOf(page))
             view = next
         }
     }
@@ -167,7 +167,7 @@ class NotebookLayoutTest {
         val long = NotebookLayout(List(20_000) { "$it" to SheetSize(1404, 1985) })
         val viewport = PageViewport(Offset(3.25f, 1000.75f), 2f)
         fun seen(index: Int) = StripViewport(long, long.pages[index], viewport, 1404, 1872).run {
-            pagesBetween().map { onScreen(it) } to pageAt(1967f).index - index
+            pagesBetween().map { screenAreaOf(it) } to pageAt(1967f).index - index
         }
         assertEquals(seen(1), seen(19_000))
     }

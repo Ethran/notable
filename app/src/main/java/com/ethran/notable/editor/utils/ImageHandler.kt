@@ -2,7 +2,7 @@ package com.ethran.notable.editor.utils
 
 import android.content.Context
 import android.net.Uri
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
@@ -62,7 +62,7 @@ class ImageHandler(
             pageId = page.currentPageId
         )
         // image will be added to database when released, the same as with paste element.
-        selection.select(Ink(images = listOf(placed)), lifted = Ink())
+        selection.select(PageContent(images = listOf(placed)), lifted = PageContent())
     }
 
     /**
@@ -74,7 +74,7 @@ class ImageHandler(
         val image = Image(
             height = size.height, width = size.width, uri = uri.toString(), pageId = page.currentPageId
         )
-        page.inkPainter.readImages(listOf(image), page.zoom)
-        return image.takeIf(page.inkPainter::hasImage)
+        page.contentPainter.readImages(listOf(image), page.zoom)
+        return image.takeIf { page.contentPainter.hasImage(it) }
     }
 }

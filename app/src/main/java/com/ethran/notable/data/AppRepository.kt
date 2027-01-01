@@ -42,8 +42,8 @@ class AppRepository @Inject constructor(
     private val db: AppDatabase
 ) {
     /** The ink of page [pageId] that shows between [top] and [bottom] of it, which may lie off its sheet. */
-    suspend fun inkBetween(pageId: String, top: Int, bottom: Int) =
-        Ink(strokeRepository.getBetween(pageId, top, bottom), imageRepository.getBetween(pageId, top, bottom))
+    suspend fun contentBetween(pageId: String, top: Int, bottom: Int) =
+        PageContent(strokeRepository.getBetween(pageId, top, bottom), imageRepository.getBetween(pageId, top, bottom))
 
     fun recordLastOpenedPage(pageId: String) {
         kvProxy.updateAppSettings { it.withLastOpenedPage(pageId) }

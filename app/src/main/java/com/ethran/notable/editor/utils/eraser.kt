@@ -4,8 +4,8 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
-import com.ethran.notable.data.Ink
-import com.ethran.notable.data.InkEdit
+import com.ethran.notable.data.PageContent
+import com.ethran.notable.data.PageEdit
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
@@ -131,17 +131,17 @@ fun handleScribbleToErase(
 
 
     val pages = page.shownPages
-    val scribble = strokeThrough(page.currentPageId, touchPoints, strokeSize, color, pen)
-    val drawn = Ink(listOf(scribble))
-    val deletedStrokes = pages.under(pages.areaOf(drawn)).flatMap { (pageId, _) ->
-        val onPage = pages.onto(pageId, drawn).strokes.single().points
+    val scribble = createStroke(page.currentPageId, touchPoints, strokeSize, color, pen)
+    val drawn = PageContent(listOf(scribble))
+    val deletedStrokes = pages.pagesUnder(pages.screenAreaOf(drawn)).flatMap { (pageId, _) ->
+        val onPage = pages.inCoordinatesOf(pageId, drawn).strokes.single().points
         strokesScribbledOver(page.pageDataManager.getStrokes(pageId), onPage, strokeSizeForDetection)
     }
 
     // If strokes were found, remove them and update history
     if (deletedStrokes.isNotEmpty()) {
         // The caller adds the scribble's own track, so the firmware's ink is cleared in the same post.
-        return history.commitScribble(scribble, Ink(deletedStrokes))
+        return history.commitScribble(scribble, PageContent(deletedStrokes))
     }
     return null
 }
@@ -178,22 +178,22 @@ fun handleErase(
     if (track.isEmpty()) return null
     // The pen eraser reaches beside its track.
     val area = trackBounds(track).inflate((ERASER_SWATH_WIDTH * page.zoom).toInt())
-    val erased = page.shownPages.under(area).map { shown ->
+    val erased = page.shownPages.pagesUnder(area).map { shown ->
         val strokes = page.pageDataManager.getStrokes(shown.pageId)
         val points = shown.toPage(track)
         when (eraser) {
             Eraser.TRIM -> trim(strokes, points)
-            Eraser.SELECT -> InkEdit(removed = Ink(selectStrokesInLasso(strokes, points, LassoMode.TOUCH)))
-            Eraser.PEN -> InkEdit(removed = Ink(selectStrokesFromPath(strokes, eraserSwath(points))))
+            Eraser.SELECT -> PageEdit(removed = PageContent(selectStrokesInLasso(strokes, points, LassoMode.TOUCH)))
+            Eraser.PEN -> PageEdit(removed = PageContent(selectStrokesFromPath(strokes, eraserSwath(points))))
         }
-    }.fold(InkEdit(), InkEdit::plus)
+    }.fold(PageEdit(), PageEdit::plus)
     return if (erased.isEmpty) null else history.commit(erased)
 }
 
 
 // Removes only the ink inside the lasso; what is left of a stroke becomes new strokes.
-private fun trim(strokes: List<Stroke>, lasso: List<SimplePointF>): InkEdit {
-    if (lasso.size < 3) return InkEdit()
+private fun trim(strokes: List<Stroke>, lasso: List<SimplePointF>): PageEdit {
+    if (lasso.size < 3) return PageEdit()
     val trimmed = mutableListOf<Stroke>()
     val pieces = mutableListOf<Stroke>()
     val index = Lasso(lasso)
@@ -218,7 +218,7 @@ private fun trim(strokes: List<Stroke>, lasso: List<SimplePointF>): InkEdit {
             pieces += strokePiece(stroke, stroke.points.slicePath(from, to, cumulative))
         }
     }
-    return InkEdit(removed = Ink(trimmed), added = Ink(pieces))
+    return PageEdit(removed = PageContent(trimmed), added = PageContent(pieces))
 }
 
 private fun strokePiece(stroke: Stroke, points: List<StrokePoint>): Stroke {
@@ -242,5 +242,5 @@ fun cleanAllStrokes(
 ): Rect? {
     val deletedStrokes = page.strokes
     if (deletedStrokes.isEmpty()) return null
-    return history.commit(InkEdit(removed = Ink(deletedStrokes)))
+    return history.commit(PageEdit(removed = PageContent(deletedStrokes)))
 }

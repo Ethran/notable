@@ -15,7 +15,7 @@ drawing immediately. See [editor concurrency](editor-concurrency.md) for timer
 and page-switch rules.
 
 `EditorControlTower` handles finger gestures and undo. Every change of strokes and
-images is an [InkEdit](../app/src/main/java/com/ethran/notable/data/Ink.kt): what
+images is a [PageEdit](../app/src/main/java/com/ethran/notable/data/PageContent.kt): what
 goes and what comes, on however many pages. Give it to
 [History](../app/src/main/java/com/ethran/notable/editor/state/History.kt), which
 makes it, draws it and keeps it as one undo step. Then post the area it returns,
@@ -57,13 +57,15 @@ thread without suspending. Pan before scaling around the fingers' center so
 the same page point stays between them. With a page cut open, pans move the cut.
 
 During a pan, shift the bitmap and draw only exposed strips. Once a pinch
-starts, scale a preview of the original screen. A pause allows a sharper render
-to replace that preview. On release, snap near the fit or 100% and render the
-final viewport. Both renders, and a return to the fit, first wait for the
-recordings of the strokes in view, and up to 200 ms for the background and the
-images at the new zoom. If those are ready by then, the page is drawn once. New
-input ends the wait for them. Another page, a resize or closing the editor drops
-a render that still waits, so it doesn't hold the pen off there. See [ScreenTransformTest](../app/src/test/java/com/ethran/notable/editor/ScreenTransformTest.kt)
+starts, each step scales the page as drawn last, while another thread draws it
+where the fingers have taken it by then (`PageView.drawPreview`). Once the
+background or the images are ready at that zoom, it draws the page again. On
+release, snap near the fit or 100% and render the final viewport. That render, and
+a return to the fit, first wait for the recordings of the strokes in view, and up
+to 200 ms for the background and the images at the new zoom. If those are ready by
+then, the page is drawn once. New input ends the wait for them. Another page, a
+resize or closing the editor drops a render that still waits, so it doesn't hold
+the pen off there. See [ScreenTransformTest](../app/src/test/java/com/ethran/notable/editor/ScreenTransformTest.kt)
 for bounds and snapping.
 
 One-finger scrolling and two-finger gestures hold the pen off through the
@@ -78,7 +80,7 @@ whose pages all have a sheet as one vertical strip. A notebook with an infinite
 page or a cover, and a page outside a notebook, are still shown page by page.
 
 One page of the strip has the focus: the one at the middle of the view, once a
-pan, zoom or undo rests (`PageView.focusAtCentre`). `openPage`, the viewport and
+pan, zoom or undo rests (`PageView.focusCentrePage`). `openPage`, the viewport and
 page coordinates are that page's, and page commands act on it.
 [StripViewport](../app/src/main/java/com/ethran/notable/editor/notebook/StripViewport.kt)
 places the other pages around it. Nothing on the screen moves with the focus.
@@ -86,12 +88,12 @@ places the other pages around it. Nothing on the screen moves with the focus.
 Writing, erasing, selecting and undoing don't go by the focus:
 
 - **A stroke or image belongs to the page at the middle of its height**
-  (`NotebookLayout.placed`). `History.commit` puts it there each time it is written,
+  (`NotebookLayout.assignToPages`). `History.commit` puts it there each time it is written,
   moved or pasted. It is never cut, so it may run over the edge of its page. When it
   changes page it gets a new id, because rows are deleted by id alone.
 - **A tool works on the ink it touches, on any page.** Ask
   [ShownPages](../app/src/main/java/com/ethran/notable/editor/notebook/ShownPages.kt)
-  for the pages under an area (`PageView.shownPages.under`). It answers the same way
+  for the pages under an area (`PageView.shownPages.pagesUnder`). It answers the same way
   for a page by itself, so a tool doesn't need to know what is shown.
 - **A selection names its page** (`Selection.pageId`): its coordinates are that
   page's, wherever its ink lies. The ink stays in the data of its pages while it is

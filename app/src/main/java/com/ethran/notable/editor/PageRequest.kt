@@ -16,7 +16,7 @@ enum class PageMove(val setsView: Boolean = false) {
     /** Back to the page QuickNav was opened on, as it was then. */
     RETURN(setsView = true),
 
-    /** The view moved the focus there itself ([PageView.focusAtCentre]), and the rest of the editor follows. */
+    /** The view moved the focus there itself ([PageView.focusCentrePage]), and the rest of the editor follows. */
     FOCUS,
 
     /** Nowhere, as only the pages around changed ([PageView.followNotebook]); there if the page in focus is gone. */

@@ -10,7 +10,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toOffset
 import androidx.core.graphics.createBitmap
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.EditorViewModel
@@ -77,9 +77,9 @@ fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
 }
 
 
-/** Page bounds of a selection of [ink], all of one page: tight around images, with room around strokes. */
-fun selectionBounds(ink: Ink): Rect {
-    val (strokes, images) = ink
+/** Page bounds of a selection of [content], all of one page: tight around images, with room around strokes. */
+fun selectionBounds(content: PageContent): Rect {
+    val (strokes, images) = content
     val bounds = Rect()
     if (images.isNotEmpty()) bounds.union(imageBoundsInt(images))
     if (strokes.isNotEmpty()) {
@@ -99,14 +99,14 @@ private const val MAX_PICTURE_PIXELS = 20_000_000f
 fun pictureScale(pageBounds: Rect, zoom: Float): Float =
     min(zoom, sqrt(MAX_PICTURE_PIXELS / pageBounds.width() / pageBounds.height()))
 
-/** The selection's picture: [ink] drawn over [pageBounds], at [pictureScale]. Images that aren't read yet are left out. */
-fun selectionBitmap(page: PageView, pageBounds: Rect, ink: Ink): Bitmap {
+/** The selection's picture: [content] drawn over [pageBounds], at [pictureScale]. Images that aren't read yet are left out. */
+fun selectionBitmap(page: PageView, pageBounds: Rect, content: PageContent): Bitmap {
     val scale = pictureScale(pageBounds, page.zoom)
     val size = pageBounds.sizeAt(scale)
     val bitmap = createBitmap(size.width, size.height)
     val canvas = Canvas(bitmap)
     canvas.scale(scale, scale)
-    page.inkPainter.draw(canvas, ink, pageBounds.takeTopLeftCornel().toOffset())
+    page.contentPainter.draw(canvas, content, pageBounds.takeTopLeftCornel().toOffset())
     return bitmap
 }
 
@@ -124,7 +124,7 @@ fun handleSelect(
     val state = selection.state
     val pages = page.shownPages
     // A page cut is one of the page under it, and the second goes with the first.
-    val cutPage = state.cutPageId?.let { pages[it] } ?: pages.at(trackBounds(track).center.y.toFloat())
+    val cutPage = state.cutPageId?.let { pages[it] } ?: pages.pageAt(trackBounds(track).center.y.toFloat())
     val points = cutPage.toPage(track)
 
     val firstPointPosition =
@@ -158,25 +158,25 @@ fun handleSelect(
             // let's get stroke selection from that
             val (_, after) = divideStrokesFromCut(page.pageDataManager.getStrokes(cutPage.pageId), state.firstPageCut!!)
             val (middle, _) = divideStrokesFromCut(after, state.secondPageCut!!)
-            if (middle.isNotEmpty()) selection.select(Ink(middle))
+            if (middle.isNotEmpty()) selection.select(PageContent(middle))
         }
     } else {
-        val selected = inkInLasso(page, track, lassoMode)
+        val selected = contentInLasso(page, track, lassoMode)
         if (!selected.isEmpty) selection.select(selected)
     }
 }
 
 /** The ink in the lasso [track], drawn on the screen, on every page with ink under it. */
-private fun inkInLasso(page: PageView, track: List<SimplePointF>, lassoMode: LassoMode): Ink =
-    page.shownPages.under(trackBounds(track)).map { shown ->
+private fun contentInLasso(page: PageView, track: List<SimplePointF>, lassoMode: LassoMode): PageContent =
+    page.shownPages.pagesUnder(trackBounds(track)).map { shown ->
         val lasso = shown.toPage(track)
         val path = pointsToPath(lasso)
         path.close()
-        Ink(
+        PageContent(
             selectStrokesInLasso(page.pageDataManager.getStrokes(shown.pageId), lasso, lassoMode),
             selectImagesFromPath(page.pageDataManager.getImages(shown.pageId), path),
         )
-    }.fold(Ink(), Ink::plus)
+    }.fold(PageContent(), PageContent::plus)
 
 
 /** Selects what is in [rectToSelect] of the screen, on every page with ink there. Says so if there is nothing. */
@@ -189,14 +189,14 @@ fun selectContentInRectangle(
     val byBounds = maxOf(rectToSelect.width(), rectToSelect.height()) <
         convertDpToPixel(SELECT_BY_BOUNDS_MAX_SIZE, page.context)
     // Of the pages that are loaded.
-    val found = page.shownPages.under(rectToSelect.toComposeIntRect()).mapNotNull { (pageId, viewport) ->
+    val found = page.shownPages.pagesUnder(rectToSelect.toComposeIntRect()).mapNotNull { (pageId, viewport) ->
         val inPageCoordinates = toPageCoordinates(rectToSelect, viewport.zoom, viewport.scroll)
         val images = page.pageDataManager.getImagesInRectangle(inPageCoordinates, pageId)
         val strokes = page.pageDataManager.getStrokesInRectangle(inPageCoordinates, pageId, byBounds)
-        if (images == null || strokes == null) null else Ink(strokes, images)
+        if (images == null || strokes == null) null else PageContent(strokes, images)
     }
     if (found.isNotEmpty()) {
-        val selected = found.reduce(Ink::plus)
+        val selected = found.reduce(PageContent::plus)
         if (!selected.isEmpty) {
             selection.select(selected)
         } else {

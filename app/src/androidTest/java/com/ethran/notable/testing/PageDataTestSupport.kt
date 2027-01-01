@@ -3,9 +3,9 @@ package com.ethran.notable.testing
 import android.content.Context
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.BackgroundFileWatcher
-import com.ethran.notable.data.Ink
-import com.ethran.notable.data.InkEdit
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.PageDataManager
+import com.ethran.notable.data.PageEdit
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.data.db.BookRepository
@@ -130,12 +130,12 @@ internal class PageDataTestHarness(context: Context) {
 }
 
 /** Edits as the editor makes them, each stroke on the page it names. */
-internal fun PageDataManager.add(vararg strokes: Stroke) = edit(InkEdit(added = Ink(strokes.asList())))
+internal fun PageDataManager.add(vararg strokes: Stroke) = applyEdit(PageEdit(added = PageContent(strokes.asList())))
 
-internal fun PageDataManager.remove(vararg strokes: Stroke) = edit(InkEdit(removed = Ink(strokes.asList())))
+internal fun PageDataManager.remove(vararg strokes: Stroke) = applyEdit(PageEdit(removed = PageContent(strokes.asList())))
 
 internal fun PageDataManager.move(from: Stroke, to: Stroke) =
-    edit(InkEdit(Ink(listOf(from)), Ink(listOf(to))).placed { it })
+    applyEdit(PageEdit(PageContent(listOf(from)), PageContent(listOf(to))).assignAdded { it })
 
 /** What identifies a stroke's stored state: its id, page and geometry. */
 internal data class StrokeRow(

@@ -7,7 +7,7 @@ import androidx.annotation.MainThread
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
 import com.ethran.notable.data.AppRepository
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.FitMode
@@ -17,7 +17,7 @@ import com.ethran.notable.editor.PageBackground
 import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageMove
 import com.ethran.notable.editor.PageViewport
-import com.ethran.notable.editor.drawing.InkPainter
+import com.ethran.notable.editor.drawing.ContentPainter
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.ensureNotMainThread
 import kotlinx.coroutines.CoroutineScope
@@ -37,15 +37,15 @@ import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
 
 // A page added to go to it is asked for within this, and is shown by that alone.
-private val ASKED_FOR = 300.milliseconds
+private val NEW_PAGE_DELAY = 300.milliseconds
 
 /**
  * The notebook a view shows as one vertical strip, and where the view is on it, or none while it shows a page by
  * itself ([strip] is null). It ties together what is read of the pages ([NearbyPages], [StripPageReader]), how they
  * are drawn ([StripRenderer]) and where a request for one goes ([StripMoves]).
  *
- * @param inkPainter draws the view's ink. That of the pages held is prepared before they scroll into view.
- * @param inkOf a page's ink, what of it is to be drawn. Main thread.
+ * @param contentPainter draws the view's ink. That of the pages held is prepared before they scroll into view.
+ * @param getContent a page's strokes and images, those of them to be drawn. From any thread.
  * @param onPageRead a page on the screen or next to it has more to show: it was loaded, or its preview
  * was read. Main thread.
  */
@@ -56,8 +56,8 @@ internal class VerticalNotebook(
     private val appRepository: AppRepository,
     private val background: PageBackground,
     firstPaint: FirstPaint,
-    private val inkPainter: InkPainter,
-    inkOf: (pageId: String) -> Ink,
+    private val contentPainter: ContentPainter,
+    private val getContent: (pageId: String) -> PageContent,
     onPageRead: (pageId: String) -> Unit,
 ) {
     private val shown = MutableStateFlow<NotebookStrip?>(null)
@@ -73,14 +73,14 @@ internal class VerticalNotebook(
     private var beforeQuickNav: StripViewport? = null
 
     private val reader = StripPageReader(
-        pageDataManager, firstPaint, inkPainter,
+        pageDataManager, firstPaint, contentPainter,
         pageOf = { pageId -> strip?.takeIf { pageId in it }?.page(pageId) }, viewport = { viewport },
     )
 
     private val nearby = NearbyPages(scope, pageLeases, reader, onRead = onPageRead)
 
     private val renderer = StripRenderer(
-        inkOf, inkPainter, paper = ::drawPaper, previewOf = nearby::previewOf, isReady = nearby::isReady,
+        getContent, contentPainter, paper = ::drawPaper, previewOf = nearby::previewOf, isReady = nearby::isReady,
     )
 
     /**
@@ -89,7 +89,7 @@ internal class VerticalNotebook(
      */
     @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     val newPageIds: Flow<List<String>> =
-        shown.flatMapLatest { it?.newPageIds(appRepository)?.debounce(ASKED_FOR) ?: emptyFlow() }
+        shown.flatMapLatest { it?.newPageIds(appRepository)?.debounce(NEW_PAGE_DELAY) ?: emptyFlow() }
 
     /** The strip to show [pageId] in, or null if it is shown by itself. Reads the database. */
     suspend fun stripFor(pageId: String): NotebookStrip? =
@@ -98,7 +98,7 @@ internal class VerticalNotebook(
     /** [strip] as [move] to its page [pageId] shows it, in a view of [size] with [fit] in force ([StripMoves]). */
     @MainThread
     fun viewportFor(strip: NotebookStrip, pageId: String, move: PageMove, fit: FitMode, size: IntSize): StripViewport =
-        StripMoves(strip, fit, size).to(pageId, move, now = viewport, before = beforeQuickNav)
+        StripMoves(strip, fit, size).viewportFor(pageId, move, now = viewport, before = beforeQuickNav)
 
     /**
      * The previews without which [strip] would show pages blank or blurred once it is shown as [view], which
@@ -119,12 +119,12 @@ internal class VerticalNotebook(
     @MainThread
     fun show(strip: NotebookStrip, read: Map<String, Bitmap>) {
         shown.value = strip
-        nearby.put(read)
+        nearby.showPreviews(read)
     }
 
     /** The view shows a page by itself from now on: every page of the strip is let go. */
     @MainThread
-    fun showNone() {
+    fun clear() {
         if (strip == null) return
         shown.value = null
         viewport = null
@@ -142,7 +142,7 @@ internal class VerticalNotebook(
      * ([NearbyPages.show]).
      */
     @MainThread
-    fun follow(view: StripViewport, scrolled: Boolean) {
+    fun onViewChanged(view: StripViewport, scrolled: Boolean) {
         viewport = view
         nearby.show(view, scrolled)
     }
@@ -170,16 +170,32 @@ internal class VerticalNotebook(
     fun draw(canvas: Canvas, view: StripViewport, area: Rect): DomainError? =
         renderer.draw(canvas, checkNotNull(strip), view, area)
 
+    /** As [draw], but on another thread, with the pages as they are now: some may come or go meanwhile. */
+    @MainThread
+    suspend fun drawOnOtherThread(canvas: Canvas, view: StripViewport, area: Rect): DomainError? {
+        val strip = checkNotNull(strip)
+        return nearby.drawOnOtherThread { pages ->
+            val renderer = StripRenderer(
+                getContent, contentPainter,
+                paper = { canvasOfPage, page, viewport ->
+                    drawPaper(canvasOfPage, page, viewport, isHeld = pages[page.pageId]?.isHeld == true, isReady = pages[page.pageId]?.isReady == true)
+                },
+                previewOf = { pages[it]?.preview }, isReady = { pages[it]?.isReady == true },
+            )
+            withContext(Dispatchers.Default) { renderer.draw(canvas, strip, view, area) }
+        }
+    }
+
     /**
      * What the screen shows first when [strip] comes up as [view], for a preview of that. Its pages are
      * drawn from their previews; one without, as after an edit not saved yet, from what is in memory.
      */
-    suspend fun firstPicture(strip: NotebookStrip, view: StripViewport): Bitmap {
-        ensureNotMainThread("VerticalNotebook.firstPicture")
+    suspend fun firstBitmap(strip: NotebookStrip, view: StripViewport): Bitmap {
+        ensureNotMainThread("VerticalNotebook.firstBitmap")
         val read = readPreviews(strip, view, view.pagesBetween())
-        reader.readImages(view, view.pagesReaching().map { it.pageId }.filter { it !in read && pageDataManager.isInMemory(it) })
+        reader.readImages(view, view.pagesWithContentBetween().map { it.pageId }.filter { it !in read && pageDataManager.isInMemory(it) })
         val renderer = StripRenderer(
-            inkOf = pageDataManager::inkOf, inkPainter, paper = background::drawReady,
+            getContent = pageDataManager::getContent, contentPainter, paper = background::drawReady,
             previewOf = read::get, isReady = pageDataManager::isInMemory,
         )
         val picture = createBitmap(view.width, view.height)
@@ -190,10 +206,13 @@ internal class VerticalNotebook(
         return picture
     }
 
-    private fun drawPaper(canvas: Canvas, page: OpenPage, viewport: PageViewport) {
+    private fun drawPaper(canvas: Canvas, page: OpenPage, viewport: PageViewport) =
+        drawPaper(canvas, page, viewport, nearby.isHeld(page.pageId), nearby.isReady(page.pageId))
+
+    private fun drawPaper(canvas: Canvas, page: OpenPage, viewport: PageViewport, isHeld: Boolean, isReady: Boolean) {
         // One that isn't held is about to show as its preview: no background is rendered for it. Nor from here for one
         // still loading: its load does that, and has the page drawn at its end.
-        if (nearby.isHeld(page.pageId)) background.drawForEditor(canvas, page, viewport, render = nearby.isReady(page.pageId))
+        if (isHeld) background.drawForEditor(canvas, page, viewport, render = isReady)
         else background.drawWithoutFile(canvas, page, viewport)
     }
 

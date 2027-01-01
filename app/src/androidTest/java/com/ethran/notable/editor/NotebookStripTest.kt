@@ -38,7 +38,7 @@ class NotebookStripTest {
     fun scrolling_atSeveralZooms() {
         for ((zoom, besideToo) in listOf(1f to false, 1f to true, 1.37f to false, 0.43f to false)) {
             for (hasInk in listOf(false, true)) inNotebook(MIXED, settings = { it.copy(writeBesideSheet = besideToo) }) {
-                if (hasInk) storeInk()
+                if (hasInk) storeStrokes()
                 open()
                 zoomTo(zoom)
                 ready()
@@ -58,7 +58,7 @@ class NotebookStripTest {
 
     @Test(timeout = 120_000)
     fun zooming_again_and_again() = inNotebook(MIXED) {
-        storeInk()
+        storeStrokes()
         open("p1")
         val random = Random(3)
         repeat(8) { round ->
@@ -69,9 +69,9 @@ class NotebookStripTest {
                 )
                 view.previewTransform(view.currentPageId, listOf(by))
             }
-            if (round % 3 == 0) view.refinePreview(view.currentPageId)
+            if (round % 3 == 0) delay(300) // The fingers rest: the strip is drawn meanwhile.
             view.settleTransform(view.currentPageId, emptyList(), snapPivotPx = Offset(400f, 500f).takeIf { round % 2 == 0 })
-            view.focusAtCentre()
+            view.focusCentrePage()
             ready()
             checkPicture("zoom $round")
             repeat(5) { pan(3.3f, -37.7f) }
@@ -79,9 +79,21 @@ class NotebookStripTest {
         }
     }
 
+    @Test(timeout = 60_000)
+    fun pages_comeIntoView_beforeTheZoomEnds() = inNotebook(List(8) { A4_SHEET }) {
+        storeStrokes()
+        open()
+        zoomTo(1f)
+        assertFalse("out of view", "p1" in pagesOnScreen())
+        for (scale in listOf(.7f, .7f)) view.previewTransform(view.currentPageId, listOf(ScreenTransform(scaleFactor = scale)))
+        until("p1 shows its strokes") { "p1" in pagesOnScreen() && inkShownOn("p1") > 0 }
+        rest()
+        check("zoomed out")
+    }
+
     @Test(timeout = 120_000)
     fun asFarAsItGoes_upAndDown() = inNotebook(List(3) { SLIDE_SHEET }) {
-        storeInk()
+        storeStrokes()
         open()
         val random = Random(5)
         repeat(10) { round ->
@@ -96,7 +108,7 @@ class NotebookStripTest {
     /** The page at the middle has the focus: the toolbar and the page commands go by it. */
     @Test(timeout = 60_000)
     fun theFocus_movesAtRest_andMovesNothingElse() = inNotebook(MIXED) {
-        storeInk()
+        storeStrokes()
         open()
         pan(0f, -1000f)
         ready()
@@ -104,7 +116,7 @@ class NotebookStripTest {
         val before = picture()
         val at = view.scroll
         val showing = view.currentShowing
-        view.focusAtCentre()
+        view.focusCentrePage()
         assertEquals("at rest", "p1", view.currentPageId)
         // It is 700 wide on a strip of 1240, and the first one 1000.
         assertEquals("the same place, seen from there", Offset(at.x - 150, at.y - 1400), view.scroll)
@@ -115,7 +127,7 @@ class NotebookStripTest {
 
     @Test(timeout = 60_000)
     fun pages_loadAroundTheView_andAreLetGo() = inNotebook(List(40) { A4_SHEET }) {
-        storeInk()
+        storeStrokes()
         val read = CompletableDeferred<Unit>()
         val loads = ConcurrentHashMap<String, Int>()
         data.beforePageRead = {
@@ -142,13 +154,13 @@ class NotebookStripTest {
         settle("at rest")
         delay(250)
         assertTrue("most of the 30 pages passed aren't loaded: $loads", loads.size <= 15)
-        assertTrue("what shows is held, and not much more: ${held()}", held().containsAll(onScreen()) && held().size <= 10)
+        assertTrue("what shows is held, and not much more: ${held()}", held().containsAll(pagesOnScreen()) && held().size <= 10)
         checkPicture("after a flick")
     }
 
     @Test(timeout = 60_000)
     fun turningPages() = inNotebook(MIXED) {
-        storeInk()
+        storeStrokes()
         open("p2")
         assertEquals("opens at the page's top", "p2" to Offset.Zero, view.currentPageId to view.scroll)
         scroll(-300)
@@ -172,7 +184,7 @@ class NotebookStripTest {
     /** All is asked for before anything is done. */
     @Test(timeout = 60_000)
     fun flicks_andTurns_quicklyAfterEachOther() = inNotebook {
-        storeInk()
+        storeStrokes()
         open()
         val from = topOfView()
         repeat(3) { drag(y = -900) }
@@ -207,7 +219,7 @@ class NotebookStripTest {
 
     @Test(timeout = 60_000)
     fun left_andOpenedAgain_itIsWhereItWas() = inNotebook {
-        storeInk()
+        storeStrokes()
         open()
         fun place() = view.currentPageId to view.scroll.y.toInt()
         turnTo("p3")
@@ -229,7 +241,7 @@ class NotebookStripTest {
         val page = view.currentPageId
         reopen()
         assertEquals("on the page left", page, view.currentPageId)
-        assertTrue("which is on the screen: ${whereItIs()}", view.scroll.y < A4_SHEET.height && -view.scroll.y * view.zoom < VIEW_HEIGHT)
+        assertTrue("which is on the screen: ${describeView()}", view.scroll.y < A4_SHEET.height && -view.scroll.y * view.zoom < VIEW_HEIGHT)
         checkPicture("left zoomed out")
     }
 
@@ -314,12 +326,12 @@ class NotebookStripTest {
     @Test(timeout = 60_000)
     fun notebooksThatDontScroll_showOnePage() {
         suspend fun TestNotebook.showsOnePage(what: String) {
-            storeInk()
+            storeStrokes()
             open(awaitsPages = false)
             until("$what is loaded") { view.pageReady }
             assertFalse("a strip with $what", view.showsStrip)
             pan(0f, -300f)
-            editor.checkPicture(lines = 1) { "scrolled, $what" }
+            editor.checkPicture(ignoredLinePx = 1) { "scrolled, $what" }
         }
         inNotebook(listOf(A4_SHEET, null, A4_SHEET)) { showsOnePage("an infinite page") }
         inNotebook(listOf(A4_SHEET)) {

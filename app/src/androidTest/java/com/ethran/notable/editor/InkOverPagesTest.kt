@@ -66,8 +66,8 @@ class InkOverPagesTest {
         val viewModel = createEditorViewModelForTest(app, views.data.db, views.data.pageDataManager)
         val selection = SelectionController(MainScope(), view, history, viewModel, ClipboardStore)
 
-        fun ink() = pages.map { views.data.pageDataManager.getStrokes(it).rows() }
-        fun counts() = ink().map { it.size }
+        fun content() = pages.map { views.data.pageDataManager.getStrokes(it).rows() }
+        fun counts() = content().map { it.size }
 
         // The break in the middle of the view, 400 down.
         onMain { view.settleTransform(pages[0], listOf(ScreenTransform(Offset(0f, 400f - A6_SHEET.height))), null) }
@@ -80,16 +80,16 @@ class InkOverPagesTest {
                 .map { (x, y) -> StrokePoint(x / zoom + scroll.x, y / zoom + scroll.y, pressure = .5f) }
             assertNotNull(handleDraw(view, history, 5f, Color.BLACK, Pen.BALLPEN, points))
         }
-        val written = ink()
+        val written = content()
         assertEquals("each on the page at its middle", listOf(1, 2), counts())
 
         onMain {
             selectContentInRectangle(view, selection, viewModel, Rect(150, 300, 300, 550))
-            assertEquals("a rectangle selects on both", 3, selection.state.selection?.ink?.strokes?.size)
+            assertEquals("a rectangle selects on both", 3, selection.state.selection?.content?.strokes?.size)
             selection.state.update { it.copy(displacement = IntOffset(0, -250)) }
             selection.drop()
         }
-        val moved = ink()
+        val moved = content()
         assertEquals("moved up, all are on the first page", listOf(3, 0), counts())
 
         onMain {
@@ -98,9 +98,9 @@ class InkOverPagesTest {
         }
         assertEquals("erased there", listOf(0, 0), counts())
         onMain { history.undo() }
-        assertEquals("the erase is one step", moved, ink())
+        assertEquals("the erase is one step", moved, content())
         onMain { history.undo() }
-        assertEquals("the move is one step, back on both pages", written, ink())
+        assertEquals("the move is one step, back on both pages", written, content())
 
         assertEquals(AppResult.Success(Unit), views.data.pageSaver.saveAll())
         assertEquals("saved", written, pages.map { views.data.storedStrokes(it).rows() })
@@ -115,7 +115,7 @@ class InkOverPagesTest {
         views.data.db.strokeDao().create(strokes)
         val repository = views.data.appRepository
         val renderer = PageContentRenderer(app, repository.pageRepository, repository)
-        suspend fun inkOf(pageId: String, target: RenderTarget, rows: IntRange): List<Boolean> {
+        suspend fun getContent(pageId: String, target: RenderTarget, rows: IntRange): List<Boolean> {
             val bitmap = renderer.renderPageBitmap(pageId, target)
             val left = if (pageId == above) 0 else 100
             return listOf(100, 200).map { x -> bitmap.hasInk(left + x..left + x + 40, rows) }
@@ -123,9 +123,9 @@ class InkOverPagesTest {
 
         for (scrolls in listOf(true, false)) {
             GlobalAppSettings.updateInMemory { it.copy(verticalNotebooks = scrolls) }
-            assertEquals("above, scrolls: $scrolls", listOf(true, scrolls), inkOf(above, RenderTarget.Full, 290..299))
-            assertEquals("below, scrolls: $scrolls", listOf(scrolls, true), inkOf(below, RenderTarget.Full, 0..9))
-            assertEquals("a thumbnail", listOf(false, true), inkOf(below, RenderTarget.Thumbnail(600), 0..9))
+            assertEquals("above, scrolls: $scrolls", listOf(true, scrolls), getContent(above, RenderTarget.Full, 290..299))
+            assertEquals("below, scrolls: $scrolls", listOf(scrolls, true), getContent(below, RenderTarget.Full, 0..9))
+            assertEquals("a thumbnail", listOf(false, true), getContent(below, RenderTarget.Thumbnail(600), 0..9))
         }
     }
 

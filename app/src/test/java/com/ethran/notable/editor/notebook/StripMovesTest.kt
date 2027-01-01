@@ -25,10 +25,10 @@ class StripMovesTest {
     private fun NotebookStrip.goTo(
         pageId: String, move: PageMove, now: StripViewport? = null, before: StripViewport? = null,
         size: IntSize = this@StripMovesTest.size,
-    ) = StripMoves(this, FitMode.FIT_TO_WIDTH, size).to(pageId, move, now, before)
+    ) = StripMoves(this, FitMode.FIT_TO_WIDTH, size).viewportFor(pageId, move, now, before)
 
     private fun NotebookStrip.view(pageId: String, x: Float, y: Float, zoom: Float) =
-        StripViewport(layout, placed(pageId), PageViewport(Offset(x, y), zoom), size.width, size.height)
+        StripViewport(layout, placedPage(pageId), PageViewport(Offset(x, y), zoom), size.width, size.height)
 
     private fun assertAt(pageId: String, x: Float, y: Float, zoom: Float, view: StripViewport) =
         assertEquals(pageId to PageViewport(Offset(x, y), zoom), view.focus.pageId to view.viewport)

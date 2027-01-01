@@ -3,8 +3,8 @@ package com.ethran.notable.io
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.ethran.notable.data.Ink
-import com.ethran.notable.data.InkEdit
+import com.ethran.notable.data.PageContent
+import com.ethran.notable.data.PageEdit
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.editor.PageLeases
@@ -159,7 +159,7 @@ class ThumbnailQueueTest {
         }
 
         try {
-            showAndClose(queue(), pageId) { it.edit(InkEdit(added = Ink(listOf(stroke)))) }
+            showAndClose(queue(), pageId) { it.applyEdit(PageEdit(added = PageContent(listOf(stroke)))) }
             withTimeout(10000) { writeStarted.await() }
             passSettleDelay()
             assertNoRenderStarted("render started while the write was blocked")

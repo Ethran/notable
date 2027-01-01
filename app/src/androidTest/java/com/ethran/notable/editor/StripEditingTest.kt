@@ -126,7 +126,7 @@ class StripEditingTest {
         assertTrue("far from it", view.currentPageId in setOf("p3", "p4"))
         undo()
         settle("undone elsewhere")
-        assertTrue("the view goes to the change: ${whereItIs()}", on("p0", 600, 1100, 700, 1101).intersects(0, 0, VIEW_WIDTH, VIEW_HEIGHT))
+        assertTrue("the view goes to the change: ${describeView()}", on("p0", 600, 1100, 700, 1101).intersects(0, 0, VIEW_WIDTH, VIEW_HEIGHT))
         assertEquals("one is left", mapOf("p0" to 1), idsByPage().mapValues { it.value.size })
         checkPicture("undone elsewhere")
     }
@@ -178,11 +178,11 @@ class StripEditingTest {
         scroll(-700)
         checkShows("the same place", before)
         select(around)
-        val copied = selection.selection!!.ink.movedBy(-view.scroll)
+        val copied = selection.selection!!.content.movedBy(-view.scroll)
         tower.dropSelection()
         ClipboardStore.set(copied)
         tower.selection.paste()
-        assertEquals("pasted to the page in focus", view.currentPageId, selection.selection?.ink?.strokes?.single()?.pageId)
+        assertEquals("pasted to the page in focus", view.currentPageId, selection.selection?.content?.strokes?.single()?.pageId)
         tower.dropSelection()
         checkPicture("pasted")
         undo()
@@ -292,41 +292,41 @@ class StripEditingTest {
             scroll(-700)
             val before = picture()
             val area = Rect(150, 100, 450, 1000)
-            fun ink() = darkIn(area)
-            assertTrue("ink at first", ink() > 300)
+            fun content() = darkIn(area)
+            assertTrue("ink at first", content() > 300)
             assertEquals("of the pages shown", if (isStrip) setOf("a", "b") else setOf("a"), select(area))
-            assertEquals("lifted", 0, ink())
+            assertEquals("lifted", 0, content())
             val top = view.scroll.y
             scroll(-1500)
             scroll(1500)
             focusOn("p0")
             // A page by itself ends before it has gone so far.
             pan(0f, view.scroll.y - top)
-            assertEquals("scrolled back in without it", 0, ink())
+            assertEquals("scrolled back in without it", 0, content())
             view.redrawIfLoaded()
-            assertEquals("drawn anew without it", 0, ink())
+            assertEquals("drawn anew without it", 0, content())
             editor.resize(VIEW_HEIGHT, VIEW_WIDTH)
             editor.resize(VIEW_WIDTH, VIEW_HEIGHT)
             settle("turned twice")
-            assertEquals("turned and back without it", 0, ink())
+            assertEquals("turned and back without it", 0, content())
             tower.dropSelection()
             checkPicture("put back")
             if (isStrip) checkShows("the same screen", before) // a page by itself has moved with the turns
 
             select(area)
             putDown(x = 20, y = -30)
-            assertTrue("it shows where it was put", ink() > 300)
+            assertTrue("it shows where it was put", content() > 300)
             assertEquals("the same stroke", setOf("a"), idsByPage()["p0"])
             checkPicture("put down")
             select(area)
             tower.selection.onAction(SelectionAction.Delete)
-            assertEquals("deleted", 0, ink())
+            assertEquals("deleted", 0, content())
             undo()
-            assertTrue("and back", ink() > 300)
+            assertTrue("and back", content() > 300)
             val strokes = idsByPage()
             select(area)
             tower.selection.onAction(SelectionAction.Duplicate)
-            assertTrue("a copy lifts nothing", ink() > 300 && selection.selection != null)
+            assertTrue("a copy lifts nothing", content() > 300 && selection.selection != null)
             undo()
             assertNull("undone, the copy is gone", selection.selection)
             assertEquals(strokes, idsByPage())
@@ -348,7 +348,7 @@ class StripEditingTest {
         assertEquals("p0", selection.cutPageId)
         val around = listOf(150 to 750, 450 to 750, 450 to 850, 150 to 850, 150 to 750)
         handleSelect(view, tower.selection, LassoMode.TOUCH, editor.track(*around.toTypedArray()))
-        assertEquals("selected on the next page", setOf("p1-0"), selection.selection?.ink?.ids)
+        assertEquals("selected on the next page", setOf("p1-0"), selection.selection?.content?.ids)
         scroll(200)
         assertEquals("the view was moved, not the ink", before, starts())
         tower.dropSelection()
@@ -368,7 +368,7 @@ class StripEditingTest {
             if (page == "p1") undo() else redo()
             check("the move brought it to $page")
             assertEquals(setOf(page to 200), starts())
-            assertTrue("the view is there: ${whereItIs()}", on(page, 200, 200, 400, 260).intersects(0, 0, VIEW_WIDTH, VIEW_HEIGHT))
+            assertTrue("the view is there: ${describeView()}", on(page, 200, 200, 400, 260).intersects(0, 0, VIEW_WIDTH, VIEW_HEIGHT))
             turnTo("p5")
         }
     }
@@ -383,7 +383,7 @@ class StripEditingTest {
         moveSelection(x = 30, y = 40)
         editor.resize(VIEW_HEIGHT, VIEW_WIDTH)
         settle("turned")
-        assertEquals("it is still up", setOf("b"), selection.selection?.ink?.ids)
+        assertEquals("it is still up", setOf("b"), selection.selection?.content?.ids)
         tower.dropSelection()
         check("put down after the turn")
         assertEquals("where it was moved", setOf("p1" to 100), starts())
@@ -441,20 +441,20 @@ class StripEditingTest {
         putDown(y = 30)
         fun photoIsOn() = pages.filter { data.pageDataManager.getImages(it).isNotEmpty() }
         assertEquals("on the page at its middle", listOf("p1"), photoIsOn())
-        editor.checkPicture(lines = 1) { "put down over the break" }
+        editor.checkPicture(ignoredLinePx = 1) { "put down over the break" }
         assertEquals("with the stroke under it, from the page above", 2, select(Rect(290, 480, 530, 548)).size)
         putDown(y = -60)
         assertEquals("now it is that one's", listOf("p0"), photoIsOn())
         settle("moved up")
-        editor.checkPicture(lines = 1) { "moved up over the break" }
+        editor.checkPicture(ignoredLinePx = 1) { "moved up over the break" }
         scroll(-1300)
         scroll(1300)
-        editor.checkPicture(lines = 1) { "scrolled away and back" }
+        editor.checkPicture(ignoredLinePx = 1) { "scrolled away and back" }
         undo()
         assertEquals(listOf("p1"), photoIsOn())
         undo()
         assertEquals("the photo undone", emptyList<String>(), photoIsOn())
-        editor.checkPicture(lines = 1) { "all undone" }
+        editor.checkPicture(ignoredLinePx = 1) { "all undone" }
     }
 
     private fun TestNotebook.counts(vararg pages: String) = pages.map { strokesOn(it).size }

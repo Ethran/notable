@@ -2,8 +2,8 @@ package com.ethran.notable.editor
 
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
-import com.ethran.notable.data.Ink
-import com.ethran.notable.data.InkEdit
+import com.ethran.notable.data.PageContent
+import com.ethran.notable.data.PageEdit
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
@@ -19,15 +19,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
-/** How long the fingers rest during a zoom before its preview is rendered properly. */
-private const val PREVIEW_REFINE_DELAY_MS = 250L
 
 class EditorControlTower(
     private val scope: CoroutineScope,
@@ -65,7 +61,6 @@ class EditorControlTower(
     private val pendingWork = mutableListOf<ViewportCommand>()
     private val workAdded = Channel<Unit>(Channel.CONFLATED)
     private var viewportWorkJob: Job? = null
-    private var refineJob: Job? = null
 
     /** A transform not settled yet: the page it began on, and where it last zoomed about. */
     private class PendingTransform(val pageId: String) {
@@ -103,7 +98,6 @@ class EditorControlTower(
         changePageObserverJob = null
         viewportWorkJob?.cancel()
         viewportWorkJob = null
-        refineJob?.cancel()
         pendingWork.clear()
         // Nothing will settle them now; the pen must not stay off.
         if (transforms.isNotEmpty()) CanvasEventBus.pageMoving.tryEmit(false)
@@ -172,37 +166,18 @@ class EditorControlTower(
             for (wake in workAdded) {
                 val commands = pendingWork.toList().also { pendingWork.clear() }
                 if (commands.isEmpty()) continue
-                // New input: the fingers are not resting, a pending render would only slow them.
-                refineJob?.cancel()
-                // All are shown after this, so a pause that follows may wait for its background and images again.
+                // All are shown after this, so a redraw that follows may wait for its background and images again.
                 val settled = viewportMutex.withLock {
                     render(commands).also { settled ->
                         page.isInputWaiting = pendingWork.isNotEmpty()
                         val atRest = pendingWork.isEmpty() && settled.containsAll(transforms.keys)
-                        if (atRest) page.focusAtCentre()
+                        if (atRest) page.focusCentrePage()
                     }
                 }
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
-                (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
                 if (transforms.isEmpty() && pendingWork.isEmpty()) selection.redrawPictureForZoom()
             }
-        }
-    }
-
-    /**
-     * Renders the preview of [sample]'s transform once no input has come for
-     * [PREVIEW_REFINE_DELAY_MS]: what the zoom exposed shows while the fingers rest, and nothing
-     * is rendered while they move.
-     */
-    private fun refineWhenResting(sample: ViewportCommand.Sample) {
-        refineJob = scope.launch(Dispatchers.Main.immediate) {
-            delay(PREVIEW_REFINE_DELAY_MS)
-            // Before the lock, so that new input, which cancels this, doesn't wait for what it is reading.
-            page.prepareRefine(sample.pageId)
-            // Only a zoom has a preview; a scroll or a drag was drawn as it went.
-            if (viewportMutex.withLock { page.refinePreview(sample.pageId) })
-                CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
     }
 
@@ -310,7 +285,7 @@ class EditorControlTower(
     override fun redo() = moveHistory("Redo", history::redo)
 
     private fun moveHistory(what: String, move: () -> Boolean) {
-        // So that what was done to the selection is the last step, and a step never changes ink that is lifted.
+        // So that what was done to the selection is the last step, and a step never changes what is lifted.
         dropSelection()
         scope.launch {
             logEditorControlTower.i("$what called")
@@ -345,9 +320,9 @@ class EditorControlTower(
         val cutLine = viewModel.selectionState.firstPageCut ?: return
         val pageId = viewModel.selectionState.cutPageId ?: return
         if (offset.x < 0 || offset.y < 0) return
-        val below = Ink(divideStrokesFromCut(page.pageDataManager.getStrokes(pageId), cutLine).second)
+        val below = PageContent(divideStrokesFromCut(page.pageDataManager.getStrokes(pageId), cutLine).second)
         if (below.isEmpty) return
-        history.commit(InkEdit(removed = below, added = below.movedBy(offset)))
+        history.commit(PageEdit(removed = below, added = below.movedBy(offset)))
         viewModel.selectionState.reset()
     }
 

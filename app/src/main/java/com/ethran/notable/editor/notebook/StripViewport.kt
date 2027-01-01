@@ -10,10 +10,10 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 // Once more pages than this fit on the screen, they are only to be looked at: three are still edited, four not.
-private const val MOST_PAGES = 3.5
+private const val MAX_EDITABLE_PAGES = 3.5
 
 // But pages at least this much of the view's width are large enough to write on, however many fit, as slides do.
-private const val WIDE_ENOUGH = 0.5
+private const val MIN_EDITABLE_WIDTH = 0.5
 
 /**
  * A [layout] as a view [width] x [height] shows it: [focus], the page the toolbar shows, at [viewport],
@@ -40,7 +40,7 @@ class StripViewport(
     private val top = ((focus.top + viewport.scroll.y.toDouble()) * zoom).roundToInt()
 
     // Overviews are zoomed out further than this.
-    private val overviewZoom = min(height / (layout.usualHeight * MOST_PAGES), width * WIDE_ENOUGH / layout.width)
+    private val overviewZoom = min(height / (layout.medianHeight * MAX_EDITABLE_PAGES), width * MIN_EDITABLE_WIDTH / layout.width)
 
     /**
      * Whether the pages are only to be looked at, as their previews. That goes by the zoom alone: a scroll
@@ -54,20 +54,20 @@ class StripViewport(
     /** The viewport at which this view shows [page]. */
     fun viewportOf(page: PlacedPage): PageViewport {
         if (page == focus) return viewport
-        val apart = Offset((focus.left - page.left).toFloat(), (focus.top - page.top).toFloat())
-        return viewport.copy(scroll = viewport.scroll + apart)
+        val offset = Offset((focus.left - page.left).toFloat(), (focus.top - page.top).toFloat())
+        return viewport.copy(scroll = viewport.scroll + offset)
     }
 
     /**
      * [viewport] moved by less than a pixel, to where this view draws the pages. Scrolled by whole
      * pixels from there, a view draws them exactly that far away.
      */
-    fun onWholePixels(): PageViewport = viewport.copy(
+    fun roundedToPixels(): PageViewport = viewport.copy(
         scroll = Offset((left / zoom - focus.left).toFloat(), (top / zoom - focus.top).toFloat()),
     )
 
     /** Where [page]'s sheet lies on the screen, not cut to the view. */
-    fun onScreen(page: PlacedPage) =
+    fun screenAreaOf(page: PlacedPage) =
         IntRect(screenX(page.left), screenY(page.top), screenX(page.right), screenY(page.bottom))
 
     /** Where the strip's top left corner lies on the screen: what the desk moves with. */
@@ -91,27 +91,27 @@ class StripViewport(
         layout.pagesBetween(stripY(top.toFloat()), stripY(bottom.toFloat()))
 
     /** The pages whose ink may show between [top] and [bottom] of the screen, by default in the view. */
-    fun pagesReaching(top: Int = 0, bottom: Int = height): List<PlacedPage> =
-        layout.pagesReaching(stripY(top.toFloat()), stripY(bottom.toFloat()))
+    fun pagesWithContentBetween(top: Int = 0, bottom: Int = height): List<PlacedPage> =
+        layout.pagesWithContentBetween(stripY(top.toFloat()), stripY(bottom.toFloat()))
 
     /**
-     * Where [page]'s ink shows on the screen: over itself and the pages next to it ([NotebookLayout.inkSpan]),
+     * Where [page]'s ink shows on the screen: over itself and the pages next to it ([NotebookLayout.contentSpan]),
      * so that ink over a break shows whole, and beside them, above the first page and below the last too.
      */
-    fun inkArea(page: PlacedPage): IntRect {
-        val span = layout.inkSpan(page)
+    fun contentArea(page: PlacedPage): IntRect {
+        val span = layout.contentSpan(page)
         val top = if (page.index == 0) minOf(0, screenY(span.first)) else screenY(span.first)
         val bottom = if (page.index == layout.pages.lastIndex) maxOf(height, screenY(span.last)) else screenY(span.last)
         return IntRect(0, top, width, bottom)
     }
 
     /**
-     * The part of the view that [page] shows in: its sheet, and its ink, which lies at [ink] of the screen, where
+     * The part of the view that [page] shows in: its sheet, and its ink, which lies at [content] of the screen, where
      * that runs over the pages next to it. Empty if there is none.
      */
-    fun partOf(page: PlacedPage, ink: IntRect): IntRect {
-        val sheet = onScreen(page).intersect(bounds)
-        val over = ink.intersect(inkArea(page)).intersect(bounds)
+    fun visibleAreaOf(page: PlacedPage, content: IntRect): IntRect {
+        val sheet = screenAreaOf(page).intersect(bounds)
+        val over = content.intersect(contentArea(page)).intersect(bounds)
         return when {
             sheet.isEmpty -> over
             over.isEmpty -> sheet
@@ -129,7 +129,7 @@ class StripViewport(
      * How far to scroll, in screen pixels, to have [area], which is off the screen, at the middle of the view: up
      * or down alone, unless it lies beside the view.
      */
-    fun wayTo(area: IntRect): Offset {
+    fun scrollNeededFor(area: IntRect): Offset {
         val isBeside = area.right <= 0 || area.left >= width
         return Offset(if (isBeside) area.center.x - width / 2f else 0f, area.center.y - height / 2f)
     }

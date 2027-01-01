@@ -1,6 +1,6 @@
 package com.ethran.notable.editor.state
 
-import com.ethran.notable.data.InkEdit
+import com.ethran.notable.data.PageEdit
 
 // How many edits of a page can be undone, or of a strip, whose pages share them.
 private const val MAX_UNDO_STEPS = 60
@@ -16,8 +16,8 @@ private const val GROUP_DRAWN_STROKES_MS = 150L
  */
 internal class UndoSteps {
     private class Line {
-        val done = ArrayDeque<InkEdit>()
-        val undone = ArrayDeque<InkEdit>()
+        val done = ArrayDeque<PageEdit>()
+        val undone = ArrayDeque<PageEdit>()
     }
 
     // In access order, so the eldest entry is the one least recently used.
@@ -26,11 +26,11 @@ internal class UndoSteps {
     }
 
     // The step of the strokes drawn last, and when the latest of them was.
-    private var drawnLast: InkEdit? = null
-    private var drawnAtMs = 0L
+    private var lastStrokeStep: PageEdit? = null
+    private var lastStrokeAtMs = 0L
 
     /** Takes [edit], just made, as the last step of [scope]. What was undone there can't be redone any more. */
-    fun add(scope: String, edit: InkEdit) {
+    fun add(scope: String, edit: PageEdit) {
         if (edit.isEmpty) return
         val line = lines.getOrPut(scope) { Line() }
         line.done.addLast(edit)
@@ -39,44 +39,44 @@ internal class UndoSteps {
     }
 
     /** As [add], for a stroke drawn at [nowMs]: with the one drawn just before it, a single step. */
-    fun addDrawn(scope: String, edit: InkEdit, nowMs: Long) {
+    fun addStroke(scope: String, edit: PageEdit, nowMs: Long) {
         val done = lines.getOrPut(scope) { Line() }.done
         // After an undo or another edit, the last step isn't the one drawn last.
-        val isJoined = done.isNotEmpty() && done.last() === drawnLast && nowMs - drawnAtMs < GROUP_DRAWN_STROKES_MS
+        val isJoined = done.isNotEmpty() && done.last() === lastStrokeStep && nowMs - lastStrokeAtMs < GROUP_DRAWN_STROKES_MS
         val step = if (isJoined) done.removeLast() + edit else edit
         add(scope, step)
-        drawnLast = step
-        drawnAtMs = nowMs
+        lastStrokeStep = step
+        lastStrokeAtMs = nowMs
     }
 
     /**
-     * Undoes the last step of [scope]: [make] makes the edit that does it, and returns it as made. A step
+     * Undoes the last step of [scope]: [applyEdit] applies the edit that does it, and returns it as applied. A step
      * with ink on a page that [exists] no more is over, as it would take the ink from one page and have
      * nowhere to put it, and with it are those before it: they may be about the same ink, where it was
      * then. Returns the edit made, or null if there is nothing to undo.
      */
-    fun undo(scope: String, exists: (pageId: String) -> Boolean, make: (InkEdit) -> InkEdit): InkEdit? =
-        lines[scope]?.run { move(done, undone, exists, make) }
+    fun undo(scope: String, exists: (pageId: String) -> Boolean, applyEdit: (PageEdit) -> PageEdit): PageEdit? =
+        lines[scope]?.run { move(done, undone, exists, applyEdit) }
 
     /** Makes the step undone last in [scope] again, as [undo] does it. */
-    fun redo(scope: String, exists: (pageId: String) -> Boolean, make: (InkEdit) -> InkEdit): InkEdit? =
-        lines[scope]?.run { move(undone, done, exists, make) }
+    fun redo(scope: String, exists: (pageId: String) -> Boolean, applyEdit: (PageEdit) -> PageEdit): PageEdit? =
+        lines[scope]?.run { move(undone, done, exists, applyEdit) }
 
     private fun move(
-        from: ArrayDeque<InkEdit>, to: ArrayDeque<InkEdit>,
-        exists: (pageId: String) -> Boolean, make: (InkEdit) -> InkEdit,
-    ): InkEdit? {
+        from: ArrayDeque<PageEdit>, to: ArrayDeque<PageEdit>,
+        exists: (pageId: String) -> Boolean, applyEdit: (PageEdit) -> PageEdit,
+    ): PageEdit? {
         while (true) {
             val step = from.removeLastOrNull() ?: return null
             if (!step.pageIds.all(exists)) {
                 from.clear()
                 return null
             }
-            val made = make(step.inverse)
-            // The ink may have gone since, with a newer version of the page downloaded.
-            if (made.isEmpty) continue
-            to.addLast(made)
-            return made
+            val applied = applyEdit(step.inverse)
+            // The content may have gone since, with a newer version of the page downloaded.
+            if (applied.isEmpty) continue
+            to.addLast(applied)
+            return applied
         }
     }
 }

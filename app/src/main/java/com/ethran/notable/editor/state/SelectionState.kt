@@ -6,27 +6,27 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.IntOffset
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 
 /**
- * Ink that floats over the view until it is put down, in the coordinates of page [pageId]. In a strip it may lie over
- * other pages. A move or a resize makes a new one: don't change [bounds] or [picture] in place.
+ * Strokes and images that float over the view until they are put down, in the coordinates of page [pageId]. In a
+ * strip they may lie over other pages. A move or a resize makes a new one: don't change [bounds] or [picture] in place.
  */
 data class Selection(
     val pageId: String,
-    val ink: Ink,
+    val content: PageContent,
     /**
-     * The ink as it is on its pages, which have it until the selection is put down, and are drawn without it. Empty for
-     * ink that isn't on a page yet: a paste, a copy or a new photo.
+     * The [content] as it is on its pages, which have it until the selection is put down, and are drawn without it.
+     * Empty for what isn't on a page yet: a paste, a copy or a new photo.
      */
-    val lifted: Ink,
+    val lifted: PageContent,
     /** The part of the page that [picture] shows, before [displacement]. */
     val bounds: Rect,
-    /** The [ink], drawn for the zoom it is shown at. */
+    /** The [content], drawn for the zoom it is shown at. */
     val picture: Bitmap,
-    /** Whether [picture] has all images of the [ink]. If not, they weren't read when it was drawn, or can't be. */
+    /** Whether [picture] has all images of the [content]. If not, they weren't read when it was drawn, or can't be. */
     val isPictureWhole: Boolean,
     /** How far it has moved from [bounds]. */
     val displacement: IntOffset = IntOffset.Zero,
@@ -39,7 +39,7 @@ data class Selection(
     val isChanged: Boolean get() = lifted.isEmpty || isResized || displacement != IntOffset.Zero
 
     /** Only a single image can be resized. */
-    val isResizable: Boolean get() = ink.images.size == 1 && ink.strokes.isEmpty()
+    val isResizable: Boolean get() = content.images.size == 1 && content.strokes.isEmpty()
 }
 
 /**
@@ -80,14 +80,14 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
         selection = selection?.let(change)
     }
 
-    /** From here on the pages are drawn with the lifted ink again. The selection is still open. */
-    fun returnInk() {
+    /** From here on the pages are drawn with what was lifted again. The selection is still open. */
+    fun returnLifted() {
         liftedIds = emptySet()
     }
 
     /** Closes the selection and the page cuts. Saves nothing. */
     fun reset() {
-        returnInk()
+        returnLifted()
         closePageCuts()
         show(null)
         refreshHandle?.release()

@@ -14,7 +14,7 @@ import androidx.core.graphics.green
 import androidx.core.graphics.red
 import androidx.test.core.app.ApplicationProvider
 import com.ethran.notable.data.BackgroundFileWatcher
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Stroke
@@ -27,7 +27,7 @@ import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.AppStrokeRenderer
-import com.ethran.notable.editor.drawing.InkPainter
+import com.ethran.notable.editor.drawing.ContentPainter
 import com.ethran.notable.editor.drawing.StrokeStyleRegistry
 import com.ethran.notable.editor.drawing.onyx.OnyxStrokeRenderer
 import com.ethran.notable.editor.state.ClipboardStore
@@ -61,13 +61,13 @@ import kotlin.math.abs
 
 // Of 255, in one colour channel. A stroke's edge is shaded a little differently when only a part of it is drawn:
 // by up to 34 when this was written.
-internal const val SHADING = 64
+internal const val MAX_COLOR_DIFFERENCE = 64
 
 // The functions of renderFromFile.kt.
-private const val READING_FILES = "com.ethran.notable.io.RenderFromFileKt"
+private const val RENDER_FROM_FILE = "com.ethran.notable.io.RenderFromFileKt"
 
 /** Strokes and photos alike. A photo has no points. */
-internal fun Ink.rows(): List<StrokeRow> = strokes.map { it.row() } + images.map {
+internal fun PageContent.rows(): List<StrokeRow> = strokes.map { it.row() } + images.map {
     StrokeRow(
         it.id, it.pageId, top = it.y.toFloat(), bottom = (it.y + it.height).toFloat(),
         left = it.x.toFloat(), right = (it.x + it.width).toFloat(), pointCount = 0,
@@ -75,14 +75,14 @@ internal fun Ink.rows(): List<StrokeRow> = strokes.map { it.row() } + images.map
 }
 
 /** The largest difference between two colours, of 255, in one of their channels. */
-internal fun apart(a: Int, b: Int): Int = maxOf(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue))
+internal fun colorDifference(a: Int, b: Int): Int = maxOf(abs(a.red - b.red), abs(a.green - b.green), abs(a.blue - b.blue))
 
 internal fun Bitmap.pixels() = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
 
 internal fun Any.field(name: String): Field = javaClass.getDeclaredField(name).apply { isAccessible = true }
 
 /** What the private field [name] of this object holds. */
-internal fun Any.privately(name: String): Any? = field(name).get(this)
+internal fun Any.privateField(name: String): Any? = field(name).get(this)
 
 /**
  * The editor on real pages, wired as `EditorView` does, without its toolbar, gestures and pen device. The Onyx pens
@@ -120,7 +120,7 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
 
     private val photos = mutableListOf<File>()
     @Volatile
-    private var isDrawingAnew = false
+    private var isDrawingForCheck = false
 
     init {
         app.data = data
@@ -144,12 +144,12 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
         mockkObject(OnyxStrokeRenderer)
         every { OnyxStrokeRenderer.drawStroke(any(), any(), any()) } answers {
             val stroke = secondArg<Stroke>()
-            val isCounted = !isDrawingAnew || !Looper.getMainLooper().isCurrentThread
+            val isCounted = !isDrawingForCheck || !Looper.getMainLooper().isCurrentThread
             if (isCounted && StrokeStyleRegistry.forPen(stroke.pen)?.worthRecording == true) penRuns.merge(stroke.id, 1, Int::plus)
             AppStrokeRenderer.drawStroke(firstArg(), secondArg(), thirdArg())
         }
         every { OnyxStrokeRenderer.shapesOf(any()) } returns null
-        mockkStatic(READING_FILES)
+        mockkStatic(RENDER_FROM_FILE)
         every { uriToBitmap(any(), any(), any()) } answers {
             if (firstArg<Context>() === app) photoReads.incrementAndGet()
             callOriginal()
@@ -229,13 +229,13 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
         views.close()
         app.close()
         unmockkObject(OnyxStrokeRenderer)
-        unmockkStatic(READING_FILES)
+        unmockkStatic(RENDER_FROM_FILE)
         unmockkStatic(::copyBitmapToClipboard)
         photos.forEach { it.delete() }
         GlobalAppSettings.updateInMemory { settings }
     }
 
-    /** Turns to [pageId] and waits until it is shown with its ink. */
+    /** Turns to [pageId] and waits until it is shown with its content. */
     suspend fun turnTo(pageId: String) {
         viewModel.changePage(pageId)
         awaitPage(pageId)
@@ -254,7 +254,7 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
     /** Adds the photo in [file], as large as it is, to the middle of the view: it is selected then. */
     suspend fun insertPhoto(file: Uri) {
         CanvasEventBus.addImageByUri.value = file
-        await("the photo is selected") { selection.state.selection?.ink?.images?.singleOrNull()?.uri == file.toString() }
+        await("the photo is selected") { selection.state.selection?.content?.images?.singleOrNull()?.uri == file.toString() }
         val at = view.viewport.value.toScreen(checkNotNull(selection.state.selection).bounds)
         val beside = maxOf(abs(at.centerX() - view.viewWidth / 2), abs(at.centerY() - view.viewHeight / 2))
         assertTrue("in the middle of the view: $at, ${view.viewport.value}", beside <= 2 * view.zoom + 2)
@@ -264,66 +264,66 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
     suspend fun await(what: String, condition: () -> Boolean) =
         assertTrue(what, withContext(Dispatchers.IO) { waitForCondition(10_000, condition) })
 
-    /** Saves what was edited, and reads the ink of [pageId] as the app does after a restart. */
-    suspend fun savedInk(pageId: String): Ink {
+    /** Saves what was edited, and reads the content of [pageId] as the app does after a restart. */
+    suspend fun savedContent(pageId: String): PageContent {
         assertTrue("saved", data.pageSaver.saveAll() is AppResult.Success)
         val events = DefaultAppEventBus()
         val restarted = PageDataManager(data.appRepository, events, BackgroundFileWatcher(events))
         restarted.requestPageLoadJoin(pageId)
-        return Ink(restarted.getStrokes(pageId), restarted.getImages(pageId))
+        return PageContent(restarted.getStrokes(pageId), restarted.getImages(pageId))
     }
 
     /**
      * The screen must show what a painter that has drawn nothing yet draws, to the pixel if [isExact]. If not, [steps]
      * tell how it came to that.
-     * Lines up to [lines] pixels thick may differ. Known are those: a zoomed page that was scrolled can lie half a pixel
+     * Lines up to [ignoredLinePx] pixels thick may differ. Known are those: a zoomed page that was scrolled can lie half a pixel
      * beside its drawing, the edge of the paper a whole one, and a photo taken off a zoomed page can leave its last two
      * columns or rows behind.
      */
-    suspend fun checkPicture(lines: Int = 0, isExact: Boolean = false, steps: () -> String) {
+    suspend fun checkPicture(ignoredLinePx: Int = 0, isExact: Boolean = false, steps: () -> String) {
         // Photos may still be read, and come with a redraw then.
         @Suppress("UNCHECKED_CAST")
-        await("the photos are read") { (view.privately("imageJobs") as List<Job>).all { it.isCompleted } }
+        await("the photos are read") { (view.privateField("imageJobs") as List<Job>).all { it.isCompleted } }
         // Another context, so that its reads aren't counted.
-        val newPainter = InkPainter(ContextWrapper(app))
+        val newPainter = ContentPainter(ContextWrapper(app))
         val (width, height) = view.viewWidth to view.viewHeight
         val pages = view.shownPages
-        val photos = pages.under(IntRect(0, 0, width, height)).flatMap { data.pageDataManager.getImages(it.pageId) }
-        newPainter.readImages(pages.onto(view.currentPageId, Ink(images = photos)).images, view.zoom)
+        val photos = pages.pagesUnder(IntRect(0, 0, width, height)).flatMap { data.pageDataManager.getImages(it.pageId) }
+        newPainter.readImages(pages.inCoordinatesOf(view.currentPageId, PageContent(images = photos)).images, view.zoom)
 
         val shown = view.windowedBitmap.pixels()
         // Put back after it: what the view's own painter keeps from step to step is a part of the test.
-        val own = view.inkPainter
-        fun paintWith(painter: InkPainter) {
-            for (drawing in listOf(view, view.privately("vertical")!!.privately("renderer")!!))
-                drawing.field("inkPainter").set(drawing, painter)
+        val ownPainter = view.contentPainter
+        fun paintWith(painter: ContentPainter) {
+            for (drawing in listOf(view, view.privateField("vertical")!!.privateField("renderer")!!))
+                drawing.field("contentPainter").set(drawing, painter)
         }
         paintWith(newPainter)
-        isDrawingAnew = true
+        isDrawingForCheck = true
         try {
             assertTrue("drawn", view.redrawIfLoaded())
         } finally {
-            isDrawingAnew = false
-            paintWith(own)
+            isDrawingForCheck = false
+            paintWith(ownPainter)
         }
         val drawn = view.windowedBitmap.pixels()
         if (shown.contentEquals(drawn)) return
         fun isWrong(x: Int, y: Int) = x in 0 until width && y in 0 until height &&
-            apart(shown[y * width + x], drawn[y * width + x]) > (if (isExact) 0 else SHADING)
+            colorDifference(shown[y * width + x], drawn[y * width + x]) > (if (isExact) 0 else MAX_COLOR_DIFFERENCE)
 
         // Whether it is in a block of wrong pixels larger than that on both sides.
-        fun isThick(x: Int, y: Int) = (-lines..0).any { left ->
-            (-lines..0).any { top ->
-                (0..lines).all { dx -> (0..lines).all { dy -> isWrong(x + left + dx, y + top + dy) } }
+        fun isThick(x: Int, y: Int) = (-ignoredLinePx..0).any { left ->
+            (-ignoredLinePx..0).any { top ->
+                (0..ignoredLinePx).all { dx -> (0..ignoredLinePx).all { dy -> isWrong(x + left + dx, y + top + dy) } }
             }
         }
         val wrong = shown.indices.filter { isWrong(it % width, it / width) && isThick(it % width, it / width) }
         if (wrong.isEmpty()) return
         val (x, y) = wrong.map { it % width } to wrong.map { it / width }
-        val most = wrong.maxOf { apart(shown[it], drawn[it]) }
+        val largest = wrong.maxOf { colorDifference(shown[it], drawn[it]) }
         val files = listOf("shown" to shown, "drawn" to drawn).map { (name, pixels) -> save(name, pixels, width, height) }
         fail(
-            "${wrong.size} pixels differ from a new drawing, by up to $most, x ${x.min()}..${x.max()}, y ${y.min()}..${y.max()}, " +
+            "${wrong.size} pixels differ from a new drawing, by up to $largest, x ${x.min()}..${x.max()}, y ${y.min()}..${y.max()}, " +
                 "${view.viewport.value}, after ${steps()}\n$files"
         )
     }

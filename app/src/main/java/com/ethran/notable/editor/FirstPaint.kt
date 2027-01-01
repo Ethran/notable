@@ -81,7 +81,7 @@ internal class FirstPaint(
     }
 
     /**
-     * Draws the opening viewport from the ready background and the current thumbnail. [edited] is
+     * Draws the opening viewport from the ready background and the current thumbnail. [applyEdit] is
      * whether the page had unsaved edits when its record was read: then the record, and so its
      * thumbnail, may show ink the page no longer has.
      */
@@ -138,7 +138,7 @@ internal class FirstPaint(
     /**
      * A page's current thumbnail: its [key] (null without a page record), its [file] if it exists,
      * what the queue [shown]s for it, and whether a thumbnail of it would show the page's
-     * background file as it is now ([backgroundMatches]). [edited]: the page had unsaved edits
+     * background file as it is now ([backgroundMatches]). [applyEdit]: the page had unsaved edits
      * when its record was read, so the thumbnail may show ink it no longer has.
      */
     private data class ThumbnailChoice(

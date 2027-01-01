@@ -6,7 +6,7 @@ import android.os.Looper
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.core.graphics.createBitmap
 import com.ethran.notable.data.AppRepository
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageSaver
 import com.ethran.notable.data.datastore.EditorSettingCacheManager
@@ -100,9 +100,9 @@ internal fun dummyStroke(pageId: String): Stroke {
 
 /** A selection of one stroke. */
 internal fun dummySelection(pageId: String): Selection {
-    val ink = Ink(listOf(dummyStroke(pageId)))
+    val content = PageContent(listOf(dummyStroke(pageId)))
     val bounds = Rect(10, 10, 30, 14)
-    return Selection(pageId, ink, lifted = ink, bounds, picture = createBitmap(20, 4), isPictureWhole = true)
+    return Selection(pageId, content, lifted = content, bounds, picture = createBitmap(20, 4), isPictureWhole = true)
 }
 
 /** Records every write to one of [SelectionState]'s snapshot delegates that happens off the main thread. */

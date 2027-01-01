@@ -9,15 +9,15 @@ import android.graphics.RectF
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.toRect
 import androidx.core.graphics.withClip
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.utils.imageBounds
 import com.ethran.notable.editor.utils.plus
-import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.plus
 import io.shipbook.shipbooksdk.ShipBook
@@ -26,8 +26,8 @@ private val pageDrawingLog = ShipBook.getLogger("PageDrawingLog")
 
 
 /**
- * Draws [bitmap] where [image] lies on the page, moved by [offset]. Returns what went wrong, or null if nothing
- * did, and logs it. Without a [bitmap], the image's file couldn't be read.
+ * Draws [bitmap] where [image] lies on the page, moved by [offset]. A [bitmap] of null means that the image's
+ * file couldn't be read. Returns what went wrong, after logging it, or null.
  */
 fun drawImage(canvas: Canvas, image: Image, bitmap: Bitmap?, offset: Offset): DomainError? {
     if (bitmap == null) {
@@ -92,21 +92,21 @@ fun drawDebugRectWithLabels(
 
 
 /**
- * Draws the content of the page shown in [page] in [pageArea], within [canvasClipBounds] of the scaled
- * [canvas], over its background within [backgroundClipBounds] (none if null).
+ * Draws the content of the page shown in [page] at [viewport] in [pageArea], within [canvasClipBounds] of the scaled
+ * [canvas], over its background within [backgroundClipBounds] (none if null). Returns what went wrong, or null.
  */
 fun drawOnCanvasFromPage(
     page: PageView,
     canvas: Canvas,
+    viewport: PageViewport,
     canvasClipBounds: Rect,
     backgroundClipBounds: Rect?,
     pageArea: Rect,
-): AppResult<Unit, DomainError> {
-    val zoomLevel = page.zoom
+): DomainError? {
     val shown = page.openPage
     val backgroundType = shown.backgroundType ?: BackgroundType.Native
     val background = shown.backgroundName
-    pageDrawingLog.d("drawOnCanvasFromPage, zoom: $zoomLevel, background: $background, type: $backgroundType")
+    pageDrawingLog.d("drawOnCanvasFromPage, zoom: ${viewport.zoom}, background: $background, type: $backgroundType")
 
     var error: DomainError? = null
 
@@ -115,46 +115,45 @@ fun drawOnCanvasFromPage(
         backgroundClipBounds?.let {
             withClip(it) {
                 drawColor(Color.WHITE)
-                page.drawBgToCanvas(this)
+                page.drawBgToCanvas(this, viewport)
             }
         }
         if (GlobalAppSettings.current.debugMode) {
             drawDebugRectWithLabels(canvas, RectF(canvasClipBounds), Color.BLACK)
         }
         error = try {
-            page.inkPainter.draw(this, page.inkToDraw(shown.pageId).reaching(pageArea), page.scroll)
+            page.contentPainter.draw(this, page.contentToDraw(shown.pageId).inArea(pageArea), viewport.scroll)
         } catch (e: Exception) {
-            pageDrawingLog.e("Drawing the ink of page ${shown.pageId} failed", e)
-            DomainError.DrawingError("Strokes failed: ${e.message ?: e.toString()}")
+            pageDrawingLog.e("Drawing the strokes and images of page ${shown.pageId} failed", e)
+            DomainError.DrawingError("Strokes and images failed: ${e.message ?: e}")
         }
     }
     pageDrawingLog.d(
         "drawOnCanvasFromPage, finished drawing to canvas: ${canvas.hashCode()}"
     )
-    return error?.let { AppResult.Error(it) } ?: AppResult.Success(Unit)
+    return error
 }
 
-/** This ink of a page, as far as it reaches into [area] of it. */
-internal fun Ink.reaching(area: Rect): Ink = Ink(
+/** This content of a page, as far as it reaches into [area] of it. */
+internal fun PageContent.inArea(area: Rect): PageContent = PageContent(
     strokes = strokes.filter { largestInkBounds(it).intersect(area) },
     images = images.filter { imageBounds(it).toRect().intersect(area) },
 )
 
 /**
- * Draws [ink] into [canvas], which is scaled to page pixels and has the page point [scroll] at its top left
- * corner: the images, with the bitmaps of [bitmapOf], and over them the strokes, with [drawStrokes]. Returns
- * which images failed, or null if none did; the rest is drawn all the same. They are logged, so the result may
- * be ignored.
+ * Draws [content] into [canvas], which is scaled to page pixels and shows the page from [scroll] on. The images
+ * come first, with their bitmaps from [bitmapOf], and the strokes over them, with [drawStrokes]. If an image fails,
+ * the rest is drawn all the same. Returns what went wrong, after logging it, or null.
  */
 @IgnorableReturnValue
-fun drawInk(
+fun drawContent(
     canvas: Canvas,
-    ink: Ink,
+    content: PageContent,
     scroll: Offset,
     bitmapOf: (Image) -> Bitmap?,
     drawStrokes: (canvas: Canvas, strokes: List<Stroke>, offset: Offset) -> Unit,
 ): DomainError? {
-    val errors = ink.images.mapNotNull { drawImage(canvas, it, bitmapOf(it), -scroll) }
-    drawStrokes(canvas, ink.strokes, -scroll)
+    val errors = content.images.mapNotNull { drawImage(canvas, it, bitmapOf(it), -scroll) }
+    drawStrokes(canvas, content.strokes, -scroll)
     return errors.reduceOrNull { all, error -> all + error }
 }

@@ -27,7 +27,7 @@ fun handleDraw(
 ): Rect? {
     return try {
         // this is causing lagging and crushing, neo pens are not good
-        history.commitDrawn(strokeThrough(page.currentPageId, touchPoints, strokeSize, color, pen))
+        history.commitStroke(createStroke(page.currentPageId, touchPoints, strokeSize, color, pen))
     } catch (e: Exception) {
         log.e("Handle Draw: An error occurred while handling the drawing: ${e.message}")
         null
@@ -35,7 +35,7 @@ fun handleDraw(
 }
 
 /** The stroke [pen] draws through [points], in the coordinates of page [pageId]. */
-fun strokeThrough(pageId: String, points: List<StrokePoint>, strokeSize: Float, color: Int, pen: Pen): Stroke {
+fun createStroke(pageId: String, points: List<StrokePoint>, strokeSize: Float, color: Int, pen: Pen): Stroke {
     val boundingBox = calculateBoundingBox(points) { Pair(it.x, it.y) }
 
     //move rectangle

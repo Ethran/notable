@@ -2,7 +2,7 @@ package com.ethran.notable.editor.notebook
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
-import com.ethran.notable.data.Ink
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.model.SheetSize
@@ -48,7 +48,7 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>) {
     val height: Int = pages.last().bottom
 
     /** The height most pages have, or about: a few slides among portrait pages, or a long page, don't change it. */
-    val usualHeight: Int = pages.map { it.sheet.height }.sorted()[pages.size / 2]
+    val medianHeight: Int = pages.map { it.sheet.height }.sorted()[pages.size / 2]
 
     private val byId = pages.associateBy { it.pageId }
 
@@ -62,63 +62,63 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>) {
     fun frameFrom(page: PlacedPage) = IntRect(0, -page.top, page.sheet.width, height - page.top)
 
     /** The page at height [y] of the strip; past an end, the nearest one. */
-    fun pageAt(y: Double): PlacedPage = pages[lastFrom(y)]
+    fun pageAt(y: Double): PlacedPage = pages[indexAt(y)]
 
     /** The pages with some of their sheet between [top] and [bottom] of the strip. */
     fun pagesBetween(top: Double, bottom: Double): List<PlacedPage> {
-        val first = lastFrom(top).let { if (pages[it].bottom <= top) it + 1 else it }
-        val last = lastFrom(bottom).let { if (pages[it].top >= bottom) it - 1 else it }
+        val first = indexAt(top).let { if (pages[it].bottom <= top) it + 1 else it }
+        val last = indexAt(bottom).let { if (pages[it].top >= bottom) it - 1 else it }
         return if (first > last) emptyList() else pages.subList(first, last + 1)
     }
 
     /**
      * The pages whose ink may lie between [top] and [bottom] of the strip: those there, and their
-     * neighbours, whose ink may run over onto them ([inkSpan]).
+     * neighbours, whose ink may run over onto them ([contentSpan]).
      */
-    fun pagesReaching(top: Double, bottom: Double): List<PlacedPage> {
-        val first = (lastFrom(top) - 1).coerceAtLeast(0)
-        val last = (lastFrom(bottom) + 1).coerceAtMost(pages.lastIndex)
+    fun pagesWithContentBetween(top: Double, bottom: Double): List<PlacedPage> {
+        val first = (indexAt(top) - 1).coerceAtLeast(0)
+        val last = (indexAt(bottom) + 1).coerceAtMost(pages.lastIndex)
         return pages.subList(first, last + 1)
     }
 
     /** From where to where along the strip [page]'s ink shows: on itself, over the page either side, and no further. */
-    fun inkSpan(page: PlacedPage): IntRange {
+    fun contentSpan(page: PlacedPage): IntRange {
         val above = pages.getOrNull(page.index - 1) ?: page
         val below = pages.getOrNull(page.index + 1) ?: page
         return above.top..below.bottom
     }
 
     /**
-     * [ink] with each stroke and image on the page it belongs to: the one at the middle of its height, or the
+     * [content] with each stroke and image on the page it belongs to: the one at the middle of its height, or the
      * nearest. It stays whole and where it is, and may run over the edge of that page.
      */
-    fun placed(ink: Ink) = Ink(
-        ink.strokes.map { it.onto(pageOf(it.pageId, (it.top + it.bottom) / 2.0)) },
-        ink.images.map { it.onto(pageOf(it.pageId, it.y + it.height / 2.0)) },
+    fun assignToPages(content: PageContent) = PageContent(
+        content.strokes.map { it.movedTo(pageOf(it.pageId, (it.top + it.bottom) / 2.0)) },
+        content.images.map { it.movedTo(pageOf(it.pageId, it.y + it.height / 2.0)) },
     )
 
-    /** [ink] where it is, but all of it in the coordinates of [page], as its. */
-    fun onto(page: PlacedPage, ink: Ink) = Ink(ink.strokes.map { it.onto(page) }, ink.images.map { it.onto(page) })
+    /** [content] where it is, but all of it in the coordinates of [page], as its. */
+    fun inCoordinatesOf(page: PlacedPage, content: PageContent) = PageContent(content.strokes.map { it.movedTo(page) }, content.images.map { it.movedTo(page) })
 
     /** The page that what lies at height [y] of page [pageId] belongs to, or null if that isn't of the strip. */
     private fun pageOf(pageId: String, y: Double): PlacedPage? = this[pageId]?.let { pageAt(it.top + y) }
 
-    private fun Stroke.onto(page: PlacedPage?): Stroke {
-        val apart = apart(pageId, page ?: return this) ?: return this
-        return offsetStroke(this, apart).copy(pageId = page.pageId)
+    private fun Stroke.movedTo(page: PlacedPage?): Stroke {
+        val offset = offsetBetween(pageId, page ?: return this) ?: return this
+        return offsetStroke(this, offset).copy(pageId = page.pageId)
     }
 
-    private fun Image.onto(page: PlacedPage?): Image {
-        val apart = apart(pageId, page ?: return this) ?: return this
-        return offsetImage(this, apart).copy(pageId = page.pageId)
+    private fun Image.movedTo(page: PlacedPage?): Image {
+        val offset = offsetBetween(pageId, page ?: return this) ?: return this
+        return offsetImage(this, offset).copy(pageId = page.pageId)
     }
 
     /** What to add to page [from]'s coordinates for those of [to]; null if they are one page, or [from] isn't of the strip. */
-    private fun apart(from: String, to: PlacedPage): Offset? = this[from]?.takeIf { it != to }
+    private fun offsetBetween(from: String, to: PlacedPage): Offset? = this[from]?.takeIf { it != to }
         ?.let { Offset((it.left - to.left).toFloat(), (it.top - to.top).toFloat()) }
 
     /** The index of the last page that starts at or above [y]; the first page for a [y] above all. */
-    private fun lastFrom(y: Double): Int {
+    private fun indexAt(y: Double): Int {
         var low = 0
         var high = pages.lastIndex
         while (low < high) {

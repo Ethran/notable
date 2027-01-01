@@ -21,14 +21,14 @@ import org.junit.runner.RunWith
 import java.io.File
 
 @RunWith(AndroidJUnit4::class)
-class ExportedInkTest {
+class ExportedContentTest {
 
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
     fun anExport_showsStrokesOverImages_alsoBesideAnImageThatIsMissing() = runBlocking {
         val data = PageDataTestHarness(context)
-        val file = File(context.cacheDir, "exported-ink-test.png")
+        val file = File(context.cacheDir, "exported-content-test.png")
         try {
             val red = createBitmap(20, 10).apply { eraseColor(Color.RED) }
             file.outputStream().use { red.compress(Bitmap.CompressFormat.PNG, 100, it) }
