@@ -79,6 +79,10 @@ internal class PageDataTestHarness(context: Context) {
     @Volatile
     var beforePageRecordRead: suspend (pageId: String) -> Unit = {}
 
+    /** Runs when the records of all pages of a notebook's strip are about to be read. */
+    @Volatile
+    var beforeStripRead: suspend () -> Unit = {}
+
     /** Runs before strokes are written to the database. The write fails if it throws. */
     @Volatile
     var beforeStrokeWrite: suspend (strokes: List<Stroke>) -> Unit = {}
@@ -92,6 +96,11 @@ internal class PageDataTestHarness(context: Context) {
         override suspend fun getById(pageId: String): Page? {
             beforePageRecordRead(pageId)
             return db.pageDao().getById(pageId)
+        }
+
+        override suspend fun getByIds(ids: List<String>): List<Page> {
+            beforeStripRead()
+            return db.pageDao().getByIds(ids)
         }
     }
     private val strokeDao = object : StrokeDao by db.strokeDao() {

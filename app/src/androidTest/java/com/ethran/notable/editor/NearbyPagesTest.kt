@@ -36,7 +36,7 @@ class NearbyPagesTest {
     private val loads = ConcurrentHashMap<String, CompletableDeferred<Unit>>()
     private fun loadOf(pageId: String) = loads.computeIfAbsent(pageId) { CompletableDeferred() }
     private val edited = mutableSetOf<String>()
-    private val withoutPreview = setOf("12")
+    private val withoutPreview = setOf("14")
 
     // What was asked of the reader, in order.
     private val asked = ConcurrentLinkedQueue<String>()
@@ -89,19 +89,19 @@ class NearbyPagesTest {
         // Zoomed out over ten pages. The loaded one stays, and no page takes the pen.
         onMain { pages.show(view(page = 5, zoom = .1f), scrolled = true) }
         awaitSeen("9", "preview")
-        awaitSeen("12", "preview")
+        awaitSeen("14", "preview")
         assertEquals("data", seen("5"))
         assertFalse(pages.allReady(view(page = 5, zoom = .1f)))
-        edited += "12"
+        edited += "14"
         onMain { pages.show(view(page = 5, zoom = .1f), scrolled = false) }
-        assertEquals("until it is loaded", "preview, loading", seen("12"))
-        loadOf("12").complete(Unit)
-        awaitSeen("12", "data")
+        assertEquals("until it is loaded", "preview, loading", seen("14"))
+        loadOf("14").complete(Unit)
+        awaitSeen("14", "data")
 
         // Back in on another page: what shows of it already stays until it is loaded.
         onMain { pages.show(view(page = 9, zoom = 1f), scrolled = true) }
         assertEquals("preview, loading", seen("9"))
-        assertEquals("let go", "nothing", seen("12"))
+        assertEquals("let go", "nothing", seen("14"))
         for (page in listOf("8", "9", "10")) loadOf(page).complete(Unit)
         awaitSeen("9", "data")
         assertTrue(pages.allReady(view(page = 9, zoom = 1f)))
@@ -122,8 +122,8 @@ class NearbyPagesTest {
         // In an overview only a page without a preview waits, to have one made.
         onMain { pages.show(view(page = 5, zoom = .1f), scrolled = true) }
         awaitSeen("11", "preview")
-        awaitSeen("12", "preview")
+        awaitSeen("14", "preview")
         assertFalse("$asked", "make 11" in asked)
-        assertTrue("$asked", asked.indexOf("read 12") in 0 until asked.indexOf("make 12"))
+        assertTrue("$asked", asked.indexOf("read 14") in 0 until asked.indexOf("make 14"))
     }
 }

@@ -29,7 +29,7 @@ internal val A5_SHEET = SheetSize(840, 1188)
 internal class SheetPageViews(private val context: Context) : AutoCloseable {
     val data = PageDataTestHarness(context)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val leases = PageLeases(data.pageDataManager)
+    val leases = PageLeases(data.pageDataManager)
     private val views = mutableListOf<PageView>()
 
     /** A page with [sheet] (null: an infinite page), in no notebook; returns its id. */
@@ -48,27 +48,41 @@ internal class SheetPageViews(private val context: Context) : AutoCloseable {
 
     /** A view [width] x [height] of [pageId], without the ink in [liftedIds], returned once it shows the page loaded. */
     fun open(
-        pageId: String, width: Int, height: Int, onPageShown: (String) -> Unit = {}, liftedIds: () -> Set<String> = { emptySet() },
+        pageId: String, width: Int, height: Int, onPageShown: (String) -> Unit = {}, onFocusMoved: (PageRequest) -> Unit = {},
+        liftedIds: () -> Set<String> = { emptySet() },
     ): PageView {
         // On the main thread, as the app does: it starts to load at once, and may not be shown before it is complete.
-        val view = runBlocking(Dispatchers.Main) {
-            PageView(
-                context = context,
-                coroutineScope = scope,
-                pageDataManager = data.pageDataManager,
-                pageLeases = leases,
-                appRepository = data.appRepository,
-                initialPageId = pageId,
-                viewWidth = width,
-                viewHeight = height,
-                snackManager = SnackState(),
-                onPageShown = onPageShown,
-                liftedIds = liftedIds,
-            )
-        }
-        views += view
+        val view = runBlocking(Dispatchers.Main) { create(pageId, width, height, onPageShown, onFocusMoved, liftedIds) }
         awaitShown(view, pageId)
         return view
+    }
+
+    /** As [open], on the main thread, and returned before the page is shown. */
+    fun create(
+        pageId: String, width: Int, height: Int, onPageShown: (String) -> Unit, onFocusMoved: (PageRequest) -> Unit,
+        liftedIds: () -> Set<String>,
+    ): PageView {
+        val view = PageView(
+            context = context,
+            coroutineScope = scope,
+            pageDataManager = data.pageDataManager,
+            pageLeases = leases,
+            appRepository = data.appRepository,
+            initialPageId = pageId,
+            viewWidth = width,
+            viewHeight = height,
+            snackManager = SnackState(),
+            onPageShown = onPageShown,
+            onFocusMoved = onFocusMoved,
+            liftedIds = liftedIds,
+        )
+        views += view
+        return view
+    }
+
+    /** The editor has closed [view] itself. */
+    fun closed(view: PageView) {
+        views -= view
     }
 
     /** Pages [view] to [pageId] and waits until it shows it loaded. */

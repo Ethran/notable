@@ -5,6 +5,7 @@ import android.graphics.Rect
 import android.os.Looper
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.core.graphics.createBitmap
+import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.Ink
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageSaver
@@ -14,6 +15,7 @@ import com.ethran.notable.data.db.KvRepository
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.db.toStrokePoints
+import com.ethran.notable.data.events.DefaultAppEventBus
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.state.History
@@ -21,6 +23,7 @@ import com.ethran.notable.editor.state.Selection
 import com.ethran.notable.editor.state.SelectionState
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.io.ExportEngine
+import com.ethran.notable.io.PageContentRenderer
 import com.ethran.notable.sync.SyncOrchestrator
 import com.ethran.notable.ui.SnackDispatcher
 import io.mockk.coEvery
@@ -37,22 +40,28 @@ internal fun createEditorViewModelForTest(
     context: Context,
     db: AppDatabase,
     pageDataManager: PageDataManager = mockk(relaxed = true),
+    pageLeases: PageLeases = PageLeases(pageDataManager),
+    appRepository: AppRepository = createAppRepositoryForTest(context, db),
+    snackDispatcher: SnackDispatcher = mockk(relaxed = true),
+    pageSaver: PageSaver = mockk(relaxed = true),
 ): EditorViewModel {
-    val appRepository = createAppRepositoryForTest(context, db)
     val editorSettingCacheManager = EditorSettingCacheManager(KvRepository(db.kvDao(), context))
 
-    val exportEngine = mockk<ExportEngine>(relaxed = true)
-    val pageSaver = mockk<PageSaver>(relaxed = true)
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Asked as the editor closes, but no notebook here has a file to export to.
+    val exportEngine = appRepository.run {
+        ExportEngine(
+            context, this, pageRepository, bookRepository, PageContentRenderer(context, pageRepository, this),
+            DefaultAppEventBus(), pageSaver, Dispatchers.IO, appScope,
+        )
+    }
     val syncOrchestrator = mockk<SyncOrchestrator>(relaxed = true).also {
         coEvery { it.syncFromPageId(any()) } returns Unit
     }
-    val snackDispatcher = mockk<SnackDispatcher>(relaxed = true)
 
     val historyFactory = mockk<History.Factory>().also {
         every { it.create(any()) } returns mockk(relaxed = true)
     }
-
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     return EditorViewModel(
         context = context,
@@ -60,7 +69,7 @@ internal fun createEditorViewModelForTest(
         editorSettingCacheManager = editorSettingCacheManager,
         exportEngine = exportEngine,
         pageDataManager = pageDataManager,
-        pageLeases = PageLeases(pageDataManager),
+        pageLeases = pageLeases,
         pageSaver = pageSaver,
         thumbnailQueue = mockk(relaxed = true),
         syncOrchestrator = syncOrchestrator,
