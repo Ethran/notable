@@ -104,7 +104,8 @@ class SelectionController(
         log.v("select: images=${images.size}, strokes=${strokes.size}, mode=$mode")
         if (isPageLeaving) return
         val bounds = selectionBounds(images, strokes)
-        open(Selection(images, strokes, mode, bounds, selectionBitmap(page, bounds, images, strokes)))
+        val picture = selectionBitmap(page, bounds, images, strokes)
+        open(Selection(images, strokes, mode, bounds, picture, isPictureWhole = areAllRead(images)))
         page.drawAreaPageCoordinates(bounds)
         refreshPage()
         fillInPicture()
@@ -174,13 +175,20 @@ class SelectionController(
         }
     }
 
-    /** The selection's picture, for another app; null, with a message, while its images are still being read. */
+    /** Whether a picture drawn now has all of [images]. */
+    private fun areAllRead(images: List<Image>): Boolean = images.all { page.imageCache.bitmapOf(it) != null }
+
+    /** The selection's picture, for another app; null, with a message, while its images are read or if it lacks one. */
     private fun pictureToSend(): Bitmap? {
-        if (imagesJob?.isActive == true) {
-            viewModel.showHint("An image is still loading")
-            return null
+        val selection = state.selection ?: return null
+        val problem = when {
+            imagesJob?.isActive == true -> "An image is still loading"
+            // Its file can't be read, or there was no memory to draw the picture again with it.
+            !selection.isPictureWhole -> "An image in the selection couldn't be loaded"
+            else -> return selection.picture
         }
-        return state.selection?.picture
+        viewModel.showHint(problem)
+        return null
     }
 
     private fun delete() {
@@ -297,7 +305,7 @@ class SelectionController(
 
     /** The same selection with its picture drawn again, or null if there is no memory for that. */
     private fun Selection.withPictureRedrawn(): Selection? = try {
-        copy(picture = selectionBitmap(page, bounds, images, strokes))
+        copy(picture = selectionBitmap(page, bounds, images, strokes), isPictureWhole = areAllRead(images))
     } catch (e: OutOfMemoryError) {
         log.e("No memory for the selection's picture", e)
         null

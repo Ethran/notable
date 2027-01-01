@@ -96,6 +96,7 @@ internal fun dummySelection(pageId: String) = Selection(
     mode = PlacementMode.Move,
     bounds = Rect(10, 10, 30, 14),
     picture = createBitmap(20, 4),
+    isPictureWhole = true,
 )
 
 /** Records every write to one of [SelectionState]'s snapshot delegates that happens off the main thread. */

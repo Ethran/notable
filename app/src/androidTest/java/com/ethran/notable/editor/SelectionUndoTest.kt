@@ -6,9 +6,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
+import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.utils.LassoMode
 import com.ethran.notable.editor.utils.handleSelect
 import com.ethran.notable.testing.SheetPageViews
@@ -23,6 +25,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -132,6 +135,19 @@ class SelectionUndoTest {
         assertTrue("undone", waitForCondition(5000) { looks() == original })
         onMain { tower.dropSelection() }
         assertEquals("closed", original, looks())
+    }
+
+    @Test(timeout = 60000)
+    fun cutWithAnImageThatCantBeRead_keepsTheSelectionAndTheClipboard() = runBlocking {
+        val image = Image(width = 50, height = 50, uri = "file:///missing.png", pageId = view.currentPageId)
+        view.imageCache.decodeAhead(listOf(image), zoom = 1f)
+        val copiedBefore = ClipboardStore.get()
+        onMain {
+            selection.select(listOf(image), emptyList(), PlacementMode.Paste)
+            selection.onAction(SelectionAction.Cut)
+            assertEquals("still selected", listOf(image), selection.state.selection?.images)
+            assertSame("what was copied before", copiedBefore, ClipboardStore.get())
+        }
     }
 
     @Test(timeout = 60000)
