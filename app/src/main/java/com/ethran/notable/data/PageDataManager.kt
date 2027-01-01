@@ -130,15 +130,16 @@ internal data class PageSaveTimestamps(val before: Long, val after: Long)
 /**
  * Changes to one page that are not in the database yet: the latest version of each changed stroke
  * and image by id, or null for one that was removed. Only the outcome per id is kept, so edits that
- * touch the same ids repeatedly — a page cut and its undo, a move — reduce to their result, and
- * writing them doesn't depend on the order the edits were made in.
+ * touch the same ids repeatedly — a page cut and its undo, a move — reduce to their result.
+ * The ids stay in the order they first came into this batch, and a later edit replaces the value in
+ * its place, so new strokes reach the saver in the order they were drawn.
  *
  * Guarded by [PageDataManager]'s lock while it collects edits. Once handed to [PageSaver] by
  * [PageDataManager.takeUnsaved] it is only read, until [PageDataManager.finishSaving].
  */
 internal class PageChanges {
-    val strokes = HashMap<String, Stroke?>()
-    val images = HashMap<String, Image?>()
+    val strokes = LinkedHashMap<String, Stroke?>()
+    val images = LinkedHashMap<String, Image?>()
 
     /** Position to persist, or null if unchanged. Not an edit: it doesn't advance edit timestamps. */
     var position: IntOffset? = null
