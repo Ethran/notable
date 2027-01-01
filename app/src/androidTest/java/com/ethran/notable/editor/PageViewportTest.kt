@@ -308,35 +308,38 @@ class PageViewportTest {
         for (isLate in listOf(false, true)) {
             val (pageId, view) = showBackground("paused-$isLate.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
             val begun = AtomicInteger()
-            val rendered = holdRenders { begun.incrementAndGet() }
+            // The pause asks for the first, the zoom for the second: that one is ready at once, or only after the draw.
+            val rendered = holdRenders { if (begun.incrementAndGet() == 2 && !isLate) it.complete(Unit) }
             val redraws = AtomicInteger()
             val counting = viewScope.launch(Dispatchers.Main) {
                 CanvasEventBus.forceUpdate.collect { redraws.incrementAndGet() }
             }
-            onMain {
-                view.previewTransform(pageId, listOf(ScreenTransform(scaleFactor = 1.3f)))
-                view.prepareRefine(pageId)
-                assertTrue(view.refinePreview(pageId))
+            try {
+                val step = listOf(ScreenTransform(scaleFactor = 1.3f))
+                onMain {
+                    view.previewTransform(pageId, step)
+                    view.prepareRefine(pageId)
+                    assertTrue(view.refinePreview(pageId))
+                }
+                assertTrue("the pause asks for one", waitForCondition(5000) { begun.get() == 1 })
+                onMain { view.settleTransform(pageId, step, snapPivotPx = null) }
+                assertEquals("drawn, late: $isLate", if (isLate) Color.RED else Color.BLUE, view.windowedBitmap[200, 300])
+                rendered.complete(Unit)
+                if (isLate) assertTrue("redrawn with it", waitForCondition(5000) { redraws.get() == 1 })
+                assertFalse("redrawn too often, late: $isLate", waitForCondition(500) { redraws.get() > if (isLate) 1 else 0 })
+            } finally {
+                rendered.complete(Unit)
+                counting.cancel()
             }
-            val lastStep = listOf(ScreenTransform(scaleFactor = 1.3f))
-            val settling = viewScope.launch(Dispatchers.Main) { view.settleTransform(pageId, lastStep, snapPivotPx = null) }
-            assertTrue("waits for a wider one", waitForCondition(5000) { begun.get() == 2 })
-            if (isLate) settling.join()
-            rendered.complete(Unit)
-            settling.join()
-            val isDrawnWithIt = view.windowedBitmap[200, 300] == Color.BLUE
-            val _ = waitForCondition(500) { redraws.get() > 1 }
-            assertEquals("redraws, late: $isLate", if (isDrawnWithIt) 0 else 1, redraws.get())
-            counting.cancel()
             view.disposeOldPage()
         }
     }
 
-    /** Holds the renders of files that begin from now on, until the result is completed. */
-    private fun holdRenders(onBegin: () -> Unit = {}): CompletableDeferred<Unit> {
+    /** Holds the renders of files that begin from now on, until the result is completed. Each calls [onBegin] with it. */
+    private fun holdRenders(onBegin: (CompletableDeferred<Unit>) -> Unit = {}): CompletableDeferred<Unit> {
         val rendered = CompletableDeferred<Unit>()
         CachedBackground.read = { _, _, _ ->
-            onBegin()
+            onBegin(rendered)
             runBlocking { rendered.await() }
             solid(Color.BLUE)
         }
