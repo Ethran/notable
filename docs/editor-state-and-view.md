@@ -56,10 +56,10 @@ During a pan, shift the bitmap and draw only exposed strips. Once a pinch
 starts, scale a preview of the original screen. A pause allows a sharper render
 to replace that preview. On release, snap near the fit or 100% and render the
 final viewport. Both renders, and a return to the fit, first wait for the
-recordings of the strokes in view, and up to 200 ms for the background at the
-new zoom. If that is ready by then, the page is drawn once. New input ends the
-wait for it. Another page, a resize or closing the editor drops a render that
-still waits, so it doesn't hold the pen off there. See [ScreenTransformTest](../app/src/test/java/com/ethran/notable/editor/ScreenTransformTest.kt)
+recordings of the strokes in view, and up to 200 ms for the background and the
+images at the new zoom. If those are ready by then, the page is drawn once. New
+input ends the wait for them. Another page, a resize or closing the editor drops
+a render that still waits, so it doesn't hold the pen off there. See [ScreenTransformTest](../app/src/test/java/com/ethran/notable/editor/ScreenTransformTest.kt)
 for bounds and snapping.
 
 One-finger scrolling and two-finger gestures hold the pen off through the

@@ -171,7 +171,7 @@ class EditorControlTower(
                 if (commands.isEmpty()) continue
                 // New input: the fingers are not resting, a pending render would only slow them.
                 refineJob?.cancel()
-                // All of them are shown after this, so a pause that follows may wait for its background again.
+                // All are shown after this, so a pause that follows may wait for its background and images again.
                 val settled = viewportMutex.withLock {
                     render(commands).also { page.isInputWaiting = pendingWork.isNotEmpty() }
                 }
@@ -254,7 +254,10 @@ class EditorControlTower(
         return true
     }
 
-    /** Settles a transform. What came after it must not wait for its background, be it drained with it ([isLast]) or since. */
+    /**
+     * Settles a transform. What came after it must not wait for its background and images, be it drained with it
+     * ([isLast]) or since.
+     */
     private suspend fun renderSettle(command: ViewportCommand.Settle, samples: List<ScreenTransform>, isLast: Boolean) {
         page.isInputWaiting = !isLast || pendingWork.isNotEmpty()
         // Snapped only if it zoomed, and only while zooming is allowed.

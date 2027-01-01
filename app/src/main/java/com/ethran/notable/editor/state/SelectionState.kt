@@ -24,6 +24,8 @@ data class Selection(
     val bounds: Rect,
     /** The [images] and [strokes], drawn for the zoom they are shown at. */
     val picture: Bitmap,
+    /** Whether [picture] has all the [images]. If not, they weren't read when it was drawn, or can't be. */
+    val isPictureWhole: Boolean,
     /** How far it has moved from [bounds]. */
     val displacement: IntOffset = IntOffset.Zero,
     /** For [PlacementMode.Move]: the images as they were on the page, which undo puts back. */

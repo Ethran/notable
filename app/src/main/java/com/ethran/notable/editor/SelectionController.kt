@@ -1,5 +1,6 @@
 package com.ethran.notable.editor
 
+import android.graphics.Bitmap
 import androidx.annotation.MainThread
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
@@ -28,6 +29,7 @@ import com.ethran.notable.io.shareBitmap
 import com.ethran.notable.utils.checkMainThread
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.util.Date
 import java.util.UUID
@@ -80,11 +82,10 @@ class SelectionController(
             }
 
             SelectionAction.PutDown -> drop()
-            SelectionAction.Share -> state.selection?.let { shareBitmap(page.context, it.picture) }
+            SelectionAction.Share -> pictureToSend()?.let { shareBitmap(page.context, it) }
             SelectionAction.Delete -> delete()
             is SelectionAction.Resize -> resize(action.percent)
-            SelectionAction.Cut -> {
-                copyToClipboard()
+            SelectionAction.Cut -> if (copyToClipboard()) {
                 delete()
                 viewModel.showHint("Content cut to clipboard")
             }
@@ -103,9 +104,11 @@ class SelectionController(
         log.v("select: images=${images.size}, strokes=${strokes.size}, mode=$mode")
         if (isPageLeaving) return
         val bounds = selectionBounds(images, strokes)
-        open(Selection(images, strokes, mode, bounds, selectionBitmap(page, bounds, images, strokes)))
+        val picture = selectionBitmap(page, bounds, images, strokes)
+        open(Selection(images, strokes, mode, bounds, picture, isPictureWhole = areAllRead(images)))
         page.drawAreaPageCoordinates(bounds)
         refreshPage()
+        fillInPicture()
     }
 
     /** Puts the open selection down where it is. Returns whether there was one. */
@@ -147,7 +150,45 @@ class SelectionController(
         val selection = state.selection ?: return
         val size = selection.bounds.sizeAt(pictureScale(selection.bounds, page.zoom))
         if (size == IntSize(selection.picture.width, selection.picture.height)) return
-        state.update { it.withPictureRedrawn() }
+        redrawPicture()
+    }
+
+    private fun redrawPicture() {
+        state.update { it.withPictureRedrawn() ?: it }
+        fillInPicture()
+    }
+
+    private var imagesJob: Job? = null
+
+    /**
+     * If the picture lacks images, or pixels of them, reads those and draws it again, as the selection is by then.
+     * Drawn with them it lacks nothing any more, so it ends there.
+     */
+    private fun fillInPicture() {
+        imagesJob?.cancel()
+        val selection = state.selection ?: return
+        val scale = pictureScale(selection.bounds, page.zoom)
+        if (!page.imageCache.lacks(selection.images, scale, selection.bounds)) return
+        imagesJob = scope.launch {
+            page.imageCache.decodeAhead(selection.images, scale)
+            redrawPicture()
+        }
+    }
+
+    /** Whether a picture drawn now has all of [images]. */
+    private fun areAllRead(images: List<Image>): Boolean = images.all { page.imageCache.bitmapOf(it) != null }
+
+    /** The selection's picture, for another app; null, with a message, while its images are read or if it lacks one. */
+    private fun pictureToSend(): Bitmap? {
+        val selection = state.selection ?: return null
+        val problem = when {
+            imagesJob?.isActive == true -> "An image is still loading"
+            // Its file can't be read, or there was no memory to draw the picture again with it.
+            !selection.isPictureWhole -> "An image in the selection couldn't be loaded"
+            else -> return selection.picture
+        }
+        viewModel.showHint(problem)
+        return null
     }
 
     private fun delete() {
@@ -176,19 +217,18 @@ class SelectionController(
         }
         // It grows and shrinks around its middle: moved back by half the size change.
         val back = IntOffset(image.width * percent / 200, image.height * percent / 200)
-        val resized = try {
-            selection.copy(
-                images = listOf(image),
-                bounds = imageBoundsInt(listOf(image)),
-                displacement = selection.displacement - back,
-            ).withPictureRedrawn()
-        } catch (e: OutOfMemoryError) {
-            log.e("No memory for the resized picture", e)
+        val resized = selection.copy(
+            images = listOf(image),
+            bounds = imageBoundsInt(listOf(image)),
+            displacement = selection.displacement - back,
+        ).withPictureRedrawn()
+        if (resized == null) {
             viewModel.showHint("Image is too large to resize.", durationMs = 3000)
             return
         }
         state.update { resized }
         refreshPage()
+        fillInPicture()
     }
 
     private fun duplicate() {
@@ -205,16 +245,20 @@ class SelectionController(
         refreshPage()
     }
 
-    private fun copyToClipboard() {
-        val selection = state.selection ?: return
+    /** Copies the selection for this app, and its picture for others. Returns whether it did: not without the picture. */
+    @IgnorableReturnValue
+    private fun copyToClipboard(): Boolean {
+        val selection = state.selection ?: return false
+        val picture = pictureToSend() ?: return false
         val scroll = page.scroll
-        copyBitmapToClipboard(page.context, selection.picture)
+        copyBitmapToClipboard(page.context, picture)
         clipboardStore.set(
             ClipboardContent(
                 strokes = selection.strokes.map { offsetStroke(it, -scroll) },
                 images = selection.images.map { it.copy(x = it.x - scroll.x.toInt(), y = it.y - scroll.y.toInt()) },
             )
         )
+        return true
     }
 
     /** Opens [new]. The selection open before is put down where it is; the screen stays on fast refresh. */
@@ -259,8 +303,13 @@ class SelectionController(
 
     private fun Selection.movedImages() = images.map { offsetImage(it, displacement.toOffset()) }
 
-    /** The same selection with its picture drawn again: after its content changed, or for another zoom. */
-    private fun Selection.withPictureRedrawn() = copy(picture = selectionBitmap(page, bounds, images, strokes))
+    /** The same selection with its picture drawn again, or null if there is no memory for that. */
+    private fun Selection.withPictureRedrawn(): Selection? = try {
+        copy(picture = selectionBitmap(page, bounds, images, strokes), isPictureWhole = areAllRead(images))
+    } catch (e: OutOfMemoryError) {
+        log.e("No memory for the selection's picture", e)
+        null
+    }
 
     private fun newId() = UUID.randomUUID().toString()
 

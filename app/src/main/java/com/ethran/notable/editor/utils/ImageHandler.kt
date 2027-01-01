@@ -1,25 +1,23 @@
 package com.ethran.notable.editor.utils
 
 import android.content.Context
-import android.graphics.Bitmap
 import android.net.Uri
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.graphics.asImageBitmap
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
-import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.ui.SnackConf
-import com.ethran.notable.io.uriToBitmap
+import com.ethran.notable.io.imageSize
 
-import io.shipbook.shipbooksdk.Log
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class ImageHandler(
     private val context: Context,
@@ -42,45 +40,41 @@ class ImageHandler(
         }
     }
 
-    private fun handleImage(imageUri: Uri) {
+    private suspend fun handleImage(imageUri: Uri) {
         // Taken here, by the editor only: drawing a page's images (a thumbnail rendered meanwhile)
         // must not take an image the user is adding.
         // Only this one: a URI sent meanwhile stays for the next round.
         CanvasEventBus.addImageByUri.compareAndSet(imageUri, null)
-        // Convert the image to a software-backed bitmap
-        val imageBitmap = uriToBitmap(context, imageUri)?.asImageBitmap()
-        if (imageBitmap == null) {
+        val image = readImage(imageUri)
+        if (image == null) {
             viewModel.snackDispatcher.showOrUpdateSnack(
                 SnackConf(text = "There was an error during image processing.", duration = 3000)
             )
             return
         }
-        val softwareBitmap = imageBitmap.asAndroidBitmap().copy(Bitmap.Config.ARGB_8888, true)
-        if (softwareBitmap != null) {
-            // Get the image dimensions
-            val imageWidth = softwareBitmap.width
-            val imageHeight = softwareBitmap.height
+        // A page that is being opened takes it: selected before that is shown, it would be lost. The same goes for a page
+        // turned to while this waits.
+        val _ = page.shownRequests.first { it >= (viewModel.pageRequest.value?.number ?: 0) }
+        // The view may have moved meanwhile.
+        val placed = image.copy(
+            x = (page.viewWidth - image.width) / 2 + page.scroll.x.toInt(),
+            y = (page.viewHeight - image.height) / 2 + page.scroll.y.toInt(),
+            pageId = page.currentPageId
+        )
+        // image will be added to database when released, the same as with paste element.
+        selection.select(images = listOf(placed), strokes = emptyList(), mode = PlacementMode.Paste)
+    }
 
-            // Calculate the center position for the image relative to the page dimensions
-            val centerX = (page.viewWidth - imageWidth) / 2 + page.scroll.x.toInt()
-            val centerY = (page.viewHeight - imageHeight) / 2 + page.scroll.y.toInt()
-            val imageToSave = Image(
-                x = centerX,
-                y = centerY,
-                height = imageHeight,
-                width = imageWidth,
-                uri = imageUri.toString(),
-                pageId = page.currentPageId
-            )
-            drawImage(
-                context, page.windowedCanvas, imageToSave, -page.scroll
-            )
-            // image will be added to database when released, the same as with paste element.
-            selection.select(images = listOf(imageToSave), strokes = emptyList(), mode = PlacementMode.Paste)
-            // make sure, that after regaining focus, we wont go back to drawing mode
-        } else {
-            // Handle cases where the bitmap could not be created
-            Log.e("ImageProcessing", "Failed to create software bitmap from URI.")
-        }
+    /**
+     * The image at [uri], read already so that it shows as soon as it is selected; null if that fails.
+     * Its place and its page are still to be set.
+     */
+    private suspend fun readImage(uri: Uri): Image? {
+        val size = withContext(Dispatchers.IO) { imageSize(context, uri) } ?: return null
+        val image = Image(
+            height = size.height, width = size.width, uri = uri.toString(), pageId = page.currentPageId
+        )
+        page.imageCache.decodeAhead(listOf(image), page.zoom)
+        return image.takeIf { page.imageCache.bitmapOf(it) != null }
     }
 }

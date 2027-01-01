@@ -121,7 +121,8 @@ class BackgroundFileChangeTest {
             snackManager = SnackState(),
             onPageShown = {},
         )
-        assertTrue(waitForCondition(5000) { pageDataManager.validatePageDataLoaded(pageId) })
+        // Until it is open, the page draws a file that appears by itself, without asking for a repaint.
+        assertTrue("opened", waitForView { view.pageReady })
         val surface = createBitmap(400, 600)
         fun drawBackground(): Int {
             surface.eraseColor(Color.WHITE)
