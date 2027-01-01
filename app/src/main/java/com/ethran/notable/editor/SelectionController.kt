@@ -189,7 +189,7 @@ class SelectionController(
                 selection.withPictureRedrawn()
             }
             if (whole != null) receiver(page.context, whole.picture)
-            else viewModel.showHint("There is no memory for the selection's picture.", durationMs = 3000)
+            else viewModel.showHint("Not enough memory for the selection's picture.", durationMs = 3000)
         }
 
     private fun delete() {
