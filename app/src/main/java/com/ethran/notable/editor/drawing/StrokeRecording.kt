@@ -2,7 +2,6 @@ package com.ethran.notable.editor.drawing
 
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PathMeasure
@@ -86,12 +85,12 @@ internal class StrokeRecording private constructor(
         fun record(stroke: Stroke, penRenderer: StrokeRenderer): StrokeRecording? {
             val area = inkBounds(stroke)
             val corner = area.takeTopLeftCornel().toOffset()
-            // See-through shapes are darker where they overlap, which merging would lose.
             // Moved to the corner first: far from it, coordinates are too coarse to merge shapes.
-            val shapes = if (Color.alpha(stroke.color) < 255 || stroke.pen.isTextured) null
-            else penRenderer.shapesOf(offsetStroke(stroke, -corner))?.let { PenShapes(it, stroke.color) }
+            val shapes = penRenderer.shapesOf(offsetStroke(stroke, -corner))?.let { PenShapes(it, stroke.color) }
             val picture = Picture().record(area.width(), area.height()) {
-                if (stroke.pen.isTextured) {
+                if (shapes != null) {
+                    shapes.draw(this)
+                } else if (stroke.pen.isTextured) {
                     // Where the ink is, one byte per pixel. The paint adds the stroke's full colour.
                     val texture = try {
                         createBitmap(area.width(), area.height(), Bitmap.Config.ALPHA_8)
@@ -102,8 +101,6 @@ internal class StrokeRecording private constructor(
                     // Zoomed without smoothing, like the bitmaps of the pen.
                     val paint = Paint().apply { color = stroke.color; isFilterBitmap = false }
                     drawBitmap(texture, 0f, 0f, paint)
-                } else if (shapes != null) {
-                    shapes.draw(this)
                 } else {
                     penRenderer.drawStroke(this, stroke, -corner).onFailure { return null }
                 }
