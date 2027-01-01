@@ -30,8 +30,8 @@ private const val BYTES_PER_PIXEL = 4
  * The bitmaps of a view's images, kept between draws as long as there is memory for them. A bitmap
  * has as many pixels as it is shown with, or fewer if its file has no more.
  *
- * Images are drawn on the main thread, with the bitmaps there are ([bitmapOf]). [decodeAhead] reads the
- * files before, on another one. What a draw [lacks] all the same is read after it, for another draw.
+ * Images are drawn with the bitmaps there are ([bitmapOf]): on the main thread, or during a zoom on another.
+ * [decodeAhead] reads the files before. What a draw [lacks] all the same is read after it, for another draw.
  *
  * @property maxBytes How much memory the bitmaps may take together.
  */

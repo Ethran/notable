@@ -47,6 +47,7 @@ import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -674,57 +675,50 @@ class PageView(
         loadingJob?.cancel()
         recordingJob?.cancel()
         stopReadingImages()
+        previewJob.cancel()
         redrawJob?.cancel()
     }
 
 
-    fun drawAreaPageCoordinates(
-        pageArea: Rect, // in page coordinates
-        canvas: Canvas? = null
-    ) {
-        val areaInScreen = toScreenCoordinates(pageArea)
-        drawAreaScreenCoordinates(areaInScreen, canvas)
-    }
+    fun drawAreaPageCoordinates(pageArea: Rect) = drawAreaScreenCoordinates(toScreenCoordinates(pageArea))
 
     /*
         provided a rectangle, in screen coordinates, its check
         for all images intersecting it, excluding ones set to be ignored,
         and redraws them. Does not refresh screen/SurfaceView.
      */
-    fun drawAreaScreenCoordinates(
-        screenArea: Rect,
-        canvas: Canvas? = null
-    ) {
-        if (canvas != null) {
-            val _ = drawPageArea(canvas, screenArea, backgroundArea = screenArea)
-            return
-        }
+    fun drawAreaScreenCoordinates(screenArea: Rect) {
         checkMainThread("PageView.drawAreaScreenCoordinates")
         // A disposed view has put its bitmap on the shelf.
         val activeCanvas = synchronized(pageLock) { if (disposed) return; windowedCanvas }
         val omitsInk = liftedIds().isNotEmpty()
         val fullDraw = screenArea.contains(0, 0, viewWidth, viewHeight)
-        val frame = if (fullDraw && !omitsInk) {
-            val page = openPage
-            pageDataManager.frameForFullDraw(page.pageId, page.backgroundStyle, page.backgroundFilePage != null)
-        } else null
+        val frame = if (fullDraw) frameForFullDraw() else null
 
         if (fullDraw || omitsInk) windowedBackground = null
-        val success = drawWindowedArea(activeCanvas, screenArea)
-        if (!success) windowedBackground = null
+        val success = drawWindowedArea(activeCanvas, screenArea, viewport.value)
+        if (readMissingImages(screenArea) || !success) windowedBackground = null
         else if (fullDraw) windowedBackground = frame
     }
 
-    private fun drawWindowedArea(canvas: Canvas, screenArea: Rect): Boolean {
-        val area = sheetArea
+    /** What a full draw of the page goes on the shelf with; null if it can't, as it lacks something. */
+    private fun frameForFullDraw(): BackgroundFrame? {
+        if (liftedIds().isNotEmpty()) return null
+        val page = openPage
+        return pageDataManager.frameForFullDraw(page.pageId, page.backgroundStyle, page.backgroundFilePage != null)
+    }
+
+    /** Draws [screenArea] of the page at viewport [at], from any thread. Returns whether nothing went wrong. */
+    private fun drawWindowedArea(canvas: Canvas, screenArea: Rect, at: PageViewport): Boolean {
+        val area = sheetAreaFor(sheet, at, viewWidth, viewHeight)
         if (fillsView(area))
-            return drawPageArea(canvas, screenArea, backgroundArea = screenArea)
+            return drawPageArea(canvas, screenArea, backgroundArea = screenArea, at)
 
         val sheetRect = area.toAndroidRect()
         val onSheet = sheetRect.takeIf { it.intersect(screenArea) }
-        canvas.withScale(1f / zoom, 1f / zoom) { drawStrips(this, screenArea, area, viewWidth, viewHeight) }
+        canvas.withScale(1f / at.zoom, 1f / at.zoom) { drawStrips(this, screenArea, area, viewWidth, viewHeight) }
         val contentArea = if (writeBesideSheet) screenArea else onSheet ?: return true
-        return drawPageArea(canvas, contentArea, backgroundArea = onSheet)
+        return drawPageArea(canvas, contentArea, backgroundArea = onSheet, at)
     }
 
     /** The sheet of the shown page, or null for an infinite canvas. */
@@ -779,33 +773,44 @@ class PageView(
             return false
         }
         redrawOnLoad = false
-        drawAreaScreenCoordinates(Rect(0, 0, viewWidth, viewHeight))
+        // During a zoom another thread draws it ([drawPreview]).
+        if (transformPreview != null) previewRequests.trySend(Unit)
+        else drawAreaScreenCoordinates(Rect(0, 0, viewWidth, viewHeight))
         return true
     }
 
-    /**
-     * Draws the page in [screenArea], its background only in [backgroundArea] (none if null). Returns
-     * whether that is all of it: images that aren't read yet, or with too few pixels, come with a redraw.
-     */
+    /** Draws the page at viewport [at] in [screenArea], its background only in [backgroundArea] (none if null). */
     private fun drawPageArea(
         activeCanvas: Canvas,
         screenArea: Rect,
         backgroundArea: Rect?,
+        at: PageViewport,
     ): Boolean {
-        val pageArea = toPageCoordinates(screenArea)
+        val pageArea = at.toPage(screenArea)
         val error = drawOnCanvasFromPage(
             page = this,
             canvas = activeCanvas,
-            canvasClipBounds = removeScroll(pageArea),
-            backgroundClipBounds = backgroundArea?.let { removeScroll(toPageCoordinates(it)) },
+            viewport = at,
+            canvasClipBounds = pageArea - at.scroll,
+            backgroundClipBounds = backgroundArea?.let { at.toPage(it) - at.scroll },
             pageArea = pageArea,
         )
         if (error != null) snackManager.showOrUpdateSnack(
             SnackConf(text = "Error during drawing page area: ${error.userMessage}", duration = 3000)
         )
-        val lacksImages = contentPainter.lacksImages(imagesInView(currentPageId, viewport.value), zoom, pageArea)
-        if (lacksImages) readImages(currentPageId, viewport.value) { CanvasEventBus.forceUpdate.emit(Unit) }
-        return error == null && !lacksImages
+        return error == null
+    }
+
+    /**
+     * Whether a draw of [screenArea] lacks images that aren't read yet, or pixels of them. They are then read,
+     * and come with a redraw.
+     */
+    @MainThread
+    private fun readMissingImages(screenArea: Rect): Boolean {
+        val at = viewport.value
+        val lacksImages = contentPainter.lacksImages(imagesInView(currentPageId, at), at.zoom, at.toPage(screenArea))
+        if (lacksImages) readImages(currentPageId, at) { CanvasEventBus.forceUpdate.emit(Unit) }
+        return lacksImages
     }
 
     fun alreadyDrawnRectAfterShift(
@@ -857,11 +862,8 @@ class PageView(
 
         val width = windowedBitmap.width
         val height = windowedBitmap.height
-        // Shift the existing bitmap content into the spare buffer, reusing it across
-        // scroll events. Recreate the spare only if it doesn't match current geometry.
-        val shiftedBitmap = viewportBackBuffer?.takeIf {
-            it.width == width && it.height == height && it.config == windowedBitmap.config
-        } ?: createBitmap(width, height, windowedBitmap.config!!)
+        // Shift the existing bitmap content into the spare buffer, reusing it across scroll events.
+        val shiftedBitmap = takeSpareBitmap()
         val shiftedCanvas = Canvas(shiftedBitmap)
         shiftedCanvas.drawBitmap(windowedBitmap, -movement.x.toFloat(), -movement.y.toFloat(), null)
 
@@ -881,19 +883,31 @@ class PageView(
 
 
     /**
-     * A zooming transform's preview source: [bitmap] is the screen rendered at [viewport] (when the
-     * transform started zooming, or when its fingers last rested). Each step draws it where the
-     * current viewport shows it. Belongs to the shown page: a page change drops it.
+     * A zooming transform's preview source: [bitmap] is the page as drawn last, at [viewport]. Each
+     * step draws it where the current viewport shows it. Belongs to the shown page: a page change
+     * drops it.
      */
     private class TransformPreview(val bitmap: Bitmap, val viewport: PageViewport, val background: BackgroundFrame?)
 
     private var transformPreview: TransformPreview? = null
+
+    // Each asks for a [drawPreview]: after each step of a zoom, and when a background or an image has been read.
+    private val previewRequests = Channel<Unit>(Channel.CONFLATED)
+    private val previewJob = coroutineScope.launch(Dispatchers.Main) { for (request in previewRequests) drawPreview() }
 
     /** Another page or a new size takes the screen: drops what was made for the one before, and a redraw that waits. */
     private fun dropTransform() {
         viewportBackBuffer = null
         transformPreview = null
         redrawJob?.cancel()
+    }
+
+    /** A bitmap like the screen's to draw into: the spare one if it fits, or else a new one. */
+    private fun takeSpareBitmap(): Bitmap {
+        val current = windowedBitmap
+        val spare = viewportBackBuffer?.takeIf { it.width == current.width && it.height == current.height && it.config == current.config }
+        viewportBackBuffer = null
+        return spare ?: createBitmap(current.width, current.height, current.config!!)
     }
 
     /** [start] after [samples], each applied, then fitted to the sheet, in the order the fingers made them. */
@@ -906,9 +920,9 @@ class PageView(
      * Moves [pageId]'s view by a transform's [samples], if it is still shown: the steps of a
      * one-finger scroll, a two-finger drag or a pinch. Until the transform zooms, the screen is
      * shifted and only what it exposes drawn ([shiftTo]). From then on it is shown as a preview:
-     * the screen the transform started zooming from, scaled and moved to where the new viewport
-     * shows it, on white where it does not reach. Nothing is rendered, so a step costs one bitmap
-     * draw; [settleTransform] renders the page.
+     * the page as drawn last, scaled and moved to where the new viewport shows it, on white where it
+     * does not reach. So a step costs one bitmap draw, while another thread draws the page there
+     * ([drawPreview]).
      */
     @MainThread
     suspend fun previewTransform(pageId: String, samples: List<ScreenTransform>) {
@@ -920,55 +934,47 @@ class PageView(
         if (target == start) return // a pinch at the end of the zoom: the screen shows this already
 
         val next = commitViewport(pageId, target) ?: return
-        val preview = transformPreview ?: startPreview(start)
-        windowedBitmap.eraseColor(Color.WHITE)
-        // setBitmap resets the matrix: the preview is drawn in screen pixels, then the page's zoom is set.
-        windowedCanvas.setBitmap(windowedBitmap)
-        windowedCanvas.drawBitmap(preview.bitmap, preview.viewport.screenTransformTo(next), null)
-        windowedCanvas.scale(next.zoom, next.zoom)
+        if (transformPreview == null) {
+            // The screen as it is becomes the preview's source; the view draws into the spare buffer.
+            transformPreview = TransformPreview(windowedBitmap, start, windowedBackground)
+            windowedBitmap = takeSpareBitmap()
+        }
+        showPreview(next)
+        previewRequests.trySend(Unit)
         log.d("Transform preview: $start -> $next")
     }
 
-    /** The screen as it is, at [viewport], becomes the preview's source; the view draws into the spare buffer. */
-    private fun startPreview(viewport: PageViewport): TransformPreview {
-        val source = windowedBitmap
-        windowedBitmap = viewportBackBuffer?.takeIf {
-            it.width == source.width && it.height == source.height && it.config == source.config
-        } ?: createBitmap(source.width, source.height, source.config!!)
-        viewportBackBuffer = null
-        return TransformPreview(source, viewport, windowedBackground).also { transformPreview = it }
-    }
-
-    /** Gets ready what [refinePreview] needs for its render of [pageId], if there is a preview. */
-    @MainThread
-    suspend fun prepareRefine(pageId: String) {
-        checkMainThread("PageView.prepareRefine")
-        if (transformPreview != null) prepareRedraw(viewportStart(pageId) ?: return)
+    /** Draws the preview's source where viewport [at] shows it. */
+    private fun showPreview(at: PageViewport) {
+        val preview = transformPreview ?: return
+        windowedBitmap.eraseColor(Color.WHITE)
+        // setBitmap resets the matrix: the preview is drawn in screen pixels, then the page's zoom is set.
+        windowedCanvas.setBitmap(windowedBitmap)
+        windowedCanvas.drawBitmap(preview.bitmap, preview.viewport.screenTransformTo(at), null)
+        windowedCanvas.scale(at.zoom, at.zoom)
     }
 
     /**
-     * Renders [pageId] where the preview has taken it, while the fingers rest, and makes that the
-     * preview's source: the next steps scale a rendered screen, not the one the zoom started from.
-     * Does nothing without a preview. Returns whether it rendered.
+     * Draws the page on another thread, where the zoom has taken it by now, as the preview's new source: so what comes
+     * into view shows during the zoom. What changes on the page meanwhile may be missing until the draw after the zoom.
      */
-    @MainThread
-    suspend fun refinePreview(pageId: String): Boolean {
-        checkMainThread("PageView.refinePreview")
-        waitForDrawingWithSnack()
-        val preview = transformPreview ?: return false
-        val viewport = viewportStart(pageId) ?: return false
-        // Rendered into the old source, which then is the screen.
-        val previewScreen = windowedBitmap
-        windowedBitmap = preview.bitmap
-        windowedBackground = preview.background
-        windowedCanvas.setBitmap(windowedBitmap)
-        windowedCanvas.scale(viewport.zoom, viewport.zoom)
-        drawAreaScreenCoordinates(Rect(0, 0, windowedBitmap.width, windowedBitmap.height))
-        // The preview screen, no longer shown, takes a copy as the new source.
-        Canvas(previewScreen).drawBitmap(windowedBitmap, 0f, 0f, null)
-        transformPreview = TransformPreview(previewScreen, viewport, windowedBackground)
-        log.d("Transform preview rendered at $viewport")
-        return true
+    private suspend fun drawPreview() {
+        val preview = transformPreview ?: return
+        val at = viewport.value
+        val frame = frameForFullDraw()
+        val bitmap = takeSpareBitmap()
+        val screen = Rect(0, 0, bitmap.width, bitmap.height)
+        val success = withContext(Dispatchers.Default) {
+            drawWindowedArea(Canvas(bitmap).apply { scale(at.zoom, at.zoom) }, screen, at)
+        }
+        // The zoom has ended, or another page has come.
+        if (transformPreview !== preview) return
+        // Images are read only once the fingers rest, not for every zoom on the way.
+        val isWhole = viewport.value == at && !readMissingImages(screen) && success
+        transformPreview = TransformPreview(bitmap, at, frame.takeIf { isWhole })
+        viewportBackBuffer = preview.bitmap
+        showPreview(viewport.value)
+        CanvasEventBus.refreshUiImmediately.emit(Unit)
     }
 
     /**
@@ -1170,7 +1176,7 @@ class PageView(
         }
     }
 
-    fun drawBgToCanvas(canvas: Canvas) = pageBackground.drawForEditor(canvas, openPage, viewport.value)
+    fun drawBgToCanvas(canvas: Canvas, at: PageViewport = viewport.value) = pageBackground.drawForEditor(canvas, openPage, at)
 
     private fun requestBackgroundFor(page: OpenPage, viewport: PageViewport) = pageDataManager.setBackgroundRequest(
         page.pageId, page.backgroundName, page.backgroundFilePage, backgroundRenderWidth(page.sheet, viewport.zoom)
@@ -1256,13 +1262,7 @@ class PageView(
         return point / zoom
     }
 
-    private fun removeScroll(rect: Rect): Rect {
-        return rect - scroll
-    }
-
     fun toScreenCoordinates(rect: Rect): Rect = viewport.value.toScreen(rect)
-
-    private fun toPageCoordinates(rect: Rect): Rect = viewport.value.toPage(rect)
 
     /** The part of the page that the view shows at [viewport], in page coordinates. */
     private fun areaInView(viewport: PageViewport): Rect = viewport.toPage(Rect(0, 0, viewWidth, viewHeight))
