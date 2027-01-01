@@ -15,7 +15,7 @@ com.ethran.notable/
     - events/ — `AppEvent` and `AppEventBus`: domain events turned into snacks by the UI (see `docs/snacks.md`).
     - model/ — Common data types (BackgroundType, SimplePointF, SheetSize, PageFormat, FitMode).
     - AppRepository.kt — Main entry point for data operations, coordinating multiple repositories.
-    - PageContent.kt — Strokes and images together (`PageContent`).
+    - PageContent.kt — Strokes and images together (`PageContent`), and a change of them (`PageEdit`).
     - CachedBackground.kt — A background bitmap shared by pages that use the same file and PDF page.
     - PageDataManager.kt — In-memory page content (strokes, images, backgrounds) by page id: loading, held pages, unsaved edits.
     - PageCache.kt — Cache sizing and eviction policy for PageDataManager.
@@ -36,10 +36,11 @@ com.ethran.notable/
         - QuickNavScrubs.kt — QuickNav scrubs and their page previews; each scrub has its own id (`CanvasEventBus.quickNav`).
     - drawing/ — Rendering: page drawing (pageDrawing.kt), backgrounds (backgrounds.kt), dry-stroke renderers (StrokeRenderer.kt, AppStrokeRenderer.kt, onyx/ with the Onyx pen wrappers), what a view draws its strokes and images with (ContentPainter.kt), which keeps what slow pens drew (StrokeRecorder.kt, StrokeRecording.kt) and the bitmaps of images (ImageCache.kt), where strokes have ink (InkBounds.kt), pen styles (StrokeStyleRegistry.kt, penStrokes.kt), OpenGLRenderer/LineRenderer (front-buffered drawing on non-Onyx devices).
     - state/ — Editor-specific state management:
-        - History.kt — Undo/Redo logic, per page.
+        - History.kt — Makes and draws the edits of the shown page, and undoes and redoes them.
+        - UndoSteps.kt — The edits that can be undone and redone, per page.
         - Clipboard.kt — Copy/Paste support for strokes and images (`ClipboardStore`).
         - SelectionState.kt — The open selection and page cuts: state only, changed by the SelectionController.
-        - EditorTypes.kt — Basic editor enums (Mode, PlacementMode, Shape).
+        - EditorTypes.kt — Basic editor enums (Mode, Shape).
     - ui/ — Editor-specific UI components (EditorSurface, Topbar, PageMenu, ScrollIndicator, selection bitmap and cues, Select dropdown).
         - toolbar/ — The data-driven toolbar (see `docs/toolbar-architecture.md`); model/ holds its elements, layout and pen presets.
     - utils/ — Internal editor utilities: drawing and erasing (draw.kt, eraser.kt), lasso selection (Select.kt), input conversion (handleInput.kt), pens (pen.kt), images (ImageHandler.kt), page thumbnails: reading and writing them (ThumbnailBitmaps.kt), the thumbnails' colours (ThumbnailPalette.kt) and PNG format (PalettePng.kt), e-ink refresh modes (einkHelper.kt, EpdRefreshArbiter.kt), geometry and operations.

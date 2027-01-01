@@ -2,11 +2,11 @@ package com.ethran.notable.editor.utils
 
 import android.content.Context
 import android.net.Uri
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
-import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.io.imageSize
@@ -62,7 +62,7 @@ class ImageHandler(
             pageId = page.currentPageId
         )
         // image will be added to database when released, the same as with paste element.
-        selection.select(images = listOf(placed), strokes = emptyList(), mode = PlacementMode.Paste)
+        selection.select(PageContent(images = listOf(placed)), lifted = PageContent())
     }
 
     /**
