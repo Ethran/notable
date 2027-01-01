@@ -137,8 +137,9 @@ internal data class PageSaveTimestamps(val before: Long, val after: Long)
  * [PageDataManager.takeUnsaved] it is only read, until [PageDataManager.finishSaving].
  */
 internal class PageChanges {
-    val strokes = HashMap<String, Stroke?>()
-    val images = HashMap<String, Image?>()
+    // In the order they were changed: a page's strokes are read, and drawn, in the order they were saved.
+    val strokes = LinkedHashMap<String, Stroke?>()
+    val images = LinkedHashMap<String, Image?>()
 
     /** Position to persist, or null if unchanged. Not an edit: it doesn't advance edit timestamps. */
     var position: IntOffset? = null
