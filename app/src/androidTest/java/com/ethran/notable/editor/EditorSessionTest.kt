@@ -212,6 +212,10 @@ class EditorSessionTest {
         view("turn it back") { editor.resize(400, 600) }
         undoAndRedoEverything()
         assertEquals("its file was read for its size and for its picture", 2, editor.photoReads.get())
+        // Another one comes to the middle of a view that is zoomed out.
+        view("zoom out again") { pinchAndSettle(currentPageId, 0.7f, Offset(200f, 300f)) }
+        insertPhoto(file)
+        putDownNew(by = IntOffset(0, 40))
     }
 
     private fun session(

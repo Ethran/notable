@@ -6,7 +6,9 @@ import com.ethran.notable.data.AppRepository
 import com.ethran.notable.editor.Extent
 import com.ethran.notable.editor.OpenPage
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.map
 import java.util.concurrent.ConcurrentHashMap
 
@@ -42,9 +44,18 @@ internal class NotebookStrip @VisibleForTesting constructor(
     fun extentFrom(pageId: String): Extent =
         placed(pageId).let { Extent(it.sheet, whole = layout.areaFrom(it), framed = layout.frameFrom(it)) }
 
-    /** The pages this strip should have by now, each time those aren't its [pageIds]; none if its notebook is gone. */
-    fun newPageIds(appRepository: AppRepository): Flow<List<String>> = appRepository.bookRepository
-        .getByIdLive(notebookId).asFlow().map { it?.pageIds.orEmpty() }.filter { it != pageIds }
+    /**
+     * The pages its notebook lists by now, each time those aren't its [pageIds], or a sync has brought one of them
+     * that wasn't here yet; none if the notebook is gone.
+     */
+    fun newPageIds(appRepository: AppRepository): Flow<List<String>> {
+        val listed = appRepository.bookRepository.getByIdLive(notebookId).asFlow().map { it?.pageIds.orEmpty() }
+        val missing = pageIds.filterNot { it in this }
+        if (missing.isEmpty()) return listed.filter { it != pageIds }
+        val here = appRepository.pageRepository.getIdsFlow(notebookId)
+        return combine(listed, here) { ids, brought -> ids.takeIf { it != pageIds || missing.any(brought::contains) } }
+            .filterNotNull()
+    }
 
     /** [pageId] if it is one of those [left] of this strip's pages, or else the one after it, or before it. */
     fun nearest(pageId: String, left: List<String>): String? {
@@ -68,8 +79,8 @@ internal class NotebookStrip @VisibleForTesting constructor(
             // Asked at every page turn: most notebooks without paper are told by this page alone.
             if (!OpenPage(pageId, record).fitsStrip) return null
             val pageIds = appRepository.bookRepository.getById(notebookId)?.pageIds.orEmpty()
-            // A first sync lists every page before it brings them one by one: [pageId] may be new.
-            if (shown != null && shown.notebookId == notebookId && shown.pageIds == pageIds && pageId in shown)
+            // A first sync lists every page before it brings them one by one: there may be more by now.
+            if (shown != null && shown.notebookId == notebookId && shown.pageIds == pageIds && pageIds.all { it in shown })
                 return shown
             val records = pageIds.chunked(IDS_PER_QUERY)
                 .flatMap { appRepository.pageRepository.getByIds(it) }

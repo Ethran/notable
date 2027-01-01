@@ -119,7 +119,7 @@ internal class NearbyPages(
             // A new page in memory needs no load: whatever moved the view draws it. One that was here before, as
             // its preview or blank, is only drawn again once it is read.
             if (!view.isOverview || page == view.focus || reader.isEdited(page.pageId))
-                hold(page.pageId, shown, loaded = known == null && reader.isLoaded(page.pageId), scrolled)
+                hold(page.pageId, shown, isNew = known == null, scrolled)
             else if (known == null) shown.work = scope.launch {
                 if (scrolled) {
                     if (showPreview(page.pageId, shown, wait = false)) return@launch
@@ -141,9 +141,11 @@ internal class NearbyPages(
         near.keys.toList().forEach(::letGo)
     }
 
-    private fun hold(pageId: String, page: Near, loaded: Boolean, scrolled: Boolean) {
+    private fun hold(pageId: String, page: Near, isNew: Boolean, scrolled: Boolean) {
         page.work?.cancel()
         page.lease = pageLeases.acquire(pageId)
+        // Asked once it is held: until then it may still drop out of memory.
+        val loaded = isNew && reader.isLoaded(pageId)
         page.ready = loaded
         val blank = page.preview == null
         page.work = scope.launch(Dispatchers.IO) {

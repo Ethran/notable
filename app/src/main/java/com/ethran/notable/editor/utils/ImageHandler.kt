@@ -55,10 +55,10 @@ class ImageHandler(
         // A page that is being opened takes it: selected before that is shown, it would be lost. The same goes for a page
         // turned to while this waits.
         val _ = page.shownRequests.first { it >= (viewModel.pageRequest.value?.number ?: 0) }
-        // The view may have moved meanwhile.
+        // In the middle of the view, which may have moved meanwhile.
         val placed = image.copy(
-            x = (page.viewWidth - image.width) / 2 + page.scroll.x.toInt(),
-            y = (page.viewHeight - image.height) / 2 + page.scroll.y.toInt(),
+            x = (page.scroll.x + (page.viewWidth / page.zoom - image.width) / 2).toInt(),
+            y = (page.scroll.y + (page.viewHeight / page.zoom - image.height) / 2).toInt(),
             pageId = page.currentPageId
         )
         // image will be added to database when released, the same as with paste element.

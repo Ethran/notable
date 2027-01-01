@@ -549,17 +549,17 @@ class PageView(
     }
 
     /**
-     * The strip's notebook has [pageIds] now: shows the strip they make, where the view is, or, if the page in
-     * focus is gone, on the nearest one. The rest of the editor hears of it.
+     * The strip's notebook has [pageIds] now, or more of them are here: shows the strip they make, where the view
+     * is, or, if the page in focus is gone, on the nearest one. The rest of the editor hears of it.
      */
     private suspend fun followNotebook(pageIds: List<String>) {
         val shown = vertical.strip ?: return
-        // A page change may have shown them meanwhile.
-        if (shown.pageIds == pageIds) return
         log.d("Pages ${shown.pageIds - pageIds} are gone, ${pageIds - shown.pageIds} new, on $currentPageId")
         // Without any page left the one in focus is looked for, and not found.
         val page = shown.nearest(currentPageId, pageIds) ?: pageIds.firstOrNull() ?: currentPageId
         val strip = vertical.stripFor(page)
+        // A page change may have shown them meanwhile.
+        if (strip === shown) return
         if (strip == null || !withContext(Dispatchers.Main) { extendStrip(strip) }) {
             // Not skipped for a page asked for meanwhile: one that has the focus already would leave the old strip up.
             if (!switchToPage(PageRequest(shownRequests.value, page, PageMove.STAY), skipIfReplaced = false)) return

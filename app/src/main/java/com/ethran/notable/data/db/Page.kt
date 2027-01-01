@@ -16,6 +16,7 @@ import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.utils.logCallStack
 import io.shipbook.shipbooksdk.Log
+import kotlinx.coroutines.flow.Flow
 import java.util.Date
 import java.util.UUID
 import javax.inject.Inject
@@ -97,6 +98,9 @@ interface PageDao {
     @Query("SELECT id FROM page WHERE notebookId = :notebookId")
     suspend fun getPageIdsForNotebook(notebookId: String): List<String>
 
+    @Query("SELECT id FROM page WHERE notebookId = :notebookId")
+    fun getIdsFlow(notebookId: String): Flow<List<String>>
+
     @Query("SELECT id FROM page")
     suspend fun getAllIds(): List<String>
 
@@ -154,6 +158,9 @@ class PageRepository @Inject constructor(
     suspend fun getPageIdsForNotebook(notebookId: String): List<String> {
         return db.getPageIdsForNotebook(notebookId)
     }
+
+    /** The ids of the pages that the notebook has here. It may list more, which a sync still brings. */
+    fun getIdsFlow(notebookId: String): Flow<List<String>> = db.getIdsFlow(notebookId)
 
     /** The ids of all pages. */
     suspend fun getAllIds(): List<String> = db.getAllIds()

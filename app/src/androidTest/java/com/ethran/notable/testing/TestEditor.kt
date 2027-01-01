@@ -183,6 +183,9 @@ internal class TestEditor : AutoCloseable {
     suspend fun insertPhoto(file: Uri) {
         CanvasEventBus.addImageByUri.value = file
         await("the photo is selected") { selection.state.selection?.ink?.images?.singleOrNull()?.uri == file.toString() }
+        val at = view.viewport.value.toScreen(checkNotNull(selection.state.selection).bounds)
+        val beside = maxOf(abs(at.centerX() - view.viewWidth / 2), abs(at.centerY() - view.viewHeight / 2))
+        assertTrue("in the middle of the view: $at, ${view.viewport.value}", beside <= 2 * view.zoom + 2)
     }
 
     /** Lets the main thread go on until [condition]. */

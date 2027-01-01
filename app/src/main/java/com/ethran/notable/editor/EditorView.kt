@@ -73,12 +73,6 @@ fun EditorView(
         viewModel.loadToolbarState(bookId, initialPageId)
     }
 
-    // Sync isQuickNavOpen to ViewModel
-    LaunchedEffect(isQuickNavOpen) {
-        viewModel.onToolbarAction(ToolbarAction.UpdateQuickNavOpen(isQuickNavOpen))
-    }
-
-
     BoxWithConstraints {
         val height = convertDpToPixel(this.maxHeight, context).toInt()
         val width = convertDpToPixel(this.maxWidth, context).toInt()
@@ -114,6 +108,12 @@ fun EditorView(
             )
         }
 
+
+        LaunchedEffect(isQuickNavOpen) {
+            // QuickNav can copy and delete pages, and a strip is shown anew then: what was moved is put down first.
+            if (isQuickNavOpen) editorControlTower.dropSelection()
+            viewModel.onToolbarAction(ToolbarAction.UpdateQuickNavOpen(isQuickNavOpen))
+        }
 
         // Initialize ViewModel with persisted settings on first composition
         LaunchedEffect(Unit) {
