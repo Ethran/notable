@@ -2,8 +2,11 @@ package com.ethran.notable.editor.canvas
 
 import android.graphics.Color
 import android.graphics.Rect
+import android.view.ViewConfiguration
+import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.toRect
 import com.ethran.notable.editor.EditorViewModel
+import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.largestShade
@@ -36,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlin.math.hypot
 
 class OnyxInputHandler(
     private val drawCanvas: DrawCanvas,
@@ -143,14 +147,12 @@ class OnyxInputHandler(
                 }
             }
 
-            // The hand eraser's feedback: a grey marker for the pen eraser, a dashed line for the
+            // The hand eraser's feedback: a grey marker for the pen eraser, a dashed line for any
             // lasso. (The side-button eraser draws the firmware's own track, see configurePen.)
-            Mode.Erase -> when (toolbarState.eraser) {
-                Eraser.PEN -> pen.setStroke(penToStroke(Pen.MARKER), 30f, Color.GRAY)
-                Eraser.SELECT, Eraser.TRIM -> pen.setDashedStroke(width = 3f, color = Color.BLACK)
-            }
+            Mode.Erase if toolbarState.eraser == Eraser.PEN ->
+                pen.setStroke(penToStroke(Pen.MARKER), 30f, Color.GRAY)
 
-            Mode.Select -> pen.setStroke(penToStroke(Pen.BALLPEN), 3f, Color.GRAY)
+            Mode.Erase, Mode.Select -> pen.setDashedStroke(width = 3f, color = Color.BLACK)
         }
     }
 
@@ -197,6 +199,13 @@ class OnyxInputHandler(
             rawDrawing.rebuildSession()
         }
     }
+
+    private fun isTap(plist: TouchPointList): Boolean {
+        val slop = ViewConfiguration.get(drawCanvas.context).scaledTouchSlop
+        val first = plist.points.first()
+        return plist.points.all { hypot(it.x - first.x, it.y - first.y) <= slop }
+    }
+
     private fun onRawDrawingList(plist: TouchPointList) {
         val currentLastStrokeEndTime = lastStrokeEndTime
         lastStrokeEndTime = System.currentTimeMillis()
@@ -209,12 +218,17 @@ class OnyxInputHandler(
             Mode.Select -> commitGesture("Selection", showing, plist, startTime) {
                 val viewport = page.viewport.value
                 val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
-                handleSelect(
-                    page = drawCanvas.page,
-                    selection = drawCanvas.selection,
-                    lassoMode = toolbarState.lassoMode,
-                    points = points
-                )
+                // The first tap after a copy pastes on the pen tip; a stroke lassos.
+                if (ClipboardStore.tapPastes && isTap(plist)) {
+                    viewModel.pasteAt(Offset(points.first().x, points.first().y))
+                } else {
+                    handleSelect(
+                        page = drawCanvas.page,
+                        selection = drawCanvas.selection,
+                        lassoMode = toolbarState.lassoMode,
+                        points = points
+                    )
+                }
                 drawCanvas.refreshUi(trackArea(plist))
             }
 

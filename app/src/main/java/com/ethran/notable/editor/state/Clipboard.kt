@@ -21,8 +21,17 @@ object ClipboardStore {
     private val _content = MutableStateFlow<ClipboardContent?>(null)
     val content: StateFlow<ClipboardContent?> = _content.asStateFlow()
 
+    /** Whether a tap of the pen pastes: after a copy or cut, until the first paste from the pen or the toolbar. */
+    var tapPastes = false
+        private set
+
     fun set(value: ClipboardContent?) {
         _content.value = value
+        tapPastes = value != null
+    }
+
+    fun onPasted() {
+        tapPastes = false
     }
 
     fun get(): ClipboardContent? = _content.value

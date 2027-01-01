@@ -1,21 +1,25 @@
 package com.ethran.notable.editor
 
 import androidx.annotation.MainThread
+import androidx.annotation.StringRes
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toOffset
+import com.ethran.notable.R
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardContent
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
+import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.state.Operation
 import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.state.Selection
 import com.ethran.notable.editor.state.SelectionState
+import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.imageBoundsInt
 import com.ethran.notable.editor.utils.offsetImage
 import com.ethran.notable.editor.utils.offsetStroke
@@ -50,6 +54,7 @@ sealed interface SelectionAction {
     data object Cut : SelectionAction
     data object Copy : SelectionAction
     data object Duplicate : SelectionAction
+    data class Recolour(val color: Int) : SelectionAction
 }
 
 /**
@@ -86,11 +91,17 @@ class SelectionController(
             SelectionAction.Cut -> {
                 copyToClipboard()
                 delete()
-                viewModel.showHint("Content cut to clipboard")
+                showHowToPaste(R.string.selection_cut)
             }
 
-            SelectionAction.Copy -> copyToClipboard()
+            SelectionAction.Copy -> {
+                copyToClipboard()
+                drop()
+                showHowToPaste(R.string.selection_copied)
+            }
+
             SelectionAction.Duplicate -> duplicate()
+            is SelectionAction.Recolour -> recolour(action.color)
         }
     }
 
@@ -119,26 +130,31 @@ class SelectionController(
         return true
     }
 
-    fun paste() {
+    /** Pastes centred on [centre] (page coordinates), or in the middle of the view if null. */
+    fun paste(centre: Offset?) {
         if (isPageLeaving || !page.pageReady) {
             viewModel.showHint("The page is still loading")
             return
         }
         val (strokes, images) = clipboardStore.get() ?: return
         val now = Date()
-        val scroll = page.scroll
         val pageId = page.currentPageId
+        val bounds = selectionBounds(images, strokes)
+        val viewport = page.viewport.value
+        val middle = viewport.scroll + Offset(page.viewWidth / 2f, page.viewHeight / 2f) / viewport.zoom
+        val shift = (centre ?: middle) - Offset(bounds.exactCenterX(), bounds.exactCenterY())
         // What is pasted is a copy, so it gets new ids.
         select(
             images = images.map {
                 it.copy(
-                    id = newId(), x = it.x + scroll.x.toInt(), y = it.y + scroll.y.toInt(),
+                    id = newId(), x = it.x + shift.x.toInt(), y = it.y + shift.y.toInt(),
                     createdAt = now, pageId = pageId,
                 )
             },
-            strokes = strokes.map { offsetStroke(it, scroll).copy(id = newId(), createdAt = now, pageId = pageId) },
+            strokes = strokes.map { offsetStroke(it, shift).copy(id = newId(), createdAt = now, pageId = pageId) },
             mode = PlacementMode.Paste,
         )
+        clipboardStore.onPasted()
         viewModel.showHint("Pasted content from clipboard")
     }
 
@@ -153,7 +169,7 @@ class SelectionController(
     private fun delete() {
         checkMainThread("SelectionController.delete")
         val selection = state.selection ?: return
-        // Undo brings a moved or resized selection back as it was, a copy or paste where it was shown.
+        // Undo brings a moved, resized or recoloured selection back as it was, a copy or paste where it was shown.
         val isMove = selection.mode == PlacementMode.Move
         val undo = mutableListOf<Operation>()
         if (selection.images.isNotEmpty()) {
@@ -203,6 +219,20 @@ class SelectionController(
             )
         )
         refreshPage()
+    }
+
+    private fun recolour(color: Int) {
+        val strokes = state.selection?.strokes ?: return
+        if (strokes.all { it.color == color }) return
+        val now = Date()
+        state.update { it.copy(strokes = strokes.map { s -> s.copy(color = color, updatedAt = now) }).withPictureRedrawn() }
+    }
+
+    /** Shows [done] and how to paste. A tap of the pen pastes once, only with the lasso on a BOOX. */
+    private fun showHowToPaste(@StringRes done: Int) {
+        val tapPastes = DeviceCompat.isOnyxDevice && viewModel.toolbarState.value.mode == Mode.Select
+        val how = if (tapPastes) R.string.paste_with_tap_or_button else R.string.paste_with_button
+        viewModel.showHint("${page.context.getString(done)} ${page.context.getString(how)}", durationMs = 4000)
     }
 
     private fun copyToClipboard() {

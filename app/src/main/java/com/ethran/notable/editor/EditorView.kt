@@ -153,7 +153,7 @@ fun EditorView(
                 when (command) {
                     CanvasCommand.Undo -> editorControlTower.undo()
                     CanvasCommand.Redo -> editorControlTower.redo()
-                    CanvasCommand.Paste -> editorControlTower.selection.paste()
+                    is CanvasCommand.Paste -> editorControlTower.selection.paste(command.centre)
                     CanvasCommand.ResetView -> editorControlTower.resetZoomAndScroll()
                     is CanvasCommand.ChangeFit -> editorControlTower.setFit(command.fit)
                     CanvasCommand.ClearAllStrokes -> {
@@ -214,7 +214,7 @@ fun EditorView(
                 history = history,
                 selection = editorControlTower.selection,
             )
-            SelectedBitmap(editorControlTower.selection)
+            SelectedBitmap(editorControlTower.selection, toolbarState.isToolbarOpen)
             PositionedToolbar(viewModel = viewModel)
             when (GlobalAppSettings.current.scrollIndicatorStyle) {
                 AppSettings.ScrollIndicatorStyle.Strip -> ScrollIndicators(

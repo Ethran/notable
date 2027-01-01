@@ -38,7 +38,7 @@ class DrawCanvas(
      */
     private fun consumePutDown(event: MotionEvent): Boolean {
         val action = event.actionMasked
-        // Checked before the stroke: if it is a lasso, the selection it opens has to stay.
+        // Checked before the stroke: the selection it opens, by a lasso or a paste, has to stay.
         if (action == MotionEvent.ACTION_DOWN) selectionOpenAtPenDown = selection.state.selection != null
         val putsDown = selectionOpenAtPenDown
         if (putsDown && action == MotionEvent.ACTION_UP) selection.drop()

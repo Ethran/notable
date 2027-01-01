@@ -332,4 +332,9 @@
     <string name="notebook_type_observed_pdf">Obserwowany PDF (przestarzałe)</string>
     <string name="notebook_type_received_pdf">Odebrany PDF</string>
 
+    <!-- After copying or cutting a selection: what was done, then how to paste -->
+    <string name="selection_copied">Skopiowano.</string>
+    <string name="selection_cut">Wycięto.</string>
+    <string name="paste_with_tap_or_button">Aby wkleić, stuknij piórem w wybrane miejsce lub naciśnij przycisk schowka na pasku narzędzi.</string>
+    <string name="paste_with_button">Aby wkleić, naciśnij przycisk schowka na pasku narzędzi.</string>
 </resources>

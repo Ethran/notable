@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.ethran.notable.R
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.BUTTON_SIZE
 import com.ethran.notable.data.datastore.GlobalAppSettings
@@ -89,6 +90,14 @@ fun ToolbarContent(
                     pickMedia.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly))
                 },
             )
+            // Comes with Paste rather than as an element of its own, so toolbars saved earlier have it too.
+            if (element.id == ToolbarElementId.PASTE) {
+                ToolbarButton(
+                    iconId = R.drawable.clipboard_clear,
+                    contentDescription = "clear clipboard",
+                    onSelect = { onAction(ToolbarAction.ClearClipboard) },
+                )
+            }
         }
     }
 

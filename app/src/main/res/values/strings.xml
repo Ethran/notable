@@ -344,4 +344,9 @@
     <string name="notebook_type_observed_pdf">Observed PDF (deprecated)</string>
     <string name="notebook_type_received_pdf">Received PDF</string>
 
+    <!-- After copying or cutting a selection: what was done, then how to paste -->
+    <string name="selection_copied">Copied.</string>
+    <string name="selection_cut">Cut.</string>
+    <string name="paste_with_tap_or_button">To paste, tap a place with the pen or press the clipboard button in the toolbar.</string>
+    <string name="paste_with_button">To paste, press the clipboard button in the toolbar.</string>
 </resources>

@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.model.SimplePointF
+import com.ethran.notable.editor.state.ClipboardContent
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.LassoMode
@@ -15,6 +16,7 @@ import com.ethran.notable.testing.SheetPageViews
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.createEditorViewModelForTest
 import com.ethran.notable.testing.onMain
+import com.ethran.notable.testing.pinchAndSettle
 import com.ethran.notable.testing.waitForCondition
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
@@ -64,6 +66,7 @@ class SelectionUndoTest {
     @After
     fun tearDown() {
         runBlocking { onMain { selection.state.reset() } } // ends its fast refresh, also after a failed test
+        ClipboardStore.set(null)
         scope.cancel()
         views.close()
     }
@@ -132,6 +135,61 @@ class SelectionUndoTest {
         assertTrue("undone", waitForCondition(5000) { looks() == original })
         onMain { tower.dropSelection() }
         assertEquals("closed", original, looks())
+    }
+
+    @Test(timeout = 60000)
+    fun recolourWithoutAMove_isAnUndoStep() = runBlocking {
+        onMain {
+            selection.onAction(SelectionAction.Recolour(Color.RED))
+            tower.dropSelection()
+            assertEquals("recoloured", original.mapValues { (_, it) -> it.copy(color = Color.RED) }, looks())
+            history.undo()
+            assertEquals("one undo", original, looks())
+        }
+    }
+
+    @Test(timeout = 60000)
+    fun recolourThenDelete_isUndoneToTheOriginalColours() = runBlocking {
+        onMain {
+            selection.onAction(SelectionAction.Recolour(Color.RED))
+            selection.onAction(SelectionAction.Delete)
+            assertTrue("deleted", view.strokes.isEmpty())
+            history.undo()
+            assertEquals("one undo", original, looks())
+        }
+    }
+
+    @Test(timeout = 60000)
+    fun pasteFromTheToolbar_landsInTheMiddleOfTheView_andIsAnUndoStep() = runBlocking {
+        onMain {
+            tower.dropSelection()
+            ClipboardStore.set(ClipboardContent(strokes = view.strokes))
+            view.pinchAndSettle(view.currentPageId, 0.8f)
+            assertTrue("a pen tap pastes after a copy", ClipboardStore.tapPastes)
+            selection.state.firstPageCut = listOf(SimplePointF(0f, 10f), SimplePointF(400f, 10f))
+            selection.paste(centre = null)
+            assertNull("the next drag moves the page cut", selection.state.firstPageCut)
+            assertFalse("a pen tap pastes again", ClipboardStore.tapPastes)
+            val pasted = view.viewport.value.toScreen(selection.state.selection!!.movedBounds)
+            assertEquals("across", view.viewWidth / 2f, pasted.exactCenterX(), 2f)
+            assertEquals("down", view.viewHeight / 2f, pasted.exactCenterY(), 2f)
+            tower.dropSelection()
+            assertEquals("pasted", 2 * original.size, view.strokes.size)
+            history.undo()
+            assertEquals("one undo", original, looks())
+        }
+    }
+
+    @Test(timeout = 60000)
+    fun pasteWhileAnotherPageOpens_isRefusedAndCanBeRepeated() = runBlocking {
+        onMain {
+            tower.dropSelection()
+            ClipboardStore.set(ClipboardContent(strokes = view.strokes))
+            viewModel.changePage("another page")
+            selection.paste(centre = null)
+            assertNull("pasted on the page being left", selection.state.selection)
+            assertTrue("a pen tap still pastes", ClipboardStore.tapPastes)
+        }
     }
 
     @Test(timeout = 60000)
