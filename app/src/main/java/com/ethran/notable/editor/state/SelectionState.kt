@@ -5,6 +5,7 @@ import android.graphics.Rect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
@@ -30,12 +31,20 @@ data class Selection(
     val originalImages: List<Image> = images,
     /** For [PlacementMode.Move]: the strokes as they were on the page, which undo puts back. */
     val originalStrokes: List<Stroke> = strokes,
+    /**
+     * Pivot for scaling [strokes], in un-displaced page coordinates. Preserved across repeated
+     * scales so fixed textured-pen shade padding does not drift the strokes.
+     */
+    val scaleAnchor: Offset = Offset(bounds.exactCenterX(), bounds.exactCenterY()),
 ) {
     /** Where it is now: [bounds] moved by [displacement]. */
     val movedBounds: Rect get() = Rect(bounds).apply { offset(displacement.x, displacement.y) }
 
     /** Only a single image can be resized. */
     val isResizable: Boolean get() = images.size == 1 && strokes.isEmpty()
+
+    /** Only strokes, so the box's handles can scale them. */
+    val isScalable: Boolean get() = strokes.isNotEmpty() && images.isEmpty()
 }
 
 /**

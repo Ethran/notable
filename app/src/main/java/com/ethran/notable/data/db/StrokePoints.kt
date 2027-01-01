@@ -58,6 +58,13 @@ class StrokePoints(
         pressures, tiltXs, tiltYs, dts,
     )
 
+    /** Scaled by [factor] about ([anchorX], [anchorY]), sharing pressure, tilt and timing arrays. */
+    fun scaledAbout(anchorX: Float, anchorY: Float, factor: Float) = StrokePoints(
+        xs = FloatArray(size) { anchorX + (xs[it] - anchorX) * factor },
+        ys = FloatArray(size) { anchorY + (ys[it] - anchorY) * factor },
+        pressures, tiltXs, tiltYs, dts,
+    )
+
     /** With every pressure divided by [maxPressure] and kept within [0, 1]. */
     fun withNormalizedPressure(maxPressure: Float) = StrokePoints(
         xs, ys,
