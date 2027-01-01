@@ -19,15 +19,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-
-/** How long the fingers rest during a zoom before its preview is rendered properly. */
-private const val PREVIEW_REFINE_DELAY_MS = 250L
 
 class EditorControlTower(
     private val scope: CoroutineScope,
@@ -65,7 +61,6 @@ class EditorControlTower(
     private val pendingWork = mutableListOf<ViewportCommand>()
     private val workAdded = Channel<Unit>(Channel.CONFLATED)
     private var viewportWorkJob: Job? = null
-    private var refineJob: Job? = null
 
     /** A transform not settled yet: the page it began on, and where it last zoomed about. */
     private class PendingTransform(val pageId: String) {
@@ -103,7 +98,6 @@ class EditorControlTower(
         changePageObserverJob = null
         viewportWorkJob?.cancel()
         viewportWorkJob = null
-        refineJob?.cancel()
         pendingWork.clear()
         // Nothing will settle them now; the pen must not stay off.
         if (transforms.isNotEmpty()) CanvasEventBus.pageMoving.tryEmit(false)
@@ -172,33 +166,14 @@ class EditorControlTower(
             for (wake in workAdded) {
                 val commands = pendingWork.toList().also { pendingWork.clear() }
                 if (commands.isEmpty()) continue
-                // New input: the fingers are not resting, a pending render would only slow them.
-                refineJob?.cancel()
-                // All are shown after this, so a pause that follows may wait for its background and images again.
+                // All are shown after this, so a redraw that follows may wait for its background and images again.
                 val settled = viewportMutex.withLock {
                     render(commands).also { page.isInputWaiting = pendingWork.isNotEmpty() }
                 }
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)
-                (commands.last() as? ViewportCommand.Sample)?.let { refineWhenResting(it) }
                 if (transforms.isEmpty() && pendingWork.isEmpty()) selection.redrawPictureForZoom()
             }
-        }
-    }
-
-    /**
-     * Renders the preview of [sample]'s transform once no input has come for
-     * [PREVIEW_REFINE_DELAY_MS]: what the zoom exposed shows while the fingers rest, and nothing
-     * is rendered while they move.
-     */
-    private fun refineWhenResting(sample: ViewportCommand.Sample) {
-        refineJob = scope.launch(Dispatchers.Main.immediate) {
-            delay(PREVIEW_REFINE_DELAY_MS)
-            // Before the lock, so that new input, which cancels this, doesn't wait for what it is reading.
-            page.prepareRefine(sample.pageId)
-            // Only a zoom has a preview; a scroll or a drag was drawn as it went.
-            if (viewportMutex.withLock { page.refinePreview(sample.pageId) })
-                CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
     }
 
