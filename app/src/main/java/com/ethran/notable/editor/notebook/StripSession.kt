@@ -14,14 +14,26 @@ import com.ethran.notable.editor.FirstPaint
 import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.drawing.ContentPainter
 import com.ethran.notable.editor.drawing.largestContentBounds
+import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+
+// A page that was added is asked for within this, and is shown by that alone.
+private val CHANGES_DELAY = 300.milliseconds
 
 // TODO: temporary, a page by itself should become a strip of one page. Then there is always a strip here, and one way to
 //  show, load, hold and draw pages instead of two.
@@ -57,19 +69,37 @@ internal class StripSession(
     )
     private val nearby = NearbyPages(scope, pageLeases, reader, onPageRead)
 
-    /** The strip to show [pageId] in, or null if it is shown by itself. Reads the database. */
-    suspend fun stripFor(pageId: String): NotebookStrip? =
-        if (GlobalAppSettings.current.verticalNotebooks) NotebookStrip.of(pageId, appRepository) else null
+    /**
+     * The strip to show [pageId] in, or null if it is shown by itself: the one shown, if it has the page, as it follows its
+     * notebook ([changes]). Any other is read from the database.
+     */
+    suspend fun stripFor(pageId: String): NotebookStrip? = when {
+        !GlobalAppSettings.current.verticalNotebooks -> null
+        else -> strip?.takeIf { pageId in it } ?: NotebookStrip.of(pageId, appRepository)
+    }
+
+    /**
+     * What the notebook shown makes by now, after changes to it or its pages, which often come several at a time. Null if
+     * that is no strip any more.
+     */
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    val changes: Flow<NotebookStrip?> = shown.map { it?.notebookId }.distinctUntilChanged().flatMapLatest { notebookId ->
+        if (notebookId == null) emptyFlow() else NotebookStrip.changes(notebookId, appRepository).debounce(CHANGES_DELAY)
+    }
 
     /** The pages drawn with what is on them, themselves or as their previews. Of the others only the paper shows. */
     val pageIdsWithContent: Set<String>
         @MainThread get() = if (strip == null) emptySet() else nearby.loadedPageIds + nearby.previews.keys
 
-    /** Where a change to page [pageId] of [next] takes a view of [size], with [fit] in force. */
+    /** Where a view of [size], with [fit] in force, shows [next]: at page [pageId], or, if that is null, where it is now. */
     @MainThread
-    fun viewAfterChange(next: NotebookStrip, pageId: String, fit: FitMode, size: IntSize): StripViewport {
+    fun viewOn(next: NotebookStrip, pageId: String?, fit: FitMode, size: IntSize): StripViewport {
         val now = view?.takeIf { strip?.notebookId == next.notebookId }
-        return if (now != null) next.viewTurnedTo(pageId, now) else next.viewOpenedAt(pageId, fit, size)
+        return when {
+            now == null -> next.viewOpenedAt(pageId ?: next.layout.pages.first().pageId, fit, size)
+            pageId == null -> next.viewStayingAt(now)
+            else -> next.viewTurnedTo(pageId, now)
+        }
     }
 
     /**

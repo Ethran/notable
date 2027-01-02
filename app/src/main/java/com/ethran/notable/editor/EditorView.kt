@@ -15,6 +15,7 @@ import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.PenTouches
 import com.ethran.notable.editor.state.ClipboardStore
+import com.ethran.notable.editor.ui.AddPageButton
 import com.ethran.notable.editor.ui.EditorSurface
 import com.ethran.notable.editor.ui.ScrollHandleIndicators
 import com.ethran.notable.editor.ui.ScrollIndicators
@@ -206,6 +207,7 @@ fun EditorView(
                 penTouches = penTouches,
             )
             SelectedBitmap(editorControlTower.selection)
+            AddPageButton(page, onClick = viewModel::addPageAtEnd)
             PositionedToolbar(viewModel = viewModel)
             when (GlobalAppSettings.current.scrollIndicatorStyle) {
                 AppSettings.ScrollIndicatorStyle.Strip -> ScrollIndicators(

@@ -562,6 +562,19 @@ class EditorViewModel @Inject constructor(
         }
     }
 
+    /** Adds a page after the last one, and goes there. */
+    @MainThread
+    fun addPageAtEnd() {
+        val id = bookId ?: return
+        if (addPageJob?.isActive == true) return // a second tap
+        val request = newPageRequest()
+        addPageJob = viewModelScope.launch(Dispatchers.IO) {
+            appRepository.newPageAtEnd(id)?.let { withContext(Dispatchers.Main) { changePage(it, request) } }
+        }
+    }
+
+    private var addPageJob: Job? = null
+
     private fun updateScribbleToErase(enabled: Boolean) =
         appRepository.kvProxy.updateAppSettings { it.copy(scribbleToEraseEnabled = enabled) }
 
@@ -856,8 +869,9 @@ class EditorViewModel @Inject constructor(
     }
 
     /**
-     * Called by the [PageView] once it has moved the focus along its notebook's strip to [pageId]. That page is the current
-     * one now, unless the user has asked for another that the view, which showed [shownRequest] last, is still to show. Returns whether it is.
+     * Called by the [PageView] once it has moved the focus along its notebook's strip to [pageId], or the notebook has
+     * changed around that page. It is the current one now, unless the user has asked for another that the view, which
+     * showed [shownRequest] last, is still to show. Returns whether it is.
      */
     @MainThread
     fun onFocusMoved(pageId: String, notebookId: String?, shownRequest: Long): Boolean {
@@ -865,8 +879,19 @@ class EditorViewModel @Inject constructor(
         followPage(pageId, notebookId)
         if ((_pageRequest.value?.number ?: 0L) > shownRequest) return false
         _pageRequest.value = null
+        val isSame = currentPageId == pageId
         _toolbarState.update { it.copy(pageId = pageId) }
+        // The toolbar reads the rest itself for another page.
+        if (isSame) viewModelScope.launch { updatePageNumber(pageId) }
         return true
+    }
+
+    private suspend fun updatePageNumber(pageId: String) {
+        val book = bookId?.let { appRepository.bookRepository.getById(it) } ?: return
+        val index = book.getPageIndex(pageId)
+        _toolbarState.update {
+            if (it.pageId == pageId) it.copy(pageNumberInfo = "${index + 1}/${book.pageIds.size}", currentPageNumber = index) else it
+        }
     }
 
     /** Has the loads around it, and the page that the notebook opens on, follow [pageId]. */

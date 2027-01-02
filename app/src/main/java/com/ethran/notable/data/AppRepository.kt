@@ -19,6 +19,7 @@ import com.ethran.notable.data.db.StrokeRepository
 import com.ethran.notable.data.db.getPageIndex
 import com.ethran.notable.data.db.newPage
 import com.ethran.notable.data.model.BackgroundType
+import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.sync.downloadedPageRow
 import io.shipbook.shipbooksdk.ShipBook
 import java.util.Date
@@ -253,17 +254,17 @@ class AppRepository @Inject constructor(
     }
 
     /**
-     * Creates a page right after [afterPageId], or at the end when it is null or gone. Returns its
-     * id, or null if it failed, which is logged here.
+     * Creates a page right after [afterPageId], or at the end when it is null or gone, with [sheet]
+     * or else the notebook's own. Returns its id, or null if it failed, which is logged here.
      */
     @IgnorableReturnValue
-    suspend fun newPageInBook(notebookId: String, afterPageId: String?): String? {
+    suspend fun newPageInBook(notebookId: String, afterPageId: String?, sheet: SheetSize? = null): String? {
         try {
             val book = bookRepository.getById(notebookId) ?: run {
                 log.e("newPageInBook: notebook $notebookId not found")
                 return null
             }
-            val page = book.newPage()
+            val page = book.newPage().let { it.copy(sheet = sheet ?: it.sheet) }
             pageRepository.create(page)
             bookRepository.addPage(notebookId, page.id, afterPageId)
             return page.id
@@ -271,6 +272,12 @@ class AppRepository @Inject constructor(
             log.e("Failed to create page in book: ${e.message}")
             return null
         }
+    }
+
+    /** As [newPageInBook], at the end, as large as the last page is. */
+    suspend fun newPageAtEnd(notebookId: String): String? {
+        val last = bookRepository.getById(notebookId)?.pageIds?.lastOrNull()?.let { pageRepository.getById(it) }
+        return newPageInBook(notebookId, afterPageId = null, sheet = last?.sheet)
     }
 
 }
