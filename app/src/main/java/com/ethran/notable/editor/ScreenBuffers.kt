@@ -70,11 +70,12 @@ internal class ScreenBuffers(width: Int, height: Int, private val viewport: Stat
         zoomPreview = null
     }
 
-    /** Puts in an empty bitmap, to draw the whole page anew at [zoom]. */
+    /** Puts in an empty bitmap, the spare one if it fits, to draw the whole screen anew at [zoom]. */
     @MainThread
     fun clear(zoom: Float) {
-        val empty = createBitmap(canvas.width, canvas.height, bitmap.config!!)
-//        bitmap.recycle() -- It causes race condition with init from persistent layer
+        val previous = bitmap
+        val empty = takeSpare().apply { eraseColor(Color.TRANSPARENT) }
+        spare = previous
         swapIn(empty, zoom)
     }
 
@@ -196,7 +197,7 @@ internal class ScreenBuffers(width: Int, height: Int, private val viewport: Stat
     @MainThread
     fun endZoom() {
         // The preview is no longer shown: its bitmap is the next spare buffer.
-        zoomPreview?.let { if (spare == null) spare = it.bitmap }
+        zoomPreview?.let { if (spare == null && it.bitmap !== bitmap) spare = it.bitmap }
         zoomPreview = null
     }
 

@@ -112,6 +112,15 @@ class NotebookLayoutTest {
     }
 
     @Test
+    fun `zoomed far out, the page in focus and those around the middle are loaded`() {
+        val long = NotebookLayout(List(30) { "$it" to SheetSize(1000, 100) })
+        val view = StripViewport(long, long.pages[0], PageViewport(Offset.Zero, 1f), IntSize(1000, 3000))
+        val loaded = view.pagesToLoad(6).map { it.index }
+        assertEquals(0, loaded.first())
+        assertEquals(setOf(13, 14, 15, 16, 17), loaded.drop(1).toSet())
+    }
+
+    @Test
     fun `a page far down a long notebook sits to the pixel where the first one would`() {
         val long = NotebookLayout(List(20_000) { "$it" to SheetSize(1404, 1985) })
         val viewport = PageViewport(Offset(3.25f, 1000.75f), 2f)

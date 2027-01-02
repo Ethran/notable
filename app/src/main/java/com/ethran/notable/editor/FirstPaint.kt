@@ -27,6 +27,7 @@ import com.ethran.notable.utils.ensureNotMainThread
 import dagger.hilt.EntryPoints
 import io.shipbook.shipbooksdk.ShipBook
 import java.io.File
+import kotlin.math.roundToInt
 
 /**
  * Paints the editor viewport while the page content loads, and gives the bitmap a page opens with,
@@ -109,11 +110,17 @@ internal class FirstPaint(
         log.d("First paint of page ${page.pageId}: $from, in ${System.currentTimeMillis() - start} ms")
     }
 
-    /** What shows [page], which has a sheet, until it is loaded: its thumbnail, or null if it has none that shows it as it is now. */
-    fun preview(page: OpenPage): Bitmap? = readThumbnail(page, thumbnailChoice(page, pageDataManager.hasUnsavedEdits(page.pageId)))
+    /**
+     * What shows [page], which has a sheet, until it is loaded: its thumbnail, no larger than it shows at [zoom], or null if
+     * it has none that shows it as it is now.
+     */
+    fun preview(page: OpenPage, zoom: Float): Bitmap? {
+        val width = checkNotNull(page.sheet).width * zoom
+        return readThumbnail(page, thumbnailChoice(page, pageDataManager.hasUnsavedEdits(page.pageId)), width.roundToInt().coerceAtLeast(1))
+    }
 
-    private fun readThumbnail(page: OpenPage, choice: ThumbnailChoice): Bitmap? = choice.file?.takeIf { choice.usable }?.let {
-        decodeThumbnail(it) { thumbnails.repair(page.pageId, it, choice.shown, fullWidth = true) }
+    private fun readThumbnail(page: OpenPage, choice: ThumbnailChoice, maxWidth: Int? = null): Bitmap? = choice.file?.takeIf { choice.usable }?.let {
+        decodeThumbnail(it, maxWidth) { thumbnails.repair(page.pageId, it, choice.shown, fullWidth = true) }
     }
 
     /**

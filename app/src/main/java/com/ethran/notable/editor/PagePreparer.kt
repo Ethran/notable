@@ -6,6 +6,7 @@ import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.ContentPainter
+import com.ethran.notable.editor.drawing.inArea
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -94,14 +95,14 @@ internal class PagePreparer(
     /** Records the strokes in view: a draw would run their slow pens on the main thread. */
     private suspend fun recordStrokes(toDraw: PageToDraw) = withContext(Dispatchers.Default) {
         contentPainter.recordStrokes(toDraw.pages.map {
-            pageDataManager.getStrokesInRectangle(it.areaInView, it.page.pageId, byBounds = true).orEmpty() to it.areaInView
+            pageDataManager.getContent(it.page.pageId).inArea(it.areaInView).strokes to it.areaInView
         })
     }
 
     /** Gets ready what the page shows from files: its background, and its images in view. */
     @MainThread
     private suspend fun prepareFiles(toDraw: PageToDraw) = coroutineScope {
-        for (drawn in toDraw.pages) launch { pageBackground.prepareForEditor(drawn.page, drawn.viewport) }
+        for (drawn in toDraw.pages) if (drawn.isSheetInView) launch { pageBackground.prepareForEditor(drawn.page, drawn.viewport) }
         readImages(toDraw).join()
     }
 

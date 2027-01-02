@@ -19,7 +19,6 @@ import com.ethran.notable.editor.drawing.drawSheetEdge
 import com.ethran.notable.editor.drawing.inArea
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.plus
-import io.shipbook.shipbooksdk.ShipBook
 import kotlin.math.ceil
 import kotlin.math.floor
 
@@ -36,7 +35,6 @@ internal class StripRenderer(
     private val contentPainter: ContentPainter,
     private val pageBackground: PageBackground,
 ) {
-    private val log = ShipBook.getLogger("StripRenderer")
     private val previewPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     /** Draws [screenArea] of [strip] into [canvas], which is scaled by the view's zoom. Returns what went wrong, or null. */
@@ -48,12 +46,7 @@ internal class StripRenderer(
             withClip(screenArea) {
                 drawDesk(this, screenArea, strip.view.origin)
                 drawPaper(this, screenArea, strip)
-                error = try {
-                    drawInk(this, strip.loadedPages.mapNotNull { inkOf(it, strip.view, screenArea) })
-                } catch (e: Exception) {
-                    log.e("Drawing the strokes and images of the strip failed", e)
-                    DomainError.DrawingError("Strokes and images failed: ${e.message ?: e}")
-                }
+                error = drawInk(this, strip.loadedPages.mapNotNull { inkOf(it, strip.view, screenArea) })
             }
         }
         return error
@@ -97,6 +90,7 @@ internal class StripRenderer(
         return PageInk(pageDataManager.getContent(pageId).inArea(onPage), drawn.viewport, shown)
     }
 
+    /** A page that fails doesn't keep the others from being drawn. */
     private fun drawInk(canvas: Canvas, pages: List<PageInk>): DomainError? {
         contentPainter.recordMissing(pages.flatMap { it.content.strokes })
         var error: DomainError? = null

@@ -8,12 +8,14 @@ import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.utils.DomainError
+import io.shipbook.shipbooksdk.ShipBook
 
 /**
  * Draws strokes and images for a view, and keeps what takes long to make: the bitmaps of images
  * ([ImageCache]), and what slow pens drew ([StrokeRecorder]). That is freed with the view.
  */
 internal class ContentPainter(context: Context) {
+    private val log = ShipBook.getLogger("ContentPainter")
 
     private val imageCache = ImageCache(context)
     private val strokeRecorder = StrokeRecorder(StrokeRenderers.current)
@@ -53,12 +55,15 @@ internal class ContentPainter(context: Context) {
      */
     fun recordMissing(strokes: List<Stroke>) = strokeRecorder.recordMissing(strokes)
 
-    /** [drawContent] with what is kept. Images that aren't read yet are left out. */
+    /** [drawContent] with what is kept. Images that aren't read yet are left out. Never throws: it logs and returns what went wrong. */
     @IgnorableReturnValue
-    fun draw(canvas: Canvas, content: PageContent, scroll: Offset): DomainError? {
+    fun draw(canvas: Canvas, content: PageContent, scroll: Offset): DomainError? = try {
         // Looked up once: on another thread than the main one, the cache can drop a bitmap during the draw.
         val bitmaps = content.images.associate { it.id to imageCache.bitmapOf(it) }
         val ready = content.copy(images = content.images.filter { bitmaps[it.id] != null || imageCache.isUnreadable(it) })
-        return drawContent(canvas, ready, scroll, { bitmaps[it.id] }, strokeRecorder::drawStrokes)
+        drawContent(canvas, ready, scroll, { bitmaps[it.id] }, strokeRecorder::drawStrokes)
+    } catch (e: Exception) {
+        log.e("Drawing strokes and images failed", e)
+        DomainError.DrawingError("Strokes and images failed: ${e.message ?: e}")
     }
 }

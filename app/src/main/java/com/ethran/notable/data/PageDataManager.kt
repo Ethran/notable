@@ -228,6 +228,9 @@ class PageDataManager @Inject constructor(
     // it loads is held from the start.
     private val held = HashSet<String>()
 
+    // Those of them that are next to the screen, not on it: their backgrounds may go ([setOffScreen]).
+    private var offScreen = emptySet<String>()
+
     // Running total; invariant (enforced by construction + [assertTotalsLocked]):
     //   entriesTotalBytes == entries.values.sumOf { it.sizeBytes }
     private var entriesTotalBytes = 0L
@@ -343,7 +346,7 @@ class PageDataManager @Inject constructor(
 
     /**
      * Evict least-recently-used pooled backgrounds until the pool fits [backgroundCapLocked].
-     * Backgrounds of held pages are never evicted. An evicted background leaves its page's
+     * Backgrounds of held pages are never evicted, except [offScreen]. An evicted background leaves its page's
      * [PageCacheEntry.backgroundRequest] intact and is transparently reloaded on demand by
      * [ensureBackgroundLoaded] when that page is next shown — so this is safe for still-resident
      * pages. Must hold [lock].
@@ -352,7 +355,7 @@ class PageDataManager @Inject constructor(
         val cap = backgroundCapLocked(pendingEntryBytes)
         var total = backgroundBytesLocked()
         if (total <= cap) return
-        val heldKeys = held.mapNotNullTo(HashSet()) { entries[it]?.backgroundSource }
+        val heldKeys = (held - offScreen).mapNotNullTo(HashSet()) { entries[it]?.backgroundSource }
         val victims = backgroundCache.values
             .asSequence()
             .filter { it.frame.source !in heldKeys }
@@ -875,6 +878,9 @@ class PageDataManager @Inject constructor(
             entries[pageId]?.let { touchLocked(it) }
         }
     }
+
+    /** The held pages [pageIds], and no others, aren't on the screen: their backgrounds can be dropped, as if they weren't held. */
+    fun setOffScreen(pageIds: Set<String>) = synchronized(lock) { offScreen = pageIds }
 
     fun release(pageId: String) {
         synchronized(lock) { held -= pageId }

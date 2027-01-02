@@ -308,9 +308,11 @@ class EditorViewModel @Inject constructor(
 
     // ---- Internal document context ----
     private var bookId: String? = null
-    // Whether the view shows the notebook as one strip: that can only be read so far. Null until it shows the first page.
+    /** How the view shows the notebook. [STRIP]: all its pages as one, so far only to read. [OPENING]: no page is shown yet. */
+    private enum class Shown { OPENING, SINGLE_PAGE, STRIP }
+
     @Volatile
-    private var isStripShown: Boolean? = null
+    private var shown = Shown.OPENING
     private val currentPageId: String get() = _toolbarState.value.pageId.orEmpty()
 
     // ---- Init guard ----
@@ -364,7 +366,7 @@ class EditorViewModel @Inject constructor(
         }
 
         page.disposeOldPage()
-        isStripShown = null
+        shown = Shown.OPENING
         // Stops loading the pages around it. Reset, so a view opened again on the same page
         // prefetches again.
         shownPageId.value = null
@@ -541,10 +543,10 @@ class EditorViewModel @Inject constructor(
 
     /** Whether the notebook can't be changed now: it is shown as a strip, or still opens. Says so to the user then. */
     private fun refusesNotebookChange(): Boolean {
-        val reason = when (isStripShown) {
-            null -> R.string.page_still_loading
-            true -> R.string.strip_is_read_only
-            false -> return false
+        val reason = when (shown) {
+            Shown.OPENING -> R.string.page_still_loading
+            Shown.STRIP -> R.string.strip_is_read_only
+            Shown.SINGLE_PAGE -> return false
         }
         showHint(context.getString(reason))
         return true
@@ -828,7 +830,7 @@ class EditorViewModel @Inject constructor(
         val notebookId = bookId ?: return null
         val pageId = currentPageId.ifEmpty { return null } // the toolbar hasn't loaded it yet
         // After the last page comes a new one, unless the notebook is only read, or still opens.
-        return if (isStripShown == false) appRepository.getNextPageIdFromBookAndPageOrCreate(notebookId, pageId)
+        return if (shown == Shown.SINGLE_PAGE) appRepository.getNextPageIdFromBookAndPageOrCreate(notebookId, pageId)
         else appRepository.getNextPageIdFromBookAndPage(notebookId, pageId)
     }
 
@@ -847,7 +849,7 @@ class EditorViewModel @Inject constructor(
     @MainThread
     fun onPageShown(pageId: String, notebookId: String?, inStrip: Boolean = false) {
         checkMainThread("EditorViewModel.onPageShown")
-        isStripShown = inStrip
+        shown = if (inStrip) Shown.STRIP else Shown.SINGLE_PAGE
         // A selection belongs to the page it was made on, which was just left.
         selectionState.reset()
         followPage(pageId, notebookId)
@@ -889,7 +891,7 @@ class EditorViewModel @Inject constructor(
      */
     private suspend fun prefetchAround(pageId: String) {
         try {
-            val neighborIds = if (isStripShown == true) emptyList() else neighborsOf(pageId)
+            val neighborIds = if (shown == Shown.STRIP) emptyList() else neighborsOf(pageId)
             pageDataManager.cancelLoadsExcept(neighborIds.toSet() + pageId)
             // The view reloads the shown page's background; here only its load is waited for.
             pageDataManager.awaitPageLoad(pageId)

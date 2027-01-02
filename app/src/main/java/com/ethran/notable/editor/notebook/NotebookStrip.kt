@@ -2,6 +2,7 @@ package com.ethran.notable.editor.notebook
 
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.editor.OpenPage
+import io.shipbook.shipbooksdk.ShipBook
 import java.util.concurrent.ConcurrentHashMap
 
 // How many ids one query takes: SQLite before 3.32 (Android 11 and older) stops at 999.
@@ -26,6 +27,8 @@ internal class NotebookStrip(val notebookId: String, pages: List<OpenPage>) {
     }
 
     companion object {
+        private val log = ShipBook.getLogger("NotebookStrip")
+
         /**
          * The strip that [pageId]'s notebook makes, as its pages are now: a sync may have changed any of them. Null if it
          * makes none: a page in no notebook, or a notebook with a page that can't be laid out (without a sheet) or doesn't
@@ -41,6 +44,7 @@ internal class NotebookStrip(val notebookId: String, pages: List<OpenPage>) {
                 .flatMap { appRepository.pageRepository.getByIds(it) }
                 .associateBy { it.id }
             // A page listed without a record, as during a first sync, is left out, the others keep their numbers.
+            if (records.size < pageIds.size) log.w("Notebook $notebookId lists ${pageIds.size} pages, and has ${records.size}")
             val pages = pageIds.mapIndexedNotNull { number, id -> records[id]?.let { OpenPage(id, it, number) } }
             val fits = pages.any { it.pageId == pageId } && pages.all { it.fitsStrip }
             return if (fits) NotebookStrip(notebookId, pages) else null

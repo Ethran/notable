@@ -9,6 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.createBitmap
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ethran.notable.data.CachedBackground
 import com.ethran.notable.data.PageEdit
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
@@ -22,6 +23,7 @@ import com.ethran.notable.testing.TestNotebook
 import com.ethran.notable.testing.VIEW_HEIGHT
 import com.ethran.notable.testing.VIEW_WIDTH
 import com.ethran.notable.testing.inNotebook
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -161,6 +163,34 @@ class NotebookStripTest {
             until("the new one shows") { shows(Color.BLUE) && !shows(Color.RED) }
         } finally {
             file.delete()
+        }
+    }
+
+    /** Zoomed in, one takes tens of megabytes. */
+    @Test(timeout = 60_000)
+    fun backgrounds_areOnlyAsLargeAsTheyShow() = inStrip {
+        val widths = ConcurrentHashMap<Int, Int>() // the widest render, by page
+        val read = CachedBackground.read
+        CachedBackground.read = { _, number, width -> widths.merge(number, width, ::maxOf); createBitmap(20, 20) }
+        try {
+            for ([index, id] in pages.withIndex()) {
+                val page = checkNotNull(data.db.pageDao().getById(id))
+                data.db.pageDao().update(page.copy(background = "strip.pdf", backgroundType = BackgroundType.Pdf(index).key))
+            }
+            turnTo(pages[2])
+            allLoaded()
+            view.settleTransform(view.currentPageId, listOf(ScreenTransform(scaleFactor = 4f, zoomPivotPx = Offset(200f, 300f))), snapPivotPx = null)
+            view.focusCentrePage()
+            allLoaded()
+            val toDraw = view.pageToDraw(view.viewport.value)
+            assertTrue("one is next to the view", toDraw.pages.any { !it.isSheetInView })
+            for (drawn in toDraw.pages) {
+                val page = pages.indexOf(drawn.page.pageId)
+                val isLarge = (widths[page] ?: 0) > checkNotNull(drawn.page.sheet).width
+                assertEquals("page $page at ${view.zoom}, widths: $widths", drawn.isSheetInView, isLarge)
+            }
+        } finally {
+            CachedBackground.read = read
         }
     }
 

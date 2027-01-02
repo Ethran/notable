@@ -6,6 +6,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import com.ethran.notable.editor.PageViewport
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -76,6 +77,15 @@ class StripViewport(
         val first = pageAt(top.toFloat()).index - 1
         val last = pageAt(bottom - 1f).index + 1 // the row at bottom isn't drawn any more
         return layout.pages.subList(first.coerceAtLeast(0), last.coerceAtMost(layout.pages.lastIndex) + 1)
+    }
+
+    /**
+     * The [pagesToDraw] to keep in memory if that is at most [count], the most needed first: [focus], wherever it is, as page
+     * commands need its data, and then from the middle of the view outwards.
+     */
+    fun pagesToLoad(count: Int): List<PlacedPage> {
+        val centre = centrePage.index
+        return (listOf(focus) + pagesToDraw().sortedBy { abs(it.index - centre) }).distinct().take(count)
     }
 
     /**

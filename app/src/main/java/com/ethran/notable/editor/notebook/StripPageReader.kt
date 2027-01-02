@@ -3,11 +3,13 @@ package com.ethran.notable.editor.notebook
 import android.graphics.Bitmap
 import android.graphics.Rect
 import com.ethran.notable.data.PageDataManager
+import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.DrawnPage
 import com.ethran.notable.editor.FirstPaint
 import com.ethran.notable.editor.OpenPage
 import com.ethran.notable.editor.drawing.ContentPainter
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
+import com.ethran.notable.editor.drawing.inArea
 import com.ethran.notable.editor.imagesSeenFrom
 import io.shipbook.shipbooksdk.ShipBook
 import kotlin.coroutines.cancellation.CancellationException
@@ -41,14 +43,23 @@ internal class StripPageReader(
     fun isReady(pageId: String, view: StripViewport): Boolean {
         if (!isInMemory(pageId)) return false
         val area = view.areaInViewOf(view.layout[pageId] ?: return false)
-        return contentPainter.isRecorded(pageDataManager.getStrokesInRectangle(area, pageId, byBounds = true).orEmpty())
+        return contentPainter.isRecorded(strokesIn(area, pageId))
     }
 
-    suspend fun readPreview(pageId: String): Bitmap? = pageOf(pageId)?.let { readPreview(it) }
+    // Chosen as they are for drawing, with the shade beside them: else a slow pen could still run then.
+    private fun strokesIn(area: Rect, pageId: String): List<Stroke> = pageDataManager.getContent(pageId).inArea(area).strokes
 
-    /** What shows [page] until it is loaded, or null if there is nothing. */
-    suspend fun readPreview(page: OpenPage): Bitmap? = try {
-        firstPaint.preview(page)
+    /**
+     * Only the backgrounds of the strip's pages on the screen have to stay in memory, not those of its pages [pageIds]
+     * next to it.
+     */
+    fun setOffScreen(pageIds: Set<String>) = pageDataManager.setOffScreen(pageIds)
+
+    suspend fun readPreview(pageId: String): Bitmap? = pageOf(pageId)?.let { readPreview(it, currentView()?.viewport?.zoom ?: 1f) }
+
+    /** What shows [page] at [zoom] until it is loaded, or null if there is nothing. */
+    suspend fun readPreview(page: OpenPage, zoom: Float): Bitmap? = try {
+        firstPaint.preview(page, zoom)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -56,23 +67,25 @@ internal class StripPageReader(
         null
     }
 
-    /** Loads the page, and gets what shows of it ready to draw. Returns false if it couldn't be loaded. */
+    /**
+     * Loads the page, and gets what shows of it ready to draw. Returns false if it couldn't be loaded: [PageDataManager]
+     * has told the user then. If only the getting ready fails, the page is drawn all the same, and that reports what it lacks.
+     */
     suspend fun load(pageId: String): Boolean {
         val page = pageOf(pageId) ?: return false
-        return try {
+        try {
             pageDataManager.setBackgroundRequest(pageId, page.backgroundName, page.backgroundFilePage, renderWidth(page))
             checkBackground(pageId) // only now is it known which one it is, if the page wasn't in memory
             pageDataManager.requestPageLoadJoin(pageId)
             // As wide as the page is drawn by now.
             page.backgroundFilePage?.let { pageDataManager.renderBackground(pageId, page.backgroundName, it, renderWidth(page)) }
             prepareInView(pageId)
-            isInMemory(pageId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.e("Loading page $pageId failed", e)
-            false
+            log.e("Getting page $pageId ready failed", e)
         }
+        return isInMemory(pageId)
     }
 
     /**
@@ -83,7 +96,7 @@ internal class StripPageReader(
         do {
             val view = currentView() ?: return
             val area = drawnPage(pageId, view)?.areaInView ?: return
-            val strokes = pageDataManager.getStrokesInRectangle(area, pageId, byBounds = true).orEmpty()
+            val strokes = strokesIn(area, pageId)
             coroutineScope {
                 launch {
                     val images = pageDataManager.getImagesInRectangle(area, pageId).orEmpty()
@@ -111,5 +124,11 @@ internal class StripPageReader(
         return DrawnPage(pageOf(pageId) ?: return null, view.viewportOf(placed), view.size)
     }
 
-    private fun renderWidth(page: OpenPage) = backgroundRenderWidth(page.sheet, currentView()?.viewport?.zoom ?: 1f)
+    // Zoomed in, a background takes tens of megabytes. So one next to the screen is rendered for no zoom, until it shows.
+    private fun renderWidth(page: OpenPage): Int {
+        val view = currentView()
+        val zoom = view?.viewport?.zoom ?: 1f
+        val isOnScreen = view?.let { drawnPage(page.pageId, it) }?.isSheetInView == true
+        return backgroundRenderWidth(page.sheet, if (isOnScreen) zoom else zoom.coerceAtMost(1f))
+    }
 }

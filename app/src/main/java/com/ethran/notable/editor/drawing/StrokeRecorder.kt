@@ -154,6 +154,8 @@ internal class StrokeRecorder(
             if (recordingOf(stroke) != null) return
             val recording = StrokeRecording.record(stroke, penRenderer) ?: return
             recordings.put(stroke.id, recording)
+        } catch (e: Exception) {
+            log.e("Recording stroke ${stroke.id} failed", e)
         } finally {
             inProgress -= stroke.id
         }

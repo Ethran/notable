@@ -473,6 +473,7 @@ class PageView(
         synchronized(pageLock) {
             if (disposed) return false
             val view = viewAt(strip, request)
+            val isStripShown = stripSession.strip != null
             leaveShown()
             stripSession.show(strip, view, previews)
             openPageFlow.value = strip.page(request.pageId)
@@ -480,8 +481,11 @@ class PageView(
             lease?.close()
             lease = null
 
-            // A strip's bitmap never goes on the shelf, which keeps them by page.
-            screen.show(createBitmap(viewWidth, viewHeight), zoom, background = null)
+            // A strip's bitmap never goes on the shelf, which keeps them by page. So the next place on it can use it again.
+            if (isStripShown) {
+                screen.endZoom()
+                screen.clear(zoom)
+            } else screen.show(createBitmap(viewWidth, viewHeight), zoom, background = null)
             redrawJob?.cancel()
             redrawOnLoad = false
             showing++
@@ -730,7 +734,8 @@ class PageView(
 
     private fun showDrawError(error: DomainError) {
         snackManager.showOrUpdateSnack(
-            SnackConf(text = "Error during drawing page area: ${error.userMessage}", duration = 3000)
+            // One message, however many draws of a scroll fail.
+            SnackConf(id = "draw_error", text = "Error during drawing page area: ${error.userMessage}", duration = 3000)
         )
     }
 

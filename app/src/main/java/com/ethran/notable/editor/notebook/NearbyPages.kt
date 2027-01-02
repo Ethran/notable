@@ -68,9 +68,9 @@ internal class NearbyPages(
      */
     fun show(view: StripViewport, scrolled: Boolean, previews: Map<String, Bitmap> = emptyMap()) {
         checkMainThread("NearbyPages.show")
-        // Page commands need the data of the one in focus, wherever it is.
         centrePageId.value = view.centrePage.pageId
-        val near = (listOf(view.focus) + view.visiblePages() + view.pagesToDraw()).map { it.pageId }.distinct().take(MAX_PAGES)
+        val near = view.pagesToLoad(MAX_PAGES).map { it.pageId }
+        reader.setOffScreen(near.toSet() - view.visiblePages().mapTo(HashSet()) { it.pageId })
         (pages.keys - near.toSet()).forEach(::release)
         // A jump can show more of a page than its ink is ready for.
         if (!scrolled) near.filter { pages[it]?.isLoaded == true && !reader.isReady(it, view) }.forEach(::release)
@@ -81,6 +81,7 @@ internal class NearbyPages(
     fun clear() {
         prepareJob?.cancel()
         pages.keys.toList().forEach(::release)
+        reader.setOffScreen(emptySet())
     }
 
     /** Loads the page for [view], after the one at its middle, so as not to slow that down. */
