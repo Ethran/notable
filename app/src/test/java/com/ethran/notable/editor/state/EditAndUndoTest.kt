@@ -185,5 +185,5 @@ private class Session(private val seed: Int, private val inOrder: Boolean) {
     }
 
     private fun describe(strokes: List<Stroke>) = strokes.names().let { if (inOrder) it else it.sorted() }
-    private fun List<Stroke>.names() = map { "${it.id}@${it.top.toInt()}" }
+    private fun List<Stroke>.names() = map { "${it.id}@${it.top.toInt()}..${it.bottom.toInt()}" }
 }
