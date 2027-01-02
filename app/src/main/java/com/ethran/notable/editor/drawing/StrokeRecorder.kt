@@ -49,11 +49,13 @@ internal class StrokeRecorder(
     private val workers = Dispatchers.Default.limitedParallelism(WORKERS)
 
     /**
-     * Draws [strokes] moved by [offset], each over the ones before it. Strokes of several pages that show
-     * together are drawn with the same [budget].
+     * Records those of [strokes] that aren't yet, as many as fit in memory. To be called before they are drawn, once for
+     * all that show together: page by page, two full pages would push each other's recordings out at every draw.
      */
-    fun drawStrokes(canvas: Canvas, strokes: List<Stroke>, offset: Offset, budget: RecordingBudget = RecordingBudget()) {
-        budget.toRecord(worthRecording(strokes)).forEach(::record)
+    fun recordMissing(strokes: List<Stroke>) = toRecord(worthRecording(strokes)).forEach(::record)
+
+    /** Draws [strokes] moved by [offset], each over the ones before it. The pen runs for those without a recording. */
+    fun drawStrokes(canvas: Canvas, strokes: List<Stroke>, offset: Offset) {
         for (stroke in strokes) {
             val recording = recordingOf(stroke)
             if (recording != null) recording.draw(canvas, stroke, offset)
@@ -75,7 +77,7 @@ internal class StrokeRecorder(
     suspend fun recordAhead(pages: List<Pair<List<Stroke>, Rect>>) = recordInOrder(nearestFirst(pages))
 
     private suspend fun recordInOrder(strokes: List<Stroke>) {
-        val missing = RecordingBudget().toRecord(strokes)
+        val missing = toRecord(strokes)
         if (missing.isEmpty()) return
         val waiting = ConcurrentLinkedQueue(missing)
         val time = measureTime {
@@ -129,17 +131,13 @@ internal class StrokeRecorder(
     }
 
     /**
-     * The memory for the recordings of strokes that show together. Were it counted anew for each of
-     * several pages, two full ones would push each other's recordings out at every draw.
+     * Which of [strokes] to record now: of those that fit in memory together, chosen from the first
+     * to the last, the ones without a recording. Recording more would make them push each other out
+     * at every draw.
      */
-    inner class RecordingBudget {
-        private var free = maxBytes.toLong()
-
-        /**
-         * Which of [strokes] to record now: of those that still fit, chosen from the first to the last,
-         * the ones without a recording. Recording more would make them push each other out at every draw.
-         */
-        fun toRecord(strokes: List<Stroke>): List<Stroke> = strokes.filter { stroke ->
+    private fun toRecord(strokes: List<Stroke>): List<Stroke> {
+        var free = maxBytes.toLong()
+        return strokes.filter { stroke ->
             // The lookup also marks a recording as in use, so that the new ones don't push it out.
             val recording = recordingOf(stroke)
             val bytes = recording?.bytes?.toLong() ?: StrokeRecording.bytesFor(stroke)

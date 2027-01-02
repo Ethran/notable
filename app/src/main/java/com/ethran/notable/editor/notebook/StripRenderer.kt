@@ -7,12 +7,13 @@ import android.graphics.Rect
 import androidx.compose.ui.graphics.toAndroidRect
 import androidx.core.graphics.withClip
 import androidx.core.graphics.withScale
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.editor.DrawnPage
 import com.ethran.notable.editor.PageBackground
+import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.drawing.ContentPainter
 import com.ethran.notable.editor.drawing.SHEET_EDGE
-import com.ethran.notable.editor.drawing.StrokeRecorder
 import com.ethran.notable.editor.drawing.drawDesk
 import com.ethran.notable.editor.drawing.drawSheetEdge
 import com.ethran.notable.editor.drawing.inArea
@@ -47,9 +48,12 @@ internal class StripRenderer(
             withClip(screenArea) {
                 drawDesk(this, screenArea, strip.view.origin)
                 drawPaper(this, screenArea, strip)
-                val budget = contentPainter.newRecordingBudget()
-                for (drawn in strip.loadedPages)
-                    drawInk(this, screenArea, strip.view, drawn, budget)?.let { new -> error = error?.plus(new) ?: new }
+                error = try {
+                    drawInk(this, strip.loadedPages.mapNotNull { inkOf(it, strip.view, screenArea) })
+                } catch (e: Exception) {
+                    log.e("Drawing the strokes and images of the strip failed", e)
+                    DomainError.DrawingError("Strokes and images failed: ${e.message ?: e}")
+                }
             }
         }
         return error
@@ -75,9 +79,11 @@ internal class StripRenderer(
         }
     }
 
-    private fun drawInk(
-        canvas: Canvas, screenArea: Rect, view: StripViewport, drawn: DrawnPage, budget: StrokeRecorder.RecordingBudget,
-    ): DomainError? {
+    /** The [content] of a page at [viewport], to be drawn in [area] of the screen. */
+    private class PageInk(val content: PageContent, val viewport: PageViewport, val area: Rect)
+
+    /** What [drawn] shows in [screenArea], or null if that is nothing. */
+    private fun inkOf(drawn: DrawnPage, view: StripViewport, screenArea: Rect): PageInk? {
         val pageId = drawn.page.pageId
         val shown = view.inkArea(checkNotNull(view.layout[pageId])).toAndroidRect()
         if (!shown.intersect(screenArea)) return null
@@ -88,15 +94,16 @@ internal class StripRenderer(
             ceil(shown.right / zoom + scroll.x).toInt(),
             ceil(shown.bottom / zoom + scroll.y).toInt(),
         )
+        return PageInk(pageDataManager.getContent(pageId).inArea(onPage), drawn.viewport, shown)
+    }
+
+    private fun drawInk(canvas: Canvas, pages: List<PageInk>): DomainError? {
+        contentPainter.recordMissing(pages.flatMap { it.content.strokes })
         var error: DomainError? = null
-        canvas.withClip(shown) {
+        for (page in pages) canvas.withClip(page.area) {
+            val [scroll, zoom] = page.viewport
             withScale(zoom, zoom) {
-                error = try {
-                    contentPainter.draw(this, pageDataManager.getContent(pageId).inArea(onPage), scroll, budget)
-                } catch (e: Exception) {
-                    log.e("Drawing the strokes and images of page $pageId failed", e)
-                    DomainError.DrawingError("Strokes and images failed: ${e.message ?: e}")
-                }
+                contentPainter.draw(this, page.content, scroll)?.let { new -> error = error?.plus(new) ?: new }
             }
         }
         return error

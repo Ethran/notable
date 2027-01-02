@@ -94,7 +94,7 @@ class StrokeRecorderTest {
     }
 
     private fun StrokeRecorder.render(strokes: List<Stroke>): Bitmap =
-        render { canvas, offset -> drawStrokes(canvas, strokes, offset) }
+        render { canvas, offset -> recordMissing(strokes); drawStrokes(canvas, strokes, offset) }
 
     private fun difference(a: Bitmap, b: Bitmap): Int = differences(a, b).max()
 

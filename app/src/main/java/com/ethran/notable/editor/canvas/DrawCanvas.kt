@@ -61,7 +61,8 @@ class DrawCanvas(
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
             putDownSelection(event)
-            // The pen is off then, and would leave no ink without a word. While a page loads, a moment, that is fine.
+            // The pen is off on a page that is only read: say why, or it would seem broken.
+            // Not while a page loads, which takes only a moment.
             if (event.actionMasked == MotionEvent.ACTION_DOWN && page.pageReady) {
                 val _ = history.refusesEdits()
             }

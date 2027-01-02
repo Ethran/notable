@@ -83,6 +83,7 @@ internal class PageRenderer(
             error = try {
                 // The area first, so that only what is in it is copied again without the lifted ink.
                 val content = pageDataManager.getContent(shown.pageId).inArea(pageArea).without(toDraw.liftedIds)
+                contentPainter.recordMissing(content.strokes)
                 contentPainter.draw(this, content, at.scroll)
             } catch (e: Exception) {
                 log.e("Drawing the strokes and images of page ${shown.pageId} failed", e)

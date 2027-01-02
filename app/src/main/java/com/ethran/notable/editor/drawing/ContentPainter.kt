@@ -47,17 +47,20 @@ internal class ContentPainter(context: Context) {
      */
     suspend fun recordAndMergeStrokes(pages: List<Pair<List<Stroke>, Rect>>) = strokeRecorder.recordAndMerge(pages)
 
-    /** What pages drawn together share for their strokes: pass it to [draw] for each of them. */
-    fun newRecordingBudget() = strokeRecorder.RecordingBudget()
+    /**
+     * Runs the slow pens of [strokes] that haven't run yet: before a [draw], once for all pages drawn together
+     * ([StrokeRecorder.recordMissing]).
+     */
+    fun recordMissing(strokes: List<Stroke>) = strokeRecorder.recordMissing(strokes)
 
-    /** [drawContent] with what is kept. Images that aren't read yet are left out; slow pens that haven't run yet do so now. */
+    /** [drawContent] with what is kept. Images that aren't read yet are left out. */
     @IgnorableReturnValue
-    fun draw(canvas: Canvas, content: PageContent, scroll: Offset, budget: StrokeRecorder.RecordingBudget = newRecordingBudget()): DomainError? {
+    fun draw(canvas: Canvas, content: PageContent, scroll: Offset): DomainError? {
         // Looked up once: on another thread than the main one, the cache can drop a bitmap during the draw.
         val bitmaps = content.images.associate { it.id to imageCache.bitmapOf(it) }
         val ready = content.copy(images = content.images.filter { bitmaps[it.id] != null || imageCache.isUnreadable(it) })
         return drawContent(canvas, ready, scroll, { bitmaps[it.id] }) { onto, strokes, offset ->
-            strokeRecorder.drawStrokes(onto, strokes, offset, budget)
+            strokeRecorder.drawStrokes(onto, strokes, offset)
         }
     }
 }
