@@ -39,6 +39,6 @@ class RandomEditingTest {
     /** Without paper, and on paper smaller and larger than the view. */
     private fun onPages(seed: Int, test: suspend TestNotebook.() -> Unit) = inNotebook(
         sheets = List(4) { listOf(null, A6_SHEET, A5_SHEET)[seed % 3] },
-        settings = { it.copy(writeBesideSheet = seed % 2 == 0) }, test,
+        settings = { it.copy(writeBesideSheet = seed % 2 == 0) }, test = test,
     )
 }

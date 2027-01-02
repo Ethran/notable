@@ -57,6 +57,10 @@ class ImageHandler(
             val _ = page.shownRequests.first { it >= requestedPage() }
             page.awaitReady()
         } while (!page.pageReady || page.shownRequests.value < requestedPage())
+        page.readOnlyReason?.let {
+            viewModel.showHint(context.getString(it))
+            return
+        }
         // The view may have moved meanwhile.
         val placed = image.copy(
             x = (page.viewWidth - image.width) / 2 + page.scroll.x.toInt(),

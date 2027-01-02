@@ -15,13 +15,14 @@ import com.ethran.notable.editor.drawing.ContentPainter
 import com.ethran.notable.editor.drawing.drawDebugRectWithLabels
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.drawing.inArea
+import com.ethran.notable.editor.notebook.StripRenderer
 import com.ethran.notable.editor.utils.minus
 import com.ethran.notable.utils.DomainError
 import io.shipbook.shipbooksdk.ShipBook
 
 /**
- * Draws a page as the editor shows it: its background, images and strokes, and the strips beside its sheet. Any thread
- * may draw.
+ * Draws a page as the editor shows it: its background, images and strokes, and the strips beside its sheet; or
+ * the notebook's strip around it ([StripRenderer]). Any thread may draw.
  */
 internal class PageRenderer(
     private val pageDataManager: PageDataManager,
@@ -29,12 +30,14 @@ internal class PageRenderer(
     private val pageBackground: PageBackground,
 ) {
     private val log = ShipBook.getLogger("PageRenderer")
+    private val stripRenderer = StripRenderer(pageDataManager, contentPainter, pageBackground)
 
     /**
      * Draws [screenArea] of [toDraw] into [canvas], which is scaled to its viewport's zoom. Returns what went wrong, or
      * null.
      */
     fun draw(canvas: Canvas, screenArea: Rect, toDraw: PageToDraw): DomainError? {
+        if (toDraw.strip != null) return stripRenderer.draw(canvas, screenArea, toDraw.strip)
         val at = toDraw.viewport
         val [width, height] = toDraw.viewSize
         val area = areaOnView(toDraw.page.sheet?.area, at, width, height)

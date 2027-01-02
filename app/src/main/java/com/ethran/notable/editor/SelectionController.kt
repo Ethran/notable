@@ -123,8 +123,9 @@ class SelectionController(
     }
 
     fun paste() {
-        if (isPageLeaving || page.isReadOnly) {
-            viewModel.showHint(page.context.getString(R.string.page_still_loading))
+        val refusal = page.readOnlyReason ?: R.string.page_still_loading.takeIf { isPageLeaving }
+        if (refusal != null) {
+            viewModel.showHint(page.context.getString(refusal))
             return
         }
         val copied = clipboardStore.get() ?: return

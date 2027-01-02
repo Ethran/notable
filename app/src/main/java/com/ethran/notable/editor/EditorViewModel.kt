@@ -827,6 +827,24 @@ class EditorViewModel @Inject constructor(
         checkMainThread("EditorViewModel.onPageShown")
         // A selection belongs to the page it was made on, which was just left.
         selectionState.reset()
+        followPage(pageId, notebookId)
+    }
+
+    /**
+     * Called by the [PageView] once it has moved the focus along its notebook's strip to the page of [request], which has
+     * the number of the last request shown. That page is the current one now, unless the user has asked for another since.
+     */
+    @MainThread
+    fun onFocusMoved(request: PageRequest, notebookId: String?) {
+        checkMainThread("EditorViewModel.onFocusMoved")
+        followPage(request.pageId, notebookId)
+        if ((_pageRequest.value?.number ?: 0L) > request.number) return
+        _pageRequest.value = request
+        _toolbarState.update { it.copy(pageId = request.pageId) }
+    }
+
+    /** Has the loads around it, and the page that the notebook opens on, follow [pageId]. */
+    private fun followPage(pageId: String, notebookId: String?) {
         shownPageId.value = pageId
         appRepository.recordLastOpenedPage(pageId)
         if (notebookId == null) return

@@ -56,7 +56,7 @@ internal class Thumb(
 internal data class HandleScale(val progress: Float, val spanPx: Float)
 
 /**
- * The part of the page the view shows along one axis: of the sheet, or, without one, of the content
+ * The part of the page the view shows along one axis: of what it pans over ([PageView.panArea]), or, without a sheet, of the content
  * ([PageView.contentHeight] vertically, [PageView.viewWidth] horizontally), or more where the view
  * reaches past its end, or up to [reach].
  */
@@ -69,11 +69,14 @@ internal fun scrollGeometry(
     viewHeight: Int,
     reach: Float = 0f,
 ): ScrollGeometry {
-    val sheetLength = page.sheet?.let { if (vertical) it.height else it.width }
+    val area = page.panArea
+    val sheetLength = area?.let { if (vertical) it.height else it.width }
+    // A strip begins above the page in focus, which the scroll is measured from.
+    val start = area?.let { if (vertical) it.top else it.left } ?: 0
     return ScrollGeometry(
         end = (sheetLength ?: if (vertical) contentHeight else page.viewWidth).toFloat(),
         onSheet = sheetLength != null,
-        scroll = if (vertical) viewport.scroll.y else viewport.scroll.x,
+        scroll = (if (vertical) viewport.scroll.y else viewport.scroll.x) - start,
         zoom = viewport.zoom,
         visible = (if (vertical) viewHeight else viewWidth) / viewport.zoom,
         reach = reach,

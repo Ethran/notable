@@ -60,6 +60,15 @@ class NotebookLayoutTest {
     }
 
     @Test
+    fun `a page shows with its sheet and the ink that runs over onto its neighbours`() {
+        val view = StripViewport(layout, c, PageViewport(Offset(0f, -100f)), IntSize(800, 600)) // c begins at 100
+        assertEquals("its sheet", IntRect(0, 100, 800, 600), view.visibleAreaOf(c, ink = null))
+        assertNull("out of view", view.visibleAreaOf(a, ink = IntRect(100, -500, 200, -450)))
+        assertEquals("over b", IntRect(100, 0, 200, 50), view.visibleAreaOf(a, ink = IntRect(100, -500, 200, 50)))
+        assertEquals("not over c too", IntRect(100, 0, 200, 100), view.visibleAreaOf(a, ink = IntRect(100, -500, 200, 300)))
+    }
+
+    @Test
     fun `each pixel belongs to the page drawn there, at any zoom and far down`() {
         val long = NotebookLayout(List(20_000) { "$it" to SheetSize(1404, 1985) })
         for (zoom in listOf(0.3f, 0.77f, 1f, 1.25f, 1.37f, 3f)) for (index in listOf(0, 1, 19_000)) {
@@ -85,8 +94,7 @@ class NotebookLayoutTest {
             assertEquals(view.screenAreaOf(page), onB.screenAreaOf(page))
         }
         assertEquals(view.viewport, onB.focusedOn(a).viewport)
-        assertEquals(IntRect(75, 0, 1200, 900), view.screenArea)
-        assertEquals(view.screenArea, onB.screenArea)
+        assertEquals(view.origin, onB.origin)
         assertEquals("ab", ids(view.visiblePages()))
         assertEquals("b", view.pageAt(600f).pageId)
     }

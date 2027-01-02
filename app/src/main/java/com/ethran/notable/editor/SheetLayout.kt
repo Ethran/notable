@@ -9,7 +9,8 @@ import kotlin.math.floor
 
 /*
  * Where a page with a sheet sits in a view [viewWidth] x [viewHeight] pixels. The page is its sheet,
- * which these functions take as an area in the page's coordinates ([SheetSize.area]).
+ * which these functions take as an area in the page's coordinates ([SheetSize.area]). For a page of a
+ * notebook's strip that is the area of the whole strip.
  * Panning and zooming may take the view past the area's edges until half of it shows the view
  * around the area, on either axis ([fittedToArea]). Opening a page, a resize and a reset frame the
  * area instead ([framedOnArea]): centred along an axis where it is shorter than the view, within
@@ -100,8 +101,8 @@ fun openingViewport(
     }
     else framedOnArea(PageViewport(left?.viewport?.scroll ?: saved, zoom), sheet?.area, viewWidth, viewHeight)
 
-/** The zoom [fit] gives [sheet] in a view [viewWidth] wide; 1 for a page without a sheet. */
-fun fitZoomFor(fit: FitMode, sheet: SheetSize?, viewWidth: Int): Float {
-    if (fit == FitMode.REAL || sheet == null || sheet.width <= 0) return 1f
-    return (viewWidth / sheet.width.toFloat()).coerceIn(MIN_ZOOM, MAX_ZOOM)
+/** The zoom [fit] gives [area] in a view [viewWidth] wide; 1 if there is none, for a page without a sheet. */
+fun fitZoomFor(fit: FitMode, area: IntRect?, viewWidth: Int): Float {
+    if (fit == FitMode.REAL || area == null || area.width <= 0) return 1f
+    return (viewWidth / area.width.toFloat()).coerceIn(MIN_ZOOM, MAX_ZOOM)
 }

@@ -32,23 +32,29 @@ internal class ContentPainter(context: Context) {
     /** Whether [image] has been read, so that [draw] shows it. */
     fun hasImage(image: Image): Boolean = imageCache.bitmapOf(image) != null
 
-    /** Runs the slow pens of [strokes], on other threads ([StrokeRecorder.recordAhead]). */
-    suspend fun recordStrokes(strokes: List<Stroke>, areaInView: Rect) =
-        strokeRecorder.recordAhead(strokes, areaInView)
+    /**
+     * Runs the slow pens of the strokes of [pages], each with the area in view in the coordinates of its page, on
+     * other threads ([StrokeRecorder.recordAhead]).
+     */
+    suspend fun recordStrokes(pages: List<Pair<List<Stroke>, Rect>>) = strokeRecorder.recordAhead(pages)
 
     /**
-     * [recordStrokes], and then makes [strokes] quicker to draw ([StrokeRecorder.recordAndMerge]). That takes
-     * long, so it is for a page that is shown already.
+     * [recordStrokes], and then makes them quicker to draw ([StrokeRecorder.recordAndMerge]). That takes long, so it is
+     * for pages that are shown already.
      */
-    suspend fun recordAndMergeStrokes(strokes: List<Stroke>, areaInView: Rect) =
-        strokeRecorder.recordAndMerge(strokes, areaInView)
+    suspend fun recordAndMergeStrokes(pages: List<Pair<List<Stroke>, Rect>>) = strokeRecorder.recordAndMerge(pages)
+
+    /** What pages drawn together share for their strokes: pass it to [draw] for each of them. */
+    fun newRoom() = strokeRecorder.Room()
 
     /** [drawContent] with what is kept. Images that aren't read yet are left out; slow pens that haven't run yet do so now. */
     @IgnorableReturnValue
-    fun draw(canvas: Canvas, content: PageContent, scroll: Offset): DomainError? {
+    fun draw(canvas: Canvas, content: PageContent, scroll: Offset, room: StrokeRecorder.Room = newRoom()): DomainError? {
         // Looked up once: on another thread than the main one, the cache can drop a bitmap during the draw.
         val bitmaps = content.images.associate { it.id to imageCache.bitmapOf(it) }
         val ready = content.copy(images = content.images.filter { bitmaps[it.id] != null || imageCache.isUnreadable(it) })
-        return drawContent(canvas, ready, scroll, { bitmaps[it.id] }, strokeRecorder::drawStrokes)
+        return drawContent(canvas, ready, scroll, { bitmaps[it.id] }) { onto, strokes, offset ->
+            strokeRecorder.drawStrokes(onto, strokes, offset, room)
+        }
     }
 }

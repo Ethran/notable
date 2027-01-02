@@ -1,0 +1,117 @@
+package com.ethran.notable.editor
+
+import android.graphics.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ethran.notable.data.PageEdit
+import com.ethran.notable.data.model.FitMode
+import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.testing.A6_SHEET
+import com.ethran.notable.testing.TestNotebook
+import com.ethran.notable.testing.VIEW_HEIGHT
+import com.ethran.notable.testing.VIEW_WIDTH
+import com.ethran.notable.testing.inNotebook
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
+
+// The second page is narrower than the others, and the third one lies on its side.
+private val SHEETS = listOf(A6_SHEET, SheetSize(420, 594), SheetSize(849, 600), A6_SHEET, A6_SHEET, A6_SHEET, A6_SHEET, A6_SHEET)
+
+/** A notebook's pages below each other, to read: the screen has to show what a new drawing of it shows. */
+@RunWith(AndroidJUnit4::class)
+class NotebookStripTest {
+    private fun inStrip(test: suspend TestNotebook.() -> Unit) =
+        inNotebook(SHEETS, settings = { it.copy(fitPortrait = FitMode.FIT_TO_WIDTH) }, isStrip = true, test = test)
+
+    private suspend fun TestNotebook.zoomBy(factor: Float) {
+        view.settleTransform(view.currentPageId, listOf(ScreenTransform(scaleFactor = factor, zoomPivotPx = Offset(200f, 300f))), snapPivotPx = null)
+        view.focusCentrePage()
+    }
+
+    /** Waits until the toolbar has the page in focus, and its place is [pageIndex]. */
+    private suspend fun TestNotebook.awaitFocus(pageIndex: Int) =
+        until("the toolbar shows page $pageIndex") { view.currentPageId == pages[pageIndex] && model.toolbarState.value.pageId == pages[pageIndex] }
+
+    @Test(timeout = 60_000)
+    fun scrolled_andZoomed() = inStrip {
+        val random = Random(3)
+        for (round in 0 until 12) {
+            if (round % 3 == 2) zoomBy(.6f + random.nextFloat())
+            repeat(6) {
+                val by = Offset(random.nextInt(-40, 40) + random.nextFloat(), random.nextInt(-260, 90) + random.nextFloat())
+                view.previewTransform(view.currentPageId, listOf(ScreenTransform(pan = by)))
+            }
+            if (round % 2 == 0) view.focusCentrePage()
+            allLoaded()
+            checkPicture("round $round", ignoredLinePx = 1) // the edge of a photo
+        }
+    }
+
+    @Test(timeout = 60_000)
+    fun theFocus_followsAScroll_andTurnsGoOnFromThere() = inStrip {
+        allLoaded()
+        val showing = view.currentShowing
+        drag(y = -900)
+        awaitFocus(3)
+        assertEquals("nothing else was shown", showing, view.currentShowing)
+        allLoaded()
+        checkPicture("scrolled", ignoredLinePx = 1)
+
+        turnTo(pages[5])
+        assertEquals("at its top, to the pixel", 0f, view.scroll.y * view.zoom, 1f)
+        allLoaded()
+        checkPicture("turned")
+        val _ = data.pageSaver.saveAll()
+        assertEquals("it opens there again", 0f, data.db.pageDao().getById(pages[5])!!.positionY * view.zoom, 1f)
+    }
+
+    @Test(timeout = 60_000)
+    fun aPageStillLoading_isScrolledOver_andComesLater() = inStrip {
+        val read = CompletableDeferred<Unit>()
+        data.beforePageRead = { if (it == pages[4]) read.await() }
+        turnTo(pages[0])
+        model.changePage(pages[4])
+        until("it is shown") { view.currentPageId == pages[4] }
+        drag(y = -50)
+        until("it is scrolled") { view.scroll.y > 0f }
+        delay(200.milliseconds)
+        fun ink() = (0 until VIEW_WIDTH step 4).any { x -> (0 until VIEW_HEIGHT step 4).any { y -> isInkAt(x.toFloat(), y.toFloat()) } }
+        read.complete(Unit)
+        allLoaded()
+        assertTrue("with its ink", ink())
+        checkPicture("loaded late", ignoredLinePx = 1)
+    }
+
+    @Test(timeout = 60_000)
+    fun nothing_canBeChanged() = inStrip {
+        allLoaded()
+        val before = allContent()
+        val _ = editor.history.commit(PageEdit(removed = data.pageDataManager.getContent(pages[0])))
+        tower.clearPage()
+        tower.undo()
+        editor.selection.paste()
+        assertFalse("nothing is selected", select(Rect(0, 0, VIEW_WIDTH, VIEW_HEIGHT)))
+        delay(100.milliseconds)
+        assertEquals(before, allContent())
+        checkPicture("as before")
+    }
+
+    @Test(timeout = 60_000)
+    fun theViewTurned_andZoomedFarOut() = inStrip {
+        drag(y = -900)
+        awaitFocus(3)
+        editor.resize(VIEW_HEIGHT, VIEW_WIDTH)
+        allLoaded()
+        checkPicture("on its side")
+        zoomBy(.25f)
+        allLoaded()
+        checkPicture("zoomed out")
+    }
+}

@@ -134,8 +134,8 @@ class EditorControlTower(
 
     override fun requestTransform(token: Int, pan: Offset, scaleFactor: Float, zoomPivotPx: Offset) {
         val transform = transforms[token] ?: return
-        // A transform moves only the page it began on: left meanwhile, the rest of it is dropped.
-        if (transform.pageId != page.currentPageId || !page.isTransformationAllowed) return
+        // A transform moves only the page or strip it began on: left meanwhile, the rest of it is dropped.
+        if (!page.shows(transform.pageId) || !page.isTransformationAllowed) return
         val factor = if (isZoomAllowed()) scaleFactor else 1f
         if (pan == Offset.Zero && factor == 1f) return
         if (factor != 1f) transform.lastZoomPivotPx = zoomPivotPx
@@ -171,7 +171,10 @@ class EditorControlTower(
                 if (commands.isEmpty()) continue
                 // All are shown after this, so a redraw that follows may wait for its background and images again.
                 val settled = viewportMutex.withLock {
-                    render(commands).also { page.isInputWaiting = pendingWork.isNotEmpty() }
+                    render(commands).also { settled ->
+                        page.isInputWaiting = pendingWork.isNotEmpty()
+                        if (pendingWork.isEmpty() && settled.containsAll(transforms.keys)) page.focusCentrePage()
+                    }
                 }
                 // Once the last transform has settled, the controller posts the page itself.
                 if (!releaseTransforms(settled)) CanvasEventBus.refreshUiImmediately.emit(Unit)

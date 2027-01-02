@@ -61,6 +61,10 @@ class DrawCanvas(
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
             putDownSelection(event)
+            // The pen is off then, and would leave no ink without a word. While a page loads, a moment, that is fine.
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && page.pageReady) {
+                val _ = history.refusesEdits()
+            }
 
             // The strokes of an Onyx pen come from the SDK ([OnyxInputHandler]). Without one the pen doesn't write.
             // Consume completely. This prevents Compose underneath from ever

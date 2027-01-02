@@ -9,7 +9,6 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.blue
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.green
@@ -27,7 +26,6 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.EditorControlTower
 import com.ethran.notable.editor.PageBackground
 import com.ethran.notable.editor.PageRenderer
-import com.ethran.notable.editor.PageToDraw
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.canvas.CanvasEventBus
@@ -150,7 +148,9 @@ internal class TestEditor : AutoCloseable {
         every { copyBitmapToClipboard(any(), any()) } returns Unit
         // Of what the view model does for a new page. The rest stores it as the last one opened, and loads the settings again.
         val closeSelection: (String) -> Unit = { viewModel.selectionState.reset() }
-        view = views.open(pageId, WIDTH, HEIGHT, closeSelection) { viewModel.selectionState.liftedIds }
+        view = views.open(pageId, WIDTH, HEIGHT, closeSelection, onFocusMoved = { viewModel.onFocusMoved(it, notebookId = null) }) {
+            viewModel.selectionState.liftedIds
+        }
         history = History(view, data.appEventBus).apply { clock = { nowMs } }
         tower = EditorControlTower(scope, view, history, viewModel, ClipboardStore)
         tower.registerObservers()
@@ -162,7 +162,7 @@ internal class TestEditor : AutoCloseable {
         }
         scope.launch {
             CanvasEventBus.redrawPages.collect { pageIds ->
-                if (view.currentPageId in pageIds) view.redrawIfLoaded()
+                val _ = view.redrawPages(pageIds)
                 redrawCount++
             }
         }
@@ -225,23 +225,20 @@ internal class TestEditor : AutoCloseable {
         assertTrue("the page is loaded", view.isPageDataLoaded)
         // Another context, so that its reads aren't counted.
         val newPainter = ContentPainter(ContextWrapper(app))
-        newPainter.readImages(view.images, view.zoom)
+        val toDraw = view.pageToDraw(view.viewport.value)
+        newPainter.readImages(toDraw.pages.flatMap { data.pageDataManager.getImages(it.page.pageId) }, view.zoom)
 
         val [width, height] = view.viewWidth to view.viewHeight
         val screen = Rect(0, 0, width, height)
         val shown = createBitmap(width, height).also { view.drawScreen(Canvas(it), screen) }.pixels()
         val newBitmap = createBitmap(width, height)
-        val [page, viewport] = view.openPage to view.viewport.value
         val background = PageBackground(app, view.pageDataManager)
         isDrawingForCheck = true
         try {
             val error = PageRenderer(view.pageDataManager, newPainter, background).draw(
-                Canvas(newBitmap).apply { scale(viewport.zoom, viewport.zoom) },
+                Canvas(newBitmap).apply { scale(view.zoom, view.zoom) },
                 screen,
-                PageToDraw(
-                    page, viewport, IntSize(width, height), GlobalAppSettings.current.writeBesideSheet,
-                    selection.state.liftedIds,
-                ),
+                toDraw,
             )
             assertNull("drawn", error)
         } finally {

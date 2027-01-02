@@ -51,6 +51,7 @@ class AppEventUiBridge @Inject constructor(
             is AppEvent.ActionHint -> {
                 snackDispatcher.showOrUpdateSnack(
                     SnackConf(
+                        id = event.message, // so that the same one shows once, however often it comes
                         text = event.message,
                         duration = event.duration
                     )

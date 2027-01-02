@@ -35,7 +35,8 @@ internal class SheetPageViews(private val context: Context) : AutoCloseable {
 
     /** A view [width] x [height] of [pageId], without the ink in [liftedIds], returned once it shows the page loaded. */
     fun open(
-        pageId: String, width: Int, height: Int, onPageShown: (String) -> Unit = {}, liftedIds: () -> Set<String> = { emptySet() },
+        pageId: String, width: Int, height: Int, onPageShown: (String) -> Unit = {}, onFocusMoved: (PageRequest) -> Unit = {},
+        liftedIds: () -> Set<String> = { emptySet() },
     ): PageView {
         // On the main thread, as the app does: it starts to load at once, and may not be shown before it is complete.
         val view = runBlocking(Dispatchers.Main) {
@@ -50,6 +51,7 @@ internal class SheetPageViews(private val context: Context) : AutoCloseable {
                 viewHeight = height,
                 snackManager = SnackState(),
                 onPageShown = onPageShown,
+                onFocusMoved = onFocusMoved,
                 liftedIds = liftedIds,
             )
         }

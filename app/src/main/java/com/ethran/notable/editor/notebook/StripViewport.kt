@@ -1,9 +1,12 @@
 package com.ethran.notable.editor.notebook
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import com.ethran.notable.editor.PageViewport
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 /**
@@ -46,12 +49,8 @@ class StripViewport(
     fun screenAreaOf(page: PlacedPage) =
         IntRect(screenX(page.left), screenY(page.top), screenX(page.right), screenY(page.bottom))
 
-    /** Where the whole strip lies on the screen, cut to the view: the same whichever page has the focus. */
-    val screenArea: IntRect
-        get() = IntRect(
-            screenX(0).coerceIn(0, size.width), screenY(0).coerceIn(0, size.height),
-            screenX(layout.width).coerceIn(0, size.width), screenY(layout.height).coerceIn(0, size.height),
-        )
+    /** Where the strip's top left corner lies on the screen: the desk moves with it. */
+    val origin: IntOffset get() = IntOffset(-left, -top)
 
     // Pages are looked up by where they are drawn, so a screen pixel belongs to the page that is seen there.
 
@@ -73,6 +72,26 @@ class StripViewport(
         val first = pageAt(top.toFloat()).index - 1
         val last = pageAt(bottom - 1f).index + 1 // the row at bottom isn't drawn any more
         return layout.pages.subList(first.coerceAtLeast(0), last.coerceAtMost(layout.pages.lastIndex) + 1)
+    }
+
+    /**
+     * Where [page]'s ink shows on the screen: on its sheet and the pages before and after it, and beside them. Of the
+     * first page above the strip too, and of the last one below it.
+     */
+    fun inkArea(page: PlacedPage): IntRect {
+        val before = layout.pages.getOrNull(page.index - 1)
+        val after = layout.pages.getOrNull(page.index + 1)
+        val from = if (before != null) screenY(before.top) else min(0, screenY(page.top))
+        val to = if (after != null) screenY(after.bottom) else max(size.height, screenY(page.bottom))
+        return IntRect(0, from, size.width, to)
+    }
+
+    /** The part of the screen with [page]'s sheet and its [ink], which lies there on the screen. Null if neither is in view. */
+    fun visibleAreaOf(page: PlacedPage, ink: IntRect?): IntRect? {
+        val all = IntRect(0, 0, size.width, size.height)
+        return listOfNotNull(screenAreaOf(page), ink?.intersect(inkArea(page)))
+            .map { it.intersect(all) }.filterNot { it.isEmpty }
+            .reduceOrNull { a, b -> IntRect(min(a.left, b.left), min(a.top, b.top), max(a.right, b.right), max(a.bottom, b.bottom)) }
     }
 
     private fun screenX(x: Int) = (x * zoom).roundToInt() - left

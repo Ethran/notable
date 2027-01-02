@@ -27,6 +27,9 @@ internal class PageBackground(context: Context, private val pageDataManager: Pag
             pageDataManager.backgroundForDraw(page.pageId, path, pageNumber, widths.first, widths.last)
         }
 
+    /** Draws a background that needs no file, and nothing of one that does. */
+    fun drawWithoutFile(canvas: Canvas, page: OpenPage, viewport: PageViewport) = draw(canvas, page, viewport) { _, _ -> null }
+
     /** Renders what [drawForEditor] needs at [viewport], if it isn't there yet, and waits for it. */
     suspend fun prepareForEditor(page: OpenPage, viewport: PageViewport) {
         val filePage = page.backgroundFilePage ?: return
