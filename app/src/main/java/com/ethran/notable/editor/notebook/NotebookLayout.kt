@@ -16,8 +16,8 @@ data class PlacedPage(
 }
 
 /**
- * A notebook's pages in one vertical strip: in their order, each centred on the widest. They touch,
- * so a drawing over a break has no hole.
+ * A notebook's pages in one vertical strip: in their order, each centred on the widest, with no gap
+ * between them. A page's ink stays on its sheet.
  *
  * It only says how far the pages are from each other, in whole page pixels. What a view shows is
  * still given by the viewport of one of the pages ([StripViewport]), so ink keeps its page's
@@ -60,16 +60,6 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>) {
         val first = indexAt(top).let { if (pages[it].bottom <= top) it + 1 else it }
         val last = indexAt(bottom).let { if (pages[it].top >= bottom) it - 1 else it }
         return if (first > last) emptyList() else pages.subList(first, last + 1)
-    }
-
-    /**
-     * The pages whose ink may lie between [top] and [bottom] of the strip: those there, and their
-     * neighbours, whose ink may run over onto them.
-     */
-    fun pagesWithContentBetween(top: Double, bottom: Double): List<PlacedPage> {
-        val first = (indexAt(top) - 1).coerceAtLeast(0)
-        val last = (indexAt(bottom) + 1).coerceAtMost(pages.lastIndex)
-        return pages.subList(first, last + 1)
     }
 
     /** The index of the last page that starts at or above [y]; the first page for a [y] above all. */

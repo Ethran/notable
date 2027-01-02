@@ -63,10 +63,6 @@ class StripViewport(
     fun pagesBetween(top: Int = 0, bottom: Int = size.height): List<PlacedPage> =
         layout.pagesBetween(stripY(top.toFloat()), stripY(bottom.toFloat()))
 
-    /** The pages whose ink may show between [top] and [bottom] of the screen, by default in the view. */
-    fun pagesWithContentBetween(top: Int = 0, bottom: Int = size.height): List<PlacedPage> =
-        layout.pagesWithContentBetween(stripY(top.toFloat()), stripY(bottom.toFloat()))
-
     private fun screenX(x: Int) = (x * zoom).roundToInt() - left
     private fun screenY(y: Int) = (y * zoom).roundToInt() - top
     private fun stripY(y: Float) = (top + y) / zoom
