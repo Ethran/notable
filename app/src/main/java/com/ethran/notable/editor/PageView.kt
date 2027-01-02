@@ -245,14 +245,10 @@ class PageView(
     val isReadOnly: Boolean
         get() = readOnlyReason != null
 
-    /** The message that says why nothing can be changed now: the page loads, or a strip is shown. Null if it can be. */
+    /** The message that says why nothing can be changed now: not all pages in view are loaded. Null if it can be. */
     @get:StringRes
     val readOnlyReason: Int?
-        get() = when {
-            !pageReady -> R.string.page_still_loading
-            stripSession.strip != null -> R.string.strip_is_read_only
-            else -> null
-        }
+        get() = if (pageReady) stripSession.readOnlyReason else R.string.page_still_loading
 
     /** Waits until the page shown by then is [ready][pageReady]. */
     suspend fun awaitReady() {
@@ -484,7 +480,7 @@ class PageView(
         return withContext(Dispatchers.Main) {
             // Checked where the page is shown, so no later request comes in between.
             if (skipIfReplaced && requested.value.number != number) return@withContext true
-            showInStrip(strip, viewOn(strip, pageId), number, previews).also { if (it) postShownPage() }
+            showInStrip(strip, viewOn(strip, pageId), number, previews, isTurn = pageId != null).also { if (it) postShownPage() }
         }
     }
 
@@ -505,13 +501,17 @@ class PageView(
         }
         if (now.notebookId != shown.notebookId || now.looksLike(shown)) return
         log.d("The notebook's pages have changed: ${shown.layout.pages.size} before, ${now.layout.pages.size} now")
-        if (!switchInStrip(now, pageId = null, shownRequests.value, skipIfReplaced = false)) return
-        withContext(Dispatchers.Main) { onFocusMoved(PageRequest(shownRequests.value, currentPageId)) }
+        val _ = switchInStrip(now, pageId = null, shownRequests.value, skipIfReplaced = false)
     }
 
-    /** Shows [strip] as [view], with the [previews] of pages not loaded yet. Returns false once the view is disposed. */
+    /**
+     * Shows [strip] as [view], with the [previews] of pages not loaded yet: a page was turned to ([isTurn]), or the notebook
+     * has changed, over which a selection stays open. Returns false once the view is disposed.
+     */
     @MainThread
-    private fun showInStrip(strip: NotebookStrip, view: StripViewport, request: Long, previews: Map<String, Bitmap>): Boolean {
+    private fun showInStrip(
+        strip: NotebookStrip, view: StripViewport, request: Long, previews: Map<String, Bitmap>, isTurn: Boolean,
+    ): Boolean {
         checkMainThread("PageView.showInStrip")
         val pageId = view.focus.pageId
         stopReading()
@@ -531,7 +531,7 @@ class PageView(
             showing++
             pageReadyFlow.value = true
             // Under the lock, so no page is reported after [disposeOldPage] returns.
-            onPageShown(pageId, true)
+            if (isTurn) onPageShown(pageId, true) else onFocusMoved(PageRequest(request, pageId))
             // [onPageShown] may have closed the view.
             if (disposed) return false
         }
@@ -544,7 +544,9 @@ class PageView(
     /** Draws and posts the strip's page [pageId], whose preview or data was just read, if something of it is on the screen. */
     @MainThread
     private fun showReadPage(pageId: String) {
-        if (redrawPages(setOf(pageId))) coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
+        val isDrawn = redrawPages(setOf(pageId))
+        // Once all are loaded the pen comes on, and it waits for a post: also if that page is only next to the view.
+        if (isDrawn || !isReadOnly) coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
     }
 
     /** The page shown, or all pages of the strip, and where: for whoever works on what is under a place of the screen. */

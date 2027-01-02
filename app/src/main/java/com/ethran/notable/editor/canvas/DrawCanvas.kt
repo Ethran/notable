@@ -61,8 +61,8 @@ class DrawCanvas(
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
             putDownSelection(event)
-            // The pen is off on a page that is only read: say why, or it would seem broken.
-            // Not while a page loads, which takes only a moment.
+            // The pen is off while a page of a strip loads, or too many are in view: say so, or it would seem broken.
+            // Not while a page by itself loads, which takes only a moment.
             if (event.actionMasked == MotionEvent.ACTION_DOWN && page.pageReady) {
                 val _ = history.refusesEdits()
             }
@@ -87,7 +87,7 @@ class DrawCanvas(
 
     private val surfaceWriter = SurfaceWriter(this, page, viewModel)
 
-    // The showing of the page last posted whole once loaded. The pen comes on only once the showing
+    // The showing of the page or strip last posted whole once loaded. The pen comes on only once the showing
     // up now is, never on a timer between its load and that post. Main thread.
     private var loadedShowingPosted: Long? = null
 
@@ -117,9 +117,11 @@ class DrawCanvas(
 
     fun registerObservers() = observers.registerAll()
 
-    // [area] of the page (null: all of it) is on the panel now.
+    // [area] of the page (null: all of it) is on the panel now. A strip scrolled to pages not loaded yet has to be
+    // posted again once they are.
     private fun pagePosted(area: ScreenArea?) {
-        if (area == null && page.pageReady) loadedShowingPosted = page.currentShowing
+        if (page.isReadOnly) loadedShowingPosted = null
+        else if (area == null) loadedShowingPosted = page.currentShowing
     }
 
     /**

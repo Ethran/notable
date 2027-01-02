@@ -5,8 +5,10 @@ import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ethran.notable.R
 import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.PageEdit
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
@@ -21,8 +23,7 @@ import com.ethran.notable.testing.Place
 import com.ethran.notable.testing.TestNotebook
 import com.ethran.notable.testing.assertSameContent
 import com.ethran.notable.testing.inNotebook
-import io.mockk.every
-import io.mockk.mockkObject
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -40,12 +41,9 @@ class StripEditingTest {
 
     /** Opens the strip on its second page, which is [second], with the break to the third at the middle of the view, and no ink. */
     private fun atABreak(second: SheetSize = A6_SHEET, test: suspend TestNotebook.() -> Unit) = inNotebook(
-        listOf(A6_SHEET, second, A6_SHEET, A6_SHEET), settings = { it.copy(fitPortrait = FitMode.FIT_TO_WIDTH, scribbleToEraseEnabled = true) }, isStrip = true,
+        listOf(A6_SHEET, second, A6_SHEET, A6_SHEET, A6_SHEET, A6_SHEET), settings = { it.copy(fitPortrait = FitMode.FIT_TO_WIDTH, scribbleToEraseEnabled = true) }, isStrip = true,
     ) {
         allLoaded()
-        // The strip is still only read in the app. The mock stays: the view works on until it is closed.
-        mockkObject(view)
-        every { view.readOnlyReason } returns null
         for (page in pages) data.pageDataManager.requestPageLoadJoin(page)
         view.applyEdit(PageEdit(removed = pages.map { content(it) }.reduce { a, b -> a + b })) // not a step to undo
         val _ = view.redrawIfLoaded()
@@ -69,7 +67,7 @@ class StripEditingTest {
         at(index, left, top).let { [x, y] -> at(index, right, bottom).let { Rect(x, y, it.first, it.second) } }
 
     private fun TestNotebook.strokes(index: Int): List<Stroke> = data.pageDataManager.getStrokes(pages[index])
-    private fun TestNotebook.counts() = pages.indices.map { strokes(it).size }
+    private fun TestNotebook.counts() = (0..3).map { strokes(it).size }
 
     private fun TestNotebook.assertStart(index: Int, x: Int, y: Int) {
         val start = strokes(index).single().points.first()
@@ -170,7 +168,7 @@ class StripEditingTest {
         // The selection lies in the coordinates of the second page.
         selection.update { it.copy(displacement = IntOffset(0, height + 20 - it.bounds.top)) }
         tower.dropSelection()
-        fun photos() = pages.map { data.pageDataManager.getImages(it).size }
+        fun photos() = pages.take(4).map { data.pageDataManager.getImages(it).size }
         assertEquals("below the break", listOf(0, 0, 1, 0), photos())
         write(at(1, 60, height - 60), at(1, 100, height - 40))
         val around = area(1, 20, height - 100, 400, height + 200)
@@ -211,6 +209,7 @@ class StripEditingTest {
         assertNull("no more", editor.history.undo())
         turnTo(pages[0])
         for (there in 1..3) {
+            allLoaded()
             assertNotNull(editor.history.redo())
             assertSameContent("$there there", contents[there], allContent())
         }
@@ -233,6 +232,44 @@ class StripEditingTest {
         assertNotNull("the stroke drawn on the other page", editor.history.undo())
         assertEquals("the moved one stays", 1, strokes(2).size)
         assertNull("no more", editor.history.undo())
+    }
+
+    /** What is put down where pages still load isn't lost, and a change of the notebook leaves a selection open. */
+    @Test(timeout = 60_000)
+    fun aSelection_outlastsLoading_andAChangeOfTheNotebook() = atABreak {
+        write(at(1, 100, height - 80), at(1, 200, height - 60))
+        select(area(1, 80, height - 100, 220, height - 40))
+        moveSelection(0, height)
+        val read = CompletableDeferred<Unit>()
+        data.pageDataManager.removePage(pages[4])
+        data.beforePageRead = { if (it == pages[4]) read.await() }
+        view.previewTransform(view.currentPageId, listOf(ScreenTransform(pan = Offset(0f, -400f))))
+        assertEquals("the pen waits", R.string.page_still_loading, view.readOnlyReason)
+        data.appRepository.deletePage(pages[0])
+        until("the notebook has changed") { !view.shows(pages[0]) }
+        assertNotNull("still open", selection.selection)
+        tower.dropSelection()
+        assertEquals("put down", listOf(0, 1), (1..2).map { strokes(it).size })
+        assertNull("not while it loads", editor.history.undo())
+        read.complete(Unit)
+        until("the pen may write") { !view.isReadOnly }
+        allLoaded()
+        checkPicture("put down")
+        assertNotNull(editor.history.undo())
+        assertEquals("back", listOf(1, 0), (1..2).map { strokes(it).size })
+    }
+
+    @Test(timeout = 60_000)
+    fun belowTheLastPage_nothingCanBeWritten() = atABreak {
+        turnTo(pages.last())
+        view.previewTransform(view.currentPageId, listOf(ScreenTransform(pan = Offset(0f, -2000f))))
+        allLoaded()
+        val end = at(pages.lastIndex, 0, height).second
+        assertTrue("there is room for the button: $end", end < view.viewHeight)
+        for (isBeside in listOf(true, false)) {
+            GlobalAppSettings.updateInMemory { it.copy(writeBesideSheet = isBeside) }
+            assertEquals("beside the sheet: $isBeside", end.toFloat(), view.penArea.bottom.toFloat(), 1f)
+        }
     }
 
     /** A cut is of one page: what is selected on another closes it, and no scroll moves ink by its line. */

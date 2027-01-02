@@ -85,7 +85,7 @@ during another. Tapping a scroll strip moves the page in one step
 ## A notebook as one strip
 
 With the experimental `verticalNotebooks` setting, `PageView` shows a notebook whose
-pages all have a sheet as one vertical strip, for now only to read. Any other notebook,
+pages all have a sheet as one vertical strip. Any other notebook,
 or one with a cover, is shown page by page.
 
 - **Focus.** One page has it: the one at the middle of the view, once the view rests
@@ -98,7 +98,9 @@ or one with a cover, is shown page by page.
 - **Changes to the notebook.** The strip follows pages that are added, deleted, moved or changed elsewhere, by QuickNav or a
   sync (`StripSession.changes`). The view stays where it is; if the page in focus is gone, it goes to the nearest one.
   The button under the last page (`AddPageButton`) is the only way to add one at the end.
-- **Read-only.** `PageView.readOnlyReason` is the message for whoever tries to edit.
+- **Editing.** The pen is off and nothing can be edited until all pages in view and those next to them are loaded, and
+  while zoomed out so far that more are in view than are kept. `PageView.readOnlyReason` is the message for whoever
+  tries. Nothing can be written below the last page.
 - **Loading.** [NearbyPages](../app/src/main/java/com/ethran/notable/editor/notebook/NearbyPages.kt)
   holds and loads the pages on the screen and those next to them. Until a page is in, its
   thumbnail stands in for it, or its paper if it has none. What opens on the screen has
