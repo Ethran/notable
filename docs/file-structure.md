@@ -38,6 +38,7 @@ com.ethran.notable/
     - notebook/ — A notebook laid out as one vertical strip. Not shown yet:
         - NotebookLayout.kt — Where the pages lie along the strip.
         - StripViewport.kt — The strip as a view shows it: each page's viewport and place on the screen.
+        - ShownPages.kt — Which pages a view shows and where, a page by itself or a strip: what tools ask.
     - state/ — Editor-specific state management:
         - History.kt — Makes and draws the edits of the shown page, and undoes and redoes them.
         - UndoSteps.kt — The edits that can be undone and redone, per page.
