@@ -104,10 +104,9 @@ class CanvasObserverRegistry(
     private fun observeRedrawPages() {
         observerScope.launch(Dispatchers.Main) {
             CanvasEventBus.redrawPages.collect { pageIds ->
-                if (page.currentPageId !in pageIds) return@collect
-                // Before the page's data is in, its load draws and shows it, and during a zoom the zoom.
-                log.v("Redraw, strokes to draw: ${page.strokes.size}")
-                if (page.redrawIfLoaded()) launch(Dispatchers.Default) { drawCanvas.refreshUiSuspend() }
+                // Before a page's data is in, its load draws and shows it, and during a zoom the zoom.
+                log.v("Redraw of pages $pageIds")
+                if (page.redrawPages(pageIds)) launch(Dispatchers.Default) { drawCanvas.refreshUiSuspend() }
             }
         }
     }

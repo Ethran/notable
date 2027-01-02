@@ -94,7 +94,7 @@ class StrokeRecorderTest {
     }
 
     private fun StrokeRecorder.render(strokes: List<Stroke>): Bitmap =
-        render { canvas, offset -> drawStrokes(canvas, strokes, offset) }
+        render { canvas, offset -> recordMissing(strokes); drawStrokes(canvas, strokes, offset) }
 
     private fun difference(a: Bitmap, b: Bitmap): Int = differences(a, b).max()
 
@@ -168,7 +168,7 @@ class StrokeRecorderTest {
         for (pen in slowPens) for (color in listOf(OPAQUE, SEE_THROUGH)) {
             val equalStrokes = List(8) { stroke(pen, tilt = 60).copy(color = color) }
             val recorder = StrokeRecorder(OnyxStrokeRenderer)
-            recorder.recordAhead(equalStrokes, areaInView)
+            recorder.recordAhead(listOf(equalStrokes to areaInView))
             val byPen = render { canvas, offset ->
                 OnyxStrokeRenderer.drawStroke(canvas, equalStrokes[0], offset)
             }
@@ -177,7 +177,7 @@ class StrokeRecorderTest {
             // Charcoal strokes drawn at once have some of their grains elsewhere, but the same shading.
             val allowed = if (pen == Pen.CHARCOAL) ink / 4 else ink / 100
             for (state in listOf("recorded", "merged")) {
-                if (state == "merged") recorder.recordAndMerge(equalStrokes, areaInView)
+                if (state == "merged") recorder.recordAndMerge(listOf(equalStrokes to areaInView))
                 val different = equalStrokes.maxOf { differingPixels(byPen, recorder.render(listOf(it))) }
                 assertTrue("$pen $state: $different of $ink pixels differ", different <= allowed)
             }
@@ -214,7 +214,7 @@ class StrokeRecorderTest {
         val pen = CountingRenderer(ShapesRenderer)
         // Another stroke fits in only once the ring is merged. Otherwise it pushes the ring out.
         val recorder = StrokeRecorder(pen, maxBytes = (1.5 * StrokeRecording.bytesFor(ring)).toInt())
-        recorder.recordAndMerge(listOf(ring), areaInView)
+        recorder.recordAndMerge(listOf(listOf(ring) to areaInView))
         recorder.render(listOf(ring()))
         assertEquals("wrong pixels", 0, wrongPixelsOffTheEdges(byPen, recorder.render(listOf(ring))))
         assertEquals("each stroke once", 2, pen.runs.get())
@@ -226,7 +226,7 @@ class StrokeRecorderTest {
         val ring = ring(SEE_THROUGH)
         val byPen = render { canvas, offset -> ShapesRenderer.drawStroke(canvas, ring, offset) }
         val recorder = StrokeRecorder(ShapesRenderer)
-        recorder.recordAndMerge(listOf(ring), areaInView)
+        recorder.recordAndMerge(listOf(listOf(ring) to areaInView))
         assertEquals(0, difference(byPen, recorder.render(listOf(ring))))
     }
 
@@ -250,7 +250,7 @@ class StrokeRecorderTest {
             }
         })
         recorder = StrokeRecorder(pen, maxBytes = StrokeRecording.bytesFor(left).toInt())
-        recorder.recordAndMerge(listOf(left), areaInView)
+        recorder.recordAndMerge(listOf(listOf(left) to areaInView))
         recorder.render(listOf(shown))
         assertEquals("reads of the shapes", 2, reads)
         assertEquals("each stroke once", 2, pen.runs.get())
@@ -358,7 +358,7 @@ class StrokeRecorderTest {
         val recorder = StrokeRecorder(pen)
         val strokes = listOf(stroke())
 
-        recorder.recordAhead(strokes, areaInView)
+        recorder.recordAhead(listOf(strokes to areaInView))
         repeat(2) { assertTrue("drawn", difference(recorder.render(strokes), white) > 200) }
         assertEquals("one more run after the failed one", 2, pen.runs.get())
     }
@@ -371,7 +371,7 @@ class StrokeRecorderTest {
         val strokes = listOf(shading) + List(3) { stroke() }
         val recorder = StrokeRecorder(pen, maxBytes = 2 * StrokeRecording.bytesFor(strokes.last()).toInt())
 
-        recorder.recordAhead(strokes, areaInView)
+        recorder.recordAhead(listOf(strokes to areaInView))
         assertEquals("the shading and the last one don't fit", 2, pen.runs.getAndSet(0))
         repeat(3) { recorder.render(strokes) }
         assertEquals("only these two run the pen, at every draw", 6, pen.runs.get())
@@ -385,7 +385,7 @@ class StrokeRecorderTest {
                 .map { offsetStroke(stroke(), it) }
         val recorder = StrokeRecorder(pen, maxBytes = 2 * StrokeRecording.bytesFor(inView).toInt())
 
-        recorder.recordAhead(listOf(below, beside, near, inView), areaInView)
+        recorder.recordAhead(listOf(listOf(below, beside, near, inView) to areaInView))
         recorder.render(listOf(near, inView))
         assertEquals("no run beyond the two ahead", 2, pen.runs.get())
     }
@@ -404,7 +404,7 @@ class StrokeRecorderTest {
         val recorder = StrokeRecorder(pen)
         val strokes = List(5) { stroke() }
 
-        val ahead = launch(Dispatchers.Default) { recorder.recordAhead(strokes, areaInView) }
+        val ahead = launch(Dispatchers.Default) { recorder.recordAhead(listOf(strokes to areaInView)) }
         recording.await()
         recorder.render(strokes.takeLast(1))
         lastDrawn.countDown()

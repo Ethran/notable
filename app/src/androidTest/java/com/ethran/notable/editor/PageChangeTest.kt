@@ -27,6 +27,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.job
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -82,7 +84,7 @@ class PageChangeTest {
         viewWidth = 400,
         viewHeight = 600,
         snackManager = SnackState(),
-        onPageShown = onPageShown,
+        onPageShown = { shown, _ -> onPageShown(shown) },
     )
 
     private fun isLoaded(pageId: String) =
@@ -234,6 +236,27 @@ class PageChangeTest {
             pdm.prefetch(listOf(pages[4], pages[2]))
         }
         coVerify(exactly = 1) { pdm.prefetch(any()) }
+    }
+
+    /** Until the view shows a page, it isn't known whether the notebook is only read. */
+    @Test(timeout = 30000)
+    fun nextOnTheLastPage_makesANewOne_onlyOnceAPageIsShown() = runBlocking {
+        val notebook = TestNotebookSeeder.seedNotebook(data.db, pageCount = 2, strokesPerPage = 1)
+        val viewModel = createEditorViewModelForTest(app, data.db)
+        suspend fun pageCountAfterNext(): Int? {
+            val running = viewModel.viewModelScope.coroutineContext.job.children.toSet()
+            viewModel.goToNextPage()
+            (viewModel.viewModelScope.coroutineContext.job.children.toSet() - running).joinAll()
+            return data.db.notebookDao().getById(notebook.notebookId)?.pageIds?.size
+        }
+        try {
+            viewModel.loadToolbarState(notebook.notebookId, notebook.pageIds.last())
+            assertEquals("while it opens", 2, pageCountAfterNext())
+            withContext(Dispatchers.Main) { viewModel.onPageShown(notebook.pageIds.last(), notebook.notebookId) }
+            assertEquals("once it is shown", 3, pageCountAfterNext())
+        } finally {
+            viewModel.viewModelScope.cancel()
+        }
     }
 
     /** Also a page in no notebook, so with no open page to save. */

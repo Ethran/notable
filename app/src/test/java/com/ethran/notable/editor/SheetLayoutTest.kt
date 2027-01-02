@@ -107,8 +107,8 @@ class SheetLayoutTest {
     @Test
     fun fitToWidth_scalesTheSheetToTheView_originalSizeKeepsZoomOne() {
         val sheet = SheetSize(1860, 2632)
-        assertEquals(viewWidth / 1860f, fitZoomFor(FitMode.FIT_TO_WIDTH, sheet, viewWidth), 0f)
-        assertEquals(1f, fitZoomFor(FitMode.REAL, sheet, viewWidth), 0f)
+        assertEquals(viewWidth / 1860f, fitZoomFor(FitMode.FIT_TO_WIDTH, sheet.area, viewWidth), 0f)
+        assertEquals(1f, fitZoomFor(FitMode.REAL, sheet.area, viewWidth), 0f)
         assertEquals(1f, fitZoomFor(FitMode.FIT_TO_WIDTH, null, viewWidth), 0f)
     }
 

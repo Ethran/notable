@@ -19,14 +19,23 @@ fun storedThumbnailWidth(file: File): Int? {
     return options.outWidth.takeIf { it > 0 }
 }
 
-internal fun decodeThumbnail(file: File, onFailure: () -> Unit): Bitmap? {
+/** Reads the thumbnail in [file], scaled down to [maxWidth] if it is wider. Calls [onFailure] and returns null if it can't be read. */
+internal fun decodeThumbnail(file: File, maxWidth: Int? = null, onFailure: () -> Unit): Bitmap? {
     if (file.length() == 0L) {
         log.w("decodeThumbnail: file is zero bytes: ${file.name}")
         onFailure()
         return null
     }
     val bitmap = try {
-        BitmapFactory.decodeFile(file.absolutePath)
+        val storedWidth = maxWidth?.let { storedThumbnailWidth(file) } ?: 0
+        // Android scales by the ratio of the densities.
+        val options = BitmapFactory.Options().apply {
+            if (maxWidth != null && storedWidth > maxWidth) {
+                inDensity = storedWidth
+                inTargetDensity = maxWidth
+            }
+        }
+        BitmapFactory.decodeFile(file.absolutePath, options)
     } catch (e: Exception) {
         log.e("decodeThumbnail: Exception while loading bitmap: ${e.message}")
         null

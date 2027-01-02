@@ -11,6 +11,7 @@ import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Image
+import com.ethran.notable.data.db.Notebook
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SheetSize
@@ -29,6 +30,7 @@ import kotlin.time.Duration.Companion.milliseconds
 
 internal const val VIEW_WIDTH = 400
 internal const val VIEW_HEIGHT = 600
+private const val NOTEBOOK = "notebook"
 
 // Black ink on white paper is darker than this. Zoomed far out it is all edges.
 private const val DARK_FAR_OUT = 150
@@ -60,9 +62,9 @@ internal fun assertSameContent(moment: String, expected: Map<String, SeenContent
  * editor is left at its end, no page may be held any more.
  */
 internal fun inNotebook(
-    sheets: List<SheetSize?>, settings: (AppSettings) -> AppSettings, test: suspend TestNotebook.() -> Unit,
+    sheets: List<SheetSize?>, settings: (AppSettings) -> AppSettings, isStrip: Boolean = false, test: suspend TestNotebook.() -> Unit,
 ) = runBlocking {
-    TestNotebook().use { notebook ->
+    TestNotebook(isStrip).use { notebook ->
         notebook.open(sheets, settings)
         onMain {
             notebook.test()
@@ -73,8 +75,8 @@ internal fun inNotebook(
     }
 }
 
-/** A few pages in a [TestEditor], shown one at a time. Positions are on the screen, if nothing else is said. */
-internal class TestNotebook : AutoCloseable {
+/** A few pages in a [TestEditor], shown one at a time, or below each other if it [isStrip]. Positions are on the screen, if nothing else is said. */
+internal class TestNotebook(private val isStrip: Boolean) : AutoCloseable {
     val editor = TestEditor()
     val data get() = editor.data
     val view get() = editor.view
@@ -90,6 +92,10 @@ internal class TestNotebook : AutoCloseable {
     /** Stores a page with ink and a photo for each of [sheets], and opens the editor on the first. Not on the main thread. */
     suspend fun open(sheets: List<SheetSize?>, settings: (AppSettings) -> AppSettings) {
         pages = sheets.map { editor.newPage(it) }
+        if (isStrip) {
+            data.db.notebookDao().create(Notebook(id = NOTEBOOK, pageIds = pages))
+            for (page in pages) data.db.pageDao().update(checkNotNull(data.db.pageDao().getById(page)).copy(notebookId = NOTEBOOK))
+        }
         val random = Random(7)
         val photo = editor.newPhoto(width = 120, height = 80).toString()
         for ([page, sheet] in pages.zip(sheets)) {
@@ -102,7 +108,10 @@ internal class TestNotebook : AutoCloseable {
             data.db.strokeDao().create(strokes)
             data.db.ImageDao().create(Image(x = 140, y = 200, width = 120, height = 80, uri = photo, pageId = page))
         }
-        GlobalAppSettings.updateInMemory(settings)
+        // Stored too: the view model loads the settings at the first page shown.
+        data.appRepository.kvProxy.loadAppSettings()
+        GlobalAppSettings.updateInMemory { settings(it).copy(verticalNotebooks = isStrip) }
+        data.appRepository.kvProxy.loadAppSettings()
         editor.open(pages.first())
     }
 
@@ -122,9 +131,16 @@ internal class TestNotebook : AutoCloseable {
     /** Waits until the page asked for last is loaded, and the view has come to rest. */
     suspend fun settle(what: String) {
         delay(60.milliseconds)
-        val page = model.pageRequest.value?.pageId ?: pages.first()
+        val page = model.pageRequest.value?.pageId ?: view.currentPageId
         until("$what: the page asked for takes the pen") { view.currentPageId == page && view.pageReady && view.isPageDataLoaded }
         until("$what: the zoom is over") { view.restingViewport.value == view.viewport.value }
+    }
+
+    /** Waits until every page on the screen is loaded, and all is drawn. */
+    suspend fun allLoaded() {
+        // Those next to them too, whose ink may run over.
+        until("the pages on the screen are loaded") { view.pageToDraw(view.viewport.value).strip!!.run { view.pagesToDraw().all { isLoaded(it.pageId) } } }
+        until("the zoom is over") { view.restingViewport.value == view.viewport.value }
     }
 
     /** The screen must show what a new drawing of it shows, but for lines of up to [ignoredLinePx] pixels. */

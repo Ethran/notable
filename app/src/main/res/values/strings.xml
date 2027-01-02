@@ -21,6 +21,7 @@
     <string name="paginate_pdf">Paginate PDF</string>
     <string name="preview_pdf_pagination">Preview PDF Pagination</string>
     <string name="write_beside_sheet">Write beside the page</string>
+    <string name="vertical_notebooks">Scroll through a notebook\'s pages (experimental, read-only; pages with a paper size)</string>
     <string name="uiScale">UI Scale</string>
     <string name="app_new_version">It seems a new version of Notable is available on GitHub!</string>
     <string name="app_see_release">See release in browser</string>
@@ -304,6 +305,7 @@
     <string name="toolbar_element_divider">Divider</string>
     <string name="toolbar_element_fit_mode">Fit mode</string>
     <string name="page_still_loading">The page is still loading</string>
+    <string name="strip_is_read_only">Pages in a vertical notebook can\'t be edited yet</string>
     <string name="no_undo_to_perform">Nothing to undo</string>
     <string name="no_redo_to_perform">Nothing to redo</string>
     <string name="toolbar_eraser">Eraser</string>

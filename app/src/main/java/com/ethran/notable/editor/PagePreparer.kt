@@ -6,6 +6,7 @@ import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.ContentPainter
+import com.ethran.notable.editor.drawing.inArea
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -23,7 +24,8 @@ private const val FILES_WAIT_MS = 200L
 
 /**
  * Gets ready what the page a view shows is drawn with, on other threads, so that a draw doesn't wait for it: the
- * recordings of its strokes' slow pens, its background and its images.
+ * recordings of its strokes' slow pens, its background and its images. In a notebook's strip, those of every
+ * loaded page.
  */
 internal class PagePreparer(
     private val scope: CoroutineScope,
@@ -87,20 +89,20 @@ internal class PagePreparer(
 
     /** Records and merges all strokes of the page, so that scrolling to them doesn't wait for slow pens. */
     suspend fun recordAndMergeStrokes(toDraw: PageToDraw) = withContext(Dispatchers.Default) {
-        contentPainter.recordAndMergeStrokes(pageDataManager.getStrokes(toDraw.page.pageId), toDraw.areaInView)
+        contentPainter.recordAndMergeStrokes(toDraw.pages.map { pageDataManager.getStrokes(it.page.pageId) to it.areaInView })
     }
 
     /** Records the strokes in view: a draw would run their slow pens on the main thread. */
     private suspend fun recordStrokes(toDraw: PageToDraw) = withContext(Dispatchers.Default) {
-        val area = toDraw.areaInView
-        val strokes = pageDataManager.getStrokesInRectangle(area, toDraw.page.pageId, byBounds = true)
-        contentPainter.recordStrokes(strokes.orEmpty(), area)
+        contentPainter.recordStrokes(toDraw.pages.map {
+            pageDataManager.getContent(it.page.pageId).inArea(it.areaInView).strokes to it.areaInView
+        })
     }
 
     /** Gets ready what the page shows from files: its background, and its images in view. */
     @MainThread
     private suspend fun prepareFiles(toDraw: PageToDraw) = coroutineScope {
-        launch { pageBackground.prepareForEditor(toDraw.page, toDraw.viewport) }
+        for (drawn in toDraw.pages) if (drawn.isOnScreen) launch { pageBackground.prepareForEditor(drawn.page, drawn.viewport) }
         readImages(toDraw).join()
     }
 
@@ -121,7 +123,7 @@ internal class PagePreparer(
         }
         val others = scope.launch(Dispatchers.Main) {
             inView.join()
-            val images = pageDataManager.getImages(toDraw.page.pageId)
+            val images = toDraw.pages.imagesSeenFrom(toDraw.viewport) { pageDataManager.getImages(it.page.pageId) }
             contentPainter.readOtherImages(images, toDraw.viewport.zoom, toDraw.areaInView)
         }
         imageJobs = listOf(inView, others)
@@ -129,7 +131,7 @@ internal class PagePreparer(
     }
 
     private fun imagesInView(toDraw: PageToDraw): List<Image> =
-        pageDataManager.getImagesInRectangle(toDraw.areaInView, toDraw.page.pageId).orEmpty()
+        toDraw.pages.imagesSeenFrom(toDraw.viewport) { pageDataManager.getImagesInRectangle(it.areaInView, it.page.pageId).orEmpty() }
 
     /**
      * Whether a draw of [toDraw] in [screenArea] lacks images that aren't read yet, or pixels of them. They are then read,
@@ -140,7 +142,7 @@ internal class PagePreparer(
     fun readMissingImages(toDraw: PageToDraw, screenArea: Rect): Boolean {
         val at = toDraw.viewport
         val lacksImages = contentPainter.lacksImages(imagesInView(toDraw), at.zoom, at.toPage(screenArea))
-        if (lacksImages) readImages(toDraw) { CanvasEventBus.redrawPages.emit(setOf(toDraw.page.pageId)) }
+        if (lacksImages) readImages(toDraw) { CanvasEventBus.redrawPages.emit(toDraw.pages.mapTo(HashSet()) { it.page.pageId }) }
         return lacksImages
     }
 }

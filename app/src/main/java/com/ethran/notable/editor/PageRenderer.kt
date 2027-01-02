@@ -15,13 +15,14 @@ import com.ethran.notable.editor.drawing.ContentPainter
 import com.ethran.notable.editor.drawing.drawDebugRectWithLabels
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.drawing.inArea
+import com.ethran.notable.editor.notebook.StripRenderer
 import com.ethran.notable.editor.utils.minus
 import com.ethran.notable.utils.DomainError
 import io.shipbook.shipbooksdk.ShipBook
 
 /**
- * Draws a page as the editor shows it: its background, images and strokes, and the strips beside its sheet. Any thread
- * may draw.
+ * Draws a page as the editor shows it: its background, images and strokes, and the strips beside its sheet; or
+ * the notebook's strip around it ([StripRenderer]). Any thread may draw.
  */
 internal class PageRenderer(
     private val pageDataManager: PageDataManager,
@@ -29,12 +30,15 @@ internal class PageRenderer(
     private val pageBackground: PageBackground,
 ) {
     private val log = ShipBook.getLogger("PageRenderer")
+    private val stripRenderer = StripRenderer(pageDataManager, contentPainter, pageBackground)
 
     /**
      * Draws [screenArea] of [toDraw] into [canvas], which is scaled to its viewport's zoom. Returns what went wrong, or
      * null.
      */
     fun draw(canvas: Canvas, screenArea: Rect, toDraw: PageToDraw): DomainError? {
+        // TODO: temporary, [StripRenderer] should draw a page by itself too, as a strip of one page.
+        if (toDraw.strip != null) return stripRenderer.draw(canvas, screenArea, toDraw.strip)
         val at = toDraw.viewport
         val [width, height] = toDraw.viewSize
         val area = areaOnView(toDraw.page.sheet?.area, at, width, height)
@@ -77,14 +81,10 @@ internal class PageRenderer(
             if (GlobalAppSettings.current.debugMode) {
                 drawDebugRectWithLabels(canvas, RectF(canvasClipBounds), Color.BLACK)
             }
-            error = try {
-                // The area first, so that only what is in it is copied again without the lifted ink.
-                val content = pageDataManager.getContent(shown.pageId).inArea(pageArea).without(toDraw.liftedIds)
-                contentPainter.draw(this, content, at.scroll)
-            } catch (e: Exception) {
-                log.e("Drawing the strokes and images of page ${shown.pageId} failed", e)
-                DomainError.DrawingError("Strokes and images failed: ${e.message ?: e}")
-            }
+            // The area first, so that only what is in it is copied again without the lifted ink.
+            val content = pageDataManager.getContent(shown.pageId).inArea(pageArea).without(toDraw.liftedIds)
+            contentPainter.recordMissing(content.strokes)
+            error = contentPainter.draw(this, content, at.scroll)
         }
         log.d("drawPageArea, finished drawing to canvas: ${canvas.hashCode()}")
         return error

@@ -228,6 +228,9 @@ class PageDataManager @Inject constructor(
     // it loads is held from the start.
     private val held = HashSet<String>()
 
+    // Those of them whose background may go all the same ([keepBackground]).
+    private val heldWithoutBackground = HashSet<String>()
+
     // Running total; invariant (enforced by construction + [assertTotalsLocked]):
     //   entriesTotalBytes == entries.values.sumOf { it.sizeBytes }
     private var entriesTotalBytes = 0L
@@ -343,7 +346,7 @@ class PageDataManager @Inject constructor(
 
     /**
      * Evict least-recently-used pooled backgrounds until the pool fits [backgroundCapLocked].
-     * Backgrounds of held pages are never evicted. An evicted background leaves its page's
+     * Backgrounds of held pages are never evicted, except [heldWithoutBackground]. An evicted background leaves its page's
      * [PageCacheEntry.backgroundRequest] intact and is transparently reloaded on demand by
      * [ensureBackgroundLoaded] when that page is next shown — so this is safe for still-resident
      * pages. Must hold [lock].
@@ -352,7 +355,7 @@ class PageDataManager @Inject constructor(
         val cap = backgroundCapLocked(pendingEntryBytes)
         var total = backgroundBytesLocked()
         if (total <= cap) return
-        val heldKeys = held.mapNotNullTo(HashSet()) { entries[it]?.backgroundSource }
+        val heldKeys = (held - heldWithoutBackground).mapNotNullTo(HashSet()) { entries[it]?.backgroundSource }
         val victims = backgroundCache.values
             .asSequence()
             .filter { it.frame.source !in heldKeys }
@@ -876,8 +879,16 @@ class PageDataManager @Inject constructor(
         }
     }
 
+    /** Whether the held page [pageId] [keeps] its background in memory, as it does from the start. */
+    fun keepBackground(pageId: String, keeps: Boolean) {
+        synchronized(lock) { if (keeps) heldWithoutBackground -= pageId else heldWithoutBackground += pageId }
+    }
+
     fun release(pageId: String) {
-        synchronized(lock) { held -= pageId }
+        synchronized(lock) {
+            held -= pageId
+            heldWithoutBackground -= pageId
+        }
     }
 
     // A page's screen bitmap sits on a shelf here while no one uses it. A view takes it to draw
@@ -1493,7 +1504,10 @@ class PageDataManager @Inject constructor(
         return loadBackground(entry, request, version)?.bitmap != null
     }
 
-    /** Checks for changes by other apps before a received page can reuse its screen bitmap. */
+    /**
+     * Checks for changes by other apps before a received page can reuse its screen bitmap. After one, the pages on screen
+     * that show the file are rendered and drawn again too.
+     */
     @WorkerThread
     internal fun revalidateReceivedBackground(pageId: String) {
         ensureNotMainThread("revalidateReceivedBackground")
@@ -1505,12 +1519,11 @@ class PageDataManager @Inject constructor(
         // Without a render to compare, the next render reads the file anyway.
         if (cached == null || cached.frame.revision != version.number || !cached.fileChanged()) return
         version.publish {
-            synchronized(lock) {
-                // The page about to open loads its background next, so the pages shown need no reload.
-                if (versionOfLocked(source.path) === version && backgroundCache[source] === cached) {
-                    val _ = invalidateBackgroundsLocked(setOf(source.path), version.publishIfCurrent)
-                }
+            val visible = synchronized(lock) {
+                if (versionOfLocked(source.path) !== version || backgroundCache[source] !== cached) return@publish
+                invalidateBackgroundsLocked(setOf(source.path), version.publishIfCurrent)
             }
+            if (visible.isNotEmpty()) dataLoadingScope.launch { val _ = reloadVisibleBackgrounds(visible) }
         }
     }
 

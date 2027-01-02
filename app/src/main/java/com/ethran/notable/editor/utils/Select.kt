@@ -105,6 +105,7 @@ fun selectionBitmap(page: PageView, pageBounds: Rect, content: PageContent): Bit
     val bitmap = createBitmap(size.width, size.height)
     val canvas = Canvas(bitmap)
     canvas.scale(scale, scale)
+    page.contentPainter.recordMissing(content.strokes)
     page.contentPainter.draw(canvas, content, pageBounds.takeTopLeftCornel().toOffset())
     return bitmap
 }

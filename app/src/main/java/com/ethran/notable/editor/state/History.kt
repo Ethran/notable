@@ -44,8 +44,7 @@ class History @AssistedInject constructor(
 
     /** Whether the page can't be changed now. Says so to the user then: for a command to ask before it does anything. */
     fun refusesEdits(): Boolean {
-        if (!pageView.isReadOnly) return false
-        showHint(R.string.page_still_loading)
+        showHint(pageView.readOnlyReason ?: return false)
         return true
     }
 

@@ -8,6 +8,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ethran.notable.R
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageSaver
@@ -307,6 +308,11 @@ class EditorViewModel @Inject constructor(
 
     // ---- Internal document context ----
     private var bookId: String? = null
+    /** How the view shows the notebook. [STRIP]: all its pages as one, so far only to read. [OPENING]: no page is shown yet. */
+    private enum class Shown { OPENING, SINGLE_PAGE, STRIP }
+
+    @Volatile
+    private var shown = Shown.OPENING
     private val currentPageId: String get() = _toolbarState.value.pageId.orEmpty()
 
     // ---- Init guard ----
@@ -360,6 +366,7 @@ class EditorViewModel @Inject constructor(
         }
 
         page.disposeOldPage()
+        shown = Shown.OPENING
         // Stops loading the pages around it. Reset, so a view opened again on the same page
         // prefetches again.
         shownPageId.value = null
@@ -431,6 +438,8 @@ class EditorViewModel @Inject constructor(
             }
 
             is ToolbarAction.ToggleBackgroundSelector -> {
+                // Asked before it opens, as it copies the file picked there.
+                if (action.isOpen && refusesNotebookChange()) return
                 _toolbarState.update { it.copy(isBackgroundSelectorModalOpen = action.isOpen) }
             }
 
@@ -532,7 +541,19 @@ class EditorViewModel @Inject constructor(
         }
     }
 
+    /** Whether the notebook can't be changed now: it is shown as a strip, or still opens. Says so to the user then. */
+    private fun refusesNotebookChange(): Boolean {
+        val reason = when (shown) {
+            Shown.OPENING -> R.string.page_still_loading
+            Shown.STRIP -> R.string.strip_is_read_only
+            Shown.SINGLE_PAGE -> return false
+        }
+        showHint(context.getString(reason))
+        return true
+    }
+
     private fun handleAddPage() {
+        if (refusesNotebookChange()) return
         val id = bookId ?: return
         val afterPageId = currentPageId
         val request = newPageRequest()
@@ -545,6 +566,8 @@ class EditorViewModel @Inject constructor(
         appRepository.kvProxy.updateAppSettings { it.copy(scribbleToEraseEnabled = enabled) }
 
     private fun handleImagePicked(uri: Uri) {
+        // Asked before the file is copied. [ImageHandler] asks the view again, which may have changed by then.
+        if (refusesNotebookChange()) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val copiedFile = copyImageToDatabase(context, uri)
@@ -577,6 +600,7 @@ class EditorViewModel @Inject constructor(
     }
 
     private fun handleBackgroundChange(type: String, path: String?) {
+        if (refusesNotebookChange()) return
         viewModelScope.launch(Dispatchers.IO) {
             val page = appRepository.pageRepository.getById(currentPageId) ?: return@launch
             val updatedPage = if (path == null) {
@@ -803,11 +827,11 @@ class EditorViewModel @Inject constructor(
     // --------------------------------------------------------
 
     private suspend fun getNextPageId(): String? {
-        return if (bookId != null) {
-            appRepository.getNextPageIdFromBookAndPageOrCreate(
-                pageId = currentPageId, notebookId = bookId!!
-            )
-        } else null
+        val notebookId = bookId ?: return null
+        val pageId = currentPageId.ifEmpty { return null } // the toolbar hasn't loaded it yet
+        // After the last page comes a new one, unless the notebook is only read, or still opens.
+        return if (shown == Shown.SINGLE_PAGE) appRepository.getNextPageIdFromBookAndPageOrCreate(notebookId, pageId)
+        else appRepository.getNextPageIdFromBookAndPage(notebookId, pageId)
     }
 
     private suspend fun getPreviousPageId(): String? {
@@ -823,10 +847,30 @@ class EditorViewModel @Inject constructor(
      * its lease by then, so [prefetchAround] can cancel that page's load.
      */
     @MainThread
-    fun onPageShown(pageId: String, notebookId: String?) {
+    fun onPageShown(pageId: String, notebookId: String?, inStrip: Boolean = false) {
         checkMainThread("EditorViewModel.onPageShown")
+        shown = if (inStrip) Shown.STRIP else Shown.SINGLE_PAGE
         // A selection belongs to the page it was made on, which was just left.
         selectionState.reset()
+        followPage(pageId, notebookId)
+    }
+
+    /**
+     * Called by the [PageView] once it has moved the focus along its notebook's strip to [pageId]. That page is the current
+     * one now, unless the user has asked for another that the view, which showed [shownRequest] last, is still to show. Returns whether it is.
+     */
+    @MainThread
+    fun onFocusMoved(pageId: String, notebookId: String?, shownRequest: Long): Boolean {
+        checkMainThread("EditorViewModel.onFocusMoved")
+        followPage(pageId, notebookId)
+        if ((_pageRequest.value?.number ?: 0L) > shownRequest) return false
+        _pageRequest.value = null
+        _toolbarState.update { it.copy(pageId = pageId) }
+        return true
+    }
+
+    /** Has the loads around it, and the page that the notebook opens on, follow [pageId]. */
+    private fun followPage(pageId: String, notebookId: String?) {
         shownPageId.value = pageId
         appRepository.recordLastOpenedPage(pageId)
         if (notebookId == null) return
@@ -844,10 +888,11 @@ class EditorViewModel @Inject constructor(
      * Loads the pages next to the shown [pageId] ahead of a page turn, and has their thumbnails
      * rendered at full width for their first paint. Loads of pages left behind stop first, so they
      * don't compete with it; the neighbours load once the shown page has, into the budget it leaves.
+     * A strip chooses its pages itself; only the one in focus, which the page commands need, is loaded from here too.
      */
     private suspend fun prefetchAround(pageId: String) {
         try {
-            val neighborIds = neighborsOf(pageId)
+            val neighborIds = if (shown == Shown.STRIP) emptyList() else neighborsOf(pageId)
             pageDataManager.cancelLoadsExcept(neighborIds.toSet() + pageId)
             // The view reloads the shown page's background; here only its load is waited for.
             pageDataManager.awaitPageLoad(pageId)
@@ -892,9 +937,11 @@ class EditorViewModel @Inject constructor(
         }
     }
 
+    /** The number of the request [changePage] last applied. */
+    private var lastRequest = 0L
     private val _pageRequest = MutableStateFlow<PageRequest?>(null)
 
-    /** The page request [changePage] last applied, which the view shows; null before the first. */
+    /** The page request [changePage] last applied, which the view shows; null before the first, and once a strip was scrolled on from it. */
     val pageRequest: StateFlow<PageRequest?> = _pageRequest.asStateFlow()
 
     /** Numbers a page request when the user makes it, for [changePage]. */
@@ -909,11 +956,11 @@ class EditorViewModel @Inject constructor(
     @MainThread
     fun changePage(id: String, request: Long = newPageRequest()) {
         checkMainThread("EditorViewModel.changePage")
-        val applied = _pageRequest.value?.number ?: 0L
-        if (request < applied) {
-            log.d("Page request $request for $id dropped: request $applied came after it")
+        if (request < lastRequest) {
+            log.d("Page request $request for $id dropped: request $lastRequest came after it")
             return
         }
+        lastRequest = request
         log.d("Changing page to $id, from $currentPageId")
         // Applied even for the page shown, so whoever waits for it sees it shown.
         _pageRequest.value = PageRequest(request, id)

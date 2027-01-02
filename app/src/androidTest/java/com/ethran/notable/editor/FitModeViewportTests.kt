@@ -70,7 +70,7 @@ class FitModeViewportTests {
     /** Chooses [fit] as the fit button does: saved for the view's orientation, then applied. */
     private suspend fun choose(page: PageView, fit: FitMode) {
         GlobalAppSettings.updateInMemory { it.withFit(page.isLandscape, fit) }
-        onMain { page.refit(page.currentPageId) }
+        onMain { page.refit(page.currentShowing) }
     }
 
     private suspend fun open(sheet: SheetSize?, viewWidth: Int, viewHeight: Int): PageView =
@@ -144,10 +144,10 @@ class FitModeViewportTests {
         val page = open(A5_SHEET, viewWidth, (viewWidth * 1.4f).toInt())
         assertEquals(false, page.viewFit.first().isOffFit)
 
-        onMain { page.pinchAndSettle(page.currentPageId, 0.75f) }
+        onMain { page.pinchAndSettle(page.currentShowing, 0.75f) }
         assertEquals(true, page.viewFit.first().isOffFit)
 
-        onMain { page.resetView(page.currentPageId) }
+        onMain { page.resetView(page.currentShowing) }
         assertEquals(fitted(viewWidth, A5_SHEET), page.zoom, 0.001f)
         assertEquals(false, page.viewFit.first().isOffFit)
     }
@@ -161,11 +161,11 @@ class FitModeViewportTests {
         val framed = page.viewport.value
         assertEquals(false, page.viewFit.first().isOffFit)
 
-        onMain { page.moveViewBy(page.currentPageId, Offset(200f, 0f)) }
+        onMain { page.moveViewBy(page.currentShowing, Offset(200f, 0f)) }
         assertEquals("panned at the fit's zoom", framed.zoom, page.zoom, 0f)
         assertEquals(true, page.viewFit.first().isOffFit)
 
-        onMain { page.resetView(page.currentPageId) }
+        onMain { page.resetView(page.currentShowing) }
         assertEquals(framed, page.viewport.value)
         assertEquals(false, page.viewFit.first().isOffFit)
     }
@@ -182,7 +182,7 @@ class FitModeViewportTests {
         val isOffFit = page.viewFit.map { it.isOffFit }.stateIn(watcher, SharingStarted.Eagerly, null)
         try {
             // Panned 100 px sideways off a sheet as wide as the view: off the fit.
-            onMain { page.moveViewBy(page.currentPageId, Offset(100f, 0f)) }
+            onMain { page.moveViewBy(page.currentShowing, Offset(100f, 0f)) }
             withTimeout(2.seconds) { isOffFit.first { it == true } }
 
             // 100 px narrower, the sheet framed there is at the same scroll.
@@ -208,7 +208,7 @@ class FitModeViewportTests {
         val isOffFit = page.viewFit.map { it.isOffFit }.stateIn(watcher, SharingStarted.Eagerly, null)
         try {
             // About the origin, so the view stays framed: at 0.75 it spans the sheet exactly.
-            onMain { page.pinchAndSettle(page.currentPageId, 0.75f) }
+            onMain { page.pinchAndSettle(page.currentShowing, 0.75f) }
             assertEquals(PageViewport(zoom = 0.75f), page.viewport.value)
             withTimeout(2.seconds) { isOffFit.first { it == true } }
 
@@ -236,7 +236,7 @@ class FitModeViewportTests {
         try {
             onMain {
                 // Settled as a pinch ends: 0.975 snaps to 1.
-                page.settleTransform(page.currentPageId, listOf(ScreenTransform(scaleFactor = 1.3f)), Offset.Zero)
+                page.settleTransform(page.currentShowing, listOf(ScreenTransform(scaleFactor = 1.3f)), Offset.Zero)
             }
             assertEquals(PageViewport(), page.viewport.value)
             withTimeout(2.seconds) { isOffFit.first { it == true } }

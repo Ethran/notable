@@ -14,6 +14,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.core.graphics.withClip
+import androidx.core.graphics.withTranslation
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.datastore.GlobalAppSettings
@@ -66,6 +67,7 @@ private val marginPaint = Paint().apply {
     this.color = MARGIN_COLOR
     this.strokeWidth = 2f
 }
+private val sheetEdgePaint = marginPaint.copy().apply { style = Paint.Style.STROKE }
 private val paginationLinePaint = Paint().apply {
     color = Color.RED
     strokeWidth = 4f
@@ -406,6 +408,27 @@ fun drawStrips(canvas: Canvas, area: Rect, sheet: IntRect, viewWidth: Int, viewH
             if (sheet.top > 0) drawLine(left, sheet.top - 1f, right, sheet.top - 1f, marginPaint)
             if (sheet.bottom < viewHeight) drawLine(left, sheet.bottom + 1f, right, sheet.bottom + 1f, marginPaint)
         }
+    }
+}
+
+/** How far outside its sheet a page's edge is drawn, in screen pixels. */
+internal const val SHEET_EDGE = 2
+
+/** A line around [sheet] (screen pixels, on an unscaled [canvas]), just outside it. */
+internal fun drawSheetEdge(canvas: Canvas, sheet: Rect) {
+    // Two pixels wide, centred on a pixel outside: it covers the two pixels next to the sheet.
+    canvas.drawRect(sheet.left - 1f, sheet.top - 1f, sheet.right + 1f, sheet.bottom + 1f, sheetEdgePaint)
+}
+
+/**
+ * The dotted desk under a notebook's pages in [area] (screen pixels, on an unscaled [canvas]). Its
+ * dots move with [origin], a point on the screen that moves with the pages.
+ */
+internal fun drawDesk(canvas: Canvas, area: Rect, origin: IntOffset) {
+    val dx = origin.x.mod(STRIP_DOT_SPACING).toFloat()
+    val dy = origin.y.mod(STRIP_DOT_SPACING).toFloat()
+    canvas.withTranslation(dx, dy) {
+        drawRect(area.left - dx, area.top - dy, area.right - dx, area.bottom - dy, stripPaint)
     }
 }
 

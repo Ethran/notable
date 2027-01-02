@@ -82,6 +82,26 @@ final post. Each gesture has a token so settling one cannot re-enable ink
 during another. Tapping a scroll strip moves the page in one step
 (`requestScroll`) without holding the pen off.
 
+## A notebook as one strip
+
+With the experimental `verticalNotebooks` setting, `PageView` shows a notebook whose
+pages all have a sheet as one vertical strip, for now only to read. Any other notebook,
+or one with a cover, is shown page by page.
+
+- **Focus.** One page has it: the one at the middle of the view, once the view rests
+  (`PageView.focusCentrePage`). `openPage`, the viewport and page commands are that
+  page's. Nothing on the screen moves with the focus.
+- **Read-only.** `PageView.readOnlyReason` is the message for whoever tries to edit.
+- **Loading.** [NearbyPages](../app/src/main/java/com/ethran/notable/editor/notebook/NearbyPages.kt)
+  holds and loads the pages on the screen and those next to them. Until a page is in, its
+  thumbnail stands in for it, or its paper if it has none. What opens on the screen has
+  the thumbnails from the start. Zoomed far out, the pages nearest to the middle are loaded.
+  Only backgrounds on the screen are rendered for a zoom and kept in memory.
+- **Drawing.** All paper first, then all ink, so a stroke over a page's edge shows whole.
+  Everything lies on whole screen pixels and moves with the pages, so after a pan only the
+  exposed part is drawn. A strip's bitmap never goes on the shelf.
+- **Fit.** To the width of the widest page.
+
 ## Drawing and closing the editor
 
 `DrawCanvas` consumes stylus and eraser events before they reach Compose.

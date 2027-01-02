@@ -40,10 +40,16 @@ com.ethran.notable/
         - CanvasEventBus.kt — App-wide canvas signals (redraw, refresh, resumed/focus state).
         - QuickNavScrubs.kt — QuickNav scrubs and their page previews; each scrub has its own id (`CanvasEventBus.quickNav`).
     - drawing/ — Rendering: page drawing (pageDrawing.kt), backgrounds (backgrounds.kt), dry-stroke renderers (StrokeRenderer.kt, AppStrokeRenderer.kt, onyx/ with the Onyx pen wrappers), what a view draws its strokes and images with (ContentPainter.kt), which keeps what slow pens drew (StrokeRecorder.kt, StrokeRecording.kt) and the bitmaps of images (ImageCache.kt), where strokes have ink (InkBounds.kt), pen styles (StrokeStyleRegistry.kt, penStrokes.kt).
-    - notebook/ — A notebook laid out as one vertical strip. Not shown yet:
+    - notebook/ — A notebook shown as one vertical strip (see `docs/editor-state-and-view.md`):
+        - StripSession.kt — The strip a PageView shows, if any, and where the view is on it; ties the classes here together.
+        - NotebookStrip.kt — The pages of a notebook that can be shown as a strip.
         - NotebookLayout.kt — Where the pages lie along the strip.
         - StripViewport.kt — The strip as a view shows it: each page's viewport and place on the screen.
-        - ShownPages.kt — Which pages a view shows and where, a page by itself or a strip: what tools ask.
+        - StripMoves.kt — Where the view goes when a page is opened or turned to.
+        - NearbyPages.kt — The pages near the view: holds and loads them.
+        - StripPageReader.kt — Gets one page of a strip ready to draw: its preview, then its data, background, images and strokes.
+        - StripRenderer.kt, StripToDraw.kt — Draws a strip: the desk, all paper, then all ink; and what a draw goes by.
+        - ShownPages.kt — Which pages a view shows and where, a page by itself or a strip: what tools will ask.
     - state/ — Editor-specific state management:
         - History.kt — Makes and draws the edits of the shown page, and undoes and redoes them.
         - UndoSteps.kt — The edits that can be undone and redone, per page.

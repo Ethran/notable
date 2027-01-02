@@ -78,6 +78,11 @@ class DrawCanvas(
             parent?.requestDisallowInterceptTouchEvent(true)
             // [AndroidPen] does it itself: a pen that comes after a palm isn't seen here.
             if (androidPen == null) putDownSelectionByPen(event)
+            // The pen is off on a page that is only read: say why, or it would seem broken.
+            // Not while a page loads, which takes only a moment.
+            if (event.actionMasked == MotionEvent.ACTION_DOWN && page.pageReady) {
+                val _ = history.refusesEdits()
+            }
 
             // The strokes come from the SDK ([OnyxInputHandler]) or from [PenTouches].
             // Consume completely. This prevents Compose underneath from ever

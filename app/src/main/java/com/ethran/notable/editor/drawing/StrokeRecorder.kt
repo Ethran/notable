@@ -11,8 +11,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.time.measureTime
@@ -45,9 +45,17 @@ internal class StrokeRecorder(
     // The ids of the strokes that are being recorded right now.
     private val inProgress: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-    /** Draws [strokes] moved by [offset], each over the ones before it. */
+    // All that is recorded ahead at a time shares them: a strip loads several pages at once.
+    private val workers = Dispatchers.Default.limitedParallelism(WORKERS)
+
+    /**
+     * Records those of [strokes] that aren't yet, as many as fit in memory. To be called before they are drawn, once for
+     * all that show together: page by page, two full pages would push each other's recordings out at every draw.
+     */
+    fun recordMissing(strokes: List<Stroke>) = toRecord(worthRecording(strokes)).forEach(::record)
+
+    /** Draws [strokes] moved by [offset], each over the ones before it. The pen runs for those without a recording. */
     fun drawStrokes(canvas: Canvas, strokes: List<Stroke>, offset: Offset) {
-        toRecord(worthRecording(strokes)).forEach(::record)
         for (stroke in strokes) {
             val recording = recordingOf(stroke)
             if (recording != null) recording.draw(canvas, stroke, offset)
@@ -55,20 +63,30 @@ internal class StrokeRecorder(
         }
     }
 
+    /** Whether drawing [strokes] runs no slow pen. */
+    fun isRecorded(strokes: List<Stroke>): Boolean = worthRecording(strokes).all { recordingOf(it) != null }
+
     /**
-     * Records [strokes], as many as fit in memory, on background threads and returns when they are
-     * done, so that drawing them doesn't run a slow pen. Those in [areaInView] come first, then the
-     * nearest to it.
+     * Records the strokes of [pages], as many as fit in memory, on background threads and returns when
+     * they are done, so that drawing them doesn't run a slow pen. Each page comes with the area in view,
+     * in its coordinates: the strokes there come first, then the nearest to it.
      */
-    suspend fun recordAhead(strokes: List<Stroke>, areaInView: Rect) {
-        val nearestFirst = worthRecording(strokes).sortedBy { it.distanceFrom(areaInView) }
-        val missing = toRecord(nearestFirst)
+    suspend fun recordAhead(pages: List<Pair<List<Stroke>, Rect>>) = recordInOrder(nearestFirst(pages))
+
+    private suspend fun recordInOrder(strokes: List<Stroke>) {
+        val missing = toRecord(strokes)
         if (missing.isEmpty()) return
         val waiting = ConcurrentLinkedQueue(missing)
         val time = measureTime {
             coroutineScope {
                 repeat(WORKERS) {
-                    launch(Dispatchers.Default) { while (isActive) record(waiting.poll() ?: break) }
+                    launch(workers) {
+                        while (true) {
+                            record(waiting.poll() ?: break)
+                            // Lets the other calls take turns, and ends here once cancelled.
+                            yield()
+                        }
+                    }
                 }
             }
         }
@@ -76,14 +94,15 @@ internal class StrokeRecorder(
     }
 
     /**
-     * [recordAhead] for a page that is shown already: after that it merges the shapes in the recordings
-     * of [strokes] ([StrokeRecording.merged]), which takes about 6 ms a stroke on a Note Air 4C.
+     * [recordAhead] for [pages] that are shown already: after that it merges the shapes in the recordings
+     * of the strokes ([StrokeRecording.merged]), which takes about 6 ms a stroke on a Note Air 4C.
      */
-    suspend fun recordAndMerge(strokes: List<Stroke>, areaInView: Rect) {
-        recordAhead(strokes, areaInView)
+    suspend fun recordAndMerge(pages: List<Pair<List<Stroke>, Rect>>) {
+        val strokes = nearestFirst(pages)
+        recordInOrder(strokes)
         // A snapshot, because a lookup would mark each recording as drawn just now.
         val recorded = recordings.snapshot()
-        for (stroke in strokes.sortedBy { it.distanceFrom(areaInView) }) {
+        for (stroke in strokes) {
             currentCoroutineContext().ensureActive()
             val recording = recorded.remove(stroke.id) ?: continue
             val merged = recording.merged() ?: continue
@@ -93,6 +112,12 @@ internal class StrokeRecorder(
             }
         }
     }
+
+    /** The strokes of [pages] that are worth recording, those in view first. */
+    private fun nearestFirst(pages: List<Pair<List<Stroke>, Rect>>): List<Stroke> = pages
+        .flatMap { [strokes, areaInView] -> worthRecording(strokes).map { it to it.distanceFrom(areaInView) } }
+        .sortedBy { [_, distance] -> distance }
+        .map { [stroke, _] -> stroke }
 
     // Only slow pens, and only opaque ink: see-through ink could get a wrong colour from its recording.
     private fun worthRecording(strokes: List<Stroke>): List<Stroke> = strokes.filter {
@@ -129,6 +154,8 @@ internal class StrokeRecorder(
             if (recordingOf(stroke) != null) return
             val recording = StrokeRecording.record(stroke, penRenderer) ?: return
             recordings.put(stroke.id, recording)
+        } catch (e: Exception) {
+            log.e("Recording stroke ${stroke.id} failed", e)
         } finally {
             inProgress -= stroke.id
         }

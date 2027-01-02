@@ -60,7 +60,7 @@ class PageScopedInputTest {
         viewWidth = 400,
         viewHeight = 600,
         snackManager = SnackState(),
-        onPageShown = {},
+        onPageShown = { _, _ -> },
     )
 
     // Pen input and undo run on the main thread, as in the editor.

@@ -7,6 +7,8 @@ import androidx.compose.ui.unit.IntSize
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.editor.notebook.NotebookStrip
+import com.ethran.notable.editor.notebook.StripViewport
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,20 +22,23 @@ import kotlin.math.roundToInt
 // Two zooms within this of each other are the same zoom: a fitted zoom is a division.
 private const val ZOOM_APPROX_EPSILON = 0.01f
 
-// How far, in page pixels, a view may be from framing its sheet and still count as framed.
-private const val FRAMED_SLACK_PX = 0.5f
+// How far, in screen pixels, a view may be from framing its sheet and still count as framed: a strip lies on whole ones.
+private const val FRAMED_SLACK_PX = 1f
 
 /** What the toolbar shows of a [PageView]: the page's [sheet], the [fit] in force, and whether the view [isOffFit]. */
 data class ViewFit(val sheet: SheetSize?, val fit: FitMode, val isOffFit: Boolean)
 
 /**
- * Where a view is on the page it shows: its [viewport], and what that goes by, the page's sheet, the view's [size] and
+ * Where a view is on the page it shows: its [viewport], and what that goes by, the [area] it moves over, its [size] and
  * the fit in force. It knows nothing of the page's content or of what is drawn. Its [PageView] moves it, on the main
  * thread; it can be read from any.
  *
- * @param openPage the page shown.
+ * @param openPage the page shown, or the one of the strip in focus: the viewport is in its coordinates.
+ * @param strip the notebook's strip shown, or null for a page by itself.
  */
-internal class ViewportController(private val openPage: StateFlow<OpenPage>, viewWidth: Int, viewHeight: Int) {
+internal class ViewportController(
+    private val openPage: StateFlow<OpenPage>, private val strip: StateFlow<NotebookStrip?>, viewWidth: Int, viewHeight: Int,
+) {
     private val sizeFlow = MutableStateFlow(IntSize(viewWidth, viewHeight))
     val size: IntSize get() = sizeFlow.value
 
@@ -48,18 +53,30 @@ internal class ViewportController(private val openPage: StateFlow<OpenPage>, vie
     // prepared.
     private val leftPages = ConcurrentHashMap<String, LeftViewport>()
 
-    private val sheet: SheetSize? get() = openPage.value.sheet
+    /**
+     * What the view moves over and a fit frames, in the coordinates of the page shown: its sheet, or the whole strip
+     * around it; null for an infinite page.
+     */
+    val area: IntRect? get() = areaOf(openPage.value, strip.value)
+
+    // For a moment the two can be of different notebooks, as another one is being shown.
+    private fun areaOf(page: OpenPage, strip: NotebookStrip?): IntRect? =
+        strip?.layout?.run { get(page.pageId)?.let(::areaSeenFrom) } ?: page.sheet?.area
+
+    /** The strip as this view shows it with the page in focus at [at], or null for a page by itself. */
+    fun stripAt(at: PageViewport = viewport.value): StripViewport? =
+        strip.value?.let { StripViewport(it.layout, it.placedPage(openPage.value.pageId), at, size) }
 
     /** Whether this view is wider than tall, read from its own size rather than the device's. */
     val isLandscape: Boolean get() = size.width > size.height
 
     /* ---------------- pages ---------------- */
 
-    /** The viewport [page] opens at in this view: the one it was left at, or else its saved scroll at the fit. */
+    /** The viewport [page] opens at in this view, by itself: the one it was left at, or else its saved scroll at the fit. */
     fun openingViewport(page: OpenPage): PageViewport = openingViewport(
         left = leftPages[page.pageId],
         saved = page.savedScroll,
-        zoom = fitZoomFor(fitFlow.value, page.sheet, size.width),
+        zoom = fitZoomFor(fit, page.sheet?.area, size.width),
         sheet = page.sheet,
         viewWidth = size.width,
         viewHeight = size.height,
@@ -80,14 +97,22 @@ internal class ViewportController(private val openPage: StateFlow<OpenPage>, vie
 
     /* ---------------- moves ---------------- */
 
-    /** Moves the view to [target], kept [withinLimits]. Returns where that is. */
+    /**
+     * Moves the view to [target], kept [withinLimits]. Returns where that is. A strip is drawn at whole pixels of the
+     * screen, and the view goes there with it ([toWholePixels]), but not for a step of a zoom: that can be smaller.
+     */
     @MainThread
-    fun moveTo(target: PageViewport): PageViewport = withinLimits(target).also { viewportFlow.value = it }
+    fun moveTo(target: PageViewport, toWholePixels: Boolean = true): PageViewport {
+        val allowed = withinLimits(target)
+        val next = if (toWholePixels) stripAt(allowed)?.roundedToPixels() ?: allowed else allowed
+        viewportFlow.value = next
+        return next
+    }
 
     /** [target], or the nearest to it that panning and zooming may reach. */
-    fun withinLimits(target: PageViewport): PageViewport = fittedToArea(target, sheet?.area, size.width, size.height)
+    fun withinLimits(target: PageViewport): PageViewport = fittedToArea(target, area, size.width, size.height)
 
-    /** [start] after [samples], each applied, then fitted to the sheet, in the order the fingers made them. */
+    /** [start] after [samples], each applied, then kept [withinLimits], in the order the fingers made them. */
     fun afterSamples(start: PageViewport, samples: List<ScreenTransform>): PageViewport =
         samples.fold(start) { viewport, sample -> withinLimits(applyScreenTransform(viewport, sample)) }
 
@@ -140,33 +165,36 @@ internal class ViewportController(private val openPage: StateFlow<OpenPage>, vie
 
     private fun savedFit(): FitMode = GlobalAppSettings.current.fitFor(isLandscape)
 
-    /** The zoom the fit in force gives the shown page in this view. */
-    private val fitZoom: Float
-        get() = fitZoomFor(fitFlow.value, sheet, size.width)
+    /** The fit in force. */
+    val fit: FitMode get() = fitFlow.value
 
-    /** The viewport near [scroll] at the fit in force, framing the sheet. */
+    /** The zoom the fit in force gives in this view: to the shown page, or to the widest one of the strip. */
+    private val fitZoom: Float
+        get() = fitZoomFor(fit, area, size.width)
+
+    /** The viewport near [scroll] at the fit in force, framing the [area]. */
     fun atFit(scroll: Offset): PageViewport =
-        framedOnArea(PageViewport(scroll, fitZoom), sheet?.area, size.width, size.height)
+        framedOnArea(PageViewport(scroll, fitZoom), area, size.width, size.height)
 
     /** The shown page's sheet, the fit in force, and whether the view is off it, as they change. */
-    val viewFit: Flow<ViewFit> = combine(openPage, fitFlow, viewportFlow, sizeFlow) { page, fit, viewport, size ->
-        ViewFit(page.sheet, fit, isOffFit = isOffFit(viewport, page.sheet, fit, size))
+    val viewFit: Flow<ViewFit> = combine(openPage, strip, fitFlow, viewportFlow, sizeFlow) { page, strip, fit, viewport, size ->
+        ViewFit(page.sheet, fit, isOffFit = isOffFit(viewport, areaOf(page, strip), fit, size))
     }.distinctUntilChanged()
 
     /**
-     * Whether [viewport] is away from where [fit] puts a page with [sheet] in a view of [size]: at
-     * another zoom, or, panned, no longer framing the sheet ([framedOnArea]).
+     * Whether [viewport] is away from where [fit] puts [area] in a view of [size]: at another zoom, or,
+     * panned, no longer framing it ([framedOnArea]).
      */
-    private fun isOffFit(viewport: PageViewport, sheet: SheetSize?, fit: FitMode, size: IntSize): Boolean {
-        val framed = framedOnArea(viewport, sheet?.area, size.width, size.height).scroll
-        return abs(viewport.zoom - fitZoomFor(fit, sheet, size.width)) > ZOOM_APPROX_EPSILON ||
-            (viewport.scroll - framed).getDistance() > FRAMED_SLACK_PX
+    private fun isOffFit(viewport: PageViewport, area: IntRect?, fit: FitMode, size: IntSize): Boolean {
+        val framed = framedOnArea(viewport, area, size.width, size.height).scroll
+        return abs(viewport.zoom - fitZoomFor(fit, area, size.width)) > ZOOM_APPROX_EPSILON ||
+            (viewport.scroll - framed).getDistance() * viewport.zoom > FRAMED_SLACK_PX
     }
 
     /* ---------------- areas ---------------- */
 
-    /** Where the shown page's sheet lies on the screen now; the whole view for an infinite page. */
-    val sheetArea: IntRect get() = areaOnView(sheet?.area, viewport.value, size.width, size.height)
+    /** Where the shown page's sheet, or the whole strip, lies on the screen now; the whole view for an infinite page. */
+    val panAreaOnScreen: IntRect get() = areaOnView(area, viewport.value, size.width, size.height)
 
     /** Whether [area] of the screen is all of the view. */
     fun fillsView(area: IntRect): Boolean = area == wholeView(size)
@@ -176,7 +204,7 @@ internal class ViewportController(private val openPage: StateFlow<OpenPage>, vie
         get() = GlobalAppSettings.current.writeBesideSheet
 
     /** Where the pen writes on the screen now: the sheet's area, or the whole view ([writeBesideSheet]). */
-    val penArea: IntRect get() = if (writeBesideSheet) wholeView(size) else sheetArea
+    val penArea: IntRect get() = if (writeBesideSheet) wholeView(size) else panAreaOnScreen
 
     private fun wholeView(size: IntSize) = IntRect(0, 0, size.width, size.height)
 }
