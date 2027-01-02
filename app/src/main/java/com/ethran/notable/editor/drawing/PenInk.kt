@@ -8,6 +8,7 @@ import androidx.core.graphics.ColorUtils
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.editor.utils.Pen
 import kotlin.math.hypot
+import kotlin.math.pow
 
 /**
  * PROTOTYPE. Live ink that can be drawn piece by piece: each piece is only the newest part of the stroke.
@@ -56,9 +57,9 @@ class PenInk(pen: Pen, private val size: Float, color: Int) {
         canvas.drawPath(path, paint)
     }
 
-    // A circle at each point, and a band to the one before. The widths are fitted to saved strokes by eye.
+    // A circle at each point, and a band to the one before. The width is that of saved strokes, measured at sizes 3 to 20.
     private fun addNib(x: Float, y: Float, pressure: Float) {
-        val radius = (size * (0.07f + 0.65f * pressure)).coerceAtLeast(0.5f)
+        val radius = ((size + 3f) * pressure.pow(0.6f) / 2).coerceAtLeast(0.5f)
         val length = hypot(x - lastX, y - lastY)
         if (started && length > 0f) {
             val nx = -(y - lastY) / length

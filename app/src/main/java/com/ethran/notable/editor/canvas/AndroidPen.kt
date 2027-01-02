@@ -27,6 +27,7 @@ import com.ethran.notable.editor.utils.rawDrawingArea
 import com.ethran.notable.ui.convertDpToPixel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import kotlin.math.ceil
@@ -34,8 +35,12 @@ import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.time.Duration.Companion.milliseconds
 
 private const val MAX_GAP_PX = 4f
+
+// From posting the page until the screen shows it: a few frames.
+private val PAGE_SHOWN_AFTER = 80.milliseconds
 
 /**
  * PROTOTYPE. The pen of a device without an Onyx pen: reads Android's events, shows the live ink and
@@ -56,7 +61,7 @@ class AndroidPen(
     /** The layer for the fast preview; null until [com.ethran.notable.editor.ui.EditorSurface] adds it. */
     var fastInk: FastInkView? = null
 
-    /** What the pen is doing now, from touch to lift, or until it is committed. */
+    /** A stroke, from touch until its live ink is taken away. */
     private class Active(
         val pointerId: Int,
         val finger: Boolean,
@@ -76,6 +81,9 @@ class AndroidPen(
 
     private val exactAge = InkAge("exact preview")
     private var active: Active? = null
+
+    // Finished, but maybe not visible on the page yet: their live ink stays, or they would blink.
+    private val lifted = mutableListOf<Active>()
     private val sample = MotionEvent.PointerCoords()
     private val toolbarState get() = viewModel.toolbarState.value
 
@@ -217,14 +225,23 @@ class AndroidPen(
         if (track.erases) committer.eraseAlong(penTrack) else committer.commitTrack(penTrack)
         exactAge.report()
         fastInk?.age?.report()
-        // The ink is on the page before the preview goes, so it doesn't blink.
+        active = null
+        lifted += track
         scope.launch(Dispatchers.Main.immediate) {
             CanvasEventBus.drawingInProgress.withLock { }
-            if (active === track) cancel()
+            delay(PAGE_SHOWN_AFTER)
+            lifted -= track
+            hideLifted()
         }
     }
 
-    /** Takes the live ink away. */
+    /** Takes away the live ink of strokes that are on the page. [fastInk] is only cleared whole, so not during a stroke. */
+    private fun hideLifted() {
+        if (active?.fast != true && lifted.none { it.fast }) fastInk?.clear()
+        exactInk.postInvalidateOnAnimation()
+    }
+
+    /** Drops the stroke under way, and its live ink. */
     fun cancel() {
         val track = active ?: return
         active = null
@@ -233,9 +250,16 @@ class AndroidPen(
 
     /** Draws the live ink over the page, unless it is on [fastInk]. */
     fun draw(canvas: Canvas) {
-        val track = active ?: return
+        active?.let { if (!isCurrent(it)) cancel() }
+        for (track in lifted) if (isCurrent(track)) draw(canvas, track)
+        active?.let { track ->
+            draw(canvas, track)
+            if (!track.fast) exactAge.add(track.lastTime)
+        }
+    }
+
+    private fun draw(canvas: Canvas, track: Active) {
         if (track.fast || track.points.isEmpty()) return
-        if (!isCurrent(track)) return cancel()
         canvas.withSave {
             val _ = clipRect(track.limit)
             scale(track.viewport.zoom, track.viewport.zoom)
@@ -243,7 +267,6 @@ class AndroidPen(
             val points = track.points.map(track.viewport::toPage)
             if (track.ink != null) track.ink.drawAll(this, points) else drawAsSaved(this, points)
         }
-        exactAge.add(track.lastTime)
     }
 
     private fun drawAsSaved(canvas: Canvas, points: List<StrokePoint>) {
