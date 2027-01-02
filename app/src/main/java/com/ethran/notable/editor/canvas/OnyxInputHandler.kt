@@ -21,6 +21,7 @@ import com.ethran.notable.editor.utils.handleDraw
 import com.ethran.notable.editor.utils.handleErase
 import com.ethran.notable.editor.utils.handleScribbleToErase
 import com.ethran.notable.editor.utils.handleSelect
+import com.ethran.notable.editor.utils.liveStroke
 import com.ethran.notable.editor.utils.onSurfaceInit
 import com.ethran.notable.editor.utils.penToStroke
 import com.ethran.notable.editor.utils.rawDrawingArea
@@ -133,10 +134,8 @@ class OnyxInputHandler(
         log.i("Update pen and stroke")
         when (toolbarState.mode) {
             Mode.Draw, Mode.Line -> {
-                val width = liveWidth()
-                pen.setStroke(
-                    penToStroke(toolbarState.pen), width, toolbarState.activePenSetting.color
-                )
+                val [style, width] = liveStroke()
+                pen.setStroke(style, width, toolbarState.activePenSetting.color)
                 // Match the live square-pen nib angle to the dry render (+45°) so the calligraphy
                 // stroke doesn't rotate on pen-up.
                 if (toolbarState.pen == Pen.CALLIGRAPHY) {
@@ -156,18 +155,10 @@ class OnyxInputHandler(
     }
 
     /**
-     * The width to ask of the firmware, so that a stroke is as wide while it is written as once finished. It depends on
-     * the zoom, but a zoom turns the pen off, and the pen asks again when it comes back on ([configurePen]).
+     * What the firmware draws the current pen's stroke with. It depends on the zoom, but a zoom turns the pen off, and
+     * the pen asks again when it comes back on ([configurePen]).
      */
-    private fun liveWidth(): Float {
-        // These two draw about 3 px wider than asked: of the screen while writing, of the page once
-        // finished. The other pens are as wide as asked, or a multiple of it.
-        val extra = when (toolbarState.pen) {
-            Pen.FOUNTAIN, Pen.CHARCOAL -> 3f
-            else -> 0f
-        }
-        return ((toolbarState.activePenSetting.strokeSize + extra) * page.zoom - extra).coerceAtLeast(0.1f)
-    }
+    private fun liveStroke() = liveStroke(toolbarState.pen, toolbarState.activePenSetting.strokeSize, page.zoom)
 
     /**
      * Configures the side-button eraser's track and the pen style for the current tool. Run by the
@@ -324,7 +315,7 @@ class OnyxInputHandler(
 
     // The same for a track of the current pen. A tilted pencil or charcoal shades far beside it.
     private fun penTrackArea(plist: TouchPointList): Rect {
-        val width = liveWidth()
+        val width = liveStroke().width
         val reach = (width + largestShade(toolbarState.pen, width)).toInt()
         return trackArea(plist).apply { inset(-reach, -reach) }
     }
