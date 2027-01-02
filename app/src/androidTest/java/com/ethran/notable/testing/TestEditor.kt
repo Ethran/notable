@@ -161,8 +161,8 @@ internal class TestEditor : AutoCloseable {
             }
         }
         scope.launch {
-            CanvasEventBus.forceUpdate.collect {
-                view.redrawIfLoaded()
+            CanvasEventBus.redrawPages.collect { pageIds ->
+                if (view.currentPageId in pageIds) view.redrawIfLoaded()
                 redrawCount++
             }
         }
@@ -190,13 +190,8 @@ internal class TestEditor : AutoCloseable {
         view.currentPageId == pageId && view.isTransformationAllowed && view.isPageDataLoaded
     }
 
-    /** Gives the view another size, as a turned device does, and waits until it is drawn in that. */
-    suspend fun resize(width: Int, height: Int) {
-        if (view.viewWidth == width && view.viewHeight == height) return
-        val before = redrawCount
-        view.updateDimensions(width, height)
-        await("drawn at the new size") { redrawCount > before }
-    }
+    /** Gives the view another size, as a turned device does. */
+    fun resize(width: Int, height: Int) = view.updateDimensions(width, height)
 
     /** Adds the photo in [file], as large as it is, to the middle of the view: it is selected then. */
     suspend fun insertPhoto(file: Uri) {

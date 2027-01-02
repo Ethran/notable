@@ -187,7 +187,7 @@ class ImageCacheTest {
         SheetPageViews(context).use { views ->
             val pageId = views.seedPage(sheet = null)
             val page = views.open(pageId, width = 400, height = 600)
-            val redraw = async(start = CoroutineStart.UNDISPATCHED) { CanvasEventBus.forceUpdate.first() }
+            val redraw = async(start = CoroutineStart.UNDISPATCHED) { CanvasEventBus.redrawPages.first() }
             suspend fun drawn() = withContext(Dispatchers.Main) {
                 assertTrue(page.redrawIfLoaded())
                 page.windowedBitmap[50, 50]
