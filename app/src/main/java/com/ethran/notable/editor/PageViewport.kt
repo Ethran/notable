@@ -4,6 +4,7 @@ import android.graphics.Matrix
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.round
+import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.editor.utils.div
 import com.ethran.notable.editor.utils.minus
 import com.ethran.notable.editor.utils.plus
@@ -26,6 +27,10 @@ data class PageViewport(val scroll: Offset = Offset.Zero, val zoom: Float = 1f) 
 
     /** Where [rect], on screen, is on the page. */
     fun toPage(rect: Rect): Rect = rect / zoom + scroll
+
+    /** [point], on screen, in page coordinates. */
+    fun toPage(point: StrokePoint): StrokePoint =
+        point.copy(x = point.x / zoom + scroll.x, y = point.y / zoom + scroll.y)
 
     /**
      * Moves a screen drawn at this viewport to where [to] shows the same page points: a page point

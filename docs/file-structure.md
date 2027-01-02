@@ -28,6 +28,7 @@ com.ethran.notable/
     - canvas/ — The drawing surface and its hardware-specific logic (see `docs/raw-drawing.md`):
         - DrawCanvas.kt — The `SurfaceView` the editor draws on.
         - OnyxInputHandler.kt — Onyx raw drawing (pen input → strokes, erasing, lasso).
+        - PenTrack.kt — What a pen did from touching the screen to leaving it, without types of the Onyx SDK.
         - RawDrawingController.kt — The only owner of the canvas surface and of the pen's on/off state.
         - SurfaceWriter.kt — The only code that locks and posts the surface.
         - PenDevice.kt — The only caller of the Onyx `TouchHelper`'s raw-drawing switches and live pen style.

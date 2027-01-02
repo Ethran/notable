@@ -76,7 +76,6 @@
     <ID>LongMethod:NotebookSerializer.kt:NotebookSerializer$fun deserializePage: AppResult&lt;Triple&lt;Page, List&lt;Stroke&gt;, List&lt;Image&gt;&gt;, DomainError&gt;</ID>
     <ID>LongMethod:NotebookSyncService.kt:NotebookSyncService$private suspend fun downloadNotebookInternal: AppResult&lt;Unit, DomainError&gt;</ID>
     <ID>LongMethod:NotebookSyncService.kt:NotebookSyncService$private suspend fun uploadNotebookInternal: AppResult&lt;Unit, DomainError&gt;</ID>
-    <ID>LongMethod:OnyxInputHandler.kt:OnyxInputHandler$private fun onRawDrawingList</ID>
     <ID>LongMethod:PageScrubber.kt:@Composable fun PageHorizontalSliderWithReturn</ID>
     <ID>LongMethod:PagesView.kt:@OptIn(ExperimentalFoundationApi::class) @Composable fun PagesContent</ID>
     <ID>LongMethod:SelectorBitmap.kt:@Composable fun SelectedBitmap</ID>

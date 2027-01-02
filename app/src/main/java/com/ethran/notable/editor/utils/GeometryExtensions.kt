@@ -82,12 +82,14 @@ private val rawInputMaxPressure: Float by lazy {
     if (max > 0f) max else 1f
 }
 
-fun TouchPoint.toStrokePoint(scroll: Offset, scale: Float): StrokePoint {
+/** This point as the app keeps it, still in screen coordinates. [dt]: milliseconds since the stroke began. */
+fun TouchPoint.toStrokePoint(dt: UShort): StrokePoint {
     return StrokePoint(
-        x = x / scale + scroll.x,
-        y = y / scale + scroll.y,
+        x = x,
+        y = y,
         pressure = (pressure / rawInputMaxPressure).coerceIn(0f, 1f),
         tiltX = tiltX,
         tiltY = tiltY,
+        dt = dt,
     )
 }
