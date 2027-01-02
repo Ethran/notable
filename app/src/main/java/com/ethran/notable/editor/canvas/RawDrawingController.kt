@@ -452,7 +452,8 @@ class RawDrawingController<P : Any>(
         val lacking = pageStale != null || preview?.shown == false
         val holdEnd = holdEnd().takeIf { it > now }
         val retryAt = (now + RECOVERY_MS).takeIf { lacking && failures in 1..RECOVERY_ATTEMPTS }
-        val finishAt = finishFrom?.takeIf { it > now }
+        // Also if it came due since [writePage] looked at the clock. A preview's end shows the page anyway.
+        val finishAt = finishFrom?.takeIf { preview == null }?.coerceAtLeast(now + 1)
         val next = listOfNotNull(holdEnd, retryAt, finishAt).minOrNull()
         if (next == null) return null
         cancelWake = timer.schedule(next - now) {

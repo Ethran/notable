@@ -157,7 +157,7 @@ class DrawCanvas(
     suspend fun showUndone(area: Rect) {
         CanvasEventBus.waitForDrawing()
         val inView = Rect(area)
-        if (!inView.intersect(0, 0, page.viewWidth, page.viewHeight)) return refreshUi(null)
+        if (!inView.intersect(0, 0, page.viewWidth, page.viewHeight)) return // scrolled out of view
         post { rawDrawing.commitErase(inView.toScreenArea(), byPen = false) }
     }
 

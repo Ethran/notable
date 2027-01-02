@@ -704,6 +704,21 @@ class RawDrawingControllerTest {
         assertTrue(h.pending.isEmpty())
     }
 
+    /** The second picture comes due while a refresh just before it is being handled. */
+    @Test
+    fun aRefreshJustBeforeTheSecondPictureDoesNotLoseIt() {
+        val h = Harness()
+        h.rebuildSession()
+        h.commitErase(box, byPen = false)
+        h.timer.advanceBy(149)
+        h.timer.millisPerLook = 1
+        h.showPage(otherBox)
+        h.timer.millisPerLook = 0
+        h.timer.advanceUntilIdle()
+        assertTrue("shown as it is", h.pending.isEmpty())
+        assertTrue("the pen is back", h.device.input)
+    }
+
     @Test
     fun aFailedErasePushIsWrittenWhenTheSettleEnds() {
         val h = Harness()
