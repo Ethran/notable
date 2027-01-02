@@ -57,7 +57,7 @@ internal class StripSession(
 
     /** The strip to show [pageId] in, or null if it is shown by itself. Reads the database. */
     suspend fun stripFor(pageId: String): NotebookStrip? =
-        if (GlobalAppSettings.current.verticalNotebooks) NotebookStrip.of(pageId, appRepository, strip) else null
+        if (GlobalAppSettings.current.verticalNotebooks) NotebookStrip.of(pageId, appRepository) else null
 
     /** The pages drawn with what is on them, themselves or as their previews. Of the others only the paper shows. */
     val pageIdsWithContent: Set<String> @MainThread get() = nearby.loadedPageIds + nearby.previews.keys
@@ -69,9 +69,9 @@ internal class StripSession(
         return if (now != null) next.viewTurnedTo(pageId, now) else next.viewOpenedAt(pageId, fit, size)
     }
 
-    /** The previews of the pages [view] of [strip] shows that aren't in memory: to show them at once, and not blank first. */
+    /** The previews of the pages [view] of [strip] shows whose ink isn't ready: to show them at once, and not blank first. */
     suspend fun readPreviews(strip: NotebookStrip, view: StripViewport): Map<String, Bitmap> = withContext(Dispatchers.IO) {
-        view.visiblePages().map { it.pageId }.filterNot(reader::isLoaded).take(MAX_PAGES)
+        view.visiblePages().map { it.pageId }.filterNot { reader.isReady(it, view) }.take(MAX_PAGES)
             .map { pageId -> async { reader.readPreview(strip.page(pageId))?.let { pageId to it } } }
             .awaitAll().filterNotNull().toMap()
     }

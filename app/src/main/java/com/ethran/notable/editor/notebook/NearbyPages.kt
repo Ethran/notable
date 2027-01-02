@@ -64,7 +64,9 @@ internal class NearbyPages(
         // Page commands need the data of the one in focus, wherever it is.
         val near = (listOf(view.focus) + view.visiblePages() + view.pagesToDraw()).map { it.pageId }.distinct().take(MAX_PAGES)
         (pages.keys - near.toSet()).forEach(::release)
-        for (pageId in near) if (pageId !in pages) holdAndLoad(pageId, scrolled, previews[pageId], first = pages[view.focus.pageId]?.loadJob)
+        // A jump can show more of a page than its ink is ready for.
+        if (!scrolled) near.filter { pages[it]?.isLoaded == true && !reader.isReady(it, view) }.forEach(::release)
+        for (pageId in near) if (pageId !in pages) holdAndLoad(pageId, view, scrolled, previews[pageId])
     }
 
     /** Lets every page go. */
@@ -73,11 +75,12 @@ internal class NearbyPages(
         pages.keys.toList().forEach(::release)
     }
 
-    /** Loads the page once the load [first] is over: that of the page in focus, so that the others don't slow it down. */
-    private fun holdAndLoad(pageId: String, scrolled: Boolean, preview: Bitmap?, first: Job?) {
+    /** Loads the page for [view], after the one in focus, so as not to slow that down. */
+    private fun holdAndLoad(pageId: String, view: StripViewport, scrolled: Boolean, preview: Bitmap?) {
+        val focusLoad = pages[view.focus.pageId]?.loadJob
         val page = NearbyPage(pageLeases.acquire(pageId)).also { pages[pageId] = it }
         // Asked once it is held: until then it may still drop out of memory. Whatever moved the view draws it then.
-        page.isLoaded = reader.isLoaded(pageId)
+        page.isLoaded = reader.isReady(pageId, view)
         if (!page.isLoaded) page.preview = preview
         page.loadJob = scope.launch(Dispatchers.IO) {
             // At once, also for a page that is only scrolled past: reading it is quick.
@@ -87,8 +90,8 @@ internal class NearbyPages(
                     onRead(pageId)
                 }
             }
-            if (scrolled) delay(SCROLL_PAST_DELAY)
-            first?.join()
+            if (scrolled && !reader.isInMemory(pageId)) delay(SCROLL_PAST_DELAY)
+            focusLoad?.join()
             val isNew = !page.isLoaded && reader.load(pageId)
             withContext(Dispatchers.Main) {
                 if (isNew) {

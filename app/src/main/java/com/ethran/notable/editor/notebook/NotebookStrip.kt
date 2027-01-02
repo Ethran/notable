@@ -8,7 +8,7 @@ import java.util.concurrent.ConcurrentHashMap
 private const val IDS_PER_QUERY = 900
 
 /** A notebook shown as one vertical strip: its pages, and where each of them lies ([layout]). [of] decides which can be. */
-internal class NotebookStrip(val notebookId: String, private val pageIds: List<String>, pages: List<OpenPage>) {
+internal class NotebookStrip(val notebookId: String, pages: List<OpenPage>) {
     val layout = NotebookLayout(pages.map { it.pageId to checkNotNull(it.sheet) })
 
     // Read by the pages' loads too.
@@ -27,25 +27,23 @@ internal class NotebookStrip(val notebookId: String, private val pageIds: List<S
 
     companion object {
         /**
-         * The strip that [pageId]'s notebook makes; [shown], if it still is that. Null if it makes none: a page in no
-         * notebook, or a notebook with a page that can't be laid out (without a sheet) or doesn't scroll (a cover image).
+         * The strip that [pageId]'s notebook makes, as its pages are now: a sync may have changed any of them. Null if it
+         * makes none: a page in no notebook, or a notebook with a page that can't be laid out (without a sheet) or doesn't
+         * scroll (a cover image).
          */
-        suspend fun of(pageId: String, appRepository: AppRepository, shown: NotebookStrip?): NotebookStrip? {
+        suspend fun of(pageId: String, appRepository: AppRepository): NotebookStrip? {
             val record = appRepository.pageRepository.getById(pageId) ?: return null
             val notebookId = record.notebookId ?: return null
             // Asked at every page turn: most notebooks without paper are told by this page alone.
             if (!OpenPage(pageId, record).fitsStrip) return null
             val pageIds = appRepository.bookRepository.getById(notebookId)?.pageIds.orEmpty()
-            // A first sync lists every page before it brings them one by one: there may be more by now.
-            if (shown?.notebookId == notebookId && shown.pageIds == pageIds && pageIds.all { it in shown })
-                return shown
             val records = pageIds.chunked(IDS_PER_QUERY)
                 .flatMap { appRepository.pageRepository.getByIds(it) }
                 .associateBy { it.id }
-            // A page listed without a record is left out, the others keep their numbers.
+            // A page listed without a record, as during a first sync, is left out, the others keep their numbers.
             val pages = pageIds.mapIndexedNotNull { number, id -> records[id]?.let { OpenPage(id, it, number) } }
             val fits = pages.any { it.pageId == pageId } && pages.all { it.fitsStrip }
-            return if (fits) NotebookStrip(notebookId, pageIds, pages) else null
+            return if (fits) NotebookStrip(notebookId, pages) else null
         }
 
         private val OpenPage.fitsStrip: Boolean get() = sheet != null && isTransformationAllowed

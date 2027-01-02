@@ -68,7 +68,10 @@ internal class StrokeRecorder(
      */
     suspend fun recordAhead(strokes: List<Stroke>, areaInView: Rect) = recordAhead(listOf(strokes to areaInView))
 
-    /** The same for the strokes of several [pages], each with the area in view in the coordinates of its page. */
+    /** Whether drawing [strokes] runs no slow pen. */
+    fun isRecorded(strokes: List<Stroke>): Boolean = worthRecording(strokes).all { recordingOf(it) != null }
+
+    /** [recordAhead] for the strokes of several [pages], each with the area in view in the coordinates of its page. */
     suspend fun recordAhead(pages: List<Pair<List<Stroke>, Rect>>) = recordInOrder(nearestFirst(pages))
 
     private suspend fun recordInOrder(strokes: List<Stroke>) {

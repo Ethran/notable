@@ -32,7 +32,14 @@ internal class StripPageReader(
     private val log = ShipBook.getLogger("StripPageReader")
 
     /** Whether the page's strokes and images are in memory. */
-    fun isLoaded(pageId: String): Boolean = pageDataManager.validatePageDataLoaded(pageId)
+    fun isInMemory(pageId: String): Boolean = pageDataManager.validatePageDataLoaded(pageId)
+
+    /** Whether the page is in memory and the ink that [view] shows of it can be drawn quickly. */
+    fun isReady(pageId: String, view: StripViewport): Boolean {
+        if (!isInMemory(pageId)) return false
+        val area = view.areaInViewOf(view.layout[pageId] ?: return false)
+        return contentPainter.isRecorded(pageDataManager.getStrokesInRectangle(area, pageId, byBounds = true).orEmpty())
+    }
 
     suspend fun readPreview(pageId: String): Bitmap? = pageOf(pageId)?.let { readPreview(it) }
 
@@ -57,7 +64,7 @@ internal class StripPageReader(
             // As wide as the page is drawn by now.
             page.backgroundFilePage?.let { pageDataManager.renderBackground(pageId, page.backgroundName, it, renderWidth(page)) }
             prepareInView(pageId)
-            isLoaded(pageId)
+            isInMemory(pageId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

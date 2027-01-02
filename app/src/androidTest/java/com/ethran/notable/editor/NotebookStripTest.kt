@@ -21,6 +21,7 @@ import com.ethran.notable.testing.VIEW_WIDTH
 import com.ethran.notable.testing.inNotebook
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -90,12 +91,42 @@ class NotebookStripTest {
         drag(y = -50)
         until("it is scrolled") { view.scroll.y > 0f }
         delay(200.milliseconds)
-        fun ink() = (0 until VIEW_WIDTH step 4).any { x -> (0 until VIEW_HEIGHT step 4).any { y -> isInkAt(x.toFloat(), y.toFloat()) } }
         read.complete(Unit)
         allLoaded()
-        assertTrue("with its ink", ink())
+        val [scroll, zoom] = view.viewport.value
+        val ink = data.pageDataManager.getStrokes(pages[4]).map { it.points[it.points.size / 2] }
+            .map { Offset((it.x - scroll.x) * zoom, (it.y - scroll.y) * zoom) }
+            .filter { it.x in 0f..<VIEW_WIDTH.toFloat() && it.y in 0f..<VIEW_HEIGHT.toFloat() }
+        assertTrue("with its ink", ink.isNotEmpty() && ink.all { isInkAt(it.x, it.y) })
         checkPicture("loaded late", ignoredLinePx = 1)
     }
+
+    @Test(timeout = 60_000)
+    fun aPageInMemory_opensWithoutItsPensOnTheMainThread() = inStrip {
+        allLoaded()
+        data.pageDataManager.requestPageLoadJoin(pages[5])
+        val before = editor.penRunsOnMainThread.get()
+        turnTo(pages[5])
+        allLoaded()
+        assertEquals(before, editor.penRunsOnMainThread.get())
+        checkPicture("turned")
+    }
+
+    @Test(timeout = 60_000)
+    fun aTurn_takesInWhatASyncChanged() = inStrip {
+        val page = checkNotNull(data.db.pageDao().getById(pages[5]))
+        data.db.pageDao().update(page.copy(sheet = SheetSize(300, 300)))
+        turnTo(pages[4])
+        assertEquals(300, view.pageToDraw(view.viewport.value).strip!!.view.layout[pages[5]]?.sheet?.height)
+    }
+
+    /** The strip lies on whole pixels, here a bit past where the fit puts it. */
+    @Test(timeout = 60_000)
+    fun theLastPage_isAtItsFit() =
+        inNotebook(List(2) { SheetSize(2480, 1995) }, settings = { it.copy(fitPortrait = FitMode.FIT_TO_WIDTH) }, isStrip = true) {
+            turnTo(pages[1])
+            assertFalse(view.viewFit.first().isOffFit)
+        }
 
     @Test(timeout = 60_000)
     fun aPageStillLoading_showsItsThumbnail() = inStrip {

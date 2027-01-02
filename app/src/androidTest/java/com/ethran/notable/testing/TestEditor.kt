@@ -109,6 +109,9 @@ internal class TestEditor : AutoCloseable {
     /** How often a slow pen ran for each stroke, by its id, without those of [checkPicture]. */
     val penRuns = ConcurrentHashMap<String, Int>()
 
+    /** How often a slow pen ran on the main thread, without those of [checkPicture]. */
+    val penRunsOnMainThread = AtomicInteger()
+
     /** How often the file of a photo was read, without those of [checkPicture]. */
     val photoReads = AtomicInteger()
 
@@ -134,7 +137,10 @@ internal class TestEditor : AutoCloseable {
         every { OnyxStrokeRenderer.drawStroke(any(), any(), any()) } answers {
             val stroke = secondArg<Stroke>()
             val isCounted = !isDrawingForCheck || !Looper.getMainLooper().isCurrentThread
-            if (isCounted && StrokeStyleRegistry.forPen(stroke.pen)?.worthRecording == true) penRuns.merge(stroke.id, 1, Int::plus)
+            if (isCounted && StrokeStyleRegistry.forPen(stroke.pen)?.worthRecording == true) {
+                penRuns.merge(stroke.id, 1, Int::plus)
+                if (Looper.getMainLooper().isCurrentThread) penRunsOnMainThread.incrementAndGet()
+            }
             AppStrokeRenderer.drawStroke(firstArg(), secondArg(), thirdArg())
         }
         every { OnyxStrokeRenderer.shapesOf(any()) } returns null

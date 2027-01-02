@@ -22,8 +22,8 @@ import kotlin.math.roundToInt
 // Two zooms within this of each other are the same zoom: a fitted zoom is a division.
 private const val ZOOM_APPROX_EPSILON = 0.01f
 
-// How far, in page pixels, a view may be from framing its sheet and still count as framed.
-private const val FRAMED_SLACK_PX = 0.5f
+// How far, in screen pixels, a view may be from framing its sheet and still count as framed: a strip lies on whole ones.
+private const val FRAMED_SLACK_PX = 1f
 
 /** What the toolbar shows of a [PageView]: the page's [sheet], the [fit] in force, and whether the view [isOffFit]. */
 data class ViewFit(val sheet: SheetSize?, val fit: FitMode, val isOffFit: Boolean)
@@ -188,7 +188,7 @@ internal class ViewportController(
     private fun isOffFit(viewport: PageViewport, area: IntRect?, fit: FitMode, size: IntSize): Boolean {
         val framed = framedOnArea(viewport, area, size.width, size.height).scroll
         return abs(viewport.zoom - fitZoomFor(fit, area, size.width)) > ZOOM_APPROX_EPSILON ||
-            (viewport.scroll - framed).getDistance() > FRAMED_SLACK_PX
+            (viewport.scroll - framed).getDistance() * viewport.zoom > FRAMED_SLACK_PX
     }
 
     /* ---------------- areas ---------------- */

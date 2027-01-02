@@ -17,7 +17,7 @@ class StripMovesTest {
     private fun strip(savedY: Int = 0): NotebookStrip {
         val sheets = listOf(SheetSize(800, 1000), SheetSize(400, 1000), SheetSize(800, 1000))
         val pages = sheets.mapIndexed { i, sheet -> OpenPage("$i", Page(id = "$i", sheet = sheet, positionY = savedY), i) }
-        return NotebookStrip("notebook", pages.map { it.pageId }, pages)
+        return NotebookStrip("notebook", pages)
     }
 
     @Test

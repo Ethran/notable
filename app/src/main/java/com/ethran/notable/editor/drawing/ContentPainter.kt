@@ -38,6 +38,9 @@ internal class ContentPainter(context: Context) {
      */
     suspend fun recordStrokes(pages: List<Pair<List<Stroke>, Rect>>) = strokeRecorder.recordAhead(pages)
 
+    /** Whether the slow pens of [strokes] have run, so that drawing them is quick. */
+    fun isRecorded(strokes: List<Stroke>): Boolean = strokeRecorder.isRecorded(strokes)
+
     /**
      * [recordStrokes], and then makes them quicker to draw ([StrokeRecorder.recordAndMerge]). That takes long, so it is
      * for pages that are shown already.

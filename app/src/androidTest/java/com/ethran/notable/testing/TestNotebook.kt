@@ -138,7 +138,8 @@ internal class TestNotebook(private val isStrip: Boolean) : AutoCloseable {
 
     /** Waits until every page on the screen is loaded, and all is drawn. */
     suspend fun allLoaded() {
-        until("the pages on the screen are loaded") { view.pageToDraw(view.viewport.value).strip!!.run { view.visiblePages().all { isLoaded(it.pageId) } } }
+        // Those next to them too, whose ink may run over.
+        until("the pages on the screen are loaded") { view.pageToDraw(view.viewport.value).strip!!.run { view.pagesToDraw().all { isLoaded(it.pageId) } } }
         until("the zoom is over") { view.restingViewport.value == view.viewport.value }
     }
 

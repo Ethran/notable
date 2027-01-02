@@ -1,5 +1,6 @@
 package com.ethran.notable.editor.notebook
 
+import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -36,6 +37,9 @@ class StripViewport(
         val offset = Offset((focus.left - page.left).toFloat(), (focus.top - page.top).toFloat())
         return viewport.copy(scroll = viewport.scroll + offset)
     }
+
+    /** The part of [page] that the view shows, in the page's coordinates. */
+    fun areaInViewOf(page: PlacedPage): Rect = viewportOf(page).toPage(Rect(0, 0, size.width, size.height))
 
     /**
      * [viewport] moved by less than a pixel, to where this view draws the pages. Scrolled by whole
