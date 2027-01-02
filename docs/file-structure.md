@@ -35,6 +35,9 @@ com.ethran.notable/
         - CanvasEventBus.kt — App-wide canvas signals (redraw, refresh, resumed/focus state).
         - QuickNavScrubs.kt — QuickNav scrubs and their page previews; each scrub has its own id (`CanvasEventBus.quickNav`).
     - drawing/ — Rendering: page drawing (pageDrawing.kt), backgrounds (backgrounds.kt), dry-stroke renderers (StrokeRenderer.kt, AppStrokeRenderer.kt, onyx/ with the Onyx pen wrappers), what a view draws its strokes and images with (ContentPainter.kt), which keeps what slow pens drew (StrokeRecorder.kt, StrokeRecording.kt) and the bitmaps of images (ImageCache.kt), where strokes have ink (InkBounds.kt), pen styles (StrokeStyleRegistry.kt, penStrokes.kt), OpenGLRenderer/LineRenderer (front-buffered drawing on non-Onyx devices).
+    - notebook/ — A notebook laid out as one vertical strip. Not shown yet:
+        - NotebookLayout.kt — Where the pages lie along the strip.
+        - StripViewport.kt — The strip as a view shows it: each page's viewport and place on the screen.
     - state/ — Editor-specific state management:
         - History.kt — Makes and draws the edits of the shown page, and undoes and redoes them.
         - UndoSteps.kt — The edits that can be undone and redone, per page.
