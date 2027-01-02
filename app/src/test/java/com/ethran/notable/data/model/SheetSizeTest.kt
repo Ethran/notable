@@ -10,14 +10,14 @@ class SheetSizeTest {
 
     @Test
     fun `upright paper is as wide as the screen's short side`() {
-        for ((width, height) in screens) {
+        for ([width, height] in screens) {
             assertEquals(SheetSize(1860, 2604), SheetSize.ofPaper(200, 280, width, height))
         }
     }
 
     @Test
     fun `wide paper is as wide as the screen's long side`() {
-        for ((width, height) in screens) {
+        for ([width, height] in screens) {
             assertEquals(SheetSize(2480, 1395), SheetSize.ofPaper(960, 540, width, height))
         }
     }

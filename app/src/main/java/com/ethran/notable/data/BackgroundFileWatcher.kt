@@ -130,7 +130,7 @@ class BackgroundFileWatcher @Inject constructor(
         synchronized(registryLock) {
             val iterator = pagesByFile.entries.iterator()
             while (iterator.hasNext()) {
-                val (filePath, pageIds) = iterator.next()
+                val [filePath, pageIds] = iterator.next()
                 if (pageIds.remove(pageId) && pageIds.isEmpty()) {
                     observers.remove(filePath)?.stopWatching()
                     iterator.remove()

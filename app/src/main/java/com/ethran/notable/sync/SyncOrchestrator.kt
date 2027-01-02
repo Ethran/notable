@@ -24,6 +24,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.time.Duration.Companion.milliseconds
 
 @Singleton
 class SyncOrchestrator @Inject constructor(
@@ -268,7 +269,7 @@ class SyncOrchestrator @Inject constructor(
         // syncAllNotebooks() returns immediately instead of blocking for 3 s.
         if (result is AppResult.Success) {
             appScope.launch {
-                delay(SUCCESS_STATE_AUTO_RESET_MS)
+                delay(SUCCESS_STATE_AUTO_RESET_MS.milliseconds)
                 if (reporter.state.value is SyncState.Success) reporter.reset()
             }
         }
@@ -448,7 +449,7 @@ class SyncOrchestrator @Inject constructor(
         }
     }.also { result ->
         if (result is AppResult.Success) appScope.launch {
-            delay(SUCCESS_STATE_AUTO_RESET_MS)
+            delay(SUCCESS_STATE_AUTO_RESET_MS.milliseconds)
             if (reporter.state.value is SyncState.Success) reporter.reset()
         }
     }

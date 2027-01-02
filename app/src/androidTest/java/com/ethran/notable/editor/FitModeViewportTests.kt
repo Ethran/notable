@@ -31,6 +31,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * A [PageView] applying this device's fit for its orientation: when a page opens, when the fit is
@@ -182,12 +183,12 @@ class FitModeViewportTests {
         try {
             // Panned 100 px sideways off a sheet as wide as the view: off the fit.
             onMain { page.moveViewBy(page.currentPageId, Offset(100f, 0f)) }
-            withTimeout(2_000) { isOffFit.first { it == true } }
+            withTimeout(2.seconds) { isOffFit.first { it == true } }
 
             // 100 px narrower, the sheet framed there is at the same scroll.
             onMain { page.updateDimensions(900, 1500) }
             assertEquals(PageViewport(Offset(100f, 0f)), page.viewport.value)
-            withTimeout(2_000) { isOffFit.first { it == false } }
+            withTimeout(2.seconds) { isOffFit.first { it == false } }
         } finally {
             watcher.cancel()
         }
@@ -209,12 +210,12 @@ class FitModeViewportTests {
             // About the origin, so the view stays framed: at 0.75 it spans the sheet exactly.
             onMain { page.pinchAndSettle(page.currentPageId, 0.75f) }
             assertEquals(PageViewport(zoom = 0.75f), page.viewport.value)
-            withTimeout(2_000) { isOffFit.first { it == true } }
+            withTimeout(2.seconds) { isOffFit.first { it == true } }
 
             val before = page.viewport.value
             choose(page, FitMode.FIT_TO_WIDTH)
             assertEquals(before, page.viewport.value)
-            withTimeout(2_000) { isOffFit.first { it == false } }
+            withTimeout(2.seconds) { isOffFit.first { it == false } }
         } finally {
             watcher.cancel()
         }
@@ -238,12 +239,12 @@ class FitModeViewportTests {
                 page.settleTransform(page.currentPageId, listOf(ScreenTransform(scaleFactor = 1.3f)), Offset.Zero)
             }
             assertEquals(PageViewport(), page.viewport.value)
-            withTimeout(2_000) { isOffFit.first { it == true } }
+            withTimeout(2.seconds) { isOffFit.first { it == true } }
 
             // A sheet as wide as the view: fitted, it is shown at 1 at (0, 0) too.
             views.show(page, views.seedPage(SheetSize(900, 1200)))
             assertEquals(PageViewport(), page.viewport.value)
-            withTimeout(2_000) { isOffFit.first { it == false } }
+            withTimeout(2.seconds) { isOffFit.first { it == false } }
         } finally {
             watcher.cancel()
         }

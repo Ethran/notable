@@ -13,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.time.Duration.Companion.seconds
 
 @RunWith(AndroidJUnit4::class)
 class EditorSeedingTests {
@@ -33,7 +34,7 @@ class EditorSeedingTests {
     @Test(timeout = 60000)
     fun seededNotebook_hasNonBlankPages() {
         runBlocking {
-            withTimeout(30_000) {
+            withTimeout(30.seconds) {
                 val seeded = TestNotebookSeeder.seedNotebook(db, pageCount = 3, strokesPerPage = 10)
                 val pages = db.pageDao().getByIds(seeded.pageIds)
                 assertTrue(pages.size == 3)

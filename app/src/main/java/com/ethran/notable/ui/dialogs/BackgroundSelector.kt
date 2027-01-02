@@ -401,7 +401,7 @@ fun ShowNativeOption(
             backgroundFolder.mkdirs()
         }
 
-        nativeOptions.forEach { (key, _) ->
+        nativeOptions.forEach { [key, _] ->
             val file = File(backgroundFolder, "$key.png")
             if (!file.exists()) {
                 val bitmap = createBitmap(300, 550)
@@ -440,7 +440,7 @@ fun ShowNativeOption(
             .heightIn(max = 400.dp)
             .padding(8.dp)
     ) {
-        items(nativeOptions) { (value, label) ->
+        items(nativeOptions) { [value, label] ->
             val bitmap = bitmaps[value]
 
             Box(
@@ -533,7 +533,7 @@ fun ShowImageOption(
             .heightIn(max = 400.dp)
             .padding(8.dp)
     ) {
-        items(options) { (value, label, painter) ->
+        items(options) { [value, label, painter] ->
             Box(
                 modifier = Modifier
                     .padding(6.dp)
@@ -618,7 +618,7 @@ fun ShowPdfOption(
             .heightIn(max = 300.dp)
             .padding(8.dp)
     ) {
-        items(pdfOptions) { (value, label) ->
+        items(pdfOptions) { [value, label] ->
             Box(
                 modifier = Modifier
                     .padding(6.dp)

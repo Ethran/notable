@@ -88,7 +88,7 @@ internal class FirstPaint(
 
     private fun drawFirst(canvas: Canvas, page: OpenPage, viewport: PageViewport, choice: ThumbnailChoice) {
         val start = System.currentTimeMillis()
-        val (key, file, shown) = choice
+        val [key, file, shown] = choice
         val canUseThumbnail = choice.usable
         val thumbnail = file?.takeIf { canUseThumbnail }?.let {
             decodeThumbnail(it) { thumbnails.repair(page.pageId, it, shown, fullWidth = true) }

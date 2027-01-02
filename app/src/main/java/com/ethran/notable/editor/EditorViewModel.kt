@@ -160,40 +160,40 @@ data class ToolbarUiState(
 // --------------------------------------------------------
 
 sealed class ToolbarAction {
-    object ToggleToolbar : ToolbarAction()
+    data object ToggleToolbar : ToolbarAction()
     data class ChangeMode(val mode: Mode) : ToolbarAction()
     /** A pen button was tapped: selects the pen, or toggles its stroke menu if already selected. */
     data class PenButtonTapped(val presetId: String) : ToolbarAction()
-    object ClosePenMenu : ToolbarAction()
+    data object ClosePenMenu : ToolbarAction()
     data class ChangePenSetting(val presetId: String, val setting: PenSetting) : ToolbarAction()
     data class ChangeEraser(val eraser: Eraser) : ToolbarAction()
     data class ChangeLassoMode(val lassoMode: LassoMode) : ToolbarAction()
-    object ToggleMenu : ToolbarAction()
+    data object ToggleMenu : ToolbarAction()
     data class ToggleEraserMenu(val isOpen: Boolean) : ToolbarAction()
     data class ToggleLassoMenu(val isOpen: Boolean) : ToolbarAction()
     data class ToggleFitModeMenu(val isOpen: Boolean) : ToolbarAction()
     data class ToggleBackgroundSelector(val isOpen: Boolean) : ToolbarAction()
     data class ToggleScribbleToErase(val enabled: Boolean) : ToolbarAction()
 
-    object Undo : ToolbarAction()
-    object Redo : ToolbarAction()
-    object Paste : ToolbarAction()
-    object ResetView : ToolbarAction()
+    data object Undo : ToolbarAction()
+    data object Redo : ToolbarAction()
+    data object Paste : ToolbarAction()
+    data object ResetView : ToolbarAction()
     data class ChangeFit(val fit: FitMode) : ToolbarAction()
-    object ClearAllStrokes : ToolbarAction()
+    data object ClearAllStrokes : ToolbarAction()
 
     data class ImagePicked(val uri: Uri) : ToolbarAction()
     data class ExportPage(val format: ExportFormat) : ToolbarAction()
     data class ExportBook(val format: ExportFormat) : ToolbarAction()
-    object CopyPageLink : ToolbarAction()
-    object CopyBookLink : ToolbarAction()
-    object AddPage : ToolbarAction()
+    data object CopyPageLink : ToolbarAction()
+    data object CopyBookLink : ToolbarAction()
+    data object AddPage : ToolbarAction()
     data class BackgroundChanged(val type: String, val path: String?) : ToolbarAction()
 
-    object NavigateToLibrary : ToolbarAction()
-    object NavigateToBugReport : ToolbarAction()
-    object NavigateToPages : ToolbarAction()
-    object NavigateToHome : ToolbarAction()
+    data object NavigateToLibrary : ToolbarAction()
+    data object NavigateToBugReport : ToolbarAction()
+    data object NavigateToPages : ToolbarAction()
+    data object NavigateToHome : ToolbarAction()
 
     data class UpdateQuickNavOpen(val isOpen: Boolean) : ToolbarAction()
 }
@@ -204,14 +204,14 @@ sealed class ToolbarAction {
 // --------------------------------------------------------
 
 sealed class CanvasCommand {
-    object Undo : CanvasCommand()
-    object Redo : CanvasCommand()
-    object Paste : CanvasCommand()
-    object ResetView : CanvasCommand()
+    data object Undo : CanvasCommand()
+    data object Redo : CanvasCommand()
+    data object Paste : CanvasCommand()
+    data object ResetView : CanvasCommand()
     /** Store [mode] as the fit for the current orientation and move the page to the viewport it asks for. */
     data class ChangeFit(val fit: FitMode) : CanvasCommand()
-    object ClearAllStrokes : CanvasCommand()
-    object RefreshCanvas : CanvasCommand()
+    data object ClearAllStrokes : CanvasCommand()
+    data object RefreshCanvas : CanvasCommand()
     data class CopyImageToCanvas(val uri: Uri) : CanvasCommand()
 }
 
@@ -222,7 +222,7 @@ sealed class CanvasCommand {
 sealed class EditorUiEvent {
     data class NavigateToLibrary(val folderId: String?) : EditorUiEvent()
     data class NavigateToPages(val bookId: String) : EditorUiEvent()
-    object NavigateToBugReport : EditorUiEvent()
+    data object NavigateToBugReport : EditorUiEvent()
 }
 
 // --------------------------------------------------------

@@ -148,7 +148,7 @@ class PageSaver @Inject constructor(
         try {
             val saveTimestamps = HashMap<String, PageSaveTimestamps>()
             db.withTransaction {
-                for ((pageId, pageChanges) in changes) {
+                for ([pageId, pageChanges] in changes) {
                     writePage(pageId, pageChanges)?.let { saveTimestamps[pageId] = it }
                 }
             }
@@ -161,7 +161,7 @@ class PageSaver @Inject constructor(
 
         val failed = HashMap<String, Exception>()
         val saveTimestamps = HashMap<String, PageSaveTimestamps>()
-        for ((pageId, pageChanges) in changes) {
+        for ([pageId, pageChanges] in changes) {
             try {
                 db.withTransaction { writePage(pageId, pageChanges) }?.let { saveTimestamps[pageId] = it }
             } catch (e: CancellationException) {

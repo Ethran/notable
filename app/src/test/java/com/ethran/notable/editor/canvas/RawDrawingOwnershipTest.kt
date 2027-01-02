@@ -51,11 +51,11 @@ class RawDrawingOwnershipTest {
             .filter { it.isFile && it.extension == "kt" && it.name !in owners }
             .flatMap { file ->
                 file.readLines().withIndex()
-                    .filter { (_, line) ->
+                    .filter { [_, line] ->
                         val code = line.trimStart()
                         !code.startsWith("//") && !code.startsWith("*") && call.containsMatchIn(code)
                     }
-                    .map { (i, line) -> "${file.path}:${i + 1}: ${line.trim()}" }
+                    .map { [i, line] -> "${file.path}:${i + 1}: ${line.trim()}" }
             }
             .toList()
     }

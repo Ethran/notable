@@ -14,7 +14,7 @@ class StrokePointConverterTest {
 
     private fun assertPointsApproxEqual(expected: List<StrokePoint>, actual: List<StrokePoint>) {
         assertEquals("count mismatch", expected.size, actual.size)
-        expected.zip(actual).forEachIndexed { i, (e, a) ->
+        expected.zip(actual).forEachIndexed { i, [e, a] ->
             // Precision 2 in encoding => ~1e-2 absolute tolerance on x/y.
             assertTrue("x[$i]: expected ${e.x} ≈ ${a.x}", abs(e.x - a.x) < 1e-2f)
             assertTrue("y[$i]: expected ${e.y} ≈ ${a.y}", abs(e.y - a.y) < 1e-2f)

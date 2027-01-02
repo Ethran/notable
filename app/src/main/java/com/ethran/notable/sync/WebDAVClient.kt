@@ -562,7 +562,7 @@ class WebDAVClient(
                     val selfName = path.trimEnd('/').substringAfterLast('/')
                     val map = WebDavXml.parseEntries(response.body.string())
                         .map { Uri.decode(it.href.trimEnd('/').substringAfterLast('/')) to ETag.parse(it.etag) }
-                        .filter { (name, _) -> name.isNotEmpty() && name != selfName }
+                        .filter { [name, _] -> name.isNotEmpty() && name != selfName }
                         .toMap()
                     AppResult.Success(map)
                 }

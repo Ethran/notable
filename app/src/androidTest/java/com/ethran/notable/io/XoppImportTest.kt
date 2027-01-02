@@ -116,7 +116,7 @@ class XoppImportTest {
         assertEquals("Fixture", book.title)
         assertEquals(pageIds, book.pageIds)
         assertEquals(pages.size, stored.size)
-        stored.zip(pages).forEach { (page, expected) ->
+        stored.zip(pages).forEach { [page, expected] ->
             assertEquals(book.id, page.page.notebookId)
             assertEquals(expected.images, page.images.size)
             assertSameStrokes(
@@ -246,7 +246,7 @@ class XoppImportTest {
                 .map { (a[it] * 100).roundToInt().compareTo((b[it] * 100).roundToInt()) }
                 .firstOrNull { it != 0 } ?: a.size.compareTo(b.size)
         }
-        expected.sortedWith(byRoundedPoints).zip(imported.sortedWith(byRoundedPoints)).forEach { (e, i) ->
+        expected.sortedWith(byRoundedPoints).zip(imported.sortedWith(byRoundedPoints)).forEach { [e, i] ->
             assertEquals(e.size, i.size)
             e.indices.forEach {
                 assertTrue("Expected ${e[it]}, imported ${i[it]}", abs(e[it] - i[it]) <= 0.01f)

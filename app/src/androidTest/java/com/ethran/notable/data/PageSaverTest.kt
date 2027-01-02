@@ -32,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.Date
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Edits made through [PageDataManager] reach the database through [PageSaver] exactly as they were
@@ -173,7 +174,7 @@ class PageSaverTest {
 
     @Test(timeout = 30000)
     fun changesToADeletedPage_areDropped_andOtherPagesAreStillSaved() = runBlocking {
-        val (deletedPage, keptPage) = TestNotebookSeeder.seedNotebook(
+        val [deletedPage, keptPage] = TestNotebookSeeder.seedNotebook(
             data.db, pageCount = 2, strokesPerPage = 5
         ).pageIds
         pageDataManager.requestPageLoadJoin(deletedPage)
@@ -214,7 +215,7 @@ class PageSaverTest {
         val beforeEdit = System.currentTimeMillis()
         pageDataManager.add(pageId, testStroke(pageId))
         val afterEdit = System.currentTimeMillis()
-        delay(50)
+        delay(50.milliseconds)
         assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
         // The page is stamped with the time of its edit, the notebook with the time of the save.
         assertTrue(pageUpdatedAt(pageId).time in beforeEdit..afterEdit)

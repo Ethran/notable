@@ -85,7 +85,7 @@ fun DeepLinkHandler(
         }
     }
 
-    askToImport?.let { (link, isReceived) ->
+    askToImport?.let { [link, isReceived] ->
         val preview by produceState<PdfPreview?>(null, link) { value = resolver.preview(link) }
         ShowConfirmationDialog(
             title = stringResource(R.string.pdf_link_import_title),

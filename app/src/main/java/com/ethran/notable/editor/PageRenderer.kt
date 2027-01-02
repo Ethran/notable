@@ -36,7 +36,7 @@ internal class PageRenderer(
      */
     fun draw(canvas: Canvas, screenArea: Rect, toDraw: PageToDraw): DomainError? {
         val at = toDraw.viewport
-        val (width, height) = toDraw.viewSize
+        val [width, height] = toDraw.viewSize
         val area = areaOnView(toDraw.page.sheet?.area, at, width, height)
         if (area == IntRect(0, 0, width, height))
             return drawPageArea(canvas, screenArea, backgroundArea = screenArea, toDraw)

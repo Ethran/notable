@@ -28,7 +28,7 @@ val SheetSize.area: IntRect
  */
 fun areaOnView(area: IntRect?, viewport: PageViewport, viewWidth: Int, viewHeight: Int): IntRect {
     if (area == null) return IntRect(0, 0, viewWidth, viewHeight)
-    val (scroll, zoom) = viewport
+    val [scroll, zoom] = viewport
     val left = startOnView((area.left - scroll.x) * zoom)
     val top = startOnView((area.top - scroll.y) * zoom)
     val right = endOnView((area.right - scroll.x) * zoom, viewWidth)

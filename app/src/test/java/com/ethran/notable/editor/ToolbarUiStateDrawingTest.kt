@@ -35,7 +35,7 @@ class ToolbarUiStateDrawingTest {
         // Every combination of blockers, so no pair can cancel out or be order-dependent.
         for (mask in 0 until (1 shl blockers.size)) {
             val applied = blockers.filterIndexed { i, _ -> mask and (1 shl i) != 0 }
-            val state = applied.fold(ToolbarUiState()) { s, (_, block) -> block(s) }
+            val state = applied.fold(ToolbarUiState()) { s, [_, block] -> block(s) }
             assertEquals(applied.map { it.first }.toString(), applied.isEmpty(), state.isDrawing)
         }
     }

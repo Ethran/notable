@@ -269,7 +269,7 @@ fun SystemInformationContent(
                     InfoRow("Support Font Hot Reload", info.supportFontHotReload.toYesNo())
                     info.systemFontFamilyMap?.entries
                         ?.take(6)
-                        ?.forEach { (family, path) ->
+                        ?.forEach { [family, path] ->
                             InfoRow("Font: $family", path)
                         }
 
