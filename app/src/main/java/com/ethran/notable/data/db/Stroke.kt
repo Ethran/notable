@@ -93,6 +93,13 @@ interface StrokeDao {
     @Query("DELETE FROM stroke WHERE id IN (:ids)")
     suspend fun deleteAll(ids: List<String>)
 
+    // A pencil held flat shades as far as this beside the stroke's bounds (largestShade).
+    @Query(
+        "SELECT * FROM stroke WHERE pageId = :pageId " +
+            "AND bottom + 5 * size + 22 > :top AND top - 5 * size - 22 < :bottom"
+    )
+    suspend fun getBetween(pageId: String, top: Int, bottom: Int): List<Stroke>
+
     // Used to estimate a page's resident memory cost *before* loading it (cache admission control).
     // LENGTH() on a BLOB returns its byte count; COALESCE keeps an empty page at 0 instead of null.
     @Query("SELECT COUNT(*) AS count, COALESCE(SUM(LENGTH(points)), 0) AS pointBytes FROM stroke WHERE pageId = :pageId")
@@ -134,6 +141,10 @@ class StrokeRepository @Inject constructor(
             db.deleteAll(batch)
         }
     }
+
+    /** The strokes of a page that show between [top] and [bottom] of it, which may lie off its sheet. */
+    suspend fun getBetween(pageId: String, top: Int, bottom: Int): List<Stroke> =
+        db.getBetween(pageId, top, bottom).map { it.withNormalizedPressure() }
 
     /** What a page's strokes take in the database; for pre-load cache cost estimation. */
     suspend fun measurePageStrokes(pageId: String): StoredStrokeStats = db.measurePageStrokes(pageId)
