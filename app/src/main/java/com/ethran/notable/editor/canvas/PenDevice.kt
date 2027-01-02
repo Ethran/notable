@@ -4,6 +4,7 @@ import android.view.View
 import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.RawDrawingArea
+import com.onyx.android.sdk.api.device.epd.EpdController
 import com.onyx.android.sdk.device.Device
 import com.onyx.android.sdk.pen.RawInputCallback
 import com.onyx.android.sdk.pen.TouchHelper
@@ -44,6 +45,9 @@ private val ERASER_INDICATOR_COLOR = android.graphics.Color.BLACK
  */
 private const val SELECT_ERASER_STYLE = 5
 private val SELECT_ERASER_PARAMS = floatArrayOf(5f, 9f, 9f, 0f)
+
+/** What the SDK sets when it closes a session. */
+private const val PEN_STATE_OFF = 0
 
 /** Firmware square-pen (calligraphy) stroke style: [TouchHelper.STROKE_STYLE_SQUARE_PEN]. */
 private const val SQUARE_PEN_STYLE = 7
@@ -98,6 +102,16 @@ object NoPenDevice : PenDevice {
     override fun openSession() = Unit
     override fun updateArea() = Unit
     override fun closeSession() = Unit
+}
+
+/**
+ * For a BOOX without its Onyx pen. The firmware keeps the pen of an app that was killed while writing, and
+ * would draw its ink over ours and hold the screen: this turns it off.
+ */
+class OnyxPenOff(private val view: View) : PenDevice by NoPenDevice {
+    override fun openSession() = timed("setScreenHandWritingPenState(off)") {
+        EpdController.setScreenHandWritingPenState(view, PEN_STATE_OFF)
+    }
 }
 
 /**

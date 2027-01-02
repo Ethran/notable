@@ -16,7 +16,8 @@ also leave strokes without live ink.
   `RawDrawingOwnershipTest` enforces these boundaries.
 - **Live ink.** `DeviceCompat.isOnyxDevice` gates `TouchHelper` creation.
   Creation can fail even on BOOX, and the debug setting `androidPenOnBoox` turns it off. When `inputHandler.pen` is null, the controller
-  uses `NoPenDevice`, and `AndroidPen` writes instead.
+  uses `NoPenDevice`, and `AndroidPen` writes instead. On a BOOX it is `OnyxPenOff`: the firmware keeps the pen of an
+  app that was killed while writing, and this turns it off.
 - **Android pen.** `PenTouches` sees every touch of the editor and brings it to `AndroidPen`, also a pen that
   comes after a resting palm. `LiveInk`, a view above the surface, shows the stroke until the page with it has been
   posted and 80 ms more, as the two reach the screen separately. It draws with the renderer of saved ink and only

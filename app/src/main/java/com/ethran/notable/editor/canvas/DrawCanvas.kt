@@ -95,7 +95,7 @@ class DrawCanvas(
      * one it drives [NoPenDevice] under the same surface rules.
      */
     val rawDrawing: RawDrawingController<Bitmap> = RawDrawingController(
-        pen = inputHandler.pen ?: NoPenDevice,
+        pen = inputHandler.pen ?: if (DeviceCompat.isOnyxDevice) OnyxPenOff(this) else NoPenDevice,
         drawingWanted = { inputHandler.pen != null && penMayWrite },
         configurePen = inputHandler::configurePen,
         postToSurface = { area, preview, rough ->
