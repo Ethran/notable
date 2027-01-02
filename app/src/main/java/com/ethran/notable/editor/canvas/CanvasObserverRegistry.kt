@@ -176,7 +176,6 @@ class CanvasObserverRegistry(
         observerScope.launch {
             CanvasEventBus.reinitSignal.collect {
                 log.v("Configuration changed!")
-                drawCanvas.attachRenderer()
                 drawCanvas.refreshUi(null)
             }
         }

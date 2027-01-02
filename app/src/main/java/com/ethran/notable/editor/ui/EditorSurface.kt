@@ -35,7 +35,6 @@ fun EditorSurface(
                 history = history,
                 selection = selection,
             ).apply {
-                attachRenderer()
                 registerObservers()
             }
         },

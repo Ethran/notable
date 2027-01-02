@@ -133,8 +133,6 @@ dependencies {
     implementation libs.androidx.lifecycle.runtime.ktx
     implementation libs.androidx.lifecycle.process
     implementation libs.androidx.activity.compose
-    implementation libs.androidx.graphics.core
-    implementation libs.androidx.input.motionprediction
 
     implementation(libs.onyxsdk.device) {
         exclude group: 'com.android.support', module: 'support-compat'

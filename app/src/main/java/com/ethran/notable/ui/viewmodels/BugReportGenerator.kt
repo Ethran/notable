@@ -152,8 +152,7 @@ class BugReportGenerator(
             "AdrenoGLES-0",                // GPU driver and Adreno graphics logs
             "CompatibilityChangeReporter",
             ".ethran.notable",
-            // OpenGl rendering:
-            "GLThread", "GLFrontBufferedRenderer", "Gralloc4"
+            "Gralloc4",                   // Graphics memory
         )
         if (match != null) {
             val tag = match.groupValues[5].trim()

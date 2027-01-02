@@ -11,7 +11,6 @@ import android.view.SurfaceView
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
-import com.ethran.notable.editor.drawing.OpenGLRenderer
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.onSurfaceChanged
@@ -33,17 +32,14 @@ class DrawCanvas(
     private var selectionOpenAtPenDown = false
 
     /**
-     * A tap or stroke of the pen beside an open selection only puts it down; the next one writes. Returns whether
-     * [event] is part of such a stroke.
+     * A tap or stroke of the pen beside an open selection puts it down when it ends.
      */
-    private fun consumePutDown(event: MotionEvent): Boolean {
+    private fun putDownSelection(event: MotionEvent) {
         val action = event.actionMasked
         // Checked before the stroke: if it is a lasso, the selection it opens has to stay.
         if (action == MotionEvent.ACTION_DOWN) selectionOpenAtPenDown = selection.state.selection != null
-        val putsDown = selectionOpenAtPenDown
-        if (putsDown && action == MotionEvent.ACTION_UP) selection.drop()
+        if (selectionOpenAtPenDown && action == MotionEvent.ACTION_UP) selection.drop()
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) selectionOpenAtPenDown = false
-        return putsDown
     }
 
     private fun isStylusOrEraser(toolType: Int): Boolean =
@@ -64,14 +60,9 @@ class DrawCanvas(
         if (hasAnyStylusPointer(event)) {
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
-            if (consumePutDown(event)) return true
+            putDownSelection(event)
 
-            // With an Onyx pen the firmware renders pen and eraser strokes; without one (another
-            // device, or TouchHelper failed to start) the OpenGL front-buffer renderer does.
-            if (inputHandler.pen == null) {
-                glRenderer.onTouchListener.onTouch(this, event)
-            }
-
+            // The strokes of an Onyx pen come from the SDK ([OnyxInputHandler]). Without one the pen doesn't write.
             // Consume completely. This prevents Compose underneath from ever
             // seeing this event IF the stylus was the first thing to touch the screen.
             return true
@@ -83,9 +74,6 @@ class DrawCanvas(
     override fun performClick(): Boolean {
         return super.performClick()
     }
-
-    var glRenderer = OpenGLRenderer(this)
-        private set
 
     val inputHandler =
         OnyxInputHandler(this, page, viewModel, history, coroutineScope)
@@ -197,16 +185,5 @@ class DrawCanvas(
     init {
         holder.setFormat(PixelFormat.RGBX_8888)
         holder.addCallback(surfaceCallback)
-    }
-
-    /**
-     * (Re)creates the OpenGL front-buffer renderer on this view, releasing the previous one: when
-     * the view is created, and after the activity restarts.
-     */
-    fun attachRenderer() {
-        log.i("Attaching the OpenGL renderer")
-        glRenderer.release()
-        glRenderer = OpenGLRenderer(this)
-        glRenderer.attachSurfaceView(this)
     }
 }
