@@ -27,6 +27,7 @@ import com.ethran.notable.testing.createEditorViewModelForTest
 import com.ethran.notable.testing.moveViewBy
 import com.ethran.notable.testing.movedDown
 import com.ethran.notable.testing.pinchAndSettle
+import com.ethran.notable.testing.shownPicture
 import com.ethran.notable.testing.testImage
 import com.ethran.notable.testing.testStroke
 import com.ethran.notable.testing.waitForCondition
@@ -312,7 +313,7 @@ class PageViewportTest {
         }
         colour = Color.BLUE
         onMain { view.previewTransform(pageId, listOf(ScreenTransform(scaleFactor = 1.3f))) }
-        assertTrue(waitForCondition(5000) { view.windowedBitmap[200, 300] == Color.BLUE })
+        assertTrue(waitForCondition(5000) { view.shownPicture()[200, 300] == Color.BLUE })
         repaints.cancel()
     }
 
@@ -323,14 +324,14 @@ class PageViewportTest {
         val (pageId, view) = showBackground("lines.png", BackgroundType.Image) {
             Bitmap.createBitmap(lines, 400, 600, Bitmap.Config.ARGB_8888)
         }
-        lateinit var sharp: Bitmap
+        onMain { view.pinchAndSettle(pageId, 0.5f) }
+        val sharp = view.screen().first
         onMain {
+            view.pinchAndSettle(pageId, 2f)
             view.previewTransform(pageId, listOf(ScreenTransform(scaleFactor = 0.5f)))
-            view.drawAreaScreenCoordinates(Rect(0, 0, view.viewWidth, view.viewHeight))
-            sharp = view.screen().first
-            view.windowedBitmap.eraseColor(Color.RED)
+            view.windowedBitmap.eraseColor(Color.RED) // what the first step shows, scaled
         }
-        assertTrue(waitForCondition(5000) { view.windowedBitmap.sameAs(sharp) })
+        assertTrue(waitForCondition(5000) { view.shownPicture().sameAs(sharp) })
         view.disposeOldPage()
     }
 
@@ -344,7 +345,7 @@ class PageViewportTest {
         return rendered
     }
 
-    /** The page left keeps the screen drawn last, be that before the zoom or during it, not the scaled one. */
+    /** The page left keeps the screen as it was before the zoom, not what was shown during it. */
     @Test(timeout = 30000)
     fun zoomWaitingWhileThePageChanges_isDropped() = runBlocking {
         val (pageId, view) = showBackground("zoomed.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
@@ -356,7 +357,8 @@ class PageViewportTest {
         }
         assertEquals(PageViewport(), view.viewport.value)
         val (kept, keptViewport) = data.pageDataManager.peekCachedBitmap(pageId)!!
-        assertTrue("kept as drawn", keptViewport.zoom == 1.3f || keptViewport == viewport && kept.sameAs(screen))
+        assertEquals(viewport, keptViewport)
+        assertTrue("kept as it was", kept.sameAs(screen))
     }
 
     /** Another height keeps the fit, so the viewport is the same before and after it. */
