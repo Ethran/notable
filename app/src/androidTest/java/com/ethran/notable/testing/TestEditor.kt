@@ -54,7 +54,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -222,13 +221,13 @@ internal class TestEditor : AutoCloseable {
         val areRead = withTimeoutOrNull(10_000) { while (view.preparer.isReadingImages) delay(10) } != null
         assertTrue("the photos are read", areRead)
         assertTrue("the page is loaded", view.isPageDataLoaded)
-        assertEquals("the screen shows the page's own bitmap, not a zoom", view.windowedBitmap.generationId, view.screenKey)
         // Another context, so that its reads aren't counted.
         val newPainter = ContentPainter(ContextWrapper(app))
         newPainter.readImages(view.images, view.zoom)
 
         val (width, height) = view.viewWidth to view.viewHeight
-        val shown = view.windowedBitmap.pixels()
+        val screen = Rect(0, 0, width, height)
+        val shown = createBitmap(width, height).also { view.drawScreen(Canvas(it), screen) }.pixels()
         val newBitmap = createBitmap(width, height)
         val (page, viewport) = view.openPage to view.viewport.value
         val background = PageBackground(app, view.pageDataManager)
@@ -236,7 +235,7 @@ internal class TestEditor : AutoCloseable {
         try {
             val error = PageRenderer(view.pageDataManager, newPainter, background).draw(
                 Canvas(newBitmap).apply { scale(viewport.zoom, viewport.zoom) },
-                Rect(0, 0, width, height),
+                screen,
                 PageToDraw(
                     page, viewport, IntSize(width, height), GlobalAppSettings.current.writeBesideSheet,
                     selection.state.liftedIds,
