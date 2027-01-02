@@ -39,6 +39,9 @@ also leave strokes without live ink.
 - The firmware's own fast refresh starts with every vertical swipe and ends ours with a flash.
   `disableFirmwareScrollRefresh` keeps it out of the main window and each `ScaledDialog` on BOOX
   with Android 12 and later. Because of it, long screenshots of the app show one screen only.
+- **The firmware's own refreshes.** By itself, the firmware shows the first picture after a lift of the pen
+  or a finger in a mode that lets all ink on the page fade and come back, and flashes after every 20th tap.
+  `disableFirmwareTapRefresh()` switches that off each time the app comes to the front.
 
 ## Stroke points
 
