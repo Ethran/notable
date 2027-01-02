@@ -166,9 +166,6 @@ class PageView(
     /** Where the pen writes on the screen now: the sheet's area, or the whole view. */
     val penArea: IntRect get() = viewportController.penArea
 
-    /** [penArea], each time it moves. */
-    val penAreas: Flow<IntRect> get() = viewportController.penAreas
-
     /** The shown page's sheet, the fit in force, and whether the view is off it, as they change. */
     val viewFit: Flow<ViewFit> get() = viewportController.viewFit
 

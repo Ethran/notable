@@ -79,6 +79,12 @@ interface PenDevice {
      */
     fun openSession()
 
+    /**
+     * Moves the open session to the current drawing area, if that is another one by now. Call it while
+     * the pen is off. It is quicker than a new session, and nothing has to be posted again.
+     */
+    fun updateArea()
+
     /** `closeRawDrawing`: every setter is a no-op until the next [openSession]. */
     fun closeSession()
 }
@@ -90,6 +96,7 @@ object NoPenDevice : PenDevice {
     override fun setInputEnabled(enabled: Boolean) = Unit
     override fun resetPenDefaults() = Unit
     override fun openSession() = Unit
+    override fun updateArea() = Unit
     override fun closeSession() = Unit
 }
 
@@ -103,7 +110,7 @@ object NoPenDevice : PenDevice {
  *
  * @param hostView and [callback]: what the helper was created with, bound again on every
  *   [openSession] (as Onyx's pen demo does before each `openRawDrawing`).
- * @param area the drawing area for a new session.
+ * @param area the drawing area as it is now.
  */
 class TouchHelperPenDevice(
     private val helper: TouchHelper,
@@ -111,6 +118,9 @@ class TouchHelperPenDevice(
     private val callback: RawInputCallback,
     private val area: () -> RawDrawingArea,
 ) : PenDevice {
+    // What the SDK was last told.
+    private var areaSet: RawDrawingArea? = null
+
     override fun setDrawingEnabled(enabled: Boolean) =
         timed("setRawDrawingEnabled($enabled)") { helper.setRawDrawingEnabled(enabled) }
 
@@ -132,10 +142,20 @@ class TouchHelperPenDevice(
             // closeRawDrawing cleared the pen manager's host view; the limit rect set here
             // replaces the visible rect bindHostView sets.
             helper.bindHostView(hostView, callback)
-            helper.setLimitRect(mutableListOf(area.limit))
-                .setExcludeRect(listOf(area.exclude))
-                .openRawDrawing()
+            setArea(area)
+            helper.openRawDrawing()
         }
+    }
+
+    override fun updateArea() {
+        val area = area()
+        if (area == areaSet) return
+        timed("setLimitRect(${area.limit}), setExcludeRect(${area.exclude})") { setArea(area) }
+    }
+
+    private fun setArea(area: RawDrawingArea) {
+        helper.setLimitRect(mutableListOf(area.limit)).setExcludeRect(listOf(area.exclude))
+        areaSet = area
     }
 
     override fun closeSession() = timed("closeRawDrawing") { helper.closeRawDrawing() }
