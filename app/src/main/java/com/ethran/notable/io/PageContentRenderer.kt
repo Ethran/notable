@@ -32,7 +32,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 sealed class RenderTarget {
-    object Full : RenderTarget()
+    data object Full : RenderTarget()
     /**
      * The page scaled to [width] pixels wide: its sheet, or on an infinite page the screen from
      * [top] down, held upright.

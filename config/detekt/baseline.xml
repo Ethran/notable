@@ -50,7 +50,6 @@
     <ID>DestructuringDeclarationWithTooManyEntries:versionChecker.kt:Version.Companion$val [major, minor, patch, dateStr] = match.destructured</ID>
     <ID>EmptyElseBlock:PageView.kt:PageView$if (disposed) return</ID>
     <ID>EmptyFunctionBlock:OnyxInputHandler.kt:OnyxInputHandler.&lt;no name provided&gt;${ }</ID>
-    <ID>EmptyKotlinFile:page.kt:com.ethran.notable.editor.utils.page.kt</ID>
     <ID>LambdaParameterEventTrailing:BreadCrumb.kt:onSelectFolderId: (String?) -&gt; Unit</ID>
     <ID>LambdaParameterEventTrailing:ConflictResolutionDialog.kt:onClick: () -&gt; Unit</ID>
     <ID>LambdaParameterInRestartableEffect:EditorView.kt:goToBugReport: () -&gt; Unit</ID>

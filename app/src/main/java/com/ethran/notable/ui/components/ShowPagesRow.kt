@@ -29,7 +29,6 @@ import com.ethran.notable.editor.ui.PageMenu
 import com.ethran.notable.ui.noRippleClickable
 import compose.icons.FeatherIcons
 import compose.icons.feathericons.FilePlus
-import io.shipbook.shipbooksdk.ShipBook
 
 
 @Composable

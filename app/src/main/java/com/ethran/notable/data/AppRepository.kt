@@ -18,7 +18,6 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokeRepository
 import com.ethran.notable.data.db.getPageIndex
 import com.ethran.notable.data.db.newPage
-import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.sync.downloadedPageRow
 import io.shipbook.shipbooksdk.ShipBook
