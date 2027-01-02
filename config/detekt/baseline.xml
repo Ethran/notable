@@ -62,7 +62,6 @@
     <ID>LambdaParameterInRestartableEffect:SnackBar.kt:onDismiss: (String) -&gt; Unit</ID>
     <ID>LargeClass:NotebookSyncService.kt:NotebookSyncService</ID>
     <ID>LargeClass:PageDataManager.kt:PageDataManager</ID>
-    <ID>LargeClass:PageView.kt:PageView</ID>
     <ID>LongMethod:AppEventUiBridge.kt:AppEventUiBridge$private fun handleEvent</ID>
     <ID>LongMethod:BackgroundSelector.kt:@Composable fun BackgroundSelectorContent</ID>
     <ID>LongMethod:BackgroundSelector.kt:@Composable fun PageNumberSelector</ID>

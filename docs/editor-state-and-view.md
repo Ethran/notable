@@ -30,6 +30,11 @@ Room record and notebook position must come from the same snapshot. See
 [showing a page](editor-data-flow.md#showing-a-page) for viewport restoration,
 leases and the difference between displaying a page and accepting input.
 
+`PageView` decides which page is shown, and moves, draws and loads it in the right
+order. Where the view is, the bitmaps behind the screen, the drawing and what has
+to be ready for it are `ViewportController`, `ScreenBuffers`, `PageRenderer` and
+`PagePreparer`. They don't know `PageView`.
+
 **Page coordinates** are pixels at zoom 1, measured from the page origin.
 Strokes, images, sheet dimensions and the saved scroll use these units.
 **Screen coordinates** start at the drawing surface's top left. They describe

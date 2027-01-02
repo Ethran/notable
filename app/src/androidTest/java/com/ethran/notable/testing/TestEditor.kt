@@ -4,10 +4,12 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Rect
 import android.graphics.Color
 import android.net.Uri
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.blue
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.green
@@ -23,6 +25,9 @@ import com.ethran.notable.data.events.DefaultAppEventBus
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.EditorControlTower
+import com.ethran.notable.editor.PageBackground
+import com.ethran.notable.editor.PageRenderer
+import com.ethran.notable.editor.PageToDraw
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.canvas.CanvasEventBus
@@ -41,13 +46,13 @@ import io.mockk.mockkStatic
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import java.io.File
@@ -211,8 +216,7 @@ internal class TestEditor : AutoCloseable {
      */
     suspend fun checkPicture(ignoredLinePx: Int = 0, steps: () -> String) {
         // Photos may still be read, and come with a redraw then.
-        @Suppress("UNCHECKED_CAST")
-        await("the photos are read") { (privateField("imageJobs").get(view) as List<Job>).all { it.isCompleted } }
+        await("the photos are read") { !view.preparer.isReadingImages }
         // Another context, so that its reads aren't counted.
         val newPainter = ContentPainter(ContextWrapper(app))
         newPainter.readImages(view.images, view.zoom)
@@ -220,16 +224,21 @@ internal class TestEditor : AutoCloseable {
         val (width, height) = view.viewWidth to view.viewHeight
         val shown = view.windowedBitmap.pixels()
         val newBitmap = createBitmap(width, height)
-        // Put back after it: what the view keeps from step to step is a part of the test.
-        val kept = listOf("contentPainter", "windowedCanvas", "windowedBackground").map(::privateField).associateWith { it.get(view) }
-        privateField("contentPainter").set(view, newPainter)
-        privateField("windowedCanvas").set(view, Canvas(newBitmap).apply { scale(view.zoom, view.zoom) })
+        val (page, viewport) = view.openPage to view.viewport.value
+        val background = PageBackground(app, view.pageDataManager)
         isDrawingForCheck = true
         try {
-            assertTrue("drawn", view.redrawIfLoaded())
+            val error = PageRenderer(view.pageDataManager, newPainter, background).draw(
+                Canvas(newBitmap).apply { scale(viewport.zoom, viewport.zoom) },
+                Rect(0, 0, width, height),
+                PageToDraw(
+                    page, viewport, IntSize(width, height), GlobalAppSettings.current.writeBesideSheet,
+                    selection.state.liftedIds,
+                ),
+            )
+            assertNull("drawn", error)
         } finally {
             isDrawingForCheck = false
-            for ((field, value) in kept) field.set(view, value)
         }
         val drawn = newBitmap.pixels()
         if (shown.contentEquals(drawn)) return
@@ -252,8 +261,6 @@ internal class TestEditor : AutoCloseable {
                 "${view.viewport.value}, after ${steps()}\n$files"
         )
     }
-
-    private fun privateField(name: String) = PageView::class.java.getDeclaredField(name).apply { isAccessible = true }
 
     private fun Bitmap.pixels() = IntArray(width * height).also { getPixels(it, 0, width, 0, 0, width, height) }
 

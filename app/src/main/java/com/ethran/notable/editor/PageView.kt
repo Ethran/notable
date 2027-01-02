@@ -162,7 +162,7 @@ class PageView(
     val sheet: SheetSize? get() = openPage.sheet
 
     /** Where the shown page's sheet lies on the screen now; the whole view for an infinite page. */
-    val sheetArea: IntRect get() = viewportController.sheetArea(viewport.value)
+    val sheetArea: IntRect get() = viewportController.sheetArea
 
     /** Where the pen writes on the screen now: the sheet's area, or the whole view. */
     val penArea: IntRect get() = viewportController.penArea
@@ -214,8 +214,7 @@ class PageView(
     /** Draws the strokes and images of the pages this view shows. */
     internal val contentPainter = ContentPainter(context)
 
-    private val renderer =
-        PageRenderer(openPageFlow, viewportController, pageDataManager, contentPainter, pageBackground, liftedIds)
+    private val renderer = PageRenderer(pageDataManager, contentPainter, pageBackground)
     internal val preparer =
         PagePreparer(coroutineScope, openPageFlow, viewportController, pageDataManager, contentPainter, pageBackground)
 
@@ -568,16 +567,22 @@ class PageView(
         }
         // A disposed view has put its bitmap on the shelf.
         val activeCanvas = synchronized(pageLock) { if (disposed) return; screen.canvas }
-        val omitsInk = liftedIds().isNotEmpty()
+        val toDraw = pageToDraw(viewport.value)
+        val omitsInk = toDraw.liftedIds.isNotEmpty()
         val fullDraw = screenArea.contains(0, 0, viewWidth, viewHeight)
         val frame = if (fullDraw && !omitsInk) frameForFullDraw() else null
 
         if (fullDraw || omitsInk) screen.background = null
-        val error = renderer.draw(activeCanvas, screenArea, viewport.value)
+        val error = renderer.draw(activeCanvas, screenArea, toDraw)
         if (error != null) showDrawError(error)
         if (preparer.readMissingImages(screenArea) || error != null) screen.background = null
         else if (fullDraw) screen.background = frame
     }
+
+    /** The page shown, to be drawn at [viewport]. */
+    @MainThread
+    private fun pageToDraw(viewport: PageViewport) =
+        PageToDraw(openPage, viewport, viewportController.size, viewportController.writeBesideSheet, liftedIds())
 
     /** What a full draw of the page goes on the shelf with; null if it can't, as it lacks something. */
     private fun frameForFullDraw(): BackgroundFrame? {
@@ -688,8 +693,9 @@ class PageView(
         val bitmap = screen.takeSpare()
         bitmap.setHasAlpha(false) // so that the steps copy it to the screen, and don't blend it
         val wholeScreen = Rect(0, 0, bitmap.width, bitmap.height)
+        val toDraw = pageToDraw(drawn)
         val error = withContext(Dispatchers.Default) {
-            renderer.draw(Canvas(bitmap).apply { scale(drawn.zoom, drawn.zoom) }, wholeScreen, drawn)
+            renderer.draw(Canvas(bitmap).apply { scale(drawn.zoom, drawn.zoom) }, wholeScreen, toDraw)
         }
         // The zoom has ended, or another page has come.
         if (screen.zoomPreview !== preview) return

@@ -169,8 +169,8 @@ internal class ViewportController(private val openPage: StateFlow<OpenPage>, vie
     /** The part of the page that the view shows at [viewport], in page coordinates. */
     fun areaInView(viewport: PageViewport): Rect = viewport.toPage(Rect(0, 0, size.width, size.height))
 
-    /** Where the shown page's sheet lies on the screen at [viewport]; the whole view for an infinite page. */
-    fun sheetArea(viewport: PageViewport): IntRect = sheetAreaFor(sheet, viewport, size.width, size.height)
+    /** Where the shown page's sheet lies on the screen now; the whole view for an infinite page. */
+    val sheetArea: IntRect get() = sheetAreaFor(sheet, viewport.value, size.width, size.height)
 
     /** Whether [area] of the screen is all of the view. */
     fun fillsView(area: IntRect): Boolean = area == wholeView(size)

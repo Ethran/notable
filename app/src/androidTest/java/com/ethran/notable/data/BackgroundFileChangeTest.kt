@@ -21,6 +21,7 @@ import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.OpenPage
+import com.ethran.notable.editor.PageBackground
 import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.PageRequest
 import com.ethran.notable.editor.PageView
@@ -126,7 +127,7 @@ class BackgroundFileChangeTest {
         val surface = createBitmap(400, 600)
         fun drawBackground(): Int {
             surface.eraseColor(Color.WHITE)
-            view.drawBgToCanvas(Canvas(surface))
+            PageBackground(app, pageDataManager).drawForEditor(Canvas(surface), view.openPage, view.viewport.value)
             return surface.center()
         }
         withContext(Dispatchers.Main) { assertEquals(Color.WHITE, drawBackground()) }
