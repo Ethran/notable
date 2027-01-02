@@ -129,7 +129,11 @@ private class RandomUse(private val editor: TestEditor, private val seed: Int) {
         val page = pages.random(random)
         return when (random.nextInt(24)) {
             in 0..5 -> action("write") {
-                penDown(wait) { handleDraw(view, view.currentPageId, editor.history, 9f, Color.BLUE, Pen.FOUNTAIN, editor.points(x to y, to)) }
+                penDown(wait) {
+                    val before = view.strokes.size
+                    handleDraw(view, view.currentPageId, editor.history, 9f, Color.BLUE, Pen.FOUNTAIN, editor.points(x to y, to))
+                        .also { assertEquals("the stroke is on the page, ${report()}", before + 1, view.strokes.size) }
+                }
             }
             6 -> action("erase") {
                 penDown(wait) { handleErase(view, editor.history, editor.path(x to y, to), Eraser.PEN) }
