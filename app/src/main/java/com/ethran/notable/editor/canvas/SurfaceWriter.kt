@@ -71,7 +71,7 @@ class SurfaceWriter(
      */
     fun pagePicture() = PagePicture(
         page.currentShowing,
-        Triple(page.screenLook, viewModel.selectionState.firstPageCut, page.pageReady),
+        Triple(page.screenKey, viewModel.selectionState.firstPageCut, page.pageReady),
     )
 
     /** Locks the surface over [zone]; null, logged, if it cannot be locked. */
