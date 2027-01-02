@@ -22,10 +22,10 @@ class NotebookLayoutTest {
 
     @Test
     fun `pages follow each other, centred on the widest`() {
-        assertEquals(IntRect(0, 0, 800, 2500), layout.areaFrom(a))
+        assertEquals(IntRect(0, 0, 800, 2500), layout.areaSeenFrom(a))
         assertEquals(listOf(0, 1000, 1500), layout.pages.map { it.top })
         assertEquals(listOf(0, 100, 0), layout.pages.map { it.left })
-        assertEquals(IntRect(-100, -1000, 700, 1500), layout.areaFrom(b))
+        assertEquals(IntRect(-100, -1000, 700, 1500), layout.areaSeenFrom(b))
         assertNull(layout["another"])
     }
 
