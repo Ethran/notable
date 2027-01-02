@@ -37,6 +37,7 @@ internal class PageRenderer(
      * null.
      */
     fun draw(canvas: Canvas, screenArea: Rect, toDraw: PageToDraw): DomainError? {
+        // TODO: temporary, [StripRenderer] should draw a page by itself too, as a strip of one page.
         if (toDraw.strip != null) return stripRenderer.draw(canvas, screenArea, toDraw.strip)
         val at = toDraw.viewport
         val [width, height] = toDraw.viewSize

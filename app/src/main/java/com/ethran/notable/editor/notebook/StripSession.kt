@@ -23,6 +23,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 
+// TODO: temporary, a page by itself should become a strip of one page. Then there is always a strip here, and one way to
+//  show, load, hold and draw pages instead of two.
 /**
  * The notebook that a view shows as one vertical strip, or none while it shows a page by itself ([strip] is null). It
  * keeps the pages near the view loaded ([NearbyPages]) and knows where a page change takes the view.

@@ -137,6 +137,7 @@ class PageView(
      */
     val shownRequests: StateFlow<Long> = shownRequestsFlow.asStateFlow()
 
+    // TODO: temporary, goes once [stripSession] has a page by itself too.
     // The lease on a page shown by itself, taken by [showPrepared]. [stripSession] has those on a strip's pages.
     private val pageLock = Any()
     private var lease: PageLease? = null // guarded by pageLock
@@ -299,6 +300,7 @@ class PageView(
     private suspend fun switchToPage(request: PageRequest, skipIfReplaced: Boolean = true): Boolean {
         val pageId = request.pageId
         log.d("changePage Entry: $currentPageId -> $pageId, request ${request.number}")
+        // TODO: temporary, two ways to show a page, until a page by itself is a strip of one page ([StripSession]).
         stripSession.stripFor(pageId)?.let { return switchInStrip(it, request, skipIfReplaced) }
         val start = System.nanoTime()
         val prepared = preparePage(pageId) ?: return false
