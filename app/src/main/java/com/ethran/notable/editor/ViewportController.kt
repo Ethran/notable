@@ -58,7 +58,7 @@ internal class ViewportController(private val openPage: StateFlow<OpenPage>, vie
     /** The viewport [page] opens at in this view: the one it was left at, or else its saved scroll at the fit. */
     fun openingViewport(page: OpenPage): PageViewport = openingViewport(
         left = leftPages[page.pageId],
-        saved = Offset((page.record?.positionX ?: 0).toFloat(), (page.record?.positionY ?: 0).toFloat()),
+        saved = page.savedScroll,
         zoom = fitZoomFor(fitFlow.value, page.sheet, size.width),
         sheet = page.sheet,
         viewWidth = size.width,
@@ -85,7 +85,7 @@ internal class ViewportController(private val openPage: StateFlow<OpenPage>, vie
     fun moveTo(target: PageViewport): PageViewport = withinLimits(target).also { viewportFlow.value = it }
 
     /** [target], or the nearest to it that panning and zooming may reach. */
-    fun withinLimits(target: PageViewport): PageViewport = fittedToSheet(target, sheet, size.width, size.height)
+    fun withinLimits(target: PageViewport): PageViewport = fittedToArea(target, sheet?.area, size.width, size.height)
 
     /** [start] after [samples], each applied, then fitted to the sheet, in the order the fingers made them. */
     fun afterSamples(start: PageViewport, samples: List<ScreenTransform>): PageViewport =
@@ -146,7 +146,7 @@ internal class ViewportController(private val openPage: StateFlow<OpenPage>, vie
 
     /** The viewport near [scroll] at the fit in force, framing the sheet. */
     fun atFit(scroll: Offset): PageViewport =
-        framedOnSheet(PageViewport(scroll, fitZoom), sheet, size.width, size.height)
+        framedOnArea(PageViewport(scroll, fitZoom), sheet?.area, size.width, size.height)
 
     /** The shown page's sheet, the fit in force, and whether the view is off it, as they change. */
     val viewFit: Flow<ViewFit> = combine(openPage, fitFlow, viewportFlow, sizeFlow) { page, fit, viewport, size ->
@@ -155,10 +155,10 @@ internal class ViewportController(private val openPage: StateFlow<OpenPage>, vie
 
     /**
      * Whether [viewport] is away from where [fit] puts a page with [sheet] in a view of [size]: at
-     * another zoom, or, panned, no longer framing the sheet ([framedOnSheet]).
+     * another zoom, or, panned, no longer framing the sheet ([framedOnArea]).
      */
     private fun isOffFit(viewport: PageViewport, sheet: SheetSize?, fit: FitMode, size: IntSize): Boolean {
-        val framed = framedOnSheet(viewport, sheet, size.width, size.height).scroll
+        val framed = framedOnArea(viewport, sheet?.area, size.width, size.height).scroll
         return abs(viewport.zoom - fitZoomFor(fit, sheet, size.width)) > ZOOM_APPROX_EPSILON ||
             (viewport.scroll - framed).getDistance() > FRAMED_SLACK_PX
     }
@@ -166,7 +166,7 @@ internal class ViewportController(private val openPage: StateFlow<OpenPage>, vie
     /* ---------------- areas ---------------- */
 
     /** Where the shown page's sheet lies on the screen now; the whole view for an infinite page. */
-    val sheetArea: IntRect get() = sheetAreaFor(sheet, viewport.value, size.width, size.height)
+    val sheetArea: IntRect get() = areaOnView(sheet?.area, viewport.value, size.width, size.height)
 
     /** Whether [area] of the screen is all of the view. */
     fun fillsView(area: IntRect): Boolean = area == wholeView(size)
@@ -187,7 +187,7 @@ internal class ViewportController(private val openPage: StateFlow<OpenPage>, vie
     }.distinctUntilChanged()
 
     private fun penArea(sheet: SheetSize?, viewport: PageViewport, size: IntSize): IntRect =
-        if (writeBesideSheet) wholeView(size) else sheetAreaFor(sheet, viewport, size.width, size.height)
+        if (writeBesideSheet) wholeView(size) else areaOnView(sheet?.area, viewport, size.width, size.height)
 
     private fun wholeView(size: IntSize) = IntRect(0, 0, size.width, size.height)
 }

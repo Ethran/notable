@@ -7,9 +7,11 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import androidx.compose.ui.geometry.Offset
+import androidx.core.graphics.toRect
 import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
+import com.ethran.notable.editor.utils.imageBounds
 import com.ethran.notable.editor.utils.plus
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.plus
@@ -83,6 +85,12 @@ fun drawDebugRectWithLabels(
     )
 }
 
+
+/** This content of a page, as far as it reaches into [area] of it. */
+internal fun PageContent.inArea(area: Rect): PageContent = PageContent(
+    strokes = strokes.filter { largestInkBounds(it).intersect(area) },
+    images = images.filter { imageBounds(it).toRect().intersect(area) },
+)
 
 /**
  * Draws [content] into [canvas], which is scaled to page pixels and shows the page from [scroll] on. The images
