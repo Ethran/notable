@@ -629,7 +629,7 @@ class PageView(
     @MainThread
     fun redrawBackgrounds(pageIds: Set<String>): Boolean {
         checkMainThread("PageView.redrawBackgrounds")
-        return if (vertical.strip == null) redrawIfLoaded() else drawStripPages(pageIds)
+        return if (vertical.strip == null) currentPageId in pageIds && redrawIfLoaded() else drawStripPages(pageIds)
     }
 
     /** Whether [pageId] is on this view: the page shown, or any page of the strip shown. */
@@ -1167,7 +1167,7 @@ class PageView(
         val _ = commitViewport(openPage.pageId, viewportController.atFit(scroll))
         screen.show(createBitmap(viewWidth, viewHeight).apply { eraseColor(Color.WHITE) }, zoom, background = null)
         redrawJob?.cancel()
-        // At once: whoever resizes the view posts it next. A page still loading stays blank until its load draws it.
+        // Whoever resizes the view posts it next. A page still loading stays blank until its load draws it.
         val _ = redrawIfLoaded()
     }
 

@@ -178,7 +178,7 @@ internal class PagePreparer(
         val lacksImages = contentPainter.lacksImages(imagesInView(toDraw), at.zoom, at.toPage(screenArea))
         if (lacksImages) {
             val pageIds = drawnPages(toDraw).mapTo(HashSet()) { it.pageId }
-            readImages(toDraw) { CanvasEventBus.forceUpdate.emit(pageIds) }
+            readImages(toDraw) { CanvasEventBus.redrawPages.emit(pageIds) }
         }
         return lacksImages
     }

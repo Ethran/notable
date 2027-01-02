@@ -80,7 +80,7 @@ class CanvasObserverRegistry(
         ImageHandler(drawCanvas.context, page, viewModel, drawCanvas.selection, coroutineScope).observeImageUri()
 
         observeRefreshUiImmediately()
-        observeForceUpdate()
+        observeRedrawPages()
         observeRefreshUi()
         observeHistoryArea()
         observeResume()
@@ -105,11 +105,11 @@ class CanvasObserverRegistry(
         }
     }
 
-    private fun observeForceUpdate() {
+    private fun observeRedrawPages() {
         observerScope.launch(Dispatchers.Main) {
-            CanvasEventBus.forceUpdate.collect { pageIds ->
+            CanvasEventBus.redrawPages.collect { pageIds ->
                 // Before a page's data is in, its load draws and shows it, and during a zoom the zoom.
-                log.v("Force update of pages $pageIds")
+                log.v("Redraw of pages $pageIds")
                 if (page.redrawBackgrounds(pageIds)) launch(Dispatchers.Default) { drawCanvas.refreshUiSuspend() }
             }
         }

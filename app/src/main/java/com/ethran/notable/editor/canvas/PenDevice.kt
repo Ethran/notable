@@ -80,8 +80,8 @@ interface PenDevice {
     fun openSession()
 
     /**
-     * Moves the open session to the current drawing area, if that is another one by now. Quicker than
-     * a new session, and nothing has to be posted again. With the pen off: it takes effect at once.
+     * Moves the open session to the current drawing area, if that is another one by now. Call it while
+     * the pen is off. It is quicker than a new session, and nothing has to be posted again.
      */
     fun updateArea()
 

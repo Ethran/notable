@@ -1205,7 +1205,7 @@ class PageDataManager @Inject constructor(
             synchronized(lock) { if (entry.backgroundJob === job) entry.backgroundJob = null }
         }
         val repaint = synchronized(lock) { entry.pageId in held && wantsBackgroundLocked(entry, request) }
-        if (loaded?.bitmap != null && repaint) CanvasEventBus.forceUpdate.emit(setOf(entry.pageId))
+        if (loaded?.bitmap != null && repaint) CanvasEventBus.redrawPages.emit(setOf(entry.pageId))
     }
 
     /**
@@ -1482,7 +1482,7 @@ class PageDataManager @Inject constructor(
             ) rendered = false
         }
         if (visible.isNotEmpty() && (version == null || version.publish {}))
-            CanvasEventBus.forceUpdate.emit(visible.mapTo(HashSet()) { [entry, _] -> entry.pageId })
+            CanvasEventBus.redrawPages.emit(visible.mapTo(HashSet()) { [entry, _] -> entry.pageId })
         return rendered
     }
 

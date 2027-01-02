@@ -197,7 +197,7 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
             }
         }
         scope.launch {
-            CanvasEventBus.forceUpdate.collect {
+            CanvasEventBus.redrawPages.collect {
                 view.redrawBackgrounds(it)
             }
         }

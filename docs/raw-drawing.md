@@ -19,13 +19,8 @@ also leave strokes without live ink.
   uses `NoPenDevice` and OpenGL provides live ink.
 - **Live width.** The firmware's fountain pen and charcoal draw about 3 screen pixels wider
   than asked, and the saved stroke is 3 page pixels wider than its size. `liveStroke`
-  ([pen.kt](../app/src/main/java/com/ethran/notable/editor/utils/pen.kt)) sets a width
-  that matches. Zoomed out so far that a fountain pen's stroke is thinner than those
-  3 pixels, the live ink is a ballpoint's.
-- **Drawing area.** `PageView.penArea` says where the pen works: the sheet, the whole
-  view, or all pages of a notebook's strip. It is one rectangle, as the firmware ends a
-  stroke at the edge of one. It moves each time the pen comes on
-  (`PenDevice.updateArea`), without a new session.
+  ([pen.kt](../app/src/main/java/com/ethran/notable/editor/utils/pen.kt)) sets a width that
+  matches. Zoomed out so far that a fountain pen can't write as thin, the live ink is a ballpoint's.
 - **Saved strokes.** [`StrokeRenderers.current`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRenderer.kt)
   uses `OnyxStrokeRenderer` on every device. Its Canvas drawing works without a live pen.
   The page on screen and the picture of a selection are drawn through a [`StrokeRecorder`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt):
@@ -36,6 +31,9 @@ also leave strokes without live ink.
 - **Tilted pens.** A tilted pencil or charcoal shades outside its stroke's bounds. Use
   [`inkBounds`](../app/src/main/java/com/ethran/notable/editor/drawing/InkBounds.kt) for the area to draw again, and the
   bounds only to find the stroke. The firmware's ink reaches as far: `penTrackArea` in `OnyxInputHandler`.
+- **Drawing area.** `PageView.penArea` says where the pen works: the sheet, the whole view,
+  or all pages of a notebook's strip, as one rectangle: the firmware ends a stroke at the edge of one.
+  The open session moves there each time the pen comes on (`PenDevice.updateArea`).
 - Call `DrawCanvas.refreshUi(dirtyRect)` to show a changed area of the page
   bitmap. Pass the rectangle in [screen coordinates](editor-state-and-view.md#pageview)
   after scroll and zoom, or `null` for the whole page. `OnyxInputHandler` reports

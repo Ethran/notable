@@ -281,7 +281,7 @@ class NotebookStripTest {
         delay(300.milliseconds)
         coroutineScope {
             val late = AtomicInteger()
-            val counting = launch(start = CoroutineStart.UNDISPATCHED) { CanvasEventBus.forceUpdate.collect { late.incrementAndGet() } }
+            val counting = launch(start = CoroutineStart.UNDISPATCHED) { CanvasEventBus.redrawPages.collect { late.incrementAndGet() } }
             repeat(16) {
                 pan(0f, -420f)
                 delay(30.milliseconds)
