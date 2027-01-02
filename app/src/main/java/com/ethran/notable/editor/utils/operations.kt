@@ -174,7 +174,7 @@ fun PageContent.movedBy(offset: Offset): PageContent =
     PageContent(strokes.map { offsetStroke(it, offset) }, images.map { offsetImage(it, offset) })
 
 /** Both ends of the line to draw for a stroke through [points], with the pressure and tilt from a little further in. */
-fun getModifiedStrokeEndpoints(points: List<StrokePoint>): Pair<StrokePoint, StrokePoint> {
+fun lineEnds(points: List<StrokePoint>): Pair<StrokePoint, StrokePoint> {
     if (points.isEmpty()) throw IllegalArgumentException("points list is empty")
 
     val start = points[points.size / 10]

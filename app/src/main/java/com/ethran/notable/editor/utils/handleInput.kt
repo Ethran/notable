@@ -12,15 +12,15 @@ import com.onyx.android.sdk.data.note.TouchPoint
 private const val DT_MAX_VALUE_MS = 65534L
 
 /** The points of a pen stroke from the Onyx SDK, still in screen coordinates. */
-fun copyInput(touchPoints: List<TouchPoint>): List<StrokePoint> {
-    if (touchPoints.isEmpty()) return emptyList()
+fun List<TouchPoint>.toScreenPoints(): List<StrokePoint> {
+    if (isEmpty()) return emptyList()
     // Capture per-point delta time (ms relative to the first point) into StrokePoint.dt so
     // it can be persisted. The firmware stamps each TouchPoint with an absolute timestamp;
     // we store only the delta, which is far cheaper (uint16 vs a per-point absolute long)
     // and is all that velocity-dependent renderers need. See StrokePoint.dt and the SB
     // DT channel in StrokePointConverter.
-    val baseTime = touchPoints.first().timestamp
-    return touchPoints.map {
+    val baseTime = first().timestamp
+    return map {
         val deltaMs = (it.timestamp - baseTime).coerceIn(0L, DT_MAX_VALUE_MS)
         it.toStrokePoint(dt = deltaMs.toUShort())
     }

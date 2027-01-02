@@ -8,7 +8,7 @@ import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.state.History
-import com.ethran.notable.editor.utils.getModifiedStrokeEndpoints
+import com.ethran.notable.editor.utils.lineEnds
 import com.ethran.notable.editor.utils.handleDraw
 import com.ethran.notable.editor.utils.handleErase
 import com.ethran.notable.editor.utils.handleScribbleToErase
@@ -38,25 +38,25 @@ class StrokeCommitter(
     private var lastStrokeEndTime: Long = 0
 
     // The pen is turned off once the page shown is not loaded, but only after the post that a swap
-    // makes; a gesture committed in between is dropped here.
+    // makes; what the pen did in between is dropped here.
     private fun takesInput(showing: Long) = showing == page.currentShowing && !page.isReadOnly
 
     /** Does what the tool in the toolbar does with [track]: draws, selects or erases. */
-    fun commitStroke(track: PenTrack) {
+    fun commitTrack(track: PenTrack) {
         val previousEndTime = lastStrokeEndTime
         lastStrokeEndTime = track.endTime
 
         when (toolbarState.mode) {
-            Mode.Erase -> commitErase(track)
+            Mode.Erase -> eraseAlong(track)
             // On the main thread, as drawing is: selecting draws into the page's screen bitmap.
-            Mode.Select -> commitGesture("Selection", track) { select(track) }
-            Mode.Line -> commitGesture("Line", track) { drawLine(track) }
-            Mode.Draw -> commitGesture("Stroke", track) { drawOrScribble(track, previousEndTime) }
+            Mode.Select -> commitUnderLock("Selection", track) { select(track) }
+            Mode.Line -> commitUnderLock("Line", track) { drawLine(track) }
+            Mode.Draw -> commitUnderLock("Stroke", track) { drawOrEraseByScribble(track, previousEndTime) }
         }
     }
 
     /** Erases along [track] with the chosen eraser, whatever the tool in the toolbar is. */
-    fun commitErase(track: PenTrack) {
+    fun eraseAlong(track: PenTrack) {
         if (!takesInput(track.showing)) {
             // Made on a page no longer shown, or not loaded yet: only the eraser track is cleared.
             log.i("Erasing dropped, its page is not shown any more or not loaded")
@@ -75,9 +75,9 @@ class StrokeCommitter(
 
     /**
      * Runs [commit] on the main thread under the drawing lock, if the page of [track] is still the one
-     * up and loaded by then. Otherwise the gesture is dropped and only its live ink is cleared.
+     * up and loaded by then. Otherwise [track] is dropped and only its live ink is cleared.
      */
-    private fun commitGesture(what: String, track: PenTrack, commit: () -> Unit) {
+    private fun commitUnderLock(what: String, track: PenTrack, commit: () -> Unit) {
         val startTime = System.currentTimeMillis()
         coroutineScope.launch(Dispatchers.Main.immediate) {
             val admitted = CanvasEventBus.drawingInProgress.withLock {
@@ -103,13 +103,14 @@ class StrokeCommitter(
 
     private fun drawLine(track: PenTrack) {
         val viewport = page.viewport.value
-        val [start, end] = getModifiedStrokeEndpoints(track.points)
+        val [start, end] = lineEnds(track.points)
         val drawn = draw(transformToLine(viewport.toPage(start), viewport.toPage(end)))
         // On screen: the firmware's freehand track and the straight line drawn.
         drawCanvas.refreshUi(inkAreaWith(track, drawn))
     }
 
-    private fun drawOrScribble(track: PenTrack, previousEndTime: Long) {
+    /** Draws a stroke, or erases what is under it if it is a scribble. */
+    private fun drawOrEraseByScribble(track: PenTrack, previousEndTime: Long) {
         val viewport = page.viewport.value
         val points = track.points.map(viewport::toPage)
         val erased = handleScribbleToErase(

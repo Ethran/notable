@@ -51,7 +51,7 @@ also leave strokes without live ink.
 
 ## Stroke points
 
-- Convert touch points with `copyInput`, and to the page with `PageViewport.toPage`. Store pressure in [0, 1] with
+- Convert touch points with `toScreenPoints`, and to the page with `PageViewport.toPage`. Store pressure in [0, 1] with
   `maxPressure = 1`, and pass `stroke.maxPressure` to the pen wrappers.
 - Hit-test line segments. A stroke can consist of just two distant points.
 

@@ -13,7 +13,7 @@ import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.calculateBoundingBox
-import com.ethran.notable.editor.utils.copyInput
+import com.ethran.notable.editor.utils.toScreenPoints
 import com.ethran.notable.editor.utils.liveStroke
 import com.ethran.notable.editor.utils.onSurfaceInit
 import com.ethran.notable.editor.utils.penToStroke
@@ -35,13 +35,13 @@ class OnyxInputHandler(
     private val committer: StrokeCommitter,
     private val coroutineScope: CoroutineScope,
 ) {
-    // The showing of a page that the gesture under way was made on. Another page can be up by the
+    // The showing of a page that the pen's track under way was made on. Another page can be up by the
     // time its points arrive, even when its pen-down does: then it is dropped.
-    private var gestureShowing: Long? = null
+    private var trackShowing: Long? = null
 
-    // Taken once per gesture, when its points arrive, also without a recorded pen-down.
-    private fun takeGestureShowing(): Long =
-        (gestureShowing ?: rawDrawing.penShowing).also { gestureShowing = null }
+    // Taken once per track, when its points arrive, also without a recorded pen-down.
+    private fun takeTrackShowing(): Long =
+        (trackShowing ?: rawDrawing.penShowing).also { trackShowing = null }
 
     private val log = ShipBook.getLogger("DrawCanvas")
     private val toolbarState get() = viewModel.toolbarState.value
@@ -55,7 +55,7 @@ class OnyxInputHandler(
         // - erase :  `onBeginRawErasing()` -> `onRawErasingTouchPointMoveReceived()` -> `onRawErasingTouchPointListReceived()` -> `onEndRawErasing()`
 
         override fun onBeginRawDrawing(p0: Boolean, p1: TouchPoint?) {
-            gestureShowing = rawDrawing.penShowing
+            trackShowing = rawDrawing.penShowing
         }
 
         override fun onEndRawDrawing(p0: Boolean, p1: TouchPoint?) {
@@ -70,7 +70,7 @@ class OnyxInputHandler(
 
         // Handle button/eraser tip of the pen:
         override fun onBeginRawErasing(p0: Boolean, p1: TouchPoint?) {
-            gestureShowing = rawDrawing.penShowing
+            trackShowing = rawDrawing.penShowing
             val pen = this@OnyxInputHandler.pen ?: return
             // Set again at each erase start. configurePen already set it when the pen came on;
             // whether this second call is needed has not been tested. It costs about 1 ms.
@@ -84,7 +84,7 @@ class OnyxInputHandler(
         }
 
         override fun onRawErasingTouchPointListReceived(plist: TouchPointList?) =
-            onRawErasingList(plist, takeGestureShowing())
+            onRawErasingList(plist, takeTrackShowing())
 
         override fun onRawErasingTouchPointMoveReceived(p0: TouchPoint?) {
         }
@@ -185,17 +185,17 @@ class OnyxInputHandler(
             Mode.Select -> trackArea(plist)
             Mode.Erase -> eraserTrackArea(plist)
         }
-        committer.commitStroke(penTrack(plist, endTime, takeGestureShowing(), inkArea))
+        committer.commitTrack(penTrack(plist, endTime, takeTrackShowing(), inkArea))
     }
 
     private fun onRawErasingList(plist: TouchPointList?, showing: Long) {
         if (plist == null) return
         val endTime = System.currentTimeMillis()
-        committer.commitErase(penTrack(plist, endTime, showing, eraserTrackArea(plist)))
+        committer.eraseAlong(penTrack(plist, endTime, showing, eraserTrackArea(plist)))
     }
 
     private fun penTrack(plist: TouchPointList, endTime: Long, showing: Long, inkArea: Rect) = PenTrack(
-        points = copyInput(plist.points),
+        points = plist.points.toScreenPoints(),
         startTime = plist.points.first().timestamp, // of the same clock as endTime
         endTime = endTime,
         showing = showing,

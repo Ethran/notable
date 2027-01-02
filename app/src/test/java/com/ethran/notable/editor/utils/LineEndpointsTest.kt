@@ -15,7 +15,7 @@ class LineEndpointsTest {
     @Test
     fun line_pressure_is_normalized() {
         val raw = List(20) { touch(it.toFloat(), 2000f + it) }
-        val [start, end] = getModifiedStrokeEndpoints(copyInput(raw))
+        val [start, end] = lineEnds(raw.toScreenPoints())
         val line = transformToLine(start, end)
         assertTrue(line.all { it.pressure!! in 0f..1f })
     }
