@@ -59,10 +59,8 @@ internal class ImageCache(private val context: Context, private val maxBytes: In
     /** The bitmap kept of [image], or null if there is none. It can have fewer pixels than [image] is shown with. */
     fun bitmapOf(image: Image): Bitmap? = decodedOf(image)?.bitmap
 
-    /** Whether [image] has no bitmap yet, but can still get one: its file hasn't failed. */
-    fun isPending(image: Image): Boolean = bitmapOf(image) == null && !isUnreadable(image)
-
-    private fun isUnreadable(image: Image): Boolean = image.uri == null || image.uri in unreadable
+    /** Whether [image] can't get a bitmap: it has no file, or that couldn't be read the last time. */
+    fun isUnreadable(image: Image): Boolean = image.uri == null || image.uri in unreadable
 
     /**
      * Whether a draw of [area] lacks pixels that [decodeAhead] can get, with [imagesInView] shown at [zoom].
@@ -118,8 +116,9 @@ internal class ImageCache(private val context: Context, private val maxBytes: In
         val uri = image.uri ?: return
         if (!again && keptFor(image, zoom) != null) return
         val decoded = decode(uri, image, zoom)
-        // On the main thread, so that no bitmap comes or goes during a draw. Once read, it is kept even if
-        // nobody waits for it any more: the next one to ask for it doesn't read it again.
+        // On the main thread, so that no bitmap comes or goes between a draw there and the check of what it
+        // [lacks]. Once read, it is kept even if nobody waits for it any more: the next one to ask for it
+        // doesn't read it again.
         withContext(NonCancellable + Dispatchers.Main) {
             if (decoded != null) kept.put(uri, decoded)
             if (keptFor(image, zoom) == null) unreadable += uri else unreadable -= uri

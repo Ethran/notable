@@ -201,7 +201,7 @@ class PageView(
 
     /** [viewport], but during a zoom as it was before: for what needn't follow each of its steps, and would slow them down. */
     val restingViewport: StateFlow<PageViewport> =
-        combine(viewportFlow, zoomPreviewFlow) { viewport, zoom -> zoom?.start ?: viewport }
+        combine(viewportFlow, zoomPreviewFlow) { viewport, preview -> preview?.start ?: viewport }
             .stateIn(coroutineScope, SharingStarted.Eagerly, PageViewport())
 
     // The shown page's sheet, set with the page by [showPrepared].
@@ -913,11 +913,11 @@ class PageView(
      */
     @MainThread
     fun drawScreen(canvas: Canvas, area: Rect) {
-        val zoom = zoomPreview ?: return canvas.drawBitmap(windowedBitmap, area, area, null)
-        val toScreen = zoom.viewport.screenTransformTo(viewport.value)
-        val reached = Rect(0, 0, zoom.bitmap.width, zoom.bitmap.height).toRectF().transform(toScreen)
+        val preview = zoomPreview ?: return canvas.drawBitmap(windowedBitmap, area, area, null)
+        val toScreen = preview.viewport.screenTransformTo(viewport.value)
+        val reached = Rect(0, 0, preview.bitmap.width, preview.bitmap.height).toRectF().transform(toScreen)
         if (!reached.contains(area.toRectF())) canvas.drawColor(Color.WHITE)
-        canvas.drawBitmap(zoom.bitmap, toScreen, null)
+        canvas.drawBitmap(preview.bitmap, toScreen, null)
     }
 
     /**
@@ -941,7 +941,9 @@ class PageView(
     /** A bitmap like the screen's to draw into: the spare one if it fits, or else a new one. */
     private fun takeSpareBitmap(): Bitmap {
         val current = windowedBitmap
-        val spare = viewportBackBuffer?.takeIf { it.width == current.width && it.height == current.height && it.config == current.config }
+        val spare = viewportBackBuffer?.takeIf {
+            it.width == current.width && it.height == current.height && it.config == current.config
+        }
         viewportBackBuffer = null
         return spare ?: createBitmap(current.width, current.height, current.config!!)
     }
@@ -1011,6 +1013,8 @@ class PageView(
      */
     private fun previewViewport(requested: PageViewport, zoomBefore: Float): PageViewport {
         if (requested.zoom >= zoomBefore) return requested
+        // Squared: as far again during this draw, and once more during the next. At least a little, for a slow zoom,
+        // and not so far that the page looks blurred when it is scaled up again.
         val further = (zoomBefore / requested.zoom).pow(2).coerceIn(1.1f, 1.6f)
         val middle = Offset(viewWidth / 2f, viewHeight / 2f)
         return afterSamples(requested, listOf(ScreenTransform(scaleFactor = 1f / further, zoomPivotPx = middle)))
