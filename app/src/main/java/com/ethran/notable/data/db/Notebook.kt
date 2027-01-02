@@ -72,6 +72,10 @@ interface NotebookDao {
     @Query("SELECT * FROM notebook WHERE id = (:notebookId)")
     fun getByIdLive(notebookId: String): LiveData<Notebook?>
 
+    /** As [getByIdLive]. */
+    @Query("SELECT * FROM notebook WHERE id = :notebookId")
+    fun getByIdFlow(notebookId: String): Flow<Notebook?>
+
     @Query("SELECT * FROM notebook WHERE id = (:notebookId)")
     suspend fun getById(notebookId: String): Notebook?
 
@@ -204,6 +208,9 @@ class BookRepository @Inject constructor(
     suspend fun setLinkedExternalUri(id: String, uri: String?) {
         notebookDao.setLinkedExternalUri(id, uri, Date())
     }
+
+    /** The notebook after each change to it, or null once it is gone. */
+    fun getByIdFlow(notebookId: String): Flow<Notebook?> = notebookDao.getByIdFlow(notebookId)
 
     suspend fun setParentFolder(id: String, folderId: String?) {
         notebookDao.setParentFolder(id, folderId, Date())

@@ -91,6 +91,9 @@ or one with a cover, is shown page by page.
 - **Focus.** One page has it: the one at the middle of the view, once the view rests
   (`PageView.focusCentrePage`). `openPage`, the viewport and page commands are that
   page's. Nothing on the screen moves with the focus.
+- **Changes to the notebook.** The strip follows pages that are added, deleted, moved or changed elsewhere, by QuickNav or a
+  sync (`StripSession.changes`). The view stays where it is; if the page in focus is gone, it goes to the nearest one.
+  The button under the last page (`AddPageButton`) is the only way to add one at the end.
 - **Read-only.** `PageView.readOnlyReason` is the message for whoever tries to edit.
 - **Loading.** [NearbyPages](../app/src/main/java/com/ethran/notable/editor/notebook/NearbyPages.kt)
   holds and loads the pages on the screen and those next to them. Until a page is in, its

@@ -16,6 +16,7 @@ import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.utils.logCallStack
 import io.shipbook.shipbooksdk.Log
+import kotlinx.coroutines.flow.Flow
 import java.util.Date
 import java.util.UUID
 import javax.inject.Inject
@@ -94,6 +95,9 @@ interface PageDao {
     @Query("SELECT * FROM page WHERE notebookId is null AND parentFolderId is :folderId")
     fun getSinglePagesInFolder(folderId: String? = null): LiveData<List<Page>>
 
+    @Query("SELECT * FROM page WHERE notebookId = :notebookId")
+    fun getByNotebookFlow(notebookId: String): Flow<List<Page>>
+
     @Query("SELECT id FROM page WHERE notebookId = :notebookId")
     suspend fun getPageIdsForNotebook(notebookId: String): List<String>
 
@@ -150,6 +154,9 @@ class PageRepository @Inject constructor(
     suspend fun getByIds(ids: List<String>): List<Page> {
         return db.getByIds(ids)
     }
+
+    /** The pages of a notebook, in no order, after each change to any page. */
+    fun getByNotebookFlow(notebookId: String): Flow<List<Page>> = db.getByNotebookFlow(notebookId)
 
     suspend fun getPageIdsForNotebook(notebookId: String): List<String> {
         return db.getPageIdsForNotebook(notebookId)

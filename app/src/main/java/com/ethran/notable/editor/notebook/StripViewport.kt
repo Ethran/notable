@@ -56,6 +56,10 @@ class StripViewport(
     /** Where the strip's top left corner lies on the screen: the desk moves with it. */
     val origin: IntOffset get() = IntOffset(-left, -top)
 
+    /** Where the last page ends on the screen, at the middle of what shows of it across the view. */
+    val end: IntOffset
+        get() = screenAreaOf(layout.pages.last()).run { IntOffset((max(left, 0) + min(right, size.width)) / 2, bottom) }
+
     // Pages are looked up by where they are drawn, so a screen pixel belongs to the page that is seen there.
 
     /** The page under the screen point [y] down the view; past an end of the strip, the nearest one. */

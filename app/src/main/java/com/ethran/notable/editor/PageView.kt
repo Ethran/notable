@@ -32,6 +32,7 @@ import com.ethran.notable.editor.drawing.contentBounds
 import com.ethran.notable.editor.drawing.stripsAround
 import com.ethran.notable.editor.notebook.NotebookStrip
 import com.ethran.notable.editor.notebook.StripSession
+import com.ethran.notable.editor.notebook.StripViewport
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.DomainError
@@ -48,11 +49,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
@@ -96,7 +101,8 @@ class PageView(
      */
     private val onPageLeft: (pageId: String) -> Unit = {},
     /**
-     * Called when the view has moved the focus along a notebook's strip, without a [changePage]: the rest of the editor
+     * Called when the view has moved the focus along a notebook's strip, or the strip's pages have changed around it,
+     * without a [changePage]: the rest of the editor
      * has to follow. The request has the number of the last one shown. Runs on the main thread.
      */
     private val onFocusMoved: (PageRequest) -> Unit = {},
@@ -128,6 +134,9 @@ class PageView(
     // The page request [changePage] last made. Only the latest request is shown: one superseded
     // while a page change runs is skipped.
     private val requested = MutableStateFlow(PageRequest(0, initialPageId))
+
+    // Held while another page or strip is being shown.
+    private val switching = Mutex()
 
     private val shownRequestsFlow = MutableStateFlow(0L)
 
@@ -203,6 +212,11 @@ class PageView(
     val restingViewport: StateFlow<PageViewport> =
         screen.bitmapViewports.stateIn(coroutineScope, SharingStarted.Eagerly, PageViewport())
 
+    /** Where the strip's last page ends on the screen ([StripViewport.end]); null for a page by itself. To be collected on the main thread. */
+    val stripEnd: Flow<IntOffset?> = combine(restingViewport, stripSession.strips, openPageFlow) { _, _, _ ->
+        viewportController.stripAt()?.end // rather than from the values here, which come one after the other
+    }.distinctUntilChanged()
+
     /** Scroll and zoom are allowed only once [pageReady]. */
     val isTransformationAllowed: Boolean
         get() = openPage.isTransformationAllowed && pageReady
@@ -264,9 +278,12 @@ class PageView(
             log.i("PageView init with initial pageId: $initialPageId")
             if (!switchToPage(PageRequest(0, initialPageId), skipIfReplaced = false)) return@launch
 
+            launch { stripSession.changes.collect { switching.withLock { followNotebook(it) } } }
             requested.collect { request ->
-                if (request.pageId != currentPageId) switchToPage(request)
-                else withContext(Dispatchers.Main) { markShown(request.number) }
+                switching.withLock {
+                    if (request.pageId != currentPageId) switchToPage(request)
+                    else withContext(Dispatchers.Main) { markShown(request.number) }
+                }
             }
         }
     }
@@ -299,9 +316,15 @@ class PageView(
      */
     @IgnorableReturnValue
     private suspend fun switchToPage(request: PageRequest, skipIfReplaced: Boolean = true): Boolean {
+        log.d("changePage Entry: $currentPageId -> ${request.pageId}, request ${request.number}")
+        val strip = stripSession.stripFor(request.pageId) ?: return switchToSinglePage(request, skipIfReplaced)
+        return switchInStrip(strip, request.pageId, request.number, skipIfReplaced)
+    }
+
+    /** [switchToPage] for a page shown by itself. */
+    @IgnorableReturnValue
+    private suspend fun switchToSinglePage(request: PageRequest, skipIfReplaced: Boolean): Boolean {
         val pageId = request.pageId
-        log.d("changePage Entry: $currentPageId -> $pageId, request ${request.number}")
-        stripSession.stripFor(pageId)?.let { return switchInStrip(it, request, skipIfReplaced) }
         val start = System.nanoTime()
         val prepared = preparePage(pageId) ?: return false
         var replaced = false
@@ -449,34 +472,51 @@ class PageView(
     }
 
     /**
-     * [switchToPage] for a page of [strip]: shows the strip there. A page that isn't in memory is drawn as its preview, and
-     * again once it has loaded.
+     * [switchToPage] for page [pageId] of [strip], with the number of the request: shows the strip there, or, if [pageId] is
+     * null, where the view is now. A page that isn't in memory is drawn as its preview, and again once it has loaded.
      */
-    private suspend fun switchInStrip(strip: NotebookStrip, request: PageRequest, skipIfReplaced: Boolean): Boolean {
-        val previews = stripSession.prepareToShow(strip, withContext(Dispatchers.Main) { viewAt(strip, request) })
+    private suspend fun switchInStrip(strip: NotebookStrip, pageId: String?, number: Long, skipIfReplaced: Boolean): Boolean {
+        val previews = stripSession.prepareToShow(strip, withContext(Dispatchers.Main) { viewOn(strip, pageId) })
         return withContext(Dispatchers.Main) {
             // Checked where the page is shown, so no later request comes in between.
-            if (skipIfReplaced && requested.value.number != request.number) return@withContext true
-            showInStrip(strip, request, previews).also { if (it) postShownPage() }
+            if (skipIfReplaced && requested.value.number != number) return@withContext true
+            showInStrip(strip, viewOn(strip, pageId), number, previews).also { if (it) postShownPage() }
         }
     }
 
     @MainThread
-    private fun viewAt(strip: NotebookStrip, request: PageRequest) =
-        stripSession.viewAfterChange(strip, request.pageId, viewportController.fit, viewportController.size)
+    private fun viewOn(strip: NotebookStrip, pageId: String?) =
+        stripSession.viewOn(strip, pageId, viewportController.fit, viewportController.size)
 
-    /** Shows [strip] at the page of [request], with the [previews] of pages not loaded yet. Returns false once the view is disposed. */
+    /**
+     * The pages of the notebook shown have changed: shows the strip they make [now], where the view is, and tells the rest
+     * of the editor. If they make none, the page in focus is shown by itself. A notebook that is gone stays as it was.
+     */
+    private suspend fun followNotebook(now: NotebookStrip?) {
+        val shown = stripSession.strip ?: return
+        if (now == null) {
+            val isThere = appRepository.pageRepository.getByIds(listOf(currentPageId)).isNotEmpty()
+            if (isThere) switchToSinglePage(PageRequest(shownRequests.value, currentPageId), skipIfReplaced = false)
+            return
+        }
+        if (now.notebookId != shown.notebookId || now.looksLike(shown)) return
+        log.d("The notebook's pages have changed: ${shown.layout.pages.size} before, ${now.layout.pages.size} now")
+        if (!switchInStrip(now, pageId = null, shownRequests.value, skipIfReplaced = false)) return
+        withContext(Dispatchers.Main) { onFocusMoved(PageRequest(shownRequests.value, currentPageId)) }
+    }
+
+    /** Shows [strip] as [view], with the [previews] of pages not loaded yet. Returns false once the view is disposed. */
     @MainThread
-    private fun showInStrip(strip: NotebookStrip, request: PageRequest, previews: Map<String, Bitmap>): Boolean {
+    private fun showInStrip(strip: NotebookStrip, view: StripViewport, request: Long, previews: Map<String, Bitmap>): Boolean {
         checkMainThread("PageView.showInStrip")
+        val pageId = view.focus.pageId
         stopReading()
         synchronized(pageLock) {
             if (disposed) return false
-            val view = viewAt(strip, request)
             leaveShown()
             stripSession.show(strip, view, previews)
-            openPageFlow.value = strip.page(request.pageId)
-            viewportController.show(request.pageId, view.viewport)
+            openPageFlow.value = strip.page(pageId)
+            viewportController.show(pageId, view.viewport)
             lease?.close()
             lease = null
 
@@ -487,12 +527,12 @@ class PageView(
             showing++
             pageReadyFlow.value = true
             // Under the lock, so no page is reported after [disposeOldPage] returns.
-            onPageShown(request.pageId, true)
+            onPageShown(pageId, true)
             // [onPageShown] may have closed the view.
             if (disposed) return false
         }
-        recordPosition(request.pageId, viewport.value)
-        markShown(request.number)
+        recordPosition(pageId, viewport.value)
+        markShown(request)
         drawAreaScreenCoordinates(Rect(0, 0, viewWidth, viewHeight))
         return true
     }
