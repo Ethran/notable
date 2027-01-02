@@ -11,6 +11,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 
 /** An A6-proportioned sheet. */
@@ -33,20 +34,25 @@ internal class SheetPageViews(private val context: Context) : AutoCloseable {
     suspend fun seedPage(sheet: SheetSize?): String = Page(sheet = sheet).also { data.db.pageDao().create(it) }.id
 
     /** A view [width] x [height] of [pageId], without the ink in [liftedIds], returned once it shows the page loaded. */
-    fun open(pageId: String, width: Int, height: Int, liftedIds: () -> Set<String> = { emptySet() }): PageView {
-        val view = PageView(
-            context = context,
-            coroutineScope = scope,
-            pageDataManager = data.pageDataManager,
-            pageLeases = leases,
-            appRepository = data.appRepository,
-            initialPageId = pageId,
-            viewWidth = width,
-            viewHeight = height,
-            snackManager = SnackState(),
-            onPageShown = {},
-            liftedIds = liftedIds,
-        )
+    fun open(
+        pageId: String, width: Int, height: Int, onPageShown: (String) -> Unit = {}, liftedIds: () -> Set<String> = { emptySet() },
+    ): PageView {
+        // On the main thread, as the app does: it starts to load at once, and may not be shown before it is complete.
+        val view = runBlocking(Dispatchers.Main) {
+            PageView(
+                context = context,
+                coroutineScope = scope,
+                pageDataManager = data.pageDataManager,
+                pageLeases = leases,
+                appRepository = data.appRepository,
+                initialPageId = pageId,
+                viewWidth = width,
+                viewHeight = height,
+                snackManager = SnackState(),
+                onPageShown = onPageShown,
+                liftedIds = liftedIds,
+            )
+        }
         views += view
         awaitShown(view, pageId)
         return view
