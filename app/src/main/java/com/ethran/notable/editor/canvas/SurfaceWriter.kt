@@ -5,11 +5,12 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.Rect
-import android.graphics.Region
 import android.os.SystemClock
 import androidx.annotation.MainThread
-import androidx.core.graphics.forEach
+import androidx.core.graphics.toRectF
+import androidx.core.graphics.withClip
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.EditorViewModel
@@ -104,7 +105,7 @@ class SurfaceWriter(
             if (bitmap != null) canvas.drawBitmap(bitmap, zone, zone, null)
             else {
                 page.drawScreen(canvas, zone)
-                drawRough(canvas, page.windowedBitmap, rough)
+                if (rough.isNotEmpty()) drawRough(canvas, page.windowedBitmap, rough)
                 drawPageCut(canvas)
             }
             // Debug mode: outline what this post covers, on the surface only (the page bitmap
@@ -143,9 +144,9 @@ class SurfaceWriter(
  * where it is the same grey.
  */
 internal fun drawRough(canvas: Canvas, source: Bitmap, areas: List<ScreenArea>) {
-    val region = Region()
-    for (area in areas) region.union(area.toRect())
-    region.forEach { canvas.drawBitmap(source, it, it, pureColours) }
+    val changed = Path()
+    for (area in areas) changed.addRect(area.toRect().toRectF(), Path.Direction.CW)
+    canvas.withClip(changed) { drawBitmap(source, 0f, 0f, pureColours) }
 }
 
 /** The grey of a page's lines turns black: for a moment they are darker, not gone. */

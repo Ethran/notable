@@ -287,7 +287,7 @@ class EditorControlTower(
         dropSelection()
         scope.launch {
             logEditorControlTower.i("$what called")
-            move()?.let { CanvasEventBus.undone.emit(it) }
+            move()?.let { CanvasEventBus.historyAreaChanged.emit(it) }
         }
     }
 

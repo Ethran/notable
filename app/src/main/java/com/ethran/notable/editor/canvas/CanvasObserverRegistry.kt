@@ -85,7 +85,7 @@ class CanvasObserverRegistry(
         observeRefreshUiImmediately()
         observeForceUpdate()
         observeRefreshUi()
-        observeUndone()
+        observeHistoryArea()
         observeResume()
         observePenArea()
         observeClearPage()
@@ -129,9 +129,9 @@ class CanvasObserverRegistry(
         }
     }
 
-    private fun observeUndone() {
+    private fun observeHistoryArea() {
         observerScope.launch(Dispatchers.Default) {
-            CanvasEventBus.undone.collect { drawCanvas.showUndone(it) }
+            CanvasEventBus.historyAreaChanged.collect { drawCanvas.showHistoryArea(it) }
         }
     }
 

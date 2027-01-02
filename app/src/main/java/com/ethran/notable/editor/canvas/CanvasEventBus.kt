@@ -25,7 +25,7 @@ object CanvasEventBus {
     val refreshUi = MutableSharedFlow<Unit>()
 
     /** An undo or redo changed this area of the screen: show it. */
-    val undone = MutableSharedFlow<Rect>()
+    val historyAreaChanged = MutableSharedFlow<Rect>()
 
     /** Show the page now, unless it is on the screen already. */
     val refreshUiImmediately = MutableSharedFlow<Unit>(
