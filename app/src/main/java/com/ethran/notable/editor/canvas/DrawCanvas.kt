@@ -75,8 +75,10 @@ class DrawCanvas(
         return super.performClick()
     }
 
+    private val strokeCommitter = StrokeCommitter(this, page, viewModel, history, coroutineScope)
+
     val inputHandler =
-        OnyxInputHandler(this, page, viewModel, history, coroutineScope)
+        OnyxInputHandler(this, page, viewModel, strokeCommitter, coroutineScope)
 
     private val surfaceWriter = SurfaceWriter(this, page, viewModel)
 

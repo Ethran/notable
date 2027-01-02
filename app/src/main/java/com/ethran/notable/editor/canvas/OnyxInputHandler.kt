@@ -8,57 +8,41 @@ import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.largestShade
 import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
-import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.calculateBoundingBox
-import com.ethran.notable.editor.utils.copyInput
-import com.ethran.notable.editor.utils.copyInputToSimplePointF
-import com.ethran.notable.editor.utils.getModifiedStrokeEndpoints
-import com.ethran.notable.editor.utils.handleDraw
-import com.ethran.notable.editor.utils.handleErase
-import com.ethran.notable.editor.utils.handleScribbleToErase
-import com.ethran.notable.editor.utils.handleSelect
+import com.ethran.notable.editor.utils.toScreenPoints
 import com.ethran.notable.editor.utils.liveStroke
 import com.ethran.notable.editor.utils.onSurfaceInit
 import com.ethran.notable.editor.utils.penToStroke
 import com.ethran.notable.editor.utils.rawDrawingArea
-import com.ethran.notable.editor.utils.transformToLine
 import com.ethran.notable.ui.convertDpToPixel
 import com.onyx.android.sdk.data.note.TouchPoint
-import com.onyx.android.sdk.extension.isNullOrEmpty
 import com.onyx.android.sdk.pen.RawInputCallback
 import com.onyx.android.sdk.pen.TouchHelper
 import com.onyx.android.sdk.pen.data.TouchPointList
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 
 class OnyxInputHandler(
     private val drawCanvas: DrawCanvas,
     private val page: PageView,
     private val viewModel: EditorViewModel,
-    private val history: History,
+    private val committer: StrokeCommitter,
     private val coroutineScope: CoroutineScope,
 ) {
-    private var lastStrokeEndTime: Long = 0
-
-    // The showing of a page that the gesture under way was made on. Another page can be up by the
+    // The showing of a page that the pen's track under way was made on. Another page can be up by the
     // time its points arrive, even when its pen-down does: then it is dropped.
-    private var gestureShowing: Long? = null
+    private var trackShowing: Long? = null
 
-    // Taken once per gesture, when its points arrive, also without a recorded pen-down.
-    private fun takeGestureShowing(): Long =
-        (gestureShowing ?: rawDrawing.penShowing).also { gestureShowing = null }
+    // Taken once per track, when its points arrive, also without a recorded pen-down.
+    private fun takeTrackShowing(): Long =
+        (trackShowing ?: rawDrawing.penShowing).also { trackShowing = null }
 
-    // The pen is turned off once the page shown is not loaded, but only after the post that a swap
-    // makes; a gesture committed in between is dropped here.
-    private fun takesInput(showing: Long) = showing == page.currentShowing && !page.isReadOnly
     private val log = ShipBook.getLogger("DrawCanvas")
     private val toolbarState get() = viewModel.toolbarState.value
 
@@ -71,7 +55,7 @@ class OnyxInputHandler(
         // - erase :  `onBeginRawErasing()` -> `onRawErasingTouchPointMoveReceived()` -> `onRawErasingTouchPointListReceived()` -> `onEndRawErasing()`
 
         override fun onBeginRawDrawing(p0: Boolean, p1: TouchPoint?) {
-            gestureShowing = rawDrawing.penShowing
+            trackShowing = rawDrawing.penShowing
         }
 
         override fun onEndRawDrawing(p0: Boolean, p1: TouchPoint?) {
@@ -86,7 +70,7 @@ class OnyxInputHandler(
 
         // Handle button/eraser tip of the pen:
         override fun onBeginRawErasing(p0: Boolean, p1: TouchPoint?) {
-            gestureShowing = rawDrawing.penShowing
+            trackShowing = rawDrawing.penShowing
             val pen = this@OnyxInputHandler.pen ?: return
             // Set again at each erase start. configurePen already set it when the pen came on;
             // whether this second call is needed has not been tested. It costs about 1 ms.
@@ -100,7 +84,7 @@ class OnyxInputHandler(
         }
 
         override fun onRawErasingTouchPointListReceived(plist: TouchPointList?) =
-            onRawErasingList(plist, takeGestureShowing())
+            onRawErasingList(plist, takeTrackShowing())
 
         override fun onRawErasingTouchPointMoveReceived(p0: TouchPoint?) {
         }
@@ -192,114 +176,31 @@ class OnyxInputHandler(
             rawDrawing.rebuildSession()
         }
     }
+
     private fun onRawDrawingList(plist: TouchPointList) {
-        val currentLastStrokeEndTime = lastStrokeEndTime
-        lastStrokeEndTime = System.currentTimeMillis()
-        val startTime = System.currentTimeMillis()
-        val showing = takeGestureShowing()
-
-        when (toolbarState.mode) {
-            Mode.Erase -> onRawErasingList(plist, showing)
-            // On the main thread, as drawing is: selecting draws into the page's screen bitmap.
-            Mode.Select -> commitGesture("Selection", showing, plist, startTime) {
-                val viewport = page.viewport.value
-                val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
-                handleSelect(
-                    page = drawCanvas.page,
-                    selection = drawCanvas.selection,
-                    lassoMode = toolbarState.lassoMode,
-                    points = points
-                )
-                drawCanvas.refreshUi(trackArea(plist))
-            }
-
-            Mode.Line -> commitGesture("Line", showing, plist, startTime) {
-                val viewport = page.viewport.value
-                val [startPoint, endPoint] = getModifiedStrokeEndpoints(
-                    plist.points,
-                    viewport.scroll,
-                    viewport.zoom
-                )
-                val linePoints = transformToLine(startPoint, endPoint)
-
-                val drawn = handleDraw(
-                    drawCanvas.page,
-                    page.currentPageId,
-                    history,
-                    toolbarState.activePenSetting.strokeSize,
-                    toolbarState.activePenSetting.color,
-                    toolbarState.pen,
-                    linePoints
-                )
-
-                // On screen: the firmware's freehand track and the straight line drawn.
-                drawCanvas.refreshUi(penTrackArea(plist).apply { drawn?.let { union(it) } })
-            }
-
-            Mode.Draw -> commitGesture("Stroke", showing, plist, startTime) {
-                val viewport = page.viewport.value
-                val scaledPoints =
-                    copyInput(plist.points, viewport.scroll, viewport.zoom)
-                val firstPointTime = plist.points.first().timestamp
-                val erasedByScribbleDirtyRect = handleScribbleToErase(
-                    page,
-                    scaledPoints,
-                    history,
-                    toolbarState.pen,
-                    toolbarState.activePenSetting.strokeSize,
-                    toolbarState.activePenSetting.color,
-                    currentLastStrokeEndTime,
-                    firstPointTime
-                )
-                if (erasedByScribbleDirtyRect.isNullOrEmpty()) {
-                    log.d("Drawing...")
-                    // draw the stroke
-                    val drawn = handleDraw(
-                        drawCanvas.page,
-                        page.currentPageId,
-                        history,
-                        toolbarState.activePenSetting.strokeSize,
-                        toolbarState.activePenSetting.color,
-                        toolbarState.pen,
-                        scaledPoints
-                    )
-                    val strokeArea = penTrackArea(plist).apply { drawn?.let { union(it) } }
-                    rawDrawing.strokeDrawn(strokeArea.toScreenArea())
-                } else {
-                    log.d("Erased by scribble, $erasedByScribbleDirtyRect")
-                    // Union the scribble track (firmware screen coords) with the erased
-                    // strokes' bounds so commitErase overwrites both in one pass while
-                    // still frozen. Scribble is not drawn into the page bitmap — we only
-                    // need the region to cover the firmware's live track.
-                    val dirty = penTrackArea(plist).apply { union(erasedByScribbleDirtyRect) }
-                    rawDrawing.commitErase(dirty.toScreenArea(), byPen = true)
-                }
-            }
+        // First of all: scribble-to-erase counts the pause before the next stroke from here.
+        val endTime = System.currentTimeMillis()
+        val inkArea = when (toolbarState.mode) {
+            Mode.Draw, Mode.Line -> penTrackArea(plist)
+            Mode.Select -> trackArea(plist)
+            Mode.Erase -> eraserTrackArea(plist)
         }
+        committer.commitTrack(penTrack(plist, endTime, takeTrackShowing(), inkArea))
     }
 
-    /**
-     * Runs [commit] on the main thread under the drawing lock, if [showing] is still the one up and
-     * loaded by then. Otherwise the gesture is dropped and only the firmware's ink is cleared.
-     */
-    private fun commitGesture(
-        what: String,
-        showing: Long,
-        plist: TouchPointList,
-        startTime: Long,
-        commit: () -> Unit,
-    ) {
-        coroutineScope.launch(Dispatchers.Main.immediate) {
-            val admitted = CanvasEventBus.drawingInProgress.withLock {
-                log.d("lock obtained in ${System.currentTimeMillis() - startTime} ms")
-                takesInput(showing).also { if (it) commit() }
-            }
-            if (!admitted) {
-                log.i("$what dropped, its page is not shown any more or not loaded")
-                drawCanvas.refreshUi(penTrackArea(plist))
-            }
-        }
+    private fun onRawErasingList(plist: TouchPointList?, showing: Long) {
+        if (plist == null) return
+        val endTime = System.currentTimeMillis()
+        committer.eraseAlong(penTrack(plist, endTime, showing, eraserTrackArea(plist)))
     }
+
+    private fun penTrack(plist: TouchPointList, endTime: Long, showing: Long, inkArea: Rect) = PenTrack(
+        points = plist.points.toScreenPoints(),
+        startTime = plist.points.first().timestamp, // of the same clock as endTime
+        endTime = endTime,
+        showing = showing,
+        inkArea = inkArea,
+    )
 
     // The screen area the firmware drew [plist]'s track over.
     private fun trackArea(plist: TouchPointList): Rect {
@@ -320,35 +221,9 @@ class OnyxInputHandler(
         return trackArea(plist).apply { inset(-reach, -reach) }
     }
 
-    private fun onRawErasingList(plist: TouchPointList?, showing: Long) {
-        if (plist == null) return
-        // Half of the eraser's track lies beside the points.
+    // The same for a track of the eraser. Half of it lies beside the points.
+    private fun eraserTrackArea(plist: TouchPointList): Rect {
         val reach = (ERASER_SWATH_WIDTH / 2).toInt()
-        val strokeArea = trackArea(plist).apply { inset(-reach, -reach) }
-        if (!takesInput(showing)) {
-            // Made on a page no longer shown, or not loaded yet: only the eraser track is cleared.
-            log.i("Erasing dropped, its page is not shown any more or not loaded")
-            rawDrawing.commitErase(strokeArea.toScreenArea(), byPen = true)
-            return
-        }
-        val viewport = page.viewport.value
-        val points = copyInputToSimplePointF(plist.points, viewport.scroll, viewport.zoom)
-
-        val zoneEffected = handleErase(
-            drawCanvas.page,
-            history,
-            points,
-            eraser = toolbarState.eraser
-        )
-
-        // Single atomic commit of the whole touched region: the native eraser indicator
-        // track spans strokeArea, the erased strokes' bounds are zoneEffected, so repainting
-        // their union both wipes the indicator and shows the erased result in one pass.
-        // commitErase blocks input, draws synchronously, then drops the firmware overlay so
-        // indicator + strokes disappear together (no double refresh, no gap to draw into).
-        val dirty = Rect(strokeArea)
-        if (zoneEffected != null) dirty.union(zoneEffected)
-        rawDrawing.commitErase(dirty.toScreenArea(), byPen = true)
+        return trackArea(plist).apply { inset(-reach, -reach) }
     }
-
 }

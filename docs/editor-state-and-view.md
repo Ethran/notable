@@ -85,7 +85,7 @@ during another. Tapping a scroll strip moves the page in one step
 ## Drawing and closing the editor
 
 `DrawCanvas` consumes stylus and eraser events before they reach Compose.
-`OnyxInputHandler` handles raw input. On other devices, or if
+`OnyxInputHandler` handles raw input, and `StrokeCommitter` puts it into the page. On other devices, or if
 `TouchHelper` fails to start, the pen doesn't write. For surface writes,
 pen timing and refreshes, see [raw drawing](raw-drawing.md).
 
