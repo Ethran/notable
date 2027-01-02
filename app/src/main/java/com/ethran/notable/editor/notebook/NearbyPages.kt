@@ -1,5 +1,6 @@
 package com.ethran.notable.editor.notebook
 
+import android.graphics.Bitmap
 import androidx.annotation.MainThread
 import com.ethran.notable.editor.PageLease
 import com.ethran.notable.editor.PageLeases
@@ -8,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.milliseconds
@@ -16,24 +18,27 @@ import kotlin.time.Duration.Companion.milliseconds
 private val SCROLL_PAST_DELAY = 120.milliseconds
 
 // Zoomed far out, more pages fit on the screen than in memory: the others show as blank paper.
-private const val MAX_PAGES = 12
+internal const val MAX_PAGES = 12
 
 /**
  * The pages of a strip on the screen and next to it: each is held in memory from when it comes near until it is scrolled
- * away, and loaded meanwhile. Main thread only.
+ * away, and loaded meanwhile. Until it is, its preview stands in for it. Main thread only.
  *
- * @param onLoaded a page was loaded after it came near, and has to be drawn.
+ * @param onRead there is more to draw of a page that came near: its preview, or its data.
  */
 @MainThread
 internal class NearbyPages(
     private val scope: CoroutineScope,
     private val pageLeases: PageLeases,
     private val reader: StripPageReader,
-    private val onLoaded: (pageId: String) -> Unit,
+    private val onRead: (pageId: String) -> Unit,
 ) {
     private class NearbyPage(val lease: PageLease) {
-        /** Whether it can be drawn. It stays false for a page that couldn't be loaded, until that comes near again. */
+        /** Whether its ink can be drawn. It stays false for a page that couldn't be loaded, until that comes near again. */
         var isLoaded = false
+
+        /** Shows it until it is loaded, if it has one. */
+        var preview: Bitmap? = null
 
         /** Loads it. Once cancelled it changes nothing here any more, as both happen on the main thread. */
         var loadJob: Job? = null
@@ -44,19 +49,22 @@ internal class NearbyPages(
     // Prepares the ink of the pages that are loaded. One for all of them, as they share the memory.
     private var prepareJob: Job? = null
 
-    /** The pages that can be drawn. */
+    /** The pages whose ink can be drawn. */
     val loadedPageIds: Set<String> get() = pages.filterValues { it.isLoaded }.keys
+
+    /** What to draw for the pages that aren't loaded yet, by page. */
+    val previews: Map<String, Bitmap> get() = buildMap { for ([pageId, page] in pages) page.preview?.let { put(pageId, it) } }
 
     /**
      * [view] is what is shown from now on: holds and loads the pages there, those on the screen first, and lets the others
-     * go. The view [scrolled] there, or else opened or jumped there, and is going to stay.
+     * go. The view [scrolled] there, or else opened or jumped there, and is going to stay: then with the [previews] read before.
      */
-    fun show(view: StripViewport, scrolled: Boolean) {
+    fun show(view: StripViewport, scrolled: Boolean, previews: Map<String, Bitmap> = emptyMap()) {
         checkMainThread("NearbyPages.show")
         // Page commands need the data of the one in focus, wherever it is.
         val near = (listOf(view.focus) + view.visiblePages() + view.pagesToDraw()).map { it.pageId }.distinct().take(MAX_PAGES)
         (pages.keys - near.toSet()).forEach(::release)
-        for (pageId in near) if (pageId !in pages) holdAndLoad(pageId, scrolled)
+        for (pageId in near) if (pageId !in pages) holdAndLoad(pageId, scrolled, previews[pageId], first = pages[view.focus.pageId]?.loadJob)
     }
 
     /** Lets every page go. */
@@ -65,28 +73,43 @@ internal class NearbyPages(
         pages.keys.toList().forEach(::release)
     }
 
-    private fun holdAndLoad(pageId: String, scrolled: Boolean) {
+    /** Loads the page once the load [first] is over: that of the page in focus, so that the others don't slow it down. */
+    private fun holdAndLoad(pageId: String, scrolled: Boolean, preview: Bitmap?, first: Job?) {
         val page = NearbyPage(pageLeases.acquire(pageId)).also { pages[pageId] = it }
         // Asked once it is held: until then it may still drop out of memory. Whatever moved the view draws it then.
         page.isLoaded = reader.isLoaded(pageId)
+        if (!page.isLoaded) page.preview = preview
         page.loadJob = scope.launch(Dispatchers.IO) {
+            // At once, also for a page that is only scrolled past: reading it is quick.
+            if (!page.isLoaded && preview == null) reader.readPreview(pageId)?.let {
+                withContext(Dispatchers.Main) {
+                    page.preview = it
+                    onRead(pageId)
+                }
+            }
             if (scrolled) delay(SCROLL_PAST_DELAY)
+            first?.join()
             val isNew = !page.isLoaded && reader.load(pageId)
             withContext(Dispatchers.Main) {
                 if (isNew) {
                     page.isLoaded = true
-                    onLoaded(pageId)
+                    page.preview = null
+                    onRead(pageId)
                 }
                 prepareAhead()
             }
         }
     }
 
-    /** Starts over with the pages that are loaded by now. */
+    /** Starts over with the pages that are loaded by now, after the loads under way: what is on the screen comes first. */
     private fun prepareAhead() {
         prepareJob?.cancel()
         val loaded = loadedPageIds
-        prepareJob = scope.launch(Dispatchers.Default) { reader.prepareAhead(loaded) }
+        val loads = pages.values.mapNotNull { it.loadJob }
+        prepareJob = scope.launch(Dispatchers.Default) {
+            loads.joinAll()
+            reader.prepareAhead(loaded)
+        }
     }
 
     private fun release(pageId: String) {

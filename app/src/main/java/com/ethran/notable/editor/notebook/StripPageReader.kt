@@ -1,8 +1,10 @@
 package com.ethran.notable.editor.notebook
 
+import android.graphics.Bitmap
 import android.graphics.Rect
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.editor.DrawnPage
+import com.ethran.notable.editor.FirstPaint
 import com.ethran.notable.editor.OpenPage
 import com.ethran.notable.editor.drawing.ContentPainter
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
@@ -14,13 +16,15 @@ import kotlinx.coroutines.launch
 
 /**
  * Gets a page of the strip shown ready to draw: loads its data, renders its background as wide as it shows, reads its
- * images and records its strokes. The suspending functions are called off the main thread.
+ * images and records its strokes. Until then it reads the preview that stands in for the page.
+ * The suspending functions are called off the main thread.
  *
  * @param pageOf a page of the strip shown, or null if another strip is shown by now.
  * @param currentView the strip as it shows now, or null if none does. Asked for on any thread.
  */
 internal class StripPageReader(
     private val pageDataManager: PageDataManager,
+    private val firstPaint: FirstPaint,
     private val contentPainter: ContentPainter,
     private val pageOf: (pageId: String) -> OpenPage?,
     private val currentView: () -> StripViewport?,
@@ -29,6 +33,19 @@ internal class StripPageReader(
 
     /** Whether the page's strokes and images are in memory. */
     fun isLoaded(pageId: String): Boolean = pageDataManager.validatePageDataLoaded(pageId)
+
+    suspend fun readPreview(pageId: String): Bitmap? = pageOf(pageId)?.let { readPreview(it) }
+
+    /** What shows [page] until it is loaded, or null if there is nothing. */
+    suspend fun readPreview(page: OpenPage): Bitmap? = try {
+        if (page.backgroundFilePage != null) pageDataManager.revalidateReceivedBackground(page.pageId)
+        firstPaint.preview(page)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        log.e("Reading the preview of page ${page.pageId} failed", e)
+        null
+    }
 
     /** Loads the page, and gets what shows of it ready to draw. Returns false if it couldn't be loaded. */
     suspend fun load(pageId: String): Boolean {

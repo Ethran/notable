@@ -2,6 +2,7 @@ package com.ethran.notable.editor.notebook
 
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Rect
 import androidx.compose.ui.graphics.toAndroidRect
 import androidx.core.graphics.withClip
@@ -23,7 +24,8 @@ import kotlin.math.floor
 
 /**
  * Draws a notebook's strip: the desk, then every page's paper, then every page's ink, so that ink running over the edge
- * of its page shows on the page next to it ([StripViewport.inkArea]). Of a page that isn't loaded only the paper is drawn.
+ * of its page shows on the page next to it ([StripViewport.inkArea]). A page that
+ * isn't loaded is drawn as its preview, or else as its paper only.
  *
  * Everything moves with the pages, the desk's dots too. So after a scroll only the part of the screen it exposed needs
  * drawing, and that comes out as in a drawing of the whole screen. Any thread may draw.
@@ -34,6 +36,7 @@ internal class StripRenderer(
     private val pageBackground: PageBackground,
 ) {
     private val log = ShipBook.getLogger("StripRenderer")
+    private val previewPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
     /** Draws [screenArea] of [strip] into [canvas], which is scaled by the view's zoom. Returns what went wrong, or null. */
     fun draw(canvas: Canvas, screenArea: Rect, strip: StripToDraw): DomainError? {
@@ -59,7 +62,9 @@ internal class StripRenderer(
         for (placed in view.visiblePages(screenArea.top - SHEET_EDGE, screenArea.bottom + SHEET_EDGE)) {
             val sheet = view.screenAreaOf(placed).toAndroidRect()
             val page = strip.page(placed.pageId)
-            canvas.withClip(sheet) {
+            val preview = strip.previewOf(placed.pageId)
+            if (preview != null) canvas.drawBitmap(preview, null, sheet, previewPaint)
+            else canvas.withClip(sheet) {
                 drawColor(Color.WHITE)
                 withScale(zoom, zoom) {
                     if (strip.isLoaded(placed.pageId)) pageBackground.drawForEditor(this, page, view.viewportOf(placed))

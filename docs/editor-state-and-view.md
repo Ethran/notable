@@ -93,8 +93,9 @@ or one with a cover, is shown page by page.
   page's. Nothing on the screen moves with the focus.
 - **Read-only.** `PageView.readOnlyReason` is the message for whoever tries to edit.
 - **Loading.** [NearbyPages](../app/src/main/java/com/ethran/notable/editor/notebook/NearbyPages.kt)
-  holds and loads the pages on the screen and those next to them. Until a page is in, it
-  shows as its paper.
+  holds and loads the pages on the screen and those next to them. Until a page is in, its
+  thumbnail stands in for it, or its paper if it has none. What opens on the screen has
+  the thumbnails from the start.
 - **Drawing.** All paper first, then all ink, so a stroke over a page's edge shows whole.
   Everything lies on whole screen pixels and moves with the pages, so after a pan only the
   exposed part is drawn. A strip's bitmap never goes on the shelf.

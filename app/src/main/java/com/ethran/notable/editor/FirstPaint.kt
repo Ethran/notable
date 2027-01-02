@@ -30,7 +30,7 @@ import java.io.File
 
 /**
  * Paints the editor viewport while the page content loads, and gives the bitmap a page opens with,
- * for a QuickNav preview.
+ * for a QuickNav preview. For a notebook's strip it reads its pages' [preview]s.
  */
 internal class FirstPaint(
     private val context: Context,
@@ -88,16 +88,13 @@ internal class FirstPaint(
 
     private fun drawFirst(canvas: Canvas, page: OpenPage, viewport: PageViewport, choice: ThumbnailChoice) {
         val start = System.currentTimeMillis()
-        val [key, file, shown] = choice
-        val canUseThumbnail = choice.usable
-        val thumbnail = file?.takeIf { canUseThumbnail }?.let {
-            decodeThumbnail(it) { thumbnails.repair(page.pageId, it, shown, fullWidth = true) }
-        }
+        val [key, file] = choice
+        val thumbnail = readThumbnail(page, choice)
         val from = when {
             thumbnail != null -> "its thumbnail, ${thumbnail.width} px wide"
             key == null -> "its background (no page record)"
             file != null && choice.edited -> "its background (unsaved edits)"
-            file != null && !canUseThumbnail -> "its background (the file changed since the thumbnail)"
+            file != null && !choice.usable -> "its background (the file changed since the thumbnail)"
             else -> "its background (no current thumbnail)"
         }
         canvas.drawColor(Color.WHITE)
@@ -110,6 +107,13 @@ internal class FirstPaint(
         if (area != IntRect(0, 0, canvas.width, canvas.height))
             drawStrips(canvas, Rect(0, 0, canvas.width, canvas.height), area, canvas.width, canvas.height)
         log.d("First paint of page ${page.pageId}: $from, in ${System.currentTimeMillis() - start} ms")
+    }
+
+    /** What shows [page], which has a sheet, until it is loaded: its thumbnail, or null if it has none that shows it as it is now. */
+    fun preview(page: OpenPage): Bitmap? = readThumbnail(page, thumbnailChoice(page, pageDataManager.hasUnsavedEdits(page.pageId)))
+
+    private fun readThumbnail(page: OpenPage, choice: ThumbnailChoice): Bitmap? = choice.file?.takeIf { choice.usable }?.let {
+        decodeThumbnail(it) { thumbnails.repair(page.pageId, it, choice.shown, fullWidth = true) }
     }
 
     /**

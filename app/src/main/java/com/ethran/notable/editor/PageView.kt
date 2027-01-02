@@ -159,7 +159,7 @@ class PageView(
     // The notebook shown as one strip, if one is. The page shown is then its page in focus: page commands go to it, and
     // the viewport is in its coordinates.
     private val stripSession =
-        StripSession(coroutineScope, pageDataManager, pageLeases, appRepository, contentPainter, onPageLoaded = ::showLoadedPage)
+        StripSession(coroutineScope, pageDataManager, pageLeases, appRepository, firstPaint, contentPainter, onPageRead = ::showReadPage)
 
     // Where this view is on the page shown. [showPrepared] and [showInStrip] put it there together with the page. Scroll
     // and zoom steps move it through [commitViewport].
@@ -448,24 +448,33 @@ class PageView(
         return page
     }
 
-    /** [switchToPage] for a page of [strip]: shows the strip there. A page that isn't in memory is drawn once it has loaded. */
-    private suspend fun switchInStrip(strip: NotebookStrip, request: PageRequest, skipIfReplaced: Boolean): Boolean =
-        withContext(Dispatchers.Main) {
+    /**
+     * [switchToPage] for a page of [strip]: shows the strip there. A page that isn't in memory is drawn as its preview, and
+     * again once it has loaded.
+     */
+    private suspend fun switchInStrip(strip: NotebookStrip, request: PageRequest, skipIfReplaced: Boolean): Boolean {
+        val previews = stripSession.readPreviews(strip, withContext(Dispatchers.Main) { viewAt(strip, request) })
+        return withContext(Dispatchers.Main) {
             // Checked where the page is shown, so no later request comes in between.
             if (skipIfReplaced && requested.value.number != request.number) return@withContext true
-            showInStrip(strip, request).also { if (it) postShownPage() }
+            showInStrip(strip, request, previews).also { if (it) postShownPage() }
         }
+    }
 
-    /** Shows [strip] at the page of [request]. Returns false once the view is disposed. */
     @MainThread
-    private fun showInStrip(strip: NotebookStrip, request: PageRequest): Boolean {
+    private fun viewAt(strip: NotebookStrip, request: PageRequest) =
+        stripSession.viewAfterChange(strip, request.pageId, viewportController.fit, viewportController.size)
+
+    /** Shows [strip] at the page of [request], with the [previews] of pages not loaded yet. Returns false once the view is disposed. */
+    @MainThread
+    private fun showInStrip(strip: NotebookStrip, request: PageRequest, previews: Map<String, Bitmap>): Boolean {
         checkMainThread("PageView.showInStrip")
         stopReading()
         synchronized(pageLock) {
             if (disposed) return false
-            val view = stripSession.viewAfterChange(strip, request.pageId, viewportController.fit, viewportController.size)
+            val view = viewAt(strip, request)
             leaveShown()
-            stripSession.show(strip, view)
+            stripSession.show(strip, view, previews)
             openPageFlow.value = strip.page(request.pageId)
             viewportController.show(request.pageId, view.viewport)
             lease?.close()
@@ -488,9 +497,9 @@ class PageView(
         return true
     }
 
-    /** Draws and posts the strip's page [pageId], which has just loaded, if something of it is on the screen. */
+    /** Draws and posts the strip's page [pageId], whose preview or data was just read, if something of it is on the screen. */
     @MainThread
-    private fun showLoadedPage(pageId: String) {
+    private fun showReadPage(pageId: String) {
         if (redrawPages(setOf(pageId))) coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
     }
 
@@ -510,7 +519,7 @@ class PageView(
         val view = viewportController.stripAt() ?: return
         val centre = view.centrePage
         if (centre != view.focus) {
-            val drawn = stripSession.loadedPageIds
+            val drawn = stripSession.pageIdsWithContent
             synchronized(pageLock) {
                 if (disposed) return
                 openPageFlow.value = strip.page(centre.pageId)
@@ -781,7 +790,7 @@ class PageView(
      */
     private fun shiftTo(pageId: String, start: PageViewport, target: PageViewport) {
         val step = viewportController.wholePixelStep(start, target) ?: return
-        val drawn = stripSession.loadedPageIds
+        val drawn = stripSession.pageIdsWithContent
         // The move is cut to what the sheet allows: half a view past its edges at most.
         val next = commitViewport(pageId, step) ?: return
         // Rounded, not truncated: a whole step comes back a hair under it in floats.
@@ -795,11 +804,11 @@ class PageView(
     }
 
     /**
-     * Draws the strip's pages again that are on the screen and have come into memory or left it since [drawn] were those
-     * there. Only zoomed far out are there any: more pages show than are kept loaded.
+     * Draws the strip's pages again that are on the screen and have got their content or lost it since [drawn] were those
+     * with it. Only zoomed far out are there any: more pages show than are kept loaded.
      */
     private fun redrawExchangedPages(drawn: Set<String>) {
-        val now = stripSession.loadedPageIds
+        val now = stripSession.pageIdsWithContent
         if (now != drawn) redrawPages((drawn - now) + (now - drawn))
     }
 

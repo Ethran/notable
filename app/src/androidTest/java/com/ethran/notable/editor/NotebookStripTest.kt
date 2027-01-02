@@ -1,11 +1,19 @@
 package com.ethran.notable.editor
 
+import android.content.Context
+import android.graphics.Color
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
+import androidx.core.graphics.createBitmap
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.PageEdit
+import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.editor.utils.writeThumbnail
+import com.ethran.notable.io.thumbnailFile
+import com.ethran.notable.io.thumbnailKeyFor
 import com.ethran.notable.testing.A6_SHEET
 import com.ethran.notable.testing.TestNotebook
 import com.ethran.notable.testing.VIEW_HEIGHT
@@ -87,6 +95,28 @@ class NotebookStripTest {
         allLoaded()
         assertTrue("with its ink", ink())
         checkPicture("loaded late", ignoredLinePx = 1)
+    }
+
+    @Test(timeout = 60_000)
+    fun aPageStillLoading_showsItsThumbnail() = inStrip {
+        allLoaded()
+        fun isPreview() = isInkAt(VIEW_WIDTH / 2f, VIEW_HEIGHT / 2f)
+        val page = checkNotNull(data.db.pageDao().getById(pages[4]))
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val file = checkNotNull(thumbnailFile(context.cacheDir, page.id, thumbnailKeyFor(page, BackgroundType.Native)))
+        try {
+            assertTrue(writeThumbnail(createBitmap(40, 40).apply { eraseColor(Color.BLACK) }, file))
+            val read = CompletableDeferred<Unit>()
+            data.beforePageRead = { if (it == page.id) read.await() }
+            model.changePage(page.id)
+            until("it is shown") { view.currentPageId == page.id }
+            assertTrue("from the start", isPreview())
+            read.complete(Unit)
+            allLoaded()
+            checkPicture("loaded")
+        } finally {
+            file.delete()
+        }
     }
 
     @Test(timeout = 60_000)
