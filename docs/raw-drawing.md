@@ -17,6 +17,10 @@ also leave strokes without live ink.
 - **Live ink.** `DeviceCompat.isOnyxDevice` gates `TouchHelper` creation.
   Creation can fail even on BOOX. When `inputHandler.pen` is null, the controller
   uses `NoPenDevice` and OpenGL provides live ink.
+- **Live width.** The firmware's fountain pen and charcoal draw about 3 screen pixels wider
+  than asked, and the saved stroke is 3 page pixels wider than its size. `liveStroke`
+  ([pen.kt](../app/src/main/java/com/ethran/notable/editor/utils/pen.kt)) sets a width that
+  matches. Zoomed out so far that a fountain pen can't write as thin, the live ink is a ballpoint's.
 - **Saved strokes.** [`StrokeRenderers.current`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRenderer.kt)
   uses `OnyxStrokeRenderer` on every device. Its Canvas drawing works without a live pen.
   The page on screen and the picture of a selection are drawn through a [`StrokeRecorder`](../app/src/main/java/com/ethran/notable/editor/drawing/StrokeRecorder.kt):
