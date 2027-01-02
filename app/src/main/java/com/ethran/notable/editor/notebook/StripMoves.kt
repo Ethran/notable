@@ -15,8 +15,8 @@ internal fun NotebookStrip.viewOpenedAt(pageId: String, fit: FitMode, size: IntS
     val placed = placedPage(pageId)
     val saved = page(pageId).savedScroll
     val zoom = fitZoomFor(fit, layout.areaSeenFrom(placed), size.width)
-    val there = framed(placed, PageViewport(saved, zoom), size)
-    return if (placed in there.visiblePages()) there else framed(placed, PageViewport(Offset(saved.x, 0f), zoom), size)
+    val restored = framed(placed, PageViewport(saved, zoom), size)
+    return if (placed in restored.visiblePages()) restored else framed(placed, PageViewport(Offset(saved.x, 0f), zoom), size)
 }
 
 /** This strip after a turn to page [pageId] from [now]: from the top of that page, at the zoom there is. */

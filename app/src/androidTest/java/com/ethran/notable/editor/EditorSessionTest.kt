@@ -168,11 +168,11 @@ class EditorSessionTest {
 
     private suspend fun EditorSession.scrollZoomAndTurnPages() {
         val red = write(50 to 100, 350 to 500)
-        view("scroll") { moveViewBy(currentPageId, Offset(0f, 230f)) }
+        view("scroll") { moveViewBy(currentShowing, Offset(0f, 230f)) }
         val blue = write(50 to 300, 350 to 200)
-        view("zoom out") { pinchAndSettle(currentPageId, 0.7f, Offset(200f, 300f)) }
+        view("zoom out") { pinchAndSettle(currentShowing, 0.7f, Offset(200f, 300f)) }
         write(100 to 50, 300 to 550)
-        view("scroll while zoomed") { moveViewBy(currentPageId, Offset(0f, -140f)) }
+        view("scroll while zoomed") { moveViewBy(currentShowing, Offset(0f, -140f)) }
         val startOfRed = editor.view.strokes.single { it.id == red }.points.take(5).map { SimplePointF(it.x, it.y) }
         erase(red) { handleErase(editor.view, editor.history, startOfRed, Eraser.PEN) }
         undo()
@@ -183,15 +183,15 @@ class EditorSessionTest {
         redo()
         turnTo(first)
         undo()
-        view("zoom in") { pinchAndSettle(currentPageId, 1.9f, Offset(100f, 200f)) }
+        view("zoom in") { pinchAndSettle(currentShowing, 1.9f, Offset(100f, 200f)) }
         write(20 to 300, 380 to 320)
         view("turn the device") { editor.resize(600, 400) }
         write(30 to 350, 570 to 320)
         view("turn it back") { editor.resize(400, 600) }
         select(blue) { editor.selection.select(PageContent(editor.view.strokes.filter { it.id == blue })) }
-        view("zoom over a selection") { pinchAndSettle(currentPageId, 0.8f, Offset(100f, 200f)) }
+        view("zoom over a selection") { pinchAndSettle(currentShowing, 0.8f, Offset(100f, 200f)) }
         putDown(by = IntOffset(33, 47), moved = setOf(blue))
-        view("back to the start") { resetView(currentPageId) }
+        view("back to the start") { resetView(currentShowing) }
         undoAndRedoEverything()
     }
 
@@ -206,8 +206,8 @@ class EditorSessionTest {
         putDownResized(photo, by = IntOffset(40, -50), width = 192, height = 144)
         undo()
         redo()
-        view("scroll") { moveViewBy(currentPageId, Offset(0f, 170f)) }
-        view("zoom out") { pinchAndSettle(currentPageId, 0.7f, Offset(200f, 300f)) }
+        view("scroll") { moveViewBy(currentShowing, Offset(0f, 170f)) }
+        view("zoom out") { pinchAndSettle(currentShowing, 0.7f, Offset(200f, 300f)) }
         select(photo) { editor.selection.select(PageContent(images = editor.view.images)) }
         editor.selection.onAction(SelectionAction.Duplicate)
         val copy = putDownNew(by = IntOffset(60, 150))
@@ -221,7 +221,7 @@ class EditorSessionTest {
         val first = editor.view.currentPageId
         turnTo(editor.newPage())
         turnTo(first)
-        view("back to the start") { resetView(currentPageId) }
+        view("back to the start") { resetView(currentShowing) }
         view("turn the device") { editor.resize(600, 400) }
         view("turn it back") { editor.resize(400, 600) }
         undoAndRedoEverything()

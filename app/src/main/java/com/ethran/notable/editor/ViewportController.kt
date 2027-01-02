@@ -99,12 +99,12 @@ internal class ViewportController(
 
     /**
      * Moves the view to [target], kept [withinLimits]. Returns where that is. A strip is drawn at whole pixels of the
-     * screen, and the view goes there with it, but not for a step of a zoom ([isDrawn] false): that can be smaller.
+     * screen, and the view goes there with it ([toWholePixels]), but not for a step of a zoom: that can be smaller.
      */
     @MainThread
-    fun moveTo(target: PageViewport, isDrawn: Boolean = true): PageViewport {
+    fun moveTo(target: PageViewport, toWholePixels: Boolean = true): PageViewport {
         val allowed = withinLimits(target)
-        val next = if (isDrawn) stripAt(allowed)?.roundedToPixels() ?: allowed else allowed
+        val next = if (toWholePixels) stripAt(allowed)?.roundedToPixels() ?: allowed else allowed
         viewportFlow.value = next
         return next
     }
@@ -194,7 +194,7 @@ internal class ViewportController(
     /* ---------------- areas ---------------- */
 
     /** Where the shown page's sheet, or the whole strip, lies on the screen now; the whole view for an infinite page. */
-    val sheetArea: IntRect get() = areaOnView(area, viewport.value, size.width, size.height)
+    val panAreaOnScreen: IntRect get() = areaOnView(area, viewport.value, size.width, size.height)
 
     /** Whether [area] of the screen is all of the view. */
     fun fillsView(area: IntRect): Boolean = area == wholeView(size)
@@ -204,7 +204,7 @@ internal class ViewportController(
         get() = GlobalAppSettings.current.writeBesideSheet
 
     /** Where the pen writes on the screen now: the sheet's area, or the whole view ([writeBesideSheet]). */
-    val penArea: IntRect get() = if (writeBesideSheet) wholeView(size) else sheetArea
+    val penArea: IntRect get() = if (writeBesideSheet) wholeView(size) else panAreaOnScreen
 
     private fun wholeView(size: IntSize) = IntRect(0, 0, size.width, size.height)
 }

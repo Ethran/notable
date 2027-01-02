@@ -131,7 +131,7 @@ internal class TestNotebook(private val isStrip: Boolean) : AutoCloseable {
     /** Waits until the page asked for last is loaded, and the view has come to rest. */
     suspend fun settle(what: String) {
         delay(60.milliseconds)
-        val page = model.pageRequest.value?.pageId ?: pages.first()
+        val page = model.pageRequest.value?.pageId ?: view.currentPageId
         until("$what: the page asked for takes the pen") { view.currentPageId == page && view.pageReady && view.isPageDataLoaded }
         until("$what: the zoom is over") { view.restingViewport.value == view.viewport.value }
     }

@@ -60,7 +60,8 @@ internal class StripSession(
         if (GlobalAppSettings.current.verticalNotebooks) NotebookStrip.of(pageId, appRepository) else null
 
     /** The pages drawn with what is on them, themselves or as their previews. Of the others only the paper shows. */
-    val pageIdsWithContent: Set<String> @MainThread get() = nearby.loadedPageIds + nearby.previews.keys
+    val pageIdsWithContent: Set<String>
+        @MainThread get() = if (strip == null) emptySet() else nearby.loadedPageIds + nearby.previews.keys
 
     /** Where a change to page [pageId] of [next] takes a view of [size], with [fit] in force. */
     @MainThread

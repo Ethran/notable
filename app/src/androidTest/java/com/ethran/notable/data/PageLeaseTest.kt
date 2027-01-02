@@ -9,6 +9,8 @@ import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.rows
 import com.ethran.notable.testing.waitForCondition
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -19,6 +21,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -75,6 +78,23 @@ class PageLeaseTest {
         } finally {
             app.unregisterComponentCallbacks(callbacks)
         }
+    }
+
+    /** As when a strip closes while another view opens one of its pages. */
+    @Test
+    fun aBackground_isKeptWhileAnyViewNeedsIt() {
+        val manager = mockk<PageDataManager>(relaxed = true)
+        var isKept = true
+        every { manager.keepBackground("page", any()) } answers { isKept = secondArg() }
+        val leases = PageLeases(manager)
+        val onScreen = leases.acquire("page")
+        val nextToIt = leases.acquire("page").apply { keepsBackground = false }
+        assertTrue("one shows it", isKept)
+        onScreen.close()
+        assertFalse("none does", isKept)
+        nextToIt.keepsBackground = true
+        assertTrue("scrolled into view", isKept)
+        nextToIt.close()
     }
 
     @Test(timeout = 30000)

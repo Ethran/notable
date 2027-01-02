@@ -856,16 +856,17 @@ class EditorViewModel @Inject constructor(
     }
 
     /**
-     * Called by the [PageView] once it has moved the focus along its notebook's strip to the page of [request], which has
-     * the number of the last request shown. That page is the current one now, unless the user has asked for another since.
+     * Called by the [PageView] once it has moved the focus along its notebook's strip to [pageId]. That page is the current
+     * one now, unless the user has asked for another since [shownRequest], the last request shown. Returns whether it is.
      */
     @MainThread
-    fun onFocusMoved(request: PageRequest, notebookId: String?) {
+    fun onFocusMoved(pageId: String, notebookId: String?, shownRequest: Long): Boolean {
         checkMainThread("EditorViewModel.onFocusMoved")
-        followPage(request.pageId, notebookId)
-        if ((_pageRequest.value?.number ?: 0L) > request.number) return
-        _pageRequest.value = request
-        _toolbarState.update { it.copy(pageId = request.pageId) }
+        followPage(pageId, notebookId)
+        if (lastRequest > shownRequest) return false
+        _pageRequest.value = null
+        _toolbarState.update { it.copy(pageId = pageId) }
+        return true
     }
 
     /** Has the loads around it, and the page that the notebook opens on, follow [pageId]. */
@@ -936,9 +937,11 @@ class EditorViewModel @Inject constructor(
         }
     }
 
+    /** The number of the request [changePage] last applied. */
+    private var lastRequest = 0L
     private val _pageRequest = MutableStateFlow<PageRequest?>(null)
 
-    /** The page request [changePage] last applied, which the view shows; null before the first. */
+    /** The page request [changePage] last applied, which the view shows; null before the first, and once a strip was scrolled on from it. */
     val pageRequest: StateFlow<PageRequest?> = _pageRequest.asStateFlow()
 
     /** Numbers a page request when the user makes it, for [changePage]. */
@@ -953,11 +956,11 @@ class EditorViewModel @Inject constructor(
     @MainThread
     fun changePage(id: String, request: Long = newPageRequest()) {
         checkMainThread("EditorViewModel.changePage")
-        val applied = _pageRequest.value?.number ?: 0L
-        if (request < applied) {
-            log.d("Page request $request for $id dropped: request $applied came after it")
+        if (request < lastRequest) {
+            log.d("Page request $request for $id dropped: request $lastRequest came after it")
             return
         }
+        lastRequest = request
         log.d("Changing page to $id, from $currentPageId")
         // Applied even for the page shown, so whoever waits for it sees it shown.
         _pageRequest.value = PageRequest(request, id)

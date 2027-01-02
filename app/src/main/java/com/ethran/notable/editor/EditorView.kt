@@ -96,7 +96,7 @@ fun EditorView(
                 snackManager = snackManager,
                 onPageShown = { pageId, inStrip -> viewModel.onPageShown(pageId, bookId, inStrip) },
                 onPageLeft = viewModel::onPageLeft,
-                onFocusMoved = { viewModel.onFocusMoved(it, bookId) },
+                onFocusMoved = { pageId, shownRequest -> if (viewModel.onFocusMoved(pageId, bookId, shownRequest)) onPageChange(pageId) },
                 liftedIds = { viewModel.selectionState.liftedIds },
             )
         }
@@ -173,13 +173,11 @@ fun EditorView(
 
         // Each page request applied: the view shows it, and the navigation state follows a change.
         LaunchedEffect(viewModel) {
-            var pageId = page.currentPageId
             viewModel.pageRequest.filterNotNull().collect { request ->
                 log.v("EditorView: page request ${request.number} for ${request.pageId}")
                 if (request.pageId != page.currentPageId) editorControlTower.dropSelection()
                 page.changePage(request)
-                if (request.pageId != pageId) onPageChange(request.pageId)
-                pageId = request.pageId
+                onPageChange(request.pageId)
             }
         }
 

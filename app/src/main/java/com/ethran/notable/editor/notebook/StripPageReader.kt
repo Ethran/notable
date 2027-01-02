@@ -49,12 +49,6 @@ internal class StripPageReader(
     // Chosen as they are for drawing, with the shade beside them: else a slow pen could still run then.
     private fun strokesIn(area: Rect, pageId: String): List<Stroke> = pageDataManager.getContent(pageId).inArea(area).strokes
 
-    /**
-     * Only the backgrounds of the strip's pages on the screen have to stay in memory, not those of its pages [pageIds]
-     * next to it.
-     */
-    fun setOffScreen(pageIds: Set<String>) = pageDataManager.setOffScreen(pageIds)
-
     suspend fun readPreview(pageId: String): Bitmap? = pageOf(pageId)?.let { readPreview(it, currentView()?.viewport?.zoom ?: 1f) }
 
     /** What shows [page] at [zoom] until it is loaded, or null if there is nothing. */

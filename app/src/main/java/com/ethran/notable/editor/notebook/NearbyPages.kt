@@ -71,18 +71,17 @@ internal class NearbyPages(
         centrePageId.value = view.centrePage.pageId
         val toLoad = view.pagesToLoad(MAX_PAGES)
         val near = toLoad.map { it.pageId }
-        reader.setOffScreen(toLoad.filterNot(view::isOnScreen).mapTo(HashSet()) { it.pageId })
         (pages.keys - near.toSet()).forEach(::release)
         // A jump can show more of a page than its ink is ready for.
         if (!scrolled) near.filter { pages[it]?.isLoaded == true && !reader.isReady(it, view) }.forEach(::release)
         for (pageId in near) if (pageId !in pages) holdAndLoad(pageId, view, scrolled, previews[pageId])
+        for (placed in toLoad) pages[placed.pageId]?.lease?.keepsBackground = view.isOnScreen(placed)
     }
 
     /** Lets every page go. */
     fun clear() {
         prepareJob?.cancel()
         pages.keys.toList().forEach(::release)
-        reader.setOffScreen(emptySet())
     }
 
     /** Loads the page for [view], after the one at its middle, so as not to slow that down. */
@@ -101,7 +100,7 @@ internal class NearbyPages(
                 }
             }
             if (scrolled && !reader.isInMemory(pageId)) delay(SCROLL_PAST_DELAY)
-            awaitTurn(pageId)
+            awaitCentrePage(pageId)
             val isNew = !page.isLoaded && reader.load(pageId)
             withContext(Dispatchers.Main) {
                 if (isNew) {
@@ -116,9 +115,9 @@ internal class NearbyPages(
 
     /** Returns once the page at the middle of the view is loaded, or is [pageId] itself. */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private suspend fun awaitTurn(pageId: String) = withContext(Dispatchers.Main) {
+    private suspend fun awaitCentrePage(pageId: String) = withContext(Dispatchers.Main) {
         // The latest one: a scroll goes on meanwhile.
-        centrePageId.mapLatest { if (it != pageId) pages[it]?.loadJob?.join() }.first()
+        centrePageId.mapLatest { centreId -> if (centreId != pageId) pages[centreId]?.loadJob?.join() }.first()
     }
 
     /** Starts over with the pages that are loaded by now, after the loads under way: what is on the screen comes first. */

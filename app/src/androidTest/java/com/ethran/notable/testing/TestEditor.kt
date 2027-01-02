@@ -156,7 +156,7 @@ internal class TestEditor : AutoCloseable {
         val closeSelection: (String, Boolean) -> Unit = { page, inStrip ->
             if (inStrip) viewModel.onPageShown(page, notebookId = null, inStrip = true) else viewModel.selectionState.reset()
         }
-        view = views.open(pageId, WIDTH, HEIGHT, closeSelection, onFocusMoved = { viewModel.onFocusMoved(it, notebookId = null) }) {
+        view = views.open(pageId, WIDTH, HEIGHT, closeSelection, onFocusMoved = { page, shown -> val _ = viewModel.onFocusMoved(page, notebookId = null, shown) }) {
             viewModel.selectionState.liftedIds
         }
         history = History(view, data.appEventBus).apply { clock = { nowMs } }

@@ -67,7 +67,7 @@ class SheetViewportTest {
         val sheetWidth = A5_SHEET.width
         val viewWidth = sheetWidth / 2
         val page = open(A5_SHEET, viewWidth, viewHeight = 400)
-        onMain { page.moveViewBy(page.currentPageId, Offset(sheetWidth * 2f, 30f)) }
+        onMain { page.moveViewBy(page.currentShowing, Offset(sheetWidth * 2f, 30f)) }
         assertEquals(PageViewport(Offset(sheetWidth - viewWidth / 2f, 30f)), page.viewport.value)
     }
 
@@ -87,7 +87,7 @@ class SheetViewportTest {
         for ([factor, zoom] in listOf(0.75f to 0.75f, 4f / 3f to 1f)) {
             val underFingers = page.scroll + pivot / page.zoom
             val sample = ScreenTransform(scaleFactor = factor, zoomPivotPx = pivot)
-            onMain { page.previewTransform(page.currentPageId, listOf(sample)) }
+            onMain { page.previewTransform(page.currentShowing, listOf(sample)) }
             assertEquals(zoom, page.zoom, 0.001f)
             assertEquals("x under the fingers at $zoom", underFingers.x, (page.scroll + pivot / zoom).x, 0.01f)
             assertEquals("y under the fingers at $zoom", underFingers.y, (page.scroll + pivot / zoom).y, 0.01f)
@@ -114,8 +114,8 @@ class SheetViewportTest {
     fun aResize_dropsTheZoom_andSavesTheScrollItFits() = runBlocking {
         val sheetWidth = A5_SHEET.width.toFloat()
         val page = open(A5_SHEET, viewWidth = (sheetWidth / 2f).toInt(), viewHeight = 400)
-        onMain { page.moveViewBy(page.currentPageId, Offset(sheetWidth * 2f, 60f)) }
-        onMain { page.pinchAndSettle(page.currentPageId, 0.75f) }
+        onMain { page.moveViewBy(page.currentShowing, Offset(sheetWidth * 2f, 60f)) }
+        onMain { page.pinchAndSettle(page.currentShowing, 0.75f) }
         assertTrue("the page is zoomed", page.zoom != 1f)
 
         val newWidth = (sheetWidth * 2f).toInt()
@@ -135,7 +135,7 @@ class SheetViewportTest {
         val firstPageId = page.currentPageId
         val otherPageId = views.seedPage(A6_SHEET)
         views.show(page, otherPageId)
-        onMain { page.pinchAndSettle(otherPageId, 0.75f) }
+        onMain { page.pinchAndSettle(page.currentShowing, 0.75f) }
         assertTrue("the other page is zoomed", page.zoom != 1f)
         views.show(page, firstPageId)
 
@@ -246,7 +246,7 @@ class SheetViewportTest {
         val viewWidth = A6_SHEET.width * 2
         val viewHeight = A6_SHEET.height + 150
         val page = open(A6_SHEET, viewWidth, viewHeight)
-        assertEquals(page.sheetArea, page.penArea)
+        assertEquals(page.panAreaOnScreen, page.penArea)
         writingBesideTheSheet {
             assertEquals(IntRect(0, 0, viewWidth, viewHeight), page.penArea)
         }
@@ -262,7 +262,7 @@ class SheetViewportTest {
         val viewWidth = A6_SHEET.width * 2
         val viewHeight = A6_SHEET.height + 150
         val page = open(A6_SHEET, viewWidth, viewHeight)
-        onMain { page.moveViewBy(page.currentPageId, -page.scroll) }
+        onMain { page.moveViewBy(page.currentShowing, -page.scroll) }
         assertEquals(PageViewport(), page.viewport.value)
         assertEquals(IntRect(0, 0, A6_SHEET.width, A6_SHEET.height), page.penArea)
         views.show(page, views.seedPage(null))
@@ -294,7 +294,7 @@ class SheetViewportTest {
         withSettings({ it.copy(writeBesideSheet = true) }) {
             val page = views.open(pageId, viewWidth, 700)
             onMain { page.drawAreaScreenCoordinates(Rect(0, 0, viewWidth, 700)) }
-            assertTrue("the stroke shows on the strip", inkIn(page, Rect(0, 0, page.sheetArea.left - 3, 700)))
+            assertTrue("the stroke shows on the strip", inkIn(page, Rect(0, 0, page.panAreaOnScreen.left - 3, 700)))
             assertScrollAndPinchLookAsARedraw(page, viewWidth, 700)
         }
     }
@@ -302,8 +302,8 @@ class SheetViewportTest {
     /** After a scroll, then a pinch, the screen off the sheet looks as a full redraw at that viewport draws it. */
     private suspend fun assertScrollAndPinchLookAsARedraw(page: PageView, viewWidth: Int, viewHeight: Int) {
         val steps = listOf<suspend () -> Unit>(
-            { page.moveViewBy(page.currentPageId, Offset(0f, 4f)) },
-            { page.pinchAndSettle(page.currentPageId, 0.75f, Offset(viewWidth / 2f, viewHeight / 2f)) },
+            { page.moveViewBy(page.currentShowing, Offset(0f, 4f)) },
+            { page.pinchAndSettle(page.currentShowing, 0.75f, Offset(viewWidth / 2f, viewHeight / 2f)) },
         )
         for (step in steps) {
             onMain { step() }
@@ -345,7 +345,7 @@ class SheetViewportTest {
 
     /** The pixels of [page]'s screen off the sheet: its left strip and the strips above and below, short of the edge lines. */
     private fun offSheet(page: PageView): IntArray {
-        val area = page.sheetArea
+        val area = page.panAreaOnScreen
         val bitmap = page.windowedBitmap
         val regions = listOf(
             Rect(0, 0, area.left - 2, bitmap.height),

@@ -42,17 +42,17 @@ class EditorControlTower(
 
     /** Viewport work, kept in the order it was asked for. Each is for the page it was made on. */
     private sealed interface ViewportCommand {
-        val pageId: String
+        val showing: Long
 
         /** One input sample of transform [token]: a step of a scroll, a drag or a pinch. */
-        data class Sample(override val pageId: String, val token: Int, val transform: ScreenTransform) :
+        data class Sample(override val showing: Long, val token: Int, val transform: ScreenTransform) :
             ViewportCommand
 
         /**
          * Transform or scroll [token] ended; a zoom near the fit or 100% snaps to it about
          * [snapPivotPx] (null: no snap).
          */
-        data class Settle(override val pageId: String, val token: Int, val snapPivotPx: Offset?) :
+        data class Settle(override val showing: Long, val token: Int, val snapPivotPx: Offset?) :
             ViewportCommand
     }
 
@@ -63,8 +63,8 @@ class EditorControlTower(
     private val workAdded = Channel<Unit>(Channel.CONFLATED)
     private var viewportWorkJob: Job? = null
 
-    /** A transform not settled yet: the page it began on, and where it last zoomed about. */
-    private class PendingTransform(val pageId: String) {
+    /** A transform not settled yet: the showing it began on ([PageView.currentShowing]), and where it last zoomed about. */
+    private class PendingTransform(val showing: Long) {
         var lastZoomPivotPx: Offset? = null
     }
 
@@ -111,10 +111,10 @@ class EditorControlTower(
         // A transform of one step, drawn on the same path, but posted as one edit: the pen is not
         // held off for it (a moving page's start and settle would post the page twice).
         val token = ++lastTransformToken
-        val pageId = page.currentPageId
+        val showing = page.currentShowing
         // Together, so that one pass renders both.
-        pendingWork += ViewportCommand.Sample(pageId, token, ScreenTransform(pan = delta))
-        addWork(ViewportCommand.Settle(pageId, token, snapPivotPx = null))
+        pendingWork += ViewportCommand.Sample(showing, token, ScreenTransform(pan = delta))
+        addWork(ViewportCommand.Settle(showing, token, snapPivotPx = null))
     }
 
     private fun addWork(command: ViewportCommand) {
@@ -128,27 +128,27 @@ class EditorControlTower(
         val token = ++lastTransformToken
         // The pen stays off from now until the last transform has settled (RawDrawingController.pageMoving).
         if (transforms.isEmpty()) CanvasEventBus.pageMoving.tryEmit(true)
-        transforms[token] = PendingTransform(page.currentPageId)
+        transforms[token] = PendingTransform(page.currentShowing)
         return token
     }
 
     override fun requestTransform(token: Int, pan: Offset, scaleFactor: Float, zoomPivotPx: Offset) {
         val transform = transforms[token] ?: return
-        // A transform moves only the page or strip it began on: left meanwhile, the rest of it is dropped.
-        if (!page.shows(transform.pageId) || !page.isTransformationAllowed) return
+        // A transform moves only what it began on: after a page turn, also within a strip, the rest of it is dropped.
+        if (page.currentShowing != transform.showing || !page.isTransformationAllowed) return
         val factor = if (isZoomAllowed()) scaleFactor else 1f
         if (pan == Offset.Zero && factor == 1f) return
         if (factor != 1f) transform.lastZoomPivotPx = zoomPivotPx
         // The scroll indicators come up after a zoom, not with its first step, which they would hold up.
         if (transform.lastZoomPivotPx == null) viewModel.onViewportMoved()
-        val sample = ViewportCommand.Sample(transform.pageId, token, ScreenTransform(pan, factor, zoomPivotPx))
+        val sample = ViewportCommand.Sample(transform.showing, token, ScreenTransform(pan, factor, zoomPivotPx))
         addWork(sample)
     }
 
     override fun settleTransform(token: Int) {
         val transform = transforms[token] ?: return
         if (transform.lastZoomPivotPx != null) viewModel.onViewportMoved()
-        val settle = ViewportCommand.Settle(transform.pageId, token, transform.lastZoomPivotPx)
+        val settle = ViewportCommand.Settle(transform.showing, token, transform.lastZoomPivotPx)
         addWork(settle)
     }
 
@@ -204,14 +204,14 @@ class EditorControlTower(
                         i++
                     }
                     // Over an open page cut the pans move the cut, not the view.
-                    if (movedOpenPageCut(command.pageId, samples)) samples.clear()
+                    if (movedOpenPageCut(command.showing, samples)) samples.clear()
                     val settle = commands.getOrNull(i) as? ViewportCommand.Settle
                     if (settle?.token == command.token) {
                         renderSettle(settle, samples, isLast = i == commands.lastIndex)
                         settled += settle.token
                         i++
                     } else if (samples.isNotEmpty()) {
-                        page.previewTransform(command.pageId, samples)
+                        page.previewTransform(command.showing, samples)
                     }
                 }
 
@@ -230,11 +230,11 @@ class EditorControlTower(
      * not allowed over it). Returns whether it did. Dropped if queued on a page left: the cut
      * belongs to that page.
      */
-    private fun movedOpenPageCut(pageId: String, samples: List<ScreenTransform>): Boolean {
+    private fun movedOpenPageCut(showing: Long, samples: List<ScreenTransform>): Boolean {
         if (!isPageCutOpen()) return false
         val pan = samples.fold(Offset.Zero) { sum, sample -> sum + sample.pan }
         // No move (a pinch's samples, their zoom dropped) leaves the cut open, uncommitted.
-        if (pageId == page.currentPageId && pan != Offset.Zero) onOpenPageCut(pan / page.zoom)
+        if (showing == page.currentShowing && pan != Offset.Zero) onOpenPageCut(pan / page.zoom)
         return true
     }
 
@@ -245,7 +245,7 @@ class EditorControlTower(
     private suspend fun renderSettle(command: ViewportCommand.Settle, samples: List<ScreenTransform>, isLast: Boolean) {
         page.isInputWaiting = !isLast || pendingWork.isNotEmpty()
         // Snapped only if it zoomed, and only while zooming is allowed.
-        page.settleTransform(command.pageId, samples, command.snapPivotPx?.takeIf { isZoomAllowed() })
+        page.settleTransform(command.showing, samples, command.snapPivotPx?.takeIf { isZoomAllowed() })
     }
 
     /**
@@ -305,9 +305,9 @@ class EditorControlTower(
     }
 
     fun resetZoomAndScroll() {
-        val pageId = page.currentPageId
+        val showing = page.currentShowing
         scope.launch {
-            viewportMutex.withLock { page.resetView(pageId) }
+            viewportMutex.withLock { page.resetView(showing) }
             selection.redrawPictureForZoom()
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)
@@ -316,10 +316,10 @@ class EditorControlTower(
 
     /** Saves [fit] as this device's fit for the view's orientation, and takes the shown page to it. */
     fun setFit(fit: FitMode) {
-        val pageId = page.currentPageId
+        val showing = page.currentShowing
         viewModel.saveFit(page.isLandscape, fit)
         scope.launch {
-            viewportMutex.withLock { page.refit(pageId) }
+            viewportMutex.withLock { page.refit(showing) }
             selection.redrawPictureForZoom()
             // Request UI update
             CanvasEventBus.refreshUiImmediately.emit(Unit)

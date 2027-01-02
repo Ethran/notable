@@ -171,9 +171,9 @@ class PageViewportTest {
         for ([i, pageId] in pages.withIndex()) {
             view.showAndWait(pageId)
             assertEquals("first show of $pageId", 1f, view.zoom)
-            onMain { view.moveViewBy(pageId, Offset(30f * (i + 1), 200.4f * (i + 1))) }
+            onMain { view.moveViewBy(view.currentShowing, Offset(30f * (i + 1), 200.4f * (i + 1))) }
             if (i % 2 == 0) {
-                onMain { view.pinchAndSettle(pageId, 0.75f) }
+                onMain { view.pinchAndSettle(view.currentShowing, 0.75f) }
                 assertNotEquals("zoom of $pageId", 1f, view.zoom)
             }
             assertKeptScreensUnchanged()
@@ -186,7 +186,7 @@ class PageViewportTest {
             assertEquals(pageId, left[pageId], view.viewport.value)
             // Drawing on a page shown again, while its preview may still be being saved. Two
             // scrolls, as each reuses the screen buffer of the one before.
-            repeat(2) { onMain { view.moveViewBy(pageId, Offset(0f, 50f)) } }
+            repeat(2) { onMain { view.moveViewBy(view.currentShowing, Offset(0f, 50f)) } }
             assertKeptScreensUnchanged()
             left[pageId] = view.viewport.value
         }
@@ -235,7 +235,7 @@ class PageViewportTest {
         // Holding the drawing lock keeps the zoom step waiting until the page has changed.
         val step = try {
             CanvasEventBus.drawingInProgress.lock()
-            val step = viewScope.launch(Dispatchers.Main) { view.pinchAndSettle(first, 0.75f) }
+            val step = viewScope.launch(Dispatchers.Main) { view.pinchAndSettle(view.currentShowing, 0.75f) }
             assertTrue("the step waits for drawing", waitForCondition(5000) {
                 snack.activeSnacks.value.any { it.text?.startsWith("Waiting for drawing") == true }
             })
@@ -250,9 +250,9 @@ class PageViewportTest {
         view.showAndWait(first)
         assertEquals(PageViewport(), view.viewport.value)
 
-        // A step for a page that is not shown changes nothing.
+        // A step that began before the page was shown changes nothing.
         val bitmap = view.windowedBitmap
-        onMain { view.moveViewBy(second, Offset(0f, 100f)) }
+        onMain { view.moveViewBy(view.currentShowing - 1, Offset(0f, 100f)) }
         assertEquals(PageViewport(), view.viewport.value)
         assertSame(bitmap, view.windowedBitmap)
         view.disposeOldPage()
@@ -267,7 +267,7 @@ class PageViewportTest {
         // drawn with its own is enough.
         assertTrue(listOf(Color.BLUE, Color.GREEN).any {
             colour = it
-            onMain { view.pinchAndSettle(pageId, 1.3f) }
+            onMain { view.pinchAndSettle(view.currentShowing, 1.3f) }
             view.windowedBitmap[200, 300] == it
         })
     }
@@ -313,7 +313,7 @@ class PageViewportTest {
             CanvasEventBus.redrawPages.collect { val _ = view.redrawIfLoaded() }
         }
         colour = Color.BLUE
-        onMain { view.previewTransform(pageId, listOf(ScreenTransform(scaleFactor = 1.3f))) }
+        onMain { view.previewTransform(view.currentShowing, listOf(ScreenTransform(scaleFactor = 1.3f))) }
         assertTrue(waitForCondition(5000) { view.shownPicture()[200, 300] == Color.BLUE })
         repaints.cancel()
     }
@@ -325,11 +325,11 @@ class PageViewportTest {
         val [pageId, view] = showBackground("lines.png", BackgroundType.Image) {
             Bitmap.createBitmap(lines, 400, 600, Bitmap.Config.ARGB_8888)
         }
-        onMain { view.pinchAndSettle(pageId, 0.5f) }
+        onMain { view.pinchAndSettle(view.currentShowing, 0.5f) }
         val sharp = view.screen().first
         onMain {
-            view.pinchAndSettle(pageId, 2f)
-            view.previewTransform(pageId, listOf(ScreenTransform(scaleFactor = 0.5f)))
+            view.pinchAndSettle(view.currentShowing, 2f)
+            view.previewTransform(view.currentShowing, listOf(ScreenTransform(scaleFactor = 0.5f)))
             view.windowedBitmap.eraseColor(Color.RED) // what the first step shows, scaled
         }
         assertTrue(waitForCondition(5000) { view.shownPicture().sameAs(sharp) })
@@ -352,7 +352,7 @@ class PageViewportTest {
         val [pageId, view] = showBackground("zoomed.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
         val [other] = seedPages(1)
         val [screen, viewport] = view.screen()
-        assertDropped({ view.pinchAndSettle(pageId, 1.3f) }) {
+        assertDropped({ view.pinchAndSettle(view.currentShowing, 1.3f) }) {
             view.changePage(PageRequest.to(other))
             assertTrue(waitForCondition(5000) { view.currentPageId == other })
         }
@@ -367,7 +367,7 @@ class PageViewportTest {
     fun zoomWaitingWhileTheViewIsResized_isDropped() = runBlocking {
         val [pageId, view] = showBackground("zoomed.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
         val zoomIn = listOf(ScreenTransform(scaleFactor = 1.3f))
-        assertDropped({ view.settleTransform(pageId, zoomIn, snapPivotPx = null) }) {
+        assertDropped({ view.settleTransform(view.currentShowing, zoomIn, snapPivotPx = null) }) {
             onMain { view.updateDimensions(400, 700) }
         }
         assertEquals(PageViewport(), view.viewport.value)
@@ -397,7 +397,7 @@ class PageViewportTest {
             reads.incrementAndGet()
             solid(Color.RED)
         }
-        onMain { view.pinchAndSettle(pageId, 1.3f) }
+        onMain { view.pinchAndSettle(view.currentShowing, 1.3f) }
         assertEquals(1, reads.get())
     }
 
@@ -422,7 +422,7 @@ class PageViewportTest {
         // Holding the drawing lock keeps the scroll step waiting until the view is disposed.
         val step = try {
             CanvasEventBus.drawingInProgress.lock()
-            val step = viewScope.launch(Dispatchers.Main) { view.moveViewBy(pageId, Offset(0f, 100f)) }
+            val step = viewScope.launch(Dispatchers.Main) { view.moveViewBy(view.currentShowing, Offset(0f, 100f)) }
             assertTrue("the step waits for drawing", waitForCondition(5000) {
                 snack.activeSnacks.value.any { it.text?.startsWith("Waiting for drawing") == true }
             })
@@ -448,8 +448,8 @@ class PageViewportTest {
         val view = createPageView(pageId)
 
         assertFalse(view.isTransformationAllowed)
-        onMain { view.moveViewBy(pageId, Offset(0f, 500f)) }
-        onMain { view.pinchAndSettle(pageId, 0.75f) }
+        onMain { view.moveViewBy(view.currentShowing, Offset(0f, 500f)) }
+        onMain { view.pinchAndSettle(view.currentShowing, 0.75f) }
         mayRead.complete(Unit)
         assertTrue(waitForCondition(5000) { view.isTransformationAllowed })
 

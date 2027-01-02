@@ -47,7 +47,7 @@ class NotebookStripTest {
         inNotebook(SHEETS, settings = { it.copy(fitPortrait = FitMode.FIT_TO_WIDTH) }, isStrip = true, test = test)
 
     private suspend fun TestNotebook.zoomBy(factor: Float) {
-        view.settleTransform(view.currentPageId, listOf(ScreenTransform(scaleFactor = factor, zoomPivotPx = Offset(200f, 300f))), snapPivotPx = null)
+        view.settleTransform(view.currentShowing, listOf(ScreenTransform(scaleFactor = factor, zoomPivotPx = Offset(200f, 300f))), snapPivotPx = null)
         view.focusCentrePage()
     }
 
@@ -62,7 +62,7 @@ class NotebookStripTest {
             if (round % 3 == 2) zoomBy(.6f + random.nextFloat())
             repeat(6) {
                 val by = Offset(random.nextInt(-40, 40) + random.nextFloat(), random.nextInt(-260, 90) + random.nextFloat())
-                view.previewTransform(view.currentPageId, listOf(ScreenTransform(pan = by)))
+                view.previewTransform(view.currentShowing, listOf(ScreenTransform(pan = by)))
             }
             if (round % 2 == 0) view.focusCentrePage()
             allLoaded()
@@ -84,8 +84,28 @@ class NotebookStripTest {
         assertEquals("at its top, to the pixel", 0f, view.scroll.y * view.zoom, 1f)
         allLoaded()
         checkPicture("turned")
+        drag(y = 900)
+        until("scrolled on") { view.currentPageId != pages[5] }
+        assertEquals("no page is asked for any more", null, model.pageRequest.value)
+        turnTo(pages[5])
+        assertEquals("back there", 0f, view.scroll.y * view.zoom, 1f)
         val _ = data.pageSaver.saveAll()
         assertEquals("it opens there again", 0f, data.db.pageDao().getById(pages[5])!!.positionY * view.zoom, 1f)
+    }
+
+    /** The fingers still on the screen don't move the place turned to. */
+    @Test(timeout = 60_000)
+    fun aScroll_endsWithATurn_alsoInTheSameStrip() = inStrip {
+        val token = tower.beginTransform()
+        tower.requestTransform(token, Offset(0f, -20f), 1f, Offset.Zero)
+        turnTo(pages[5])
+        allLoaded()
+        val turned = view.viewport.value
+        view.previewTransform(view.currentShowing - 1, listOf(ScreenTransform(pan = Offset(0f, -100f)))) // queued before
+        tower.requestTransform(token, Offset(0f, -100f), 1f, Offset.Zero)
+        tower.settleTransform(token)
+        delay(200.milliseconds)
+        assertEquals(turned, view.viewport.value)
     }
 
     @Test(timeout = 60_000)
@@ -113,7 +133,7 @@ class NotebookStripTest {
         allLoaded()
         val read = ConcurrentLinkedQueue<String>()
         data.beforePageRead = { read += it }
-        view.previewTransform(view.currentPageId, listOf(ScreenTransform(pan = Offset(0f, -1500f))))
+        view.previewTransform(view.currentShowing, listOf(ScreenTransform(pan = Offset(0f, -1500f))))
         allLoaded()
         val centre = view.pageToDraw(view.viewport.value).strip!!.view.centrePage.pageId
         assertEquals(pages.indexOf(centre), pages.indexOf(read.first()))
@@ -179,7 +199,7 @@ class NotebookStripTest {
             }
             turnTo(pages[2])
             allLoaded()
-            view.settleTransform(view.currentPageId, listOf(ScreenTransform(scaleFactor = 4f, zoomPivotPx = Offset(200f, 300f))), snapPivotPx = null)
+            view.settleTransform(view.currentShowing, listOf(ScreenTransform(scaleFactor = 4f, zoomPivotPx = Offset(200f, 300f))), snapPivotPx = null)
             view.focusCentrePage()
             allLoaded()
             val toDraw = view.pageToDraw(view.viewport.value)
@@ -266,7 +286,7 @@ class NotebookStripTest {
         for (y in listOf(-60f, -60f, -60f, 60f, 60f, 60f)) {
             until("as many as are kept") { loaded() == 12 }
             delay(200.milliseconds)
-            view.previewTransform(view.currentPageId, listOf(ScreenTransform(pan = Offset(0f, y))))
+            view.previewTransform(view.currentShowing, listOf(ScreenTransform(pan = Offset(0f, y))))
             checkPicture("moved by $y", ignoredLinePx = 1)
             view.focusCentrePage()
             checkPicture("at rest after $y", ignoredLinePx = 1)
