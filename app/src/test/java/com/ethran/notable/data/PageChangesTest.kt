@@ -24,4 +24,17 @@ class PageChangesTest {
         val retry = changes(stroke("red"), blue).apply { putAll(changes(movedRed, green)) }
         assertEquals(listOf(movedRed, blue, green), retry.strokes.values.toList())
     }
+
+    @Test
+    fun `pages of one edit are saved together, also those joined by a page between them`() {
+        fun changes(vararg editedWith: String) = PageChanges().also { it.editedWith += editedWith }
+        val changes = mapOf(
+            "a" to changes("a", "b"), "x" to changes("x"), "c" to changes("b", "c"),
+            "scrolled" to changes(), "b" to changes("a", "b", "c"),
+        )
+        assertEquals(
+            setOf(setOf("a", "b", "c"), setOf("x"), setOf("scrolled")),
+            changes.groupedByEdits().map { it.keys }.toSet(),
+        )
+    }
 }

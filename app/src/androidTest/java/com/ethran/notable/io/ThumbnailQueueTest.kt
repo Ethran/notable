@@ -38,6 +38,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -185,7 +186,7 @@ class ThumbnailQueueTest {
         val saved = async(Dispatchers.Default, start = CoroutineStart.UNDISPATCHED) { data.pageSaver.saves.first() }
 
         try {
-            data.pageDataManager.add(pageId, stroke)
+            data.pageDataManager.add(stroke)
             queue.pageLeft(pageId)
             withTimeout(10.seconds) { writeStarted.await() }
             // The editor settles with the page unsaved; then another page is shown.
@@ -207,10 +208,11 @@ class ThumbnailQueueTest {
         val ready = createLoadedPage()
         val waiting = createLoadedPage()
         val readyStroke = testStroke(ready)
-        // Room rejects this write until the stroke points to an existing page.
-        val waitingStroke = testStroke("missing-page")
-        data.pageDataManager.add(ready, readyStroke)
-        data.pageDataManager.add(waiting, waitingStroke)
+        val waitingStroke = testStroke(waiting)
+        data.beforeStrokeWrite = { strokes -> if (waitingStroke in strokes) throw IOException("not now") }
+        // In two edits: the pages of one are saved together or not at all.
+        data.pageDataManager.add(readyStroke)
+        data.pageDataManager.add(waitingStroke)
         val queue = queue()
         queue.pageLeft(ready)
         queue.pageLeft(waiting)
@@ -219,7 +221,8 @@ class ThumbnailQueueTest {
         assertEquals(Render(ready, true, listOf(readyStroke.id)), nextRender())
         assertTrue(data.storedStrokes(waiting).isEmpty())
 
-        data.pageDataManager.add(waiting, waitingStroke.copy(pageId = waiting))
+        data.beforeStrokeWrite = {}
+        data.pageSaver.saveAll()
         assertEquals(Render(waiting, true, listOf(waitingStroke.id)), nextRender())
     }
 

@@ -46,7 +46,7 @@ class PageDataManagerSavedContentTest {
         pageDataManager.requestPageLoadJoin(pageId)
         assertNotNull("loaded", pageDataManager.savedContent(record(pageId)))
 
-        pageDataManager.add(pageId, testStroke(pageId))
+        pageDataManager.add(testStroke(pageId))
         assertNull("an edit not saved", pageDataManager.savedContent(record(pageId)))
 
         data.pageSaver.saveAll()
@@ -59,7 +59,7 @@ class PageDataManagerSavedContentTest {
         data.appRepository.pageRepository.touchUpdatedAt(pageId, System.currentTimeMillis() + 60_000)
         assertNull("written elsewhere", pageDataManager.savedContent(record(pageId)))
 
-        pageDataManager.add(pageId, testStroke(pageId, y = 400f))
+        pageDataManager.add(testStroke(pageId, y = 400f))
         data.pageSaver.saveAll()
         assertNull("saved over a write from elsewhere", pageDataManager.savedContent(record(pageId)))
 

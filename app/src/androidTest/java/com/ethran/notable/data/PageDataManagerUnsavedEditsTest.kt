@@ -64,12 +64,12 @@ class PageDataManagerUnsavedEditsTest {
         val pageId = seedPage(strokes = 20)
         pageDataManager.requestPageLoadJoin(pageId)
         val [moved, erased] = pageDataManager.getStrokes(pageId)
-        pageDataManager.move(pageId, moved, moved.movedDown(200f))
-        pageDataManager.remove(pageId, erased)
-        pageDataManager.add(pageId, testStroke(pageId))
+        pageDataManager.move(moved, moved.movedDown(200f))
+        pageDataManager.remove(erased)
+        pageDataManager.add(testStroke(pageId))
         val saving = pageDataManager.takeUnsaved().getValue(pageId)
         // Moved again after the save took the first move.
-        pageDataManager.move(pageId, moved, moved.movedDown(500f))
+        pageDataManager.move(moved, moved.movedDown(500f))
         val edited = pageDataManager.getStrokes(pageId).rows()
 
         // While the save writes: the database has none of the edits.
@@ -101,15 +101,15 @@ class PageDataManagerUnsavedEditsTest {
         val drawn = testStroke(pageId)
         val drawnThenErased = testStroke(pageId, y = 300f)
         val storedMoved = stored.first().movedDown(500f)
-        pageDataManager.add(pageId, drawn, drawnThenErased, storedMoved)
-        pageDataManager.remove(pageId, drawnThenErased)
+        pageDataManager.add(drawn, drawnThenErased, storedMoved)
+        pageDataManager.remove(drawnThenErased)
         assertFalse("taken for the whole page", pageDataManager.validatePageDataLoaded(pageId))
 
         // Drawn as the load is about to read the database, and saved before the read: the rows
         // have it, and it is no longer pending.
         val drawnAndSaved = testStroke(pageId, y = 600f)
         data.beforePageRead = {
-            pageDataManager.add(pageId, drawnAndSaved)
+            pageDataManager.add(drawnAndSaved)
             write(pageDataManager.takeUnsaved().getValue(pageId))
             pageDataManager.finishSaving(failedPageIds = emptySet())
         }
@@ -133,15 +133,15 @@ class PageDataManagerUnsavedEditsTest {
 
             // Drawn as the page starts loading, not saved yet.
             val drawnEarly = testStroke(pageId)
-            pageDataManager.add(pageId, drawnEarly)
+            pageDataManager.add(drawnEarly)
 
             // Erases, draws and moves, then saves them, at [saveAt].
             val drawnLater = testStroke(pageId, y = 300f)
             val storedMoved = stored[1].movedDown(500f)
             val editAndSave: suspend () -> Unit = {
-                pageDataManager.remove(pageId, drawnEarly, stored[0])
-                pageDataManager.add(pageId, drawnLater)
-                pageDataManager.move(pageId, stored[1], storedMoved)
+                pageDataManager.remove(drawnEarly, stored[0])
+                pageDataManager.add(drawnLater)
+                pageDataManager.move(stored[1], storedMoved)
                 pageDataManager.takeUnsaved().values.forEach { write(it) }
                 pageDataManager.finishSaving(failedPageIds = emptySet())
             }

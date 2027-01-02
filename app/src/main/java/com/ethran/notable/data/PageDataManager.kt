@@ -144,6 +144,12 @@ internal class PageChanges {
     val strokes = LinkedHashMap<String, Stroke?>()
     val images = LinkedHashMap<String, Image?>()
 
+    /**
+     * The pages that one edit changed together with this one: they are saved together or not at all. Saved in part,
+     * a move between pages would lose the ink.
+     */
+    val editedWith = HashSet<String>()
+
     /** Position to persist, or null if unchanged. Not an edit: it doesn't advance edit timestamps. */
     var position: IntOffset? = null
 
@@ -153,7 +159,7 @@ internal class PageChanges {
     /** When strokes or images last changed, in epoch millis; 0 if they didn't. */
     var editedAtMs: Long = 0
 
-    /** Adds [edit], made just now. */
+    /** Adds the part on this page of an edit made just now. */
     fun add(edit: PageEdit) {
         edit.removed.strokes.forEach { strokes[it.id] = null }
         edit.added.strokes.forEach { strokes[it.id] = it }
@@ -166,6 +172,7 @@ internal class PageChanges {
     fun putAll(newer: PageChanges) {
         strokes.putAll(newer.strokes)
         images.putAll(newer.images)
+        editedWith += newer.editedWith
         newer.position?.let { position = it }
         editedAtMs = max(editedAtMs, newer.editedAtMs)
     }
@@ -1013,12 +1020,21 @@ class PageDataManager @Inject constructor(
     /* ---------------- edits and saving ---------------- */
 
     /**
-     * Makes [edit] on [pageId] and notes it for [PageSaver] in one critical section, so the database ends up
+     * Makes [edit] on all its pages and notes it for [PageSaver] in one critical section, so the database ends up
      * with exactly what the cache shows, and no save holds only a part of an edit. Returns the edit as applied:
-     * with what the page really had, so that its inverse gives that back. On a page not loaded that isn't
-     * known, so there it is made in full.
+     * with what the pages really had, so that its inverse gives that back, and with new ids for what has moved to
+     * another page. On a page not loaded what it had isn't known, so there the edit is made in full.
      */
-    fun applyEdit(pageId: String, edit: PageEdit): PageEdit = synchronized(lock) {
+    fun applyEdit(edit: PageEdit): PageEdit = synchronized(lock) {
+        val whole = edit.withNewIdsForMovedContent()
+        val applied = whole.pageIds.map { editPageLocked(it, whole.onPage(it)) }.fold(PageEdit(), PageEdit::plus)
+        val pageIds = applied.pageIds
+        if (pageIds.size > 1) for (pageId in pageIds) unsavedLocked(pageId).editedWith += pageIds
+        applied
+    }.also { unsavedSignal.trySend(Unit) }
+
+    /** Makes [edit], all of it on [pageId]. */
+    private fun editPageLocked(pageId: String, edit: PageEdit): PageEdit {
         val entry = getOrCreateEntryLocked(pageId)
         val strokes = entry.strokes.orEmpty().applyEdit(edit.removed.strokes, edit.added.strokes, entry.loaded, Stroke::id)
         val images = entry.images.orEmpty().applyEdit(edit.removed.images, edit.added.images, entry.loaded, Image::id)
@@ -1027,8 +1043,8 @@ class PageDataManager @Inject constructor(
         recomputeEntrySizeLocked(entry)
         val applied = PageEdit(PageContent(strokes.removed, images.removed), PageContent(strokes.added, images.added))
         if (!applied.isEmpty) unsavedLocked(pageId).add(applied)
-        applied
-    }.also { unsavedSignal.trySend(Unit) }
+        return applied
+    }
 
     /** Records [position] as [pageId]'s position (the page point at the view's top-left), to be saved. */
     fun recordPosition(pageId: String, position: IntOffset) {

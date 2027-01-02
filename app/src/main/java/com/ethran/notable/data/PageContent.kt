@@ -2,37 +2,72 @@ package com.ethran.notable.data
 
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
+import java.util.UUID
 
-/** The strokes and images of a page, or some of them, in the page's coordinates. */
+/** Strokes and images of a page, or of several pages, each in the coordinates of the page it names. */
 data class PageContent(val strokes: List<Stroke> = emptyList(), val images: List<Image> = emptyList()) {
     val isEmpty: Boolean get() = strokes.isEmpty() && images.isEmpty()
+
+    /** The pages it is on. */
+    val pageIds: Set<String>
+        get() = strokes.mapTo(LinkedHashSet()) { it.pageId }.also { ids -> images.mapTo(ids) { it.pageId } }
 
     /** The ids of its strokes and images. */
     val ids: Set<String> get() = strokes.mapTo(HashSet()) { it.id }.also { ids -> images.mapTo(ids) { it.id } }
 
     operator fun plus(other: PageContent) = PageContent(strokes + other.strokes, images + other.images)
 
+    /** The part of it on [pageId]. */
+    fun onPage(pageId: String) = PageContent(strokes.filter { it.pageId == pageId }, images.filter { it.pageId == pageId })
+
     /** This content but for the strokes and images [ids]. */
     fun without(ids: Set<String>): PageContent =
         if (ids.isEmpty()) this else PageContent(strokes.filterNot { it.id in ids }, images.filterNot { it.id in ids })
 }
 
-/** A change of a page's content: [removed] goes and [added] comes. What is in both, by its id, changes in its place. */
+/**
+ * A change of the content of pages: [removed] goes and [added] comes. What is in both, by its id and page,
+ * changes in its place.
+ */
 data class PageEdit(val removed: PageContent = PageContent(), val added: PageContent = PageContent()) {
     val isEmpty: Boolean get() = removed.isEmpty && added.isEmpty
+
+    /** The pages it changes. */
+    val pageIds: Set<String> get() = removed.pageIds + added.pageIds
 
     /** The edit that takes this one back. */
     val inverse: PageEdit get() = PageEdit(removed = added, added = removed)
 
     /** This edit and [other], of other strokes and images, as one. */
     operator fun plus(other: PageEdit) = PageEdit(removed + other.removed, added + other.added)
+
+    /** The part of it on [pageId]. */
+    fun onPage(pageId: String) = PageEdit(removed.onPage(pageId), added.onPage(pageId))
+
+    /**
+     * This edit with a new id for what it moves to another page. Rows are deleted by id alone, and a downloaded
+     * page inserts its own, so no id may be on two pages.
+     */
+    fun withNewIdsForMovedContent(): PageEdit {
+        if (pageIds.size < 2) return this
+        val strokePages = removed.strokes.associate { it.id to it.pageId }
+        val imagePages = removed.images.associate { it.id to it.pageId }
+        return copy(
+            added = PageContent(
+                added.strokes.map { if ((strokePages[it.id] ?: it.pageId) == it.pageId) it else it.copy(id = newId()) },
+                added.images.map { if ((imagePages[it.id] ?: it.pageId) == it.pageId) it else it.copy(id = newId()) },
+            ),
+        )
+    }
+
+    private fun newId() = UUID.randomUUID().toString()
 }
 
-/** What an edit did to a page's strokes, or to its images: [items] after it, and those that went and came. */
+/** What an edit did to one page's strokes, or to its images: [items] after it, and those that went and came. */
 internal class EditResult<T>(val items: List<T>, val removed: List<T>, val added: List<T>)
 
 /**
- * A page's items with [removed] out and [added] in. What is in both, by its [id], changes in its place;
+ * One page's items with [removed] out and [added] in. What is in both, by its [id], changes in its place;
  * once the page has lost it, it stays away: a move doesn't bring back what was erased meanwhile.
  * What is only [added] goes to the end, or replaces the item that has its id already.
  *
