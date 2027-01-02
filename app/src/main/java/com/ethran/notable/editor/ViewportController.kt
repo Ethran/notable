@@ -176,18 +176,7 @@ internal class ViewportController(private val openPage: StateFlow<OpenPage>, vie
         get() = GlobalAppSettings.current.writeBesideSheet
 
     /** Where the pen writes on the screen now: the sheet's area, or the whole view ([writeBesideSheet]). */
-    val penArea: IntRect
-        get() = penArea(sheet, viewport.value, size)
-
-    /**
-     * [penArea] each time it moves: with the viewport, or with the page shown, which may be at an equal viewport.
-     */
-    val penAreas: Flow<IntRect> = combine(openPage, viewportFlow, sizeFlow) { page, viewport, size ->
-        penArea(page.sheet, viewport, size)
-    }.distinctUntilChanged()
-
-    private fun penArea(sheet: SheetSize?, viewport: PageViewport, size: IntSize): IntRect =
-        if (writeBesideSheet) wholeView(size) else areaOnView(sheet?.area, viewport, size.width, size.height)
+    val penArea: IntRect get() = if (writeBesideSheet) wholeView(size) else sheetArea
 
     private fun wholeView(size: IntSize) = IntRect(0, 0, size.width, size.height)
 }
