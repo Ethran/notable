@@ -69,6 +69,7 @@ import com.ethran.notable.ui.components.BreadCrumb
 import com.ethran.notable.ui.components.PageThumbnail
 import com.ethran.notable.ui.components.ScaledDialog
 import com.ethran.notable.ui.viewmodels.NotebookConfigViewModel
+import com.ethran.notable.ui.views.ExportView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -112,12 +113,12 @@ fun NotebookConfigDialog(
         return
     }
     if (showExportDialog) {
-        ShowExportDialog(
-            onExport = { format ->
-                viewModel.export(format)
-                onClose()
-            },
-            onCancel = { showExportDialog = false })
+        ExportView(
+            bookId = bookId,
+            pageId = null,
+            onClose = { showExportDialog = false },
+            onExported = onClose,
+        )
         return
     }
     if (showMoveDialog) {

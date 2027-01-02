@@ -120,6 +120,8 @@ data class AppSettings(
     val receiveOverDirect: Boolean = false,
     val reopenLastNoteOnLaunch: Boolean = false,
     val lastOpenedPageId: String? = null,
+    /** Last folder chosen on the export screen (SAF tree URI); null uses Documents/notable. */
+    val exportFolderUri: String? = null,
 
     // Debug
     val showWelcome: Boolean = true,

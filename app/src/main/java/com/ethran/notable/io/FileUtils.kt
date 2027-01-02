@@ -223,7 +223,7 @@ fun getFileNameFromUri(
 }
 
 
-private const val MAX_FILE_NAME_LENGTH = 80
+internal const val MAX_FILE_NAME_LENGTH = 80
 
 /**
  * `Title-p3`, the file name of one exported page. A long title is shortened before the page number is
