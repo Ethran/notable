@@ -283,7 +283,11 @@ class PageView(
         log.d("New bitmap hash: ${windowedBitmap.hashCode()}, ID: $pageId")
         val from = if (prepared.shelved != null) "its bitmap on the shelf" else "its first paint"
         log.d("Page $pageId shown from $from, ${(System.nanoTime() - start) / 1_000_000} ms after the switch")
+        postShownPage()
+        return true
+    }
 
+    private fun postShownPage() {
         // Refresh UI without waiting for drawing.
         // TODO: Problem: Sometimes refreshUi had a problem with proper refreshing screen,
         //  using function that does not wait for drawing mostly solved the problem.
@@ -292,7 +296,6 @@ class PageView(
             // If we do it with main.immediate then it wont work.
             CanvasEventBus.refreshUiImmediately.emit(Unit)
         }
-        return true
     }
 
     /**
@@ -363,11 +366,8 @@ class PageView(
         synchronized(pageLock) {
             if (disposed) return null
             val previous = lease
-            if (previous != null) {
-                viewportController.leave(previous.pageId)
-                pageDataManager.onExit(previous.pageId, screen.bitmap, screen.bitmapViewport, screen.background)
-                onPageLeft(previous.pageId)
-            }
+            if (previous != null) viewportController.leave(previous.pageId)
+            leaveShown()
             lease = pageLeases.acquire(page.pageId)
             previous?.close()
 
@@ -403,6 +403,16 @@ class PageView(
         return page
     }
 
+    /**
+     * Takes leave of the page shown, if there is one: its bitmap goes on the shelf. Under [pageLock]; the
+     * page's lease is still to be closed.
+     */
+    private fun leaveShown() {
+        val shown = lease ?: return
+        pageDataManager.onExit(shown.pageId, screen.bitmap, screen.bitmapViewport, screen.background)
+        onPageLeft(shown.pageId)
+    }
+
     /** A new bitmap of the view's size showing [page] at [viewport] ([FirstPaint.drawFirst]). */
     private fun newBitmap(page: OpenPage, viewport: PageViewport, edited: Boolean): Bitmap =
         createBitmap(viewWidth, viewHeight).also { firstPaint.drawFirst(Canvas(it), page, viewport, edited) }
@@ -415,10 +425,7 @@ class PageView(
     fun disposeOldPage() {
         log.d("Dispose old page")
         synchronized(pageLock) {
-            lease?.let {
-                pageDataManager.onExit(it.pageId, screen.bitmap, screen.bitmapViewport, screen.background)
-                onPageLeft(it.pageId)
-            }
+            leaveShown()
             disposed = true
             lease?.close()
             lease = null
@@ -433,10 +440,7 @@ class PageView(
      * After that it records the page's strokes, so that scrolling to them doesn't wait for slow pens.
      */
     private fun loadPage(page: OpenPage, redraw: Boolean) {
-        // Only the wait is cancelled; [PageDataManager] decides whether the load itself goes on.
-        loadingJob?.cancel()
-        recordingJob?.cancel()
-        preparer.stopReadingImages()
+        stopReading()
         val pageId = page.pageId
         logCache.i("Init from persist layer, pageId: $pageId")
         synchronized(pageLock) {
@@ -450,6 +454,16 @@ class PageView(
                 preparer.recordAndMergeStrokes(pageToDraw(viewport.value))
             }
         }
+    }
+
+    /**
+     * Stops what is read for the page shown, as another takes its place. Of its load only the wait:
+     * [PageDataManager] decides whether that goes on.
+     */
+    private fun stopReading() {
+        loadingJob?.cancel()
+        recordingJob?.cancel()
+        preparer.stopReadingImages()
     }
 
     private suspend fun awaitPageData(pageId: String, redraw: Boolean) {
@@ -536,9 +550,7 @@ class PageView(
     private fun cleanJob() {
         pageDataManager.cancelLoadingPage(pageId = currentPageId)
         //ensure that snack is canceled, even on dispose of the page.
-        loadingJob?.cancel()
-        recordingJob?.cancel()
-        preparer.stopReadingImages()
+        stopReading()
         previewJob.cancel()
         redrawJob?.cancel()
     }
@@ -744,7 +756,7 @@ class PageView(
 
     /**
      * Takes [pageId], if it is still shown, to the fit in force: its zoom, back at the page's left
-     * edge and keeping the vertical scroll, with the sheet framed ([framedOnSheet]).
+     * edge and keeping the vertical scroll, with the sheet framed ([framedOnArea]).
      */
     @MainThread
     suspend fun resetView(pageId: String) {

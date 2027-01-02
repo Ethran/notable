@@ -127,17 +127,7 @@ fun handleScribbleToErase(
     val scaleFactor = kotlin.math.min(1f + (aspectRatio - 1f) / 2f, 2f)
     val strokeSizeForDetection = minDim * 0.15f * scaleFactor
 
-
-    // Get strokes that might intersect with the scribble path
-    val path = pointsToPath(touchPoints.map { SimplePointF(it.x, it.y) })
-    val outPath = Path()
-    Paint().apply { this.strokeWidth = strokeSizeForDetection }.getFillPath(path, outPath)
-    val candidateStrokes = selectStrokesFromPath(page.strokes, outPath)
-
-
-    // Filter intersecting strokes based on intersection ratio
-    val expandedBoundingBox = boundingBox.expandBy(strokeSizeForDetection / 2)
-    val deletedStrokes = filterStrokesByIntersection(candidateStrokes, expandedBoundingBox)
+    val deletedStrokes = strokesScribbledOver(page.strokes, touchPoints, strokeSizeForDetection)
 
     // If strokes were found, remove them and update history
     if (deletedStrokes.isNotEmpty()) {
@@ -146,6 +136,20 @@ fun handleScribbleToErase(
         return history.commitScribble(scribble, PageContent(deletedStrokes))
     }
     return null
+}
+
+
+/** Those of [strokes] that a scribble through [points] of the same page, [width] wide, goes over for the most part. */
+private fun strokesScribbledOver(strokes: List<Stroke>, points: List<StrokePoint>, width: Float): List<Stroke> {
+    // Get strokes that might intersect with the scribble path
+    val path = pointsToPath(points.map { SimplePointF(it.x, it.y) })
+    val outPath = Path()
+    Paint().apply { this.strokeWidth = width }.getFillPath(path, outPath)
+    val candidateStrokes = selectStrokesFromPath(strokes, outPath)
+
+    // Filter intersecting strokes based on intersection ratio
+    val expandedBoundingBox = calculateBoundingBox(points) { Pair(it.x, it.y) }.expandBy(width / 2)
+    return filterStrokesByIntersection(candidateStrokes, expandedBoundingBox)
 }
 
 

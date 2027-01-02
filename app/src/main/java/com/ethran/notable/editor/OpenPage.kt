@@ -1,5 +1,6 @@
 package com.ethran.notable.editor
 
+import androidx.compose.ui.geometry.Offset
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.BackgroundPage
 import com.ethran.notable.data.db.Page
@@ -55,6 +56,10 @@ data class OpenPage(
     /** The sheet this page is laid out on, or null for an infinite canvas. */
     val sheet: SheetSize?
         get() = record?.sheet
+
+    /** Where the page was scrolled to when it was last saved. */
+    val savedScroll: Offset
+        get() = Offset((record?.positionX ?: 0).toFloat(), (record?.positionY ?: 0).toFloat())
 
     /**
      * Whether scroll and zoom are allowed: only once [load] has read the page's record, so its

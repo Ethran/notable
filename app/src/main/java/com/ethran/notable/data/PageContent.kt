@@ -11,6 +11,10 @@ data class PageContent(val strokes: List<Stroke> = emptyList(), val images: List
     val ids: Set<String> get() = strokes.mapTo(HashSet()) { it.id }.also { ids -> images.mapTo(ids) { it.id } }
 
     operator fun plus(other: PageContent) = PageContent(strokes + other.strokes, images + other.images)
+
+    /** This content but for the strokes and images [ids]. */
+    fun without(ids: Set<String>): PageContent =
+        if (ids.isEmpty()) this else PageContent(strokes.filterNot { it.id in ids }, images.filterNot { it.id in ids })
 }
 
 /** A change of a page's content: [removed] goes and [added] comes. What is in both, by its id, changes in its place. */
