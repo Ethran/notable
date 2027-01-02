@@ -13,12 +13,18 @@ Overview
 - Linked export: a notebook with `linkedExternalUri` set (notebook dialog) is written as XOPP to that
   location every time the editor closes (`exportToLinkedFileAsync`, overwrite on).
 - Targets:
-    - Book(bookId): all pages of a notebook
+    - Book(bookId, pageIds = null): all pages of a notebook, or only the page IDs in `pageIds`, in
+      the notebook's order. Such an export is named after its pages (`Title-p1-3_10`, or
+      `Title-<N>pages-<hash>` for long disjoint selections); its images keep the notebook's page
+      numbers. `parsePageRanges`/`formatPageRanges` read and write "1-3, 10".
     - Page(pageId): a single page
 - Options (ExportOptions):
     - targetFolderUri: destination directory (SAF or file://)
-    - overwrite: best-effort replacement of existing files (currently **not working** - replaces all the files.)
+    - overwrite: defaults to `true` for the default `Documents/notable` folder (replacing previous
+      exports) and `false` for user-chosen folders (picking a free name such as `Title (1).pdf`).
     - fileName: base name override (extension added automatically)
+    - includeBackground: PDF and images draw the page background; off, the page is drawn on a blank
+      background (`withoutBackground`). Xopp ignores it.
 
 Page size, for every format (`exportSize`)
 - Rotating the device must leave the export unchanged. Omit editor-only guides
@@ -83,9 +89,8 @@ saveStream(
 ### Default file naming and folders
 - Default location: Documents/notable/<subfolder>
     - Subfolder (createSubfolderName):
-        - Book (PDF/XOPP): book hierarchy (no extra book folder)
-        - Book (PNG/JPEG): hierarchy + book title folder
-        - Page in a book: hierarchy + book title folder
+        - Book (any format) and page in a book: hierarchy + book title folder, so a page and its
+          notebook export side by side
         - Quick page: page’s hierarchy
 - File name (createFileName):
     - Book: BookTitle
