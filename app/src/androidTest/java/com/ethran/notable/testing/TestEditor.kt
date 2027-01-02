@@ -3,6 +3,7 @@ package com.ethran.notable.testing
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
 import android.os.Looper
@@ -218,18 +219,19 @@ internal class TestEditor : AutoCloseable {
 
         val (width, height) = view.viewWidth to view.viewHeight
         val shown = view.windowedBitmap.pixels()
-        // Put back after it: what the view's own painter keeps from step to step is a part of the test.
-        val painter = privateField("contentPainter")
-        val ownPainter = painter.get(view)
-        painter.set(view, newPainter)
+        val newBitmap = createBitmap(width, height)
+        // Put back after it: what the view keeps from step to step is a part of the test.
+        val kept = listOf("contentPainter", "windowedCanvas", "windowedBackground").map(::privateField).associateWith { it.get(view) }
+        privateField("contentPainter").set(view, newPainter)
+        privateField("windowedCanvas").set(view, Canvas(newBitmap).apply { scale(view.zoom, view.zoom) })
         isDrawingForCheck = true
         try {
             assertTrue("drawn", view.redrawIfLoaded())
         } finally {
             isDrawingForCheck = false
-            painter.set(view, ownPainter)
+            for ((field, value) in kept) field.set(view, value)
         }
-        val drawn = view.windowedBitmap.pixels()
+        val drawn = newBitmap.pixels()
         if (shown.contentEquals(drawn)) return
         fun isWrong(x: Int, y: Int) = x in 0 until width && y in 0 until height &&
             colorDifference(shown[y * width + x], drawn[y * width + x]) > MAX_COLOR_DIFFERENCE
