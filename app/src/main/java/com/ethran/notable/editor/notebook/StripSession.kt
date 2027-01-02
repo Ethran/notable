@@ -11,7 +11,7 @@ import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.editor.drawing.ContentPainter
-import com.ethran.notable.editor.drawing.contentBounds
+import com.ethran.notable.editor.drawing.largestContentBounds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +24,7 @@ import kotlinx.coroutines.flow.asStateFlow
  * @param contentPainter draws the view's ink. That of the loaded pages is prepared before they scroll into view.
  * @param onPageLoaded a page on the screen or next to it has loaded, and has to be drawn. Main thread.
  */
-internal class VerticalNotebook(
+internal class StripSession(
     scope: CoroutineScope,
     private val pageDataManager: PageDataManager,
     pageLeases: PageLeases,
@@ -52,6 +52,9 @@ internal class VerticalNotebook(
     suspend fun stripFor(pageId: String): NotebookStrip? =
         if (GlobalAppSettings.current.verticalNotebooks) NotebookStrip.of(pageId, appRepository, strip) else null
 
+    /** The pages whose ink is drawn. */
+    val loadedPageIds: Set<String> @MainThread get() = nearby.loadedPageIds
+
     /** Where a change to page [pageId] of [next] takes a view of [size], with [fit] in force. */
     @MainThread
     fun viewAfterChange(next: NotebookStrip, pageId: String, fit: FitMode, size: IntSize): StripViewport {
@@ -59,10 +62,12 @@ internal class VerticalNotebook(
         return if (now != null) next.viewTurnedTo(pageId, now) else next.viewOpenedAt(pageId, fit, size)
     }
 
-    /** The view shows [strip] from now on. [onViewChanged] has to follow. */
+    /** The view shows [strip] from now on, as [firstView], and is going to stay there. */
     @MainThread
-    fun show(strip: NotebookStrip) {
+    fun show(strip: NotebookStrip, firstView: StripViewport) {
         shown.value = strip
+        view = firstView
+        nearby.show(firstView, scrolled = false)
     }
 
     /** The view shows a page by itself from now on, or nothing: every page of the strip is let go. */
@@ -73,22 +78,22 @@ internal class VerticalNotebook(
         nearby.clear()
     }
 
-    /** The strip shows as [newView] now, [scrolled] there or jumped: has the pages there loaded ([NearbyPages.show]). */
+    /** The strip shown has moved to [newView]: has the pages there loaded ([NearbyPages.show]). */
     @MainThread
-    fun onViewChanged(newView: StripViewport, scrolled: Boolean) {
+    fun onViewMoved(newView: StripViewport) {
         view = newView
-        nearby.show(newView, scrolled)
+        nearby.show(newView, scrolled = true)
     }
 
     /** The strip shown, to be drawn as [view] shows it. */
     @MainThread
-    fun toDraw(view: StripViewport) = StripToDraw(checkNotNull(strip), view, nearby.loadedPageIds)
+    fun toDraw(view: StripViewport) = StripToDraw(checkNotNull(strip), view, loadedPageIds)
 
     /** Where on the screen [view] shows something of the page [pageId]: its sheet, or ink running over from it. Null if it doesn't. */
     fun visibleAreaOf(pageId: String, view: StripViewport): Rect? {
         val page = view.layout[pageId] ?: return null
         val content = pageDataManager.getContent(pageId)
-        val ink = content.takeUnless { it.isEmpty }?.let { view.viewportOf(page).toScreen(contentBounds(it)).toComposeIntRect() }
+        val ink = content.takeUnless { it.isEmpty }?.let { view.viewportOf(page).toScreen(largestContentBounds(it)).toComposeIntRect() }
         return view.visibleAreaOf(page, ink)?.toAndroidRect()
     }
 }

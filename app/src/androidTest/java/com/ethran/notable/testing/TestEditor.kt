@@ -147,7 +147,9 @@ internal class TestEditor : AutoCloseable {
         mockkStatic(::copyBitmapToClipboard)
         every { copyBitmapToClipboard(any(), any()) } returns Unit
         // Of what the view model does for a new page. The rest stores it as the last one opened, and loads the settings again.
-        val closeSelection: (String) -> Unit = { viewModel.selectionState.reset() }
+        val closeSelection: (String, Boolean) -> Unit = { page, inStrip ->
+            if (inStrip) viewModel.onPageShown(page, notebookId = null, inStrip = true) else viewModel.selectionState.reset()
+        }
         view = views.open(pageId, WIDTH, HEIGHT, closeSelection, onFocusMoved = { viewModel.onFocusMoved(it, notebookId = null) }) {
             viewModel.selectionState.liftedIds
         }

@@ -2,11 +2,11 @@ package com.ethran.notable.editor.notebook
 
 import android.graphics.Rect
 import com.ethran.notable.data.PageDataManager
-import com.ethran.notable.data.db.Image
+import com.ethran.notable.editor.DrawnPage
 import com.ethran.notable.editor.OpenPage
 import com.ethran.notable.editor.drawing.ContentPainter
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
-import com.ethran.notable.editor.utils.offsetImage
+import com.ethran.notable.editor.imagesSeenFrom
 import io.shipbook.shipbooksdk.ShipBook
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.coroutineScope
@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Gets a page of the strip shown ready to draw: loads its data, renders its background as wide as it shows, reads its
- * images and records its strokes.
+ * images and records its strokes. The suspending functions are called off the main thread.
  *
  * @param pageOf a page of the strip shown, or null if another strip is shown by now.
  * @param currentView the strip as it shows now, or null if none does. Asked for on any thread.
@@ -24,12 +24,14 @@ internal class StripPageReader(
     private val contentPainter: ContentPainter,
     private val pageOf: (pageId: String) -> OpenPage?,
     private val currentView: () -> StripViewport?,
-) : PageReader {
+) {
     private val log = ShipBook.getLogger("StripPageReader")
 
-    override fun isLoaded(pageId: String): Boolean = pageDataManager.validatePageDataLoaded(pageId)
+    /** Whether the page's strokes and images are in memory. */
+    fun isLoaded(pageId: String): Boolean = pageDataManager.validatePageDataLoaded(pageId)
 
-    override suspend fun load(pageId: String): Boolean {
+    /** Loads the page, and gets what shows of it ready to draw. Returns false if it couldn't be loaded. */
+    suspend fun load(pageId: String): Boolean {
         val page = pageOf(pageId) ?: return false
         return try {
             pageDataManager.setBackgroundRequest(pageId, page.backgroundName, page.backgroundFilePage, renderWidth(page))
@@ -54,7 +56,7 @@ internal class StripPageReader(
     private suspend fun prepareInView(pageId: String) {
         do {
             val view = currentView() ?: return
-            val area = view.areaOn(view.layout[pageId] ?: return)
+            val area = drawnPage(pageId, view)?.areaInView ?: return
             val strokes = pageDataManager.getStrokesInRectangle(area, pageId, byBounds = true).orEmpty()
             coroutineScope {
                 launch {
@@ -66,22 +68,22 @@ internal class StripPageReader(
         } while (currentView() !== view)
     }
 
-    override suspend fun prepareAhead(pageIds: Set<String>) {
+    /** Gets all of the loaded pages [pageIds] ready, the nearest to the view first, so that a scroll is quick. */
+    suspend fun prepareAhead(pageIds: Set<String>) {
         val view = currentView() ?: return
         // In the order they are drawn in: if not all that is in view fits in memory, both choose the same strokes.
-        val pages = pageIds.mapNotNull { view.layout[it] }.sortedBy { it.index }
+        val pages = pageIds.sortedBy { view.layout[it]?.index }.mapNotNull { drawnPage(it, view) }
         // Together, as they share the memory.
-        val images = pages.flatMap { page -> pageDataManager.getImages(page.pageId).map { view.onFocusPage(it, page) } }
-        contentPainter.readOtherImages(images, view.viewport.zoom, view.areaOn(view.focus))
-        contentPainter.recordAndMergeStrokes(pages.map { pageDataManager.getStrokes(it.pageId) to view.areaOn(it) })
+        val images = pages.imagesSeenFrom(view.viewport) { pageDataManager.getImages(it.page.pageId) }
+        contentPainter.readOtherImages(images, view.viewport.zoom, view.viewport.toPage(Rect(0, 0, view.size.width, view.size.height)))
+        contentPainter.recordAndMergeStrokes(pages.map { pageDataManager.getStrokes(it.page.pageId) to it.areaInView })
     }
 
-    /** What this view shows, in the coordinates of [page]. */
-    private fun StripViewport.areaOn(page: PlacedPage): Rect = viewportOf(page).toPage(Rect(0, 0, size.width, size.height))
-
-    /** [image] of [page] where it is, but in the coordinates of the page in focus. */
-    private fun StripViewport.onFocusPage(image: Image, page: PlacedPage): Image =
-        offsetImage(image, viewport.scroll - viewportOf(page).scroll)
+    /** Page [pageId] as [view] shows it, or null if another strip is shown by now. */
+    private fun drawnPage(pageId: String, view: StripViewport): DrawnPage? {
+        val placed = view.layout[pageId] ?: return null
+        return DrawnPage(pageOf(pageId) ?: return null, view.viewportOf(placed), view.size)
+    }
 
     private fun renderWidth(page: OpenPage) = backgroundRenderWidth(page.sheet, currentView()?.viewport?.zoom ?: 1f)
 }

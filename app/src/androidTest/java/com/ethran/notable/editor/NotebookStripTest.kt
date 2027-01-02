@@ -101,6 +101,32 @@ class NotebookStripTest {
         delay(100.milliseconds)
         assertEquals(before, allContent())
         checkPicture("as before")
+
+        turnTo(pages.last())
+        model.loadToolbarState("notebook", pages.last())
+        until("the toolbar has the notebook") { model.toolbarState.value.notebookId == "notebook" }
+        model.onToolbarAction(ToolbarAction.AddPage)
+        model.onToolbarAction(ToolbarAction.BackgroundChanged("native", "lined"))
+        model.goToNextPage() // there is none
+        delay(200.milliseconds)
+        assertEquals("no new page", pages, data.db.notebookDao().getById("notebook")?.pageIds)
+        assertEquals("its background", "blank", data.db.pageDao().getById(pages.last())?.background)
+    }
+
+    /** Those beyond that show as paper, whichever they are by then. */
+    @Test(timeout = 60_000)
+    fun morePages_thanAreKeptLoaded() = inNotebook(List(24) { SheetSize(849, 300) }, settings = { it }, isStrip = true) {
+        zoomBy(.13f)
+        turnTo(pages[4])
+        fun loaded() = view.pageToDraw(view.viewport.value).pages.size
+        for (y in listOf(-60f, -60f, -60f, 60f, 60f, 60f)) {
+            until("as many as are kept") { loaded() == 12 }
+            delay(200.milliseconds)
+            view.previewTransform(view.currentPageId, listOf(ScreenTransform(pan = Offset(0f, y))))
+            checkPicture("moved by $y", ignoredLinePx = 1)
+            view.focusCentrePage()
+            checkPicture("at rest after $y", ignoredLinePx = 1)
+        }
     }
 
     @Test(timeout = 60_000)

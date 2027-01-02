@@ -38,7 +38,7 @@ com.ethran.notable/
         - QuickNavScrubs.kt — QuickNav scrubs and their page previews; each scrub has its own id (`CanvasEventBus.quickNav`).
     - drawing/ — Rendering: page drawing (pageDrawing.kt), backgrounds (backgrounds.kt), dry-stroke renderers (StrokeRenderer.kt, AppStrokeRenderer.kt, onyx/ with the Onyx pen wrappers), what a view draws its strokes and images with (ContentPainter.kt), which keeps what slow pens drew (StrokeRecorder.kt, StrokeRecording.kt) and the bitmaps of images (ImageCache.kt), where strokes have ink (InkBounds.kt), pen styles (StrokeStyleRegistry.kt, penStrokes.kt).
     - notebook/ — A notebook shown as one vertical strip (see `docs/editor-state-and-view.md`):
-        - VerticalNotebook.kt — The strip a PageView shows, if any, and where the view is on it; ties the classes here together.
+        - StripSession.kt — The strip a PageView shows, if any, and where the view is on it; ties the classes here together.
         - NotebookStrip.kt — The pages of a notebook that can be shown as a strip.
         - NotebookLayout.kt — Where the pages lie along the strip.
         - StripViewport.kt — The strip as a view shows it: each page's viewport and place on the screen.

@@ -44,9 +44,9 @@ internal class StripRenderer(
             withClip(screenArea) {
                 drawDesk(this, screenArea, strip.view.origin)
                 drawPaper(this, screenArea, strip)
-                val room = contentPainter.newRoom()
+                val budget = contentPainter.newRecordingBudget()
                 for (drawn in strip.loadedPages)
-                    drawInk(this, screenArea, strip.view, drawn, room)?.let { new -> error = error?.plus(new) ?: new }
+                    drawInk(this, screenArea, strip.view, drawn, budget)?.let { new -> error = error?.plus(new) ?: new }
             }
         }
         return error
@@ -71,7 +71,7 @@ internal class StripRenderer(
     }
 
     private fun drawInk(
-        canvas: Canvas, screenArea: Rect, view: StripViewport, drawn: DrawnPage, room: StrokeRecorder.Room,
+        canvas: Canvas, screenArea: Rect, view: StripViewport, drawn: DrawnPage, budget: StrokeRecorder.RecordingBudget,
     ): DomainError? {
         val pageId = drawn.page.pageId
         val shown = view.inkArea(checkNotNull(view.layout[pageId])).toAndroidRect()
@@ -87,7 +87,7 @@ internal class StripRenderer(
         canvas.withClip(shown) {
             withScale(zoom, zoom) {
                 error = try {
-                    contentPainter.draw(this, pageDataManager.getContent(pageId).inArea(onPage), scroll, room)
+                    contentPainter.draw(this, pageDataManager.getContent(pageId).inArea(onPage), scroll, budget)
                 } catch (e: Exception) {
                     log.e("Drawing the strokes and images of page $pageId failed", e)
                     DomainError.DrawingError("Strokes and images failed: ${e.message ?: e}")

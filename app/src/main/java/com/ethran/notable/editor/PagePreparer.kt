@@ -2,12 +2,10 @@ package com.ethran.notable.editor
 
 import android.graphics.Rect
 import androidx.annotation.MainThread
-import androidx.compose.ui.geometry.Offset
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.drawing.ContentPainter
-import com.ethran.notable.editor.utils.offsetImage
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -124,7 +122,7 @@ internal class PagePreparer(
         }
         val others = scope.launch(Dispatchers.Main) {
             inView.join()
-            val images = imagesOf(toDraw) { pageDataManager.getImages(it.page.pageId) }
+            val images = toDraw.pages.imagesSeenFrom(toDraw.viewport) { pageDataManager.getImages(it.page.pageId) }
             contentPainter.readOtherImages(images, toDraw.viewport.zoom, toDraw.areaInView)
         }
         imageJobs = listOf(inView, others)
@@ -132,13 +130,7 @@ internal class PagePreparer(
     }
 
     private fun imagesInView(toDraw: PageToDraw): List<Image> =
-        imagesOf(toDraw) { pageDataManager.getImagesInRectangle(it.areaInView, it.page.pageId).orEmpty() }
-
-    /** The [images] of every page drawn, in the coordinates of the page that [toDraw] is at. */
-    private inline fun imagesOf(toDraw: PageToDraw, images: (DrawnPage) -> List<Image>): List<Image> = toDraw.pages.flatMap {
-        val offset = toDraw.viewport.scroll - it.viewport.scroll
-        if (offset == Offset.Zero) images(it) else images(it).map { image -> offsetImage(image, offset) }
-    }
+        toDraw.pages.imagesSeenFrom(toDraw.viewport) { pageDataManager.getImagesInRectangle(it.areaInView, it.page.pageId).orEmpty() }
 
     /**
      * Whether a draw of [toDraw] in [screenArea] lacks images that aren't read yet, or pixels of them. They are then read,

@@ -31,6 +31,10 @@ fun contentBounds(content: PageContent): Rect = inkBounds(content.strokes).apply
 fun largestInkBounds(stroke: Stroke): Rect =
     boundsWithShade(stroke, largestShade(stroke.pen, stroke.size))
 
+/** Where [content] can have ink or images at most, as [largestInkBounds]. */
+fun largestContentBounds(content: PageContent): Rect =
+    imageBoundsInt(content.images).apply { content.strokes.forEach { union(largestInkBounds(it)) } }
+
 /** How far beside its bounds a stroke of [width] can be shaded: by a pencil or charcoal held flat. */
 fun largestShade(pen: Pen, width: Float): Float =
     if (pen.isTextured) shade(width, flatness = 1f) else 0f

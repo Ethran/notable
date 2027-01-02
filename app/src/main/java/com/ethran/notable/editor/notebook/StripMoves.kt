@@ -12,18 +12,21 @@ import com.ethran.notable.editor.framedOnArea
  * off the screen, as it can if it was saved at another zoom, it shows from its top.
  */
 internal fun NotebookStrip.viewOpenedAt(pageId: String, fit: FitMode, size: IntSize): StripViewport {
-    val page = placedPage(pageId)
+    val placed = placedPage(pageId)
     val saved = page(pageId).savedScroll
-    val zoom = fitZoomFor(fit, layout.areaSeenFrom(page), size.width)
-    val there = framed(page, PageViewport(saved, zoom), size)
-    return if (page in there.visiblePages()) there else framed(page, PageViewport(Offset(saved.x, 0f), zoom), size)
+    val zoom = fitZoomFor(fit, layout.areaSeenFrom(placed), size.width)
+    val there = framed(placed, PageViewport(saved, zoom), size)
+    return if (placed in there.visiblePages()) there else framed(placed, PageViewport(Offset(saved.x, 0f), zoom), size)
 }
 
 /** This strip after a turn to page [pageId] from [now]: from the top of that page, at the zoom there is. */
 internal fun NotebookStrip.viewTurnedTo(pageId: String, now: StripViewport): StripViewport {
-    val page = placedPage(pageId)
-    return framed(page, PageViewport(Offset(now.viewportOf(page).scroll.x, 0f), now.viewport.zoom), now.size)
+    val placed = placedPage(pageId)
+    return framed(placed, PageViewport(Offset(now.viewportOf(placed).scroll.x, 0f), now.viewport.zoom), now.size)
 }
 
-private fun NotebookStrip.framed(page: PlacedPage, viewport: PageViewport, size: IntSize) =
-    StripViewport(layout, page, framedOnArea(viewport, layout.areaSeenFrom(page), size.width, size.height), size)
+/** This strip at [viewport] of page [placed], framed and moved to whole pixels, as it is drawn. */
+private fun NotebookStrip.framed(placed: PlacedPage, viewport: PageViewport, size: IntSize): StripViewport {
+    val framed = framedOnArea(viewport, layout.areaSeenFrom(placed), size.width, size.height)
+    return StripViewport(layout, placed, StripViewport(layout, placed, framed, size).roundedToPixels(), size)
+}

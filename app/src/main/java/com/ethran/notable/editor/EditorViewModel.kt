@@ -8,6 +8,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.ethran.notable.R
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.PageSaver
@@ -307,6 +308,9 @@ class EditorViewModel @Inject constructor(
 
     // ---- Internal document context ----
     private var bookId: String? = null
+    // Whether the view shows the notebook as one strip: that can only be read so far.
+    @Volatile
+    private var isStripShown = false
     private val currentPageId: String get() = _toolbarState.value.pageId.orEmpty()
 
     // ---- Init guard ----
@@ -532,7 +536,14 @@ class EditorViewModel @Inject constructor(
         }
     }
 
+    /** Whether the notebook can't be changed, as it is shown as a strip. Says so to the user then. */
+    private fun refusesInStrip(): Boolean {
+        if (isStripShown) showHint(context.getString(R.string.strip_is_read_only))
+        return isStripShown
+    }
+
     private fun handleAddPage() {
+        if (refusesInStrip()) return
         val id = bookId ?: return
         val afterPageId = currentPageId
         val request = newPageRequest()
@@ -545,6 +556,8 @@ class EditorViewModel @Inject constructor(
         appRepository.kvProxy.updateAppSettings { it.copy(scribbleToEraseEnabled = enabled) }
 
     private fun handleImagePicked(uri: Uri) {
+        // Asked before the file is copied. [ImageHandler] asks the view again, which may have changed by then.
+        if (refusesInStrip()) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val copiedFile = copyImageToDatabase(context, uri)
@@ -577,6 +590,7 @@ class EditorViewModel @Inject constructor(
     }
 
     private fun handleBackgroundChange(type: String, path: String?) {
+        if (refusesInStrip()) return
         viewModelScope.launch(Dispatchers.IO) {
             val page = appRepository.pageRepository.getById(currentPageId) ?: return@launch
             val updatedPage = if (path == null) {
@@ -803,7 +817,10 @@ class EditorViewModel @Inject constructor(
     // --------------------------------------------------------
 
     private suspend fun getNextPageId(): String? {
-        return if (bookId != null) {
+        return if (isStripShown) {
+            // No new one after the last: that would change the notebook.
+            bookId?.let { appRepository.getNextPageIdFromBookAndPage(it, currentPageId) }
+        } else if (bookId != null) {
             appRepository.getNextPageIdFromBookAndPageOrCreate(
                 pageId = currentPageId, notebookId = bookId!!
             )
@@ -823,8 +840,9 @@ class EditorViewModel @Inject constructor(
      * its lease by then, so [prefetchAround] can cancel that page's load.
      */
     @MainThread
-    fun onPageShown(pageId: String, notebookId: String?) {
+    fun onPageShown(pageId: String, notebookId: String?, inStrip: Boolean = false) {
         checkMainThread("EditorViewModel.onPageShown")
+        isStripShown = inStrip
         // A selection belongs to the page it was made on, which was just left.
         selectionState.reset()
         followPage(pageId, notebookId)
@@ -862,10 +880,11 @@ class EditorViewModel @Inject constructor(
      * Loads the pages next to the shown [pageId] ahead of a page turn, and has their thumbnails
      * rendered at full width for their first paint. Loads of pages left behind stop first, so they
      * don't compete with it; the neighbours load once the shown page has, into the budget it leaves.
+     * A strip chooses its pages itself.
      */
     private suspend fun prefetchAround(pageId: String) {
         try {
-            val neighborIds = neighborsOf(pageId)
+            val neighborIds = if (isStripShown) emptyList() else neighborsOf(pageId)
             pageDataManager.cancelLoadsExcept(neighborIds.toSet() + pageId)
             // The view reloads the shown page's background; here only its load is waited for.
             pageDataManager.awaitPageLoad(pageId)

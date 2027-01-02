@@ -122,7 +122,7 @@ class BackgroundFileChangeTest {
             viewWidth = 400,
             viewHeight = 600,
             snackManager = SnackState(),
-            onPageShown = {},
+            onPageShown = { _, _ -> },
         )
         // Until it is open, the page draws a file that appears by itself, without asking for a repaint.
         assertTrue("opened", waitForView { view.pageReady })
@@ -501,7 +501,7 @@ class BackgroundFileChangeTest {
 
         val shown = CompletableDeferred<Unit>()
         val view = PageView(app, viewScope, pageDataManager, PageLeases(pageDataManager), data.appRepository,
-            page.id, 400, 600, SnackState(), onPageShown = { shown.complete(Unit) })
+            page.id, 400, 600, SnackState(), onPageShown = { _, _ -> shown.complete(Unit) })
         try {
             withTimeout(5.seconds) { shown.await() }
             withContext(Dispatchers.Main) {

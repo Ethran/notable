@@ -107,7 +107,7 @@ class PageViewportTest {
         viewWidth = 400,
         viewHeight = 600,
         snackManager = snack,
-        onPageShown = {},
+        onPageShown = { _, _ -> },
     )
 
     // Scroll and zoom steps run on the main thread, as in the editor.

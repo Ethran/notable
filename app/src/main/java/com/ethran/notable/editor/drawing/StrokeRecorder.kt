@@ -50,10 +50,10 @@ internal class StrokeRecorder(
 
     /**
      * Draws [strokes] moved by [offset], each over the ones before it. Strokes of several pages that show
-     * together are drawn with the same [room].
+     * together are drawn with the same [budget].
      */
-    fun drawStrokes(canvas: Canvas, strokes: List<Stroke>, offset: Offset, room: Room = Room()) {
-        room.toRecord(worthRecording(strokes)).forEach(::record)
+    fun drawStrokes(canvas: Canvas, strokes: List<Stroke>, offset: Offset, budget: RecordingBudget = RecordingBudget()) {
+        budget.toRecord(worthRecording(strokes)).forEach(::record)
         for (stroke in strokes) {
             val recording = recordingOf(stroke)
             if (recording != null) recording.draw(canvas, stroke, offset)
@@ -69,8 +69,10 @@ internal class StrokeRecorder(
     suspend fun recordAhead(strokes: List<Stroke>, areaInView: Rect) = recordAhead(listOf(strokes to areaInView))
 
     /** The same for the strokes of several [pages], each with the area in view in the coordinates of its page. */
-    suspend fun recordAhead(pages: List<Pair<List<Stroke>, Rect>>) {
-        val missing = Room().toRecord(nearestFirst(pages))
+    suspend fun recordAhead(pages: List<Pair<List<Stroke>, Rect>>) = recordInOrder(nearestFirst(pages))
+
+    private suspend fun recordInOrder(strokes: List<Stroke>) {
+        val missing = RecordingBudget().toRecord(strokes)
         if (missing.isEmpty()) return
         val waiting = ConcurrentLinkedQueue(missing)
         val time = measureTime {
@@ -97,10 +99,11 @@ internal class StrokeRecorder(
 
     /** The same for the strokes of several [pages], as in [recordAhead]. */
     suspend fun recordAndMerge(pages: List<Pair<List<Stroke>, Rect>>) {
-        recordAhead(pages)
+        val strokes = nearestFirst(pages)
+        recordInOrder(strokes)
         // A snapshot, because a lookup would mark each recording as drawn just now.
         val recorded = recordings.snapshot()
-        for (stroke in nearestFirst(pages)) {
+        for (stroke in strokes) {
             currentCoroutineContext().ensureActive()
             val recording = recorded.remove(stroke.id) ?: continue
             val merged = recording.merged() ?: continue
@@ -126,7 +129,7 @@ internal class StrokeRecorder(
      * The memory for the recordings of strokes that show together. Were it counted anew for each of
      * several pages, two full ones would push each other's recordings out at every draw.
      */
-    inner class Room {
+    inner class RecordingBudget {
         private var free = maxBytes.toLong()
 
         /**

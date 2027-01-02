@@ -94,7 +94,7 @@ fun EditorView(
                 viewWidth = width,
                 viewHeight = height,
                 snackManager = snackManager,
-                onPageShown = { viewModel.onPageShown(it, bookId) },
+                onPageShown = { pageId, inStrip -> viewModel.onPageShown(pageId, bookId, inStrip) },
                 onPageLeft = viewModel::onPageLeft,
                 onFocusMoved = { viewModel.onFocusMoved(it, bookId) },
                 liftedIds = { viewModel.selectionState.liftedIds },

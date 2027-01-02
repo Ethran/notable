@@ -82,7 +82,7 @@ class PageChangeTest {
         viewWidth = 400,
         viewHeight = 600,
         snackManager = SnackState(),
-        onPageShown = onPageShown,
+        onPageShown = { shown, _ -> onPageShown(shown) },
     )
 
     private fun isLoaded(pageId: String) =

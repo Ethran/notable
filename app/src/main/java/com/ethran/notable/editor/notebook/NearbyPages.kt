@@ -18,18 +18,6 @@ private val SCROLL_PAST_DELAY = 120.milliseconds
 // Zoomed far out, more pages fit on the screen than in memory: the others show as blank paper.
 private const val MAX_PAGES = 12
 
-/** Gets the pages of a strip ready to draw. The suspending functions are called off the main thread. */
-internal interface PageReader {
-    /** Whether the page's strokes and images are in memory. */
-    fun isLoaded(pageId: String): Boolean
-
-    /** Loads the page, and gets what shows of it ready to draw. Returns false if it couldn't be loaded. */
-    suspend fun load(pageId: String): Boolean
-
-    /** Gets all of the loaded pages [pageIds] ready, the nearest to the view first, so that a scroll is quick. */
-    suspend fun prepareAhead(pageIds: Set<String>)
-}
-
 /**
  * The pages of a strip on the screen and next to it: each is held in memory from when it comes near until it is scrolled
  * away, and loaded meanwhile. Main thread only.
@@ -40,7 +28,7 @@ internal interface PageReader {
 internal class NearbyPages(
     private val scope: CoroutineScope,
     private val pageLeases: PageLeases,
-    private val reader: PageReader,
+    private val reader: StripPageReader,
     private val onLoaded: (pageId: String) -> Unit,
 ) {
     private class NearbyPage(val lease: PageLease) {
