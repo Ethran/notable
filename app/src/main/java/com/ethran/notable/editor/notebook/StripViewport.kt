@@ -53,21 +53,28 @@ class StripViewport(
             screenX(layout.width).coerceIn(0, size.width), screenY(layout.height).coerceIn(0, size.height),
         )
 
-    /** The page under the screen point [y] down the view; past an end, the nearest one. */
-    fun pageAt(y: Float): PlacedPage = layout.pageAt(stripY(y))
+    // Pages are looked up by where they are drawn, so a screen pixel belongs to the page that is seen there.
+
+    /** The page under the screen point [y] down the view; past an end of the strip, the nearest one. */
+    fun pageAt(y: Float): PlacedPage = layout.pages.lastOrNull { screenY(it.top) <= y } ?: layout.pages.first()
 
     /** The page at the middle of the view. */
     val centrePage: PlacedPage get() = pageAt(size.height / 2f)
 
     /** The pages whose sheets show from [top] to [bottom] of the screen, by default in the whole view. */
     fun visiblePages(top: Int = 0, bottom: Int = size.height): List<PlacedPage> =
-        layout.visiblePages(stripY(top.toFloat()), stripY(bottom.toFloat()))
+        layout.pages.filter { screenY(it.bottom) > top && screenY(it.top) < bottom }
 
-    /** The pages to draw the screen with from [top] to [bottom], by default the view ([NotebookLayout.pagesToDraw]). */
-    fun pagesToDraw(top: Int = 0, bottom: Int = size.height): List<PlacedPage> =
-        layout.pagesToDraw(stripY(top.toFloat()), stripY(bottom.toFloat()))
+    /**
+     * The pages to draw the screen with from [top] to [bottom], by default the whole view: those there,
+     * and the one before and after them, whose ink may run over onto them.
+     */
+    fun pagesToDraw(top: Int = 0, bottom: Int = size.height): List<PlacedPage> {
+        val first = pageAt(top.toFloat()).index - 1
+        val last = pageAt(bottom - 1f).index + 1 // the row at bottom isn't drawn any more
+        return layout.pages.subList(first.coerceAtLeast(0), last.coerceAtMost(layout.pages.lastIndex) + 1)
+    }
 
     private fun screenX(x: Int) = (x * zoom).roundToInt() - left
     private fun screenY(y: Int) = (y * zoom).roundToInt() - top
-    private fun stripY(y: Float) = (top + y) / zoom
 }

@@ -29,30 +29,49 @@ class NotebookLayoutTest {
         assertNull(layout["another"])
     }
 
+    /** The whole strip at zoom 1, from the top. */
+    private fun viewOf(layout: NotebookLayout) =
+        StripViewport(layout, layout.pages.first(), PageViewport(), IntSize(layout.width, layout.height))
+
     @Test
     fun `a height belongs to the page there, or to the nearest`() {
         val at = mapOf(
-            -500.0 to "a", 0.0 to "a", 999.0 to "a", 1000.0 to "b", 1499.0 to "b", 1500.0 to "c",
-            2500.0 to "c", 9000.0 to "c",
+            -500f to "a", 0f to "a", 999f to "a", 1000f to "b", 1499f to "b", 1500f to "c", 2500f to "c", 9000f to "c",
         )
-        for ([y, page] in at) assertEquals("at $y", page, layout.pageAt(y).pageId)
+        for ([y, page] in at) assertEquals("at $y", page, viewOf(layout).pageAt(y).pageId)
     }
 
     @Test
     fun `only pages with some sheet in the range are in it`() {
-        assertEquals("a", ids(layout.visiblePages(-300.0, 1000.0)))
-        assertEquals("ab", ids(layout.visiblePages(999.0, 1001.0)))
-        assertEquals("bc", ids(layout.visiblePages(1000.0, 5000.0)))
-        assertEquals("", ids(layout.visiblePages(2500.0, 5000.0)))
-        assertEquals("", ids(layout.visiblePages(-300.0, 0.0)))
+        val view = viewOf(layout)
+        assertEquals("a", ids(view.visiblePages(-300, 1000)))
+        assertEquals("ab", ids(view.visiblePages(999, 1001)))
+        assertEquals("bc", ids(view.visiblePages(1000, 5000)))
+        assertEquals("", ids(view.visiblePages(2500, 5000)))
+        assertEquals("", ids(view.visiblePages(-300, 0)))
     }
 
     @Test
     fun `ink reaches the neighbours of its page and no further`() {
-        val long = NotebookLayout(List(6) { "$it" to SheetSize(800, 1000) })
-        val inPage3 = long.pages[3].top + 500.0
-        assertEquals("234", ids(long.pagesToDraw(inPage3, inPage3 + 10)))
-        assertEquals("01", ids(long.pagesToDraw(0.0, 10.0)))
+        val view = viewOf(NotebookLayout(List(6) { "$it" to SheetSize(800, 1000) }))
+        assertEquals("234", ids(view.pagesToDraw(3500, 3510)))
+        assertEquals("up to a break", "01", ids(view.pagesToDraw(0, 1000)))
+        assertEquals("from a break", "0123", ids(view.pagesToDraw(1000, 2001)))
+    }
+
+    @Test
+    fun `each pixel belongs to the page drawn there, at any zoom and far down`() {
+        val long = NotebookLayout(List(20_000) { "$it" to SheetSize(1404, 1985) })
+        for (zoom in listOf(0.3f, 0.77f, 1f, 1.25f, 1.37f, 3f)) for (index in listOf(0, 1, 19_000)) {
+            val view = StripViewport(long, long.pages[index], PageViewport(Offset(0f, 1000f), zoom), IntSize(1404, 1872))
+            val next = long.pages[index + 1]
+            val start = view.screenAreaOf(next).top
+            val at = "page $index at zoom $zoom"
+            assertEquals(at, index, view.pageAt(start - 1f).index)
+            assertEquals(at, index + 1, view.pageAt(start.toFloat()).index)
+            assertEquals(at, listOf(index), view.visiblePages(start - 1, start).map { it.index })
+            assertEquals(at, listOf(index + 1), view.visiblePages(start, start + 1).map { it.index })
+        }
     }
 
     @Test
