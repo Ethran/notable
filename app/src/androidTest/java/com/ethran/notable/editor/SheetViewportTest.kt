@@ -19,6 +19,7 @@ import com.ethran.notable.testing.SheetPageViews
 import com.ethran.notable.testing.moveViewBy
 import com.ethran.notable.testing.onMain
 import com.ethran.notable.testing.pinchAndSettle
+import com.ethran.notable.testing.shownPicture
 import com.ethran.notable.testing.testStroke
 import com.ethran.notable.utils.AppResult
 import kotlinx.coroutines.CoroutineScope
@@ -103,7 +104,7 @@ class SheetViewportTest {
 
     /** Every redraw paints its area opaque, so a pixel that is not opaque was never drawn. */
     private fun assertEveryScreenPixelDrawn(page: PageView, situation: String) {
-        val bitmap = page.windowedBitmap
+        val bitmap = page.shownPicture()
         val row = IntArray(bitmap.width)
         for (y in 0 until bitmap.height) {
             bitmap.getPixels(row, 0, bitmap.width, 0, y, bitmap.width, 1)

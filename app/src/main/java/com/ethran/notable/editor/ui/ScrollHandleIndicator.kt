@@ -69,7 +69,7 @@ fun ScrollHandleIndicators(
 
 /**
  * A thin bar on the screen edge showing the part of the sheet on the screen, or, on a page without
- * one, the scroll of [PageView.viewport] (vertically against [PageView.contentHeight],
+ * one, the scroll of [PageView.restingViewport] (vertically against [PageView.contentHeight],
  * horizontally against [PageView.viewWidth]). While [active] a small handle next to it can be
  * dragged with a finger to scroll.
  */
@@ -82,7 +82,7 @@ private fun IndicatorTrack(
     toolbarOpen: Boolean,
     onHoldChange: (Boolean) -> Unit,
 ) {
-    val viewport by page.viewport.collectAsStateWithLifecycle()
+    val viewport by page.restingViewport.collectAsStateWithLifecycle()
     val contentHeight by page.contentHeight.collectAsStateWithLifecycle()
     val reach = remember(active, page.currentPageId) { Reach() }
     var held by remember { mutableStateOf(false) }
