@@ -198,7 +198,7 @@ fun EditorView(
 
         InkaTheme {
             val penTouches = remember { PenTouches() }
-            EditorGestureReceiver(actions = editorControlTower, penTouches = penTouches)
+            EditorGestureReceiver(editorControlTower, penTouches::penOwnsTouch, penTouches.modifier())
             EditorSurface(
                 viewModel = viewModel,
                 page = page,

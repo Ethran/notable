@@ -19,7 +19,7 @@ also leave strokes without live ink.
   writes. The controller only opens and closes its session, and never turns it on: it may write while the page is
   posted. On a BOOX, opening also turns off a pen that the firmware kept from an app killed while writing.
 - **Android pen.** `PenTouches` sees every touch of the editor and brings it to `AndroidPen`, also a pen that
-  comes after a resting palm. `LiveInk`, a view above the surface, shows the stroke until the page with it has been
+  comes after a resting palm. No gesture is made of a touch in which the pen writes or puts a selection down. `LiveInk`, a view above the surface, shows the stroke until the page with it has been
   posted and 80 ms more, as the two reach the screen separately. It draws with the renderer of saved ink and only
   the end of a stroke anew for each frame. Points more than 4 px apart get others between them: the fountain pen
   smooths over a number of points, so a quick stroke would be pulled in at its corners. Those points are saved.

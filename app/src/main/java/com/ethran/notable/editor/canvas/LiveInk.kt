@@ -45,34 +45,34 @@ private const val MAX_PICTURE_BYTES = 32L * 1024 * 1024
 @SuppressLint("ViewConstructor")
 class LiveInk(private val canvas: DrawCanvas, private val page: PageView, private val scope: CoroutineScope) :
     View(canvas.context) {
-    private class Lifted(val stroke: StrokePreview, val area: Rect) {
+    private class FinishedStroke(val preview: StrokePreview, val area: Rect) {
         var posted = false
     }
 
     private var active: StrokePreview? = null
 
     // Finished, but maybe not visible on the page yet: their ink stays, or they would blink.
-    private val lifted = mutableListOf<Lifted>()
+    private val finished = mutableListOf<FinishedStroke>()
 
-    fun start(stroke: StrokePreview) {
-        active = stroke
+    fun startStroke(preview: StrokePreview) {
+        active = preview
     }
 
     /** Adds [points] of the screen to the stroke under way. */
-    fun add(points: List<StrokePoint>) {
-        val used = lifted.sumOf { it.stroke.pictureBytes }
-        active?.let { it.add(points, room = MAX_PICTURE_BYTES - used - it.pictureBytes) }
+    fun addPoints(points: List<StrokePoint>) {
+        val used = finished.sumOf { it.preview.pictureBytes }
+        active?.let { it.addPoints(points, room = MAX_PICTURE_BYTES - used - it.pictureBytes) }
         postInvalidateOnAnimation()
     }
 
     /** The stroke under way is finished. Its ink, in [area] of the screen, stays until [pagePosted] with all of it. */
-    fun lift(area: Rect) {
-        active?.let { lifted += Lifted(it, area) }
+    fun finishStroke(area: Rect) {
+        active?.let { finished += FinishedStroke(it, area) }
         active = null
     }
 
     /** Takes the stroke under way off the screen. */
-    fun cancel() {
+    fun cancelStroke() {
         if (active == null) return
         active = null
         postInvalidateOnAnimation()
@@ -80,27 +80,33 @@ class LiveInk(private val canvas: DrawCanvas, private val page: PageView, privat
 
     /** [area] of the page (null: all of it) was posted: the strokes in it can lose their live ink. */
     fun pagePosted(area: Rect?) {
-        if (lifted.removeAll { !it.stroke.isOn(page) }) postInvalidateOnAnimation()
-        val shown = lifted.filter { !it.posted && (area == null || area.contains(it.area)) }
+        if (finished.removeAll { !it.preview.target.isShownBy(page) }) postInvalidateOnAnimation()
+        val shown = finished.filter { !it.posted && (area == null || area.contains(it.area)) }
         if (shown.isEmpty()) return
         shown.forEach { it.posted = true }
         scope.launch {
             delay(PAGE_SHOWN_AFTER)
-            if (lifted.removeAll(shown)) postInvalidateOnAnimation()
+            if (finished.removeAll(shown)) postInvalidateOnAnimation()
         }
     }
 
     /** Takes all live ink away: the surface is going. */
     fun clear() {
         active = null
-        lifted.clear()
+        finished.clear()
         postInvalidateOnAnimation()
     }
 
     override fun onDraw(canvas: Canvas) {
-        for (ink in lifted) if (ink.stroke.isOn(page)) ink.stroke.draw(canvas)
-        active?.let { if (it.isOn(page)) it.draw(canvas) }
+        for (ink in finished) if (ink.preview.target.isShownBy(page)) ink.preview.draw(canvas)
+        active?.let { if (it.target.isShownBy(page)) it.draw(canvas) }
     }
+}
+
+/** What a pen stroke is written on, as it was when the pen went down. It may be written in [writingArea] of the screen. */
+class StrokeTarget(val pageId: String, val showing: Long, val viewport: PageViewport, val writingArea: Rect) {
+    /** [page] still shows this, in the same place. */
+    fun isShownBy(page: PageView) = showing == page.currentShowing && viewport == page.viewport.value
 }
 
 /** How a [StrokePreview] looks. [alpha] below 255 lets the page show through. */
@@ -112,53 +118,49 @@ class PreviewStyle(val pen: Pen, val size: Float, val color: Int, val alpha: Int
  */
 class StrokePreview(
     private val style: PreviewStyle,
-    private val pageId: String,
-    val showing: Long,
-    private val viewport: PageViewport,
-    val limit: Rect,
+    val target: StrokeTarget,
 ) {
+    private val viewport get() = target.viewport
+
     private class Piece(val picture: Bitmap, val left: Float, val top: Float)
 
     private val pieces = mutableListOf<Piece>()
     var pictureBytes = 0L
         private set
 
-    // The points of the page that aren't in [pieces], after [drawnBefore] that are.
-    private val rest = ArrayList<StrokePoint>()
-    private var drawnBefore = 0
-    private var end: Stroke? = null // of [rest], until that changes
-    private var nextPictureBytes = 0L // at least; a next picture that didn't fit isn't tried again with less room
+    // The points of the page that aren't in [pieces], after [alreadyDrawn] that are.
+    private val pendingPoints = ArrayList<StrokePoint>()
+    private var alreadyDrawn = 0
+    private var pendingStroke: Stroke? = null // of [pendingPoints], until that changes
+    private var bytesNeeded = 0L // at least; a next picture that didn't fit isn't tried again with less room
 
     // The grains of a texture would be denser where pieces overlap.
-    private val overlap = if (style.pen.isTextured) 0 else OVERLAP
-
-    /** [page] still shows what this was written on, in the same place. */
-    fun isOn(page: PageView) = showing == page.currentShowing && viewport == page.viewport.value
+    private val overlap = if (style.pen.isTextured) 0 else OVERLAP_POINTS
 
     /** Adds [added] points of the screen. New pictures take [room] bytes at most. */
-    fun add(added: List<StrokePoint>, room: Long) {
-        added.mapTo(rest, viewport::toPage)
-        end = null
-        val full = pictureBytes + room
-        while (rest.size - drawnBefore > PIECE + END && nextPictureBytes <= full - pictureBytes) {
-            val last = drawnBefore + PIECE
-            if (!keep(stroke(rest.subList(0, last + 1)), full - pictureBytes)) return
-            rest.subList(0, last - overlap).clear()
-            drawnBefore = overlap
+    fun addPoints(added: List<StrokePoint>, room: Long) {
+        added.mapTo(pendingPoints, viewport::toPage)
+        pendingStroke = null
+        val budget = pictureBytes + room
+        while (pendingPoints.size - alreadyDrawn > PIECE_POINTS + END_POINTS && bytesNeeded <= budget - pictureBytes) {
+            val last = alreadyDrawn + PIECE_POINTS
+            if (!cachePiece(stroke(pendingPoints.subList(0, last + 1)), budget - pictureBytes)) return
+            pendingPoints.subList(0, last - overlap).clear()
+            alreadyDrawn = overlap
         }
     }
 
     /** Keeps [part] as a picture. Returns false if that takes more than [room], or fails. */
-    private fun keep(part: Stroke, room: Long): Boolean {
+    private fun cachePiece(part: Stroke, room: Long): Boolean {
         val area = screenArea(part)
-        if (!area.intersect(limit)) return true // nothing to see of it
-        nextPictureBytes = 4L * area.width() * area.height()
-        if (nextPictureBytes > room) return false
-        val picture = picture(part, area).onFailure {
-            nextPictureBytes = Long.MAX_VALUE // no more pictures of this stroke
+        if (!area.intersect(target.writingArea)) return true // nothing to see of it
+        bytesNeeded = 4L * area.width() * area.height()
+        if (bytesNeeded > room) return false
+        val picture = drawPicture(part, area).onFailure {
+            bytesNeeded = Long.MAX_VALUE // no more pictures of this stroke
             return false
         }
-        nextPictureBytes = 0
+        bytesNeeded = 0
         pieces += Piece(picture, area.left.toFloat(), area.top.toFloat())
         pictureBytes += picture.allocationByteCount
         return true
@@ -170,7 +172,7 @@ class StrokePreview(
         return RectF(ink.left * viewport.zoom, ink.top * viewport.zoom, ink.right * viewport.zoom, ink.bottom * viewport.zoom).toRect()
     }
 
-    private fun picture(part: Stroke, area: Rect): AppResult<Bitmap, DomainError> = try {
+    private fun drawPicture(part: Stroke, area: Rect): AppResult<Bitmap, DomainError> = try {
         val picture = createBitmap(area.width(), area.height())
         val canvas = Canvas(picture)
         canvas.translate(-area.left.toFloat(), -area.top.toFloat())
@@ -181,17 +183,17 @@ class StrokePreview(
     }
 
     fun draw(canvas: Canvas) {
-        if (rest.size < 2) return // not a line yet: the fountain pen takes it for an error
+        if (pendingPoints.size < 2) return // not a line yet: the fountain pen takes it for an error
         canvas.withSave {
-            val _ = clipRect(limit)
+            val _ = clipRect(target.writingArea)
             // As one layer, or see-through ink would be darker where the pieces meet.
             if (style.alpha < 255) { val _ = saveLayerAlpha(null, style.alpha) }
             for (piece in pieces) drawBitmap(piece.picture, piece.left, piece.top, null)
-            drawOn(this, end ?: stroke(rest).also { end = it })
+            drawOn(this, pendingStroke ?: stroke(pendingPoints).also { pendingStroke = it })
         }
     }
 
-    private fun stroke(points: List<StrokePoint>) = createStroke(pageId, points, style.size, style.color, style.pen)
+    private fun stroke(points: List<StrokePoint>) = createStroke(target.pageId, points, style.size, style.color, style.pen)
 
     @IgnorableReturnValue // the renderer logs a failure
     private fun drawOn(canvas: Canvas, stroke: Stroke): AppResult<Unit, DomainError> {
@@ -203,12 +205,12 @@ class StrokePreview(
 
     private companion object {
         /** Points in one picture. */
-        const val PIECE = 48
+        const val PIECE_POINTS = 48
 
         /** The pens smooth, so the last points still move as more come. */
-        const val END = 16
+        const val END_POINTS = 16
 
         /** Points drawn again with the next piece, as the pens start and end a stroke differently. */
-        const val OVERLAP = 8
+        const val OVERLAP_POINTS = 8
     }
 }

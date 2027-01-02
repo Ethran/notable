@@ -14,7 +14,7 @@ import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
-import com.ethran.notable.editor.utils.between
+import com.ethran.notable.editor.utils.interpolate
 import com.ethran.notable.editor.utils.calculateBoundingBox
 import com.ethran.notable.utils.onError
 import kotlinx.coroutines.CoroutineScope
@@ -25,7 +25,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val MAX_GAP_PX = 4f
-private const val FAST_SCREEN_AFTER_MS = 1000L
+private const val FAST_REFRESH_AFTER_MS = 1000L
 
 // As strong as the saved marker ([com.ethran.notable.editor.drawing.MarkerTint]).
 private const val LIVE_MARKER_ALPHA = 102
@@ -45,62 +45,65 @@ class AndroidPen(
     val liveInk = LiveInk(view, page, scope)
 
     /** The stroke under way. */
-    private class Active(
+    private class ActiveStroke(
         val pointerId: Int,
         val erases: Boolean,
         val startTime: Long,
-        val live: StrokePreview,
+        val target: StrokeTarget,
     ) {
         val points = ArrayList<StrokePoint>() // on the screen
-        var outside = false
+        var leftWritingArea = false
     }
 
-    private var active: Active? = null
+    private var activeStroke: ActiveStroke? = null
         set(value) {
             field = value
-            holdFastScreen(value != null)
+            holdFastRefresh(value != null)
         }
-    private var fastScreen: EpdRefreshArbiter.Handle? = null
+    private var fastRefresh: EpdRefreshArbiter.Handle? = null
     private val sample = MotionEvent.PointerCoords()
     private val toolbarState get() = viewModel.toolbarState.value
 
-    /** Takes [event] of any touch. Returns whether the pen writes. */
+    /** Takes [event] of any touch. Returns whether it is the pen's: it writes, or puts a selection down. */
     fun onTouch(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                cancel() // a stroke whose end never came
-                begin(event)
-            }
-            MotionEvent.ACTION_POINTER_DOWN -> begin(event)
-            MotionEvent.ACTION_MOVE -> add(event)
-            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> {
-                val track = active ?: return false
-                if (event.getPointerId(event.actionIndex) != track.pointerId) return true // a palm
-                if (event.flags and MotionEvent.FLAG_CANCELED != 0) cancel() else finish(event)
-                return true
-            }
-            MotionEvent.ACTION_CANCEL -> cancel()
-        }
-        return active != null
+        val putsDown = view.putDownSelectionByPen(event)
+        return handleStroke(event) || putsDown
     }
 
-    private fun begin(event: MotionEvent) {
+    private fun handleStroke(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                cancelStroke() // a stroke whose end never came
+                beginStroke(event)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> beginStroke(event)
+            MotionEvent.ACTION_MOVE -> addPoints(event)
+            MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> {
+                val stroke = activeStroke ?: return false
+                if (event.getPointerId(event.actionIndex) != stroke.pointerId) return true // a palm
+                if (event.flags and MotionEvent.FLAG_CANCELED != 0) cancelStroke() else finishStroke(event)
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> cancelStroke()
+        }
+        return activeStroke != null
+    }
+
+    private fun beginStroke(event: MotionEvent) {
         val index = event.actionIndex
         val tool = event.getToolType(index)
         val isPen = tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER
-        if (active != null || !isPen || !view.canWrite) return
+        if (activeStroke != null || !isPen || !view.androidPenMayWrite) return
         val erases = tool == MotionEvent.TOOL_TYPE_ERASER || event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
         val viewport = page.viewport.value
-        val live = StrokePreview(
-            style(erases, viewport.zoom), page.currentPageId, page.currentShowing, viewport, view.penArea().limit,
-        )
-        active = Active(event.getPointerId(index), erases, event.eventTime, live)
-        liveInk.start(live)
-        add(event)
+        val target = StrokeTarget(page.currentPageId, page.currentShowing, viewport, view.writingArea().limit)
+        activeStroke = ActiveStroke(event.getPointerId(index), erases, event.eventTime, target)
+        liveInk.startStroke(StrokePreview(previewStyle(erases, viewport.zoom), target))
+        addPoints(event)
         view.requestUnbufferedDispatch(event)
     }
 
-    private fun style(erases: Boolean, zoom: Float): PreviewStyle {
+    private fun previewStyle(erases: Boolean, zoom: Float): PreviewStyle {
         val mode = toolbarState.mode
         val setting = toolbarState.activePenSetting
         return when {
@@ -114,26 +117,26 @@ class AndroidPen(
         }
     }
 
-    private fun add(event: MotionEvent) {
-        val track = active ?: return
-        val index = event.findPointerIndex(track.pointerId)
-        if (index < 0 || !track.live.isOn(page) || !view.canWrite) return cancel()
-        val before = track.points.size
+    private fun addPoints(event: MotionEvent) {
+        val stroke = activeStroke ?: return
+        val index = event.findPointerIndex(stroke.pointerId)
+        if (index < 0 || !stroke.target.isShownBy(page) || !view.androidPenMayWrite) return cancelStroke()
+        val before = stroke.points.size
         // Android puts several samples into one event.
         for (h in 0 until event.historySize) {
             event.getHistoricalPointerCoords(index, h, sample)
-            addSample(track, event.getHistoricalEventTime(h))
+            addSample(stroke, event.getHistoricalEventTime(h))
         }
         event.getPointerCoords(index, sample)
-        addSample(track, event.eventTime)
-        if (track.points.size > before) liveInk.add(track.points.subList(before, track.points.size))
+        addSample(stroke, event.eventTime)
+        if (stroke.points.size > before) liveInk.addPoints(stroke.points.subList(before, stroke.points.size))
     }
 
-    private fun addSample(track: Active, time: Long) {
-        if (!track.live.limit.contains(sample.x.toInt(), sample.y.toInt())) track.outside = true
+    private fun addSample(stroke: ActiveStroke, time: Long) {
+        if (!stroke.target.writingArea.contains(sample.x.toInt(), sample.y.toInt())) stroke.leftWritingArea = true
         // Ends at the edge: coming back in would draw a line straight across the page.
-        if (track.outside) return
-        val last = track.points.lastOrNull()
+        if (stroke.leftWritingArea) return
+        val last = stroke.points.lastOrNull()
         // The lift repeats the last place, often without pressure.
         if (last != null && last.x == sample.x && last.y == sample.y) return
         // Android's tilt is the angle from upright, towards [orientation], clockwise from the top.
@@ -145,69 +148,75 @@ class AndroidPen(
             pressure = sample.pressure.coerceIn(0f, 1f),
             tiltX = (tilt * sin(direction)).roundToInt().coerceIn(-90, 90),
             tiltY = (-tilt * cos(direction)).roundToInt().coerceIn(-90, 90),
-            dt = (time - track.startTime).coerceIn(0L, DT_MAX_VALUE_MS).toUShort(),
+            dt = (time - stroke.startTime).coerceIn(0L, DT_MAX_VALUE_MS).toUShort(),
         )
-        if (last != null) fillGap(track.points, last, point)
-        track.points += point
+        if (last != null) fillGap(stroke.points, last, point)
+        stroke.points += point
     }
 
     /**
      * The renderer of the saved fountain pen smooths over a number of points, not a distance. Without points
-     * between those of a quick stroke, it pulls the corners in.
+     * between those of a quick stroke, it pulls the corners in. They are part of the edit, whatever the live ink
+     * is: they are saved, and scribble to erase counts them.
      */
     private fun fillGap(points: MutableList<StrokePoint>, from: StrokePoint, to: StrokePoint) {
         val pieces = ceil(hypot(to.x - from.x, to.y - from.y) / MAX_GAP_PX).toInt()
-        for (i in 1 until pieces) points += between(from, to, i.toFloat() / pieces)
+        for (i in 1 until pieces) points += interpolate(from, to, i.toFloat() / pieces)
     }
 
     /** E-ink shows live ink in time only in its fast mode. It stays on between the strokes of a word. */
-    private fun holdFastScreen(writes: Boolean) {
+    private fun holdFastRefresh(writes: Boolean) {
         if (!DeviceCompat.isOnyxDevice) return
         if (writes) {
-            if (fastScreen == null) fastScreen = EpdRefreshArbiter.acquire("android-pen")
+            if (fastRefresh == null) fastRefresh = EpdRefreshArbiter.acquire("android-pen")
         } else {
-            fastScreen?.releaseAfterMillis(FAST_SCREEN_AFTER_MS)
-            fastScreen = null
+            fastRefresh?.releaseAfterMillis(FAST_REFRESH_AFTER_MS)
+            fastRefresh = null
         }
     }
 
-    private fun finish(event: MotionEvent) {
-        add(event)
-        val track = active ?: return
-        if (track.points.isEmpty()) return cancel()
-        val inkArea = calculateBoundingBox(track.points) { Pair(it.x, it.y) }.toRect().apply { inset(-10, -10) }
+    private fun finishStroke(event: MotionEvent) {
+        addPoints(event)
+        val stroke = activeStroke ?: return
+        if (stroke.points.isEmpty()) return cancelStroke()
+        // A tap in one place. Most pens draw nothing for one point, and the pencil nothing for the same one twice.
+        stroke.points.singleOrNull()?.let {
+            stroke.points += it.copy(x = it.x + 1)
+            liveInk.addPoints(stroke.points.takeLast(1))
+        }
+        val inkArea = calculateBoundingBox(stroke.points) { Pair(it.x, it.y) }.toRect().apply { inset(-10, -10) }
         // Before the commit, which may post the page at once.
-        active = null
-        liveInk.lift(inkArea)
+        activeStroke = null
+        liveInk.finishStroke(inkArea)
         val penTrack = PenTrack(
-            points = track.points,
-            startTime = track.startTime,
+            points = stroke.points,
+            startTime = stroke.startTime,
             endTime = event.eventTime,
-            showing = track.live.showing,
+            showing = stroke.target.showing,
             inkArea = inkArea,
         )
-        if (track.erases) committer.eraseAlong(penTrack) else committer.commitTrack(penTrack)
+        if (stroke.erases) committer.eraseAlong(penTrack) else committer.commitTrack(penTrack)
     }
 
     /** [area] of the page (null: all of it) was posted. */
     fun pagePosted(area: Rect?) {
-        active?.let { if (!it.live.isOn(page)) cancel() }
+        activeStroke?.let { if (!it.target.isShownBy(page)) cancelStroke() }
         liveInk.pagePosted(area)
     }
 
     /** Drops the stroke under way, and its live ink. */
-    fun cancel() {
-        active = null
-        liveInk.cancel()
+    fun cancelStroke() {
+        activeStroke = null
+        liveInk.cancelStroke()
     }
 
     override fun openSession() {
-        if (DeviceCompat.isOnyxDevice) turnOffLeftOnyxPen(view).onError { viewModel.showHint(it.userMessage, PEN_ERROR_MS) }
+        if (DeviceCompat.isOnyxDevice) turnOffLeftoverOnyxPen(view).onError { viewModel.showHint(it.userMessage, PEN_ERROR_SHOWN_MS) }
     }
 
     /** The surface is going away: drops all live ink too. */
     override fun closeSession() {
-        active = null
+        activeStroke = null
         liveInk.clear()
     }
 }

@@ -18,11 +18,11 @@ class PenTouches {
     /** The pen of the editor's canvas; null with an Onyx pen, whose strokes come from the SDK. */
     var pen by mutableStateOf<AndroidPen?>(null)
 
-    /** The touch under way is, or was, a stroke: no gesture is made of it. */
-    var tookTouch = false
+    /** The touch under way is, or was, the pen's: no gesture is made of it. */
+    var penOwnsTouch = false
         private set
 
-    /** For what gets all touches of the editor. Goes before the gestures, which ask [tookTouch]. */
+    /** For what gets all touches of the editor. Goes before the gestures, which ask [penOwnsTouch]. */
     @OptIn(ExperimentalComposeUiApi::class)
     fun modifier(): Modifier = if (pen == null) Modifier else Modifier
         .motionEventSpy(::onTouch)
@@ -31,13 +31,13 @@ class PenTouches {
                 while (true) {
                     val event = awaitPointerEvent(PointerEventPass.Initial)
                     // A stroke still open now was cancelled: [onTouch] isn't told when Compose cancels a touch.
-                    if (event.changes.none { it.pressed }) pen?.cancel()
+                    if (event.changes.none { it.pressed }) pen?.cancelStroke()
                 }
             }
         }
 
     private fun onTouch(event: MotionEvent) {
-        val writes = pen?.onTouch(event) == true
-        tookTouch = writes || tookTouch && event.actionMasked != MotionEvent.ACTION_DOWN
+        val isPens = pen?.onTouch(event) == true
+        penOwnsTouch = isPens || penOwnsTouch && event.actionMasked != MotionEvent.ACTION_DOWN
     }
 }

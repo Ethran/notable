@@ -90,8 +90,8 @@ class OnyxInputHandler(
     /** This surface's Onyx pen; null without one. Declared after [inputCallback], which it uses. */
     val pen: TouchHelperPenDevice? =
         if (!DeviceCompat.isOnyxDevice || GlobalAppSettings.current.androidPenOnBoox) null
-        else createTouchHelper().onError { viewModel.showHint(it.userMessage, PEN_ERROR_MS) }.getOrNull()?.let { helper ->
-            TouchHelperPenDevice(helper, drawCanvas, inputCallback, drawCanvas::penArea)
+        else createTouchHelper().onError { viewModel.showHint(it.userMessage, PEN_ERROR_SHOWN_MS) }.getOrNull()?.let { helper ->
+            TouchHelperPenDevice(helper, drawCanvas, inputCallback, drawCanvas::writingArea)
         }
 
     private fun createTouchHelper(): AppResult<TouchHelper, DomainError> = try {

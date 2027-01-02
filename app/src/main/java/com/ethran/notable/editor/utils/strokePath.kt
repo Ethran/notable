@@ -50,11 +50,11 @@ internal fun List<StrokePoint>.pointAt(distance: Float, cumulative: FloatArray):
     val b = this[next]
     val length = cumulative[next] - cumulative[next - 1]
     if (length <= 0f) return a
-    return between(a, b, ((distance - cumulative[next - 1]) / length).coerceIn(0f, 1f))
+    return interpolate(a, b, ((distance - cumulative[next - 1]) / length).coerceIn(0f, 1f))
 }
 
 /** The point [t] of the way from [a] to [b]. */
-internal fun between(a: StrokePoint, b: StrokePoint, t: Float): StrokePoint =
+internal fun interpolate(a: StrokePoint, b: StrokePoint, t: Float): StrokePoint =
     a.copy(
         x = lerp(a.x, b.x, t),
         y = lerp(a.y, b.y, t),

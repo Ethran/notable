@@ -24,7 +24,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
-import com.ethran.notable.editor.canvas.PenTouches
 import com.ethran.notable.editor.ui.SelectionVisualCues
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 
@@ -42,7 +41,7 @@ private val log = ShipBook.getLogger("GestureReceiver")
  */
 private class GestureContext(
     val actions: GestureActions,
-    val penTouches: PenTouches,
+    val penOwnsTouch: () -> Boolean,
     val appSettings: AppSettings,
     val scope: CoroutineScope,
     val view: View,
@@ -81,10 +80,12 @@ private class Recognizer {
 private enum class TrackResult { Completed, Aborted, ConsumedByOther }
 
 
+/** [modifier] gets every touch before the gestures do. They leave a touch alone once [penOwnsTouch]. */
 @Composable
 fun EditorGestureReceiver(
     actions: GestureActions,
-    penTouches: PenTouches,
+    penOwnsTouch: () -> Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val appSettings = GlobalAppSettings.current
@@ -92,12 +93,11 @@ fun EditorGestureReceiver(
     var rectangleBounds by remember { mutableStateOf<Rect?>(null) }
     val view = LocalView.current
     Box(
-        modifier = Modifier
-            .then(penTouches.modifier())
+        modifier = modifier
             .pointerInput(appSettings) {
                 val ctx = GestureContext(
                     actions = actions,
-                    penTouches = penTouches,
+                    penOwnsTouch = penOwnsTouch,
                     appSettings = appSettings,
                     scope = coroutineScope,
                     view = view,
@@ -135,7 +135,7 @@ fun EditorGestureReceiver(
                             TrackResult.Completed -> {}
                         }
 
-                        if (penTouches.tookTouch) return@awaitEachGesture // it was a stroke
+                        if (penOwnsTouch()) return@awaitEachGesture // it was a stroke
                         if (finishModalGesture(recognizer, ctx)) return@awaitEachGesture
                         if (ctx.shouldAbort()) return@awaitEachGesture
 
@@ -217,7 +217,7 @@ private suspend fun AwaitPointerEventScope.trackGesture(
                 recognizer.tracker.update(relandEvent.changes)
             }
         }
-        if (ctx.penTouches.tookTouch) { // and this is the palm
+        if (ctx.penOwnsTouch()) { // and this is the palm
             if (recognizer.mode != GestureMode.Normal) return TrackResult.Aborted
             continue
         }

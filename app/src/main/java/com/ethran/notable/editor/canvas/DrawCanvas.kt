@@ -39,14 +39,23 @@ class DrawCanvas(
     private var selectionOpenAtPenDown = false
 
     /**
-     * A tap or stroke of the pen beside an open selection puts it down when it ends.
+     * A tap or stroke of the pen beside an open selection wasOpen it down when it ends. Returns whether the pen
+     * does that. Goes before the stroke: if it is a lasso, the selection it opens has to stay.
      */
-    private fun putDownSelection(event: MotionEvent) {
-        val action = event.actionMasked
-        // Checked before the stroke: if it is a lasso, the selection it opens has to stay.
-        if (action == MotionEvent.ACTION_DOWN) selectionOpenAtPenDown = selection.state.selection != null
-        if (selectionOpenAtPenDown && action == MotionEvent.ACTION_UP) selection.drop()
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) selectionOpenAtPenDown = false
+    @IgnorableReturnValue
+    fun putDownSelectionByPen(event: MotionEvent): Boolean {
+        val wasOpen = selectionOpenAtPenDown
+        val byPen = isStylusOrEraser(event.getToolType(event.actionIndex)) // not a palm beside it
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> selectionOpenAtPenDown = byPen && selection.state.selection != null
+            MotionEvent.ACTION_POINTER_DOWN -> if (byPen) selectionOpenAtPenDown = selection.state.selection != null
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (byPen) {
+                if (wasOpen) selection.drop()
+                selectionOpenAtPenDown = false
+            }
+            MotionEvent.ACTION_CANCEL -> selectionOpenAtPenDown = false
+        }
+        return wasOpen || selectionOpenAtPenDown
     }
 
     private fun isStylusOrEraser(toolType: Int): Boolean =
@@ -67,7 +76,8 @@ class DrawCanvas(
         if (hasAnyStylusPointer(event)) {
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
-            putDownSelection(event)
+            // [AndroidPen] does it itself: a pen that comes after a palm isn't seen here.
+            if (androidPen == null) putDownSelectionByPen(event)
 
             // The strokes come from the SDK ([OnyxInputHandler]) or from [PenTouches].
             // Consume completely. This prevents Compose underneath from ever
@@ -105,6 +115,7 @@ class DrawCanvas(
      */
     val rawDrawing: RawDrawingController<Bitmap> = RawDrawingController(
         pen = pen,
+        // Not for [AndroidPen]: its ink would be taken for the firmware's, and its strokes never posted.
         drawingWanted = { androidPen == null && penMayWrite },
         configurePen = inputHandler::configurePen,
         postToSurface = { area, preview, rough ->
@@ -121,10 +132,10 @@ class DrawCanvas(
         get() = viewModel.toolbarState.value.isDrawing && !page.isReadOnly && loadedShowingPosted == page.currentShowing
 
     /** Whether [androidPen] may write now. */
-    val canWrite: Boolean get() = penMayWrite && rawDrawing.showsPage
+    val androidPenMayWrite: Boolean get() = penMayWrite && rawDrawing.showsPage
 
     /** Where a pen may write now: on the sheet, but not under the toolbar. */
-    fun penArea(): RawDrawingArea {
+    fun writingArea(): RawDrawingArea {
         val toolbarHeight =
             if (viewModel.toolbarState.value.isToolbarOpen) convertDpToPixel(TOOLBAR_HEIGHT, context).toInt() else 0
         return rawDrawingArea(this, toolbarHeight, page.penArea)

@@ -49,7 +49,7 @@ private const val SELECT_ERASER_STYLE = 5
 private val SELECT_ERASER_PARAMS = floatArrayOf(5f, 9f, 9f, 0f)
 
 /** How long the user is told that a pen doesn't work. */
-internal const val PEN_ERROR_MS = 5000
+internal const val PEN_ERROR_SHOWN_MS = 5000
 
 /** What the SDK sets when it closes a session. */
 private const val PEN_STATE_OFF = 0
@@ -113,7 +113,7 @@ object NoPenDevice : PenDevice {
  * Turns off a pen that the firmware kept from an app killed while writing: it would draw its ink over that
  * of [AndroidPen], and hold the screen.
  */
-fun turnOffLeftOnyxPen(view: View): AppResult<Unit, DomainError> = try {
+fun turnOffLeftoverOnyxPen(view: View): AppResult<Unit, DomainError> = try {
     timed("setScreenHandWritingPenState(off)") { EpdController.setScreenHandWritingPenState(view, PEN_STATE_OFF) }
     AppResult.Success(Unit)
 } catch (t: Throwable) {
