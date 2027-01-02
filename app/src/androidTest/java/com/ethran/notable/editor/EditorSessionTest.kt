@@ -18,7 +18,6 @@ import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.LassoMode
 import com.ethran.notable.editor.utils.Pen
-import com.ethran.notable.editor.utils.cleanAllStrokes
 import com.ethran.notable.editor.utils.createStroke
 import com.ethran.notable.editor.utils.handleDraw
 import com.ethran.notable.editor.utils.handleErase
@@ -89,6 +88,7 @@ class EditorSessionTest {
         editor.history.commit(PageEdit(added = stroke))
         ClipboardStore.set(stroke)
         editor.selection.paste()
+        editor.tower.clearPage()
         CanvasEventBus.addImageByUri.value = editor.newPhoto(60, 40)
         editor.await("the photo is read") { editor.photoReads.get() > 0 }
         delay(100.milliseconds)
@@ -135,7 +135,7 @@ class EditorSessionTest {
         undo()
         redo()
         redo()
-        erase(*allIds()) { cleanAllStrokes(editor.view, editor.history) }
+        erase(*allIds()) { editor.tower.clearPage() }
         write(300 to 300, 380 to 500)
         undoAndRedoEverything()
     }
@@ -216,7 +216,7 @@ class EditorSessionTest {
             editor.selection.onAction(SelectionAction.Delete)
         }
         undo()
-        erase(red) { cleanAllStrokes(editor.view, editor.history) }
+        erase(red) { editor.tower.clearPage() }
         undo()
         val first = editor.view.currentPageId
         turnTo(editor.newPage())

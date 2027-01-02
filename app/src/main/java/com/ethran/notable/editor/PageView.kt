@@ -200,8 +200,8 @@ class PageView(
     val isReadOnly: Boolean
         get() = !pageReady
 
-    /** Waits until the page shown by then isn't [isReadOnly]. */
-    suspend fun awaitEditable() {
+    /** Waits until the page shown by then is [ready][pageReady]. */
+    suspend fun awaitReady() {
         val _ = pageReadyFlow.first { it }
     }
 

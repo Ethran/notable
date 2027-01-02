@@ -105,7 +105,7 @@ class DrawCanvas(
     )
 
     private val observers = CanvasObserverRegistry(
-        coroutineScope, this, page, viewModel, history, inputHandler
+        coroutineScope, this, page, viewModel, inputHandler
     )
 
     fun registerObservers() = observers.registerAll()

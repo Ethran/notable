@@ -55,8 +55,8 @@ class ImageHandler(
         // A page that is being opened takes it, once it is loaded. The same goes for a page turned to while this waits.
         do {
             val _ = page.shownRequests.first { it >= requestedPage() }
-            page.awaitEditable()
-        } while (page.isReadOnly || page.shownRequests.value < requestedPage())
+            page.awaitReady()
+        } while (!page.pageReady || page.shownRequests.value < requestedPage())
         // The view may have moved meanwhile.
         val placed = image.copy(
             x = (page.viewWidth - image.width) / 2 + page.scroll.x.toInt(),
