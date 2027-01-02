@@ -11,7 +11,7 @@ import java.util.Date
 class StrokeInRectTest {
 
     private fun stroke(vararg xy: Pair<Float, Float>): Stroke {
-        val points = xy.map { (x, y) -> StrokePoint(x = x, y = y) }
+        val points = xy.map { [x, y] -> StrokePoint(x = x, y = y) }
         return Stroke(
             id = "s",
             size = 3f,

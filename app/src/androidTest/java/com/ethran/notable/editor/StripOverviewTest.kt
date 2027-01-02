@@ -18,6 +18,8 @@ import com.ethran.notable.testing.pixels
 import java.util.Date
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -53,13 +55,13 @@ class StripOverviewTest {
             data.beforePageRead = { read.await() }
             open(awaitsPages = false)
             until("the strip opens") { view.showsStrip }
-            delay(400)
+            delay(400.milliseconds)
             assertEquals("still loading", false to listOf("p0", "p1"), view.pageReady to pagesOnScreen())
             assertEquals("a preview shows, if there is one", hasPreviews, inkShownOn("p0") > 300)
             assertEquals("an old one doesn't", 0, inkShownOn("p1"))
             read.complete(Unit)
             ready()
-            delay(150)
+            delay(150.milliseconds)
             assertTrue("then both pages", inkShownOn("p0") > 300 && inkShownOn("p1") > 300)
             checkPicture("loaded")
             assertEquals("no preview is kept", emptyList<String>(), previewed())
@@ -85,11 +87,11 @@ class StripOverviewTest {
         assertFalse("the pen", view.pageReady)
         pan(0f, -300f)
         rest()
-        delay(400)
+        delay(400.milliseconds)
         everyPageShows("scrolled")
         zoomTo(1f)
         ready()
-        delay(150)
+        delay(150.milliseconds)
         checkPicture("back in")
         assertEquals("no preview is kept", emptyList<String>(), previewed())
     }
@@ -109,18 +111,18 @@ class StripOverviewTest {
         check("zoomed out")
         repeat(12) {
             pan(0f, -112f)
-            delay(60)
+            delay(60.milliseconds)
         }
         rest()
         check("12 pages on")
         repeat(25) {
             pan(0f, 22f)
-            delay(16)
+            delay(16.milliseconds)
         }
         rest()
         check("scrolled back")
         // A drag with a little zoom: the page that was at the middle stays on the screen.
-        for ((by, scale) in listOf(-450f to .99f, -60f to 1.01f)) {
+        for ([by, scale] in listOf(-450f to .99f, -60f to 1.01f)) {
             view.settleTransform(view.currentPageId, listOf(ScreenTransform(pan = Offset(0f, by), scaleFactor = scale)), snapPivotPx = null)
             view.focusCentrePage()
         }
@@ -137,7 +139,7 @@ class StripOverviewTest {
             if (zoom == .8f) assertFalse("a page can be edited", isOverview)
             if (zoom == .15f) assertTrue("many pages can't", isOverview)
             repeat(4) { step ->
-                delay(100)
+                delay(100.milliseconds)
                 ready()
                 assertEquals("an overview at $zoom, step $step", isOverview, view.isOverview)
                 assertEquals("the pen at $zoom, step $step", !isOverview, view.pageReady)
@@ -215,11 +217,11 @@ class StripOverviewTest {
         data.beforePageRead = { read.await() }
         val preview = withContext(Dispatchers.IO) { view.firstBitmap(page) }.pixels()
         goTo(page, PageMove.PICK)
-        delay(1000)
+        delay(1.seconds)
         assertTrue("${differenceTo(preview)} pixels differ", differenceTo(preview) < preview.size / 200)
         read.complete(Unit)
         ready()
-        delay(150)
+        delay(150.milliseconds)
         checkPicture("loaded")
     }
 
@@ -236,7 +238,7 @@ class StripOverviewTest {
         goTo("p30", PageMove.PICK)
         ready()
         zoomTo(FAR_OUT)
-        delay(400)
+        delay(400.milliseconds)
         assertTrue("far from it", listOf("p2", "p4").none { it in pagesOnScreen() })
         // Saving waits, so that there can't be new previews.
         val saves = CompletableDeferred<Unit>()
@@ -250,7 +252,7 @@ class StripOverviewTest {
             assertTrue("undone", idsByPage()["p2"].orEmpty().size > moved["p2"].orEmpty().size)
             repeat(16) { pan(0f, -110f) }
             rest()
-            delay(300)
+            delay(300.milliseconds)
             assertTrue("let go", listOf("p2", "p4").none { nearby.isHeld(it) })
             repeat(16) { pan(0f, 110f) }
             rest()
@@ -277,14 +279,14 @@ class StripOverviewTest {
         zoomTo(3f)
         pan(9000f, -5200f)
         rest()
-        delay(300)
+        delay(300.milliseconds)
         assertFalse("still loading, ${describeView()}", view.pageReady)
         coroutineScope {
             val posts = AtomicInteger()
             val counting = launch(start = CoroutineStart.UNDISPATCHED) { CanvasEventBus.refreshUi.collect { posts.incrementAndGet() } }
             read.complete(Unit)
             ready()
-            delay(150)
+            delay(150.milliseconds)
             assertEquals("the post that turns the pen on", 1, posts.get())
             counting.cancel()
         }
@@ -311,7 +313,7 @@ class StripOverviewTest {
                     val step = random.nextInt(4, 60) * if (random.nextBoolean()) 1f else -1f
                     repeat(random.nextInt(4, 34)) {
                         pan(0f, step)
-                        delay(8)
+                        delay(8.milliseconds)
                     }
                     if (random.nextBoolean()) rest()
                 }

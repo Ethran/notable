@@ -686,7 +686,7 @@ class RawDrawingControllerTest {
     /** The pen is back 200 ms after the second picture, or when the settle of the erase ends. */
     @Test
     fun anEraseIsShownRoughlyAndThenAsItIsBeforeThePenComesBack() {
-        for ((byPen, penBackAt) in listOf(false to 350L, true to 500L)) {
+        for ([byPen, penBackAt] in listOf(false to 350L, true to 500L)) {
             val h = Harness()
             h.rebuildSession()
             val writes = h.writes.size
@@ -695,7 +695,7 @@ class RawDrawingControllerTest {
             assertFalse("off until $penBackAt ms", h.device.input)
             h.timer.advanceBy(1)
             assertTrue("on at $penBackAt ms", h.device.input)
-            val (rough, finished) = h.writes.drop(writes).also { assertEquals(2, it.size) }
+            val [rough, finished] = h.writes.drop(writes).also { assertEquals(2, it.size) }
             assertEquals(listOf(0L, 150L), listOf(rough.at, finished.at))
             assertEquals(listOf(box, box), listOf(rough.area, finished.area))
             assertEquals(listOf(box), rough.rough)

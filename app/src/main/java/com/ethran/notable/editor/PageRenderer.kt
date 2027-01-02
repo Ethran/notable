@@ -36,7 +36,7 @@ internal class PageRenderer(
      */
     fun draw(canvas: Canvas, screenArea: Rect, toDraw: PageToDraw): DomainError? {
         val at = toDraw.viewport
-        val (width, height) = toDraw.viewSize
+        val [width, height] = toDraw.viewSize
         val area = areaOnView(toDraw.page.sheet?.area, at, width, height)
         if (area == IntRect(0, 0, width, height))
             return drawPageArea(canvas, screenArea, backgroundArea = screenArea, toDraw)
@@ -78,8 +78,9 @@ internal class PageRenderer(
                 drawDebugRectWithLabels(canvas, RectF(canvasClipBounds), Color.BLACK)
             }
             error = try {
-                val content = pageDataManager.getContent(shown.pageId).without(toDraw.liftedIds)
-                contentPainter.draw(this, content.inArea(pageArea), at.scroll)
+                // The area first, so that only what is in it is copied again without the lifted ink.
+                val content = pageDataManager.getContent(shown.pageId).inArea(pageArea).without(toDraw.liftedIds)
+                contentPainter.draw(this, content, at.scroll)
             } catch (e: Exception) {
                 log.e("Drawing the strokes and images of page ${shown.pageId} failed", e)
                 DomainError.DrawingError("Strokes and images failed: ${e.message ?: e}")

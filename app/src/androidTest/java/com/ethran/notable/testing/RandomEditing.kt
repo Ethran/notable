@@ -10,6 +10,7 @@ import kotlinx.coroutines.yield
 import org.junit.Assert.assertTrue
 import java.util.concurrent.ThreadLocalRandom
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 
 // For each page or strip fewer than can be undone, as some edits are two steps.
 private const val MAX_EDITS = 25
@@ -61,7 +62,7 @@ internal class RandomEditing(val notebook: TestNotebook, private val turns: List
         suspend fun step(turn: Turn) {
             done += "$turn"
             turn.act()
-            for ((what, isKept) in turn.promises) assertTrue("$what, ${describe()}", notebook.isKept())
+            for ([what, isKept] in turn.promises) assertTrue("$what, ${describe()}", notebook.isKept())
             rest()
             checkPicture(describe())
             // Until it is put down, what is selected is on no page.
@@ -104,7 +105,7 @@ internal class RandomEditing(val notebook: TestNotebook, private val turns: List
                     done += "$turn"
                     turn.act()
                 }
-                delay(pauses.nextLong(if (pauses.nextInt(6) == 0) 150 else 14))
+                delay(pauses.nextLong(if (pauses.nextInt(6) == 0) 150 else 14).milliseconds)
             }
         }
         notebook.tower.dropSelection()
@@ -196,6 +197,6 @@ internal fun failWithFewest(turns: List<Turn>, run: (List<Turn>) -> Unit) {
 internal fun TestNotebook.loadSlowly(upTo: Long) {
     data.beforePageRead = {
         val slow = ThreadLocalRandom.current()
-        delay(if (slow.nextInt(3) == 0) slow.nextLong(upTo) else slow.nextLong(12))
+        delay((if (slow.nextInt(3) == 0) slow.nextLong(upTo) else slow.nextLong(12)).milliseconds)
     }
 }

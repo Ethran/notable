@@ -115,7 +115,7 @@ internal class NearbyPages(
         checkMainThread("NearbyPages.drawOnOtherThread")
         isDrawnOnOtherThread = true
         try {
-            return draw(nearbyPages.mapValues { (_, page) -> PageState(page.lease != null, page.ready, page.preview) })
+            return draw(nearbyPages.mapValues { [_, page] -> PageState(page.lease != null, page.ready, page.preview) })
         } finally {
             isDrawnOnOtherThread = false
             droppedMeanwhile.forEach { it.recycle() }
@@ -152,7 +152,7 @@ internal class NearbyPages(
 
     /** Takes in previews [read] before their pages are shown. */
     fun showPreviews(read: Map<String, Bitmap>) {
-        for ((pageId, preview) in read) nearbyPages.getOrPut(pageId) { NearbyPage(preview.width) }.show(preview)
+        for ([pageId, preview] in read) nearbyPages.getOrPut(pageId) { NearbyPage(preview.width) }.show(preview)
     }
 
     /** Lets every page go. */

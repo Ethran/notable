@@ -63,6 +63,7 @@ import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.system.measureTimeMillis
+import kotlin.time.Duration.Companion.milliseconds
 
 // How long a page drawn during a zoom waits for the next step to show it. Moving fingers make one about every 45 ms.
 private const val NEXT_STEP_MS = 50L
@@ -1016,7 +1017,7 @@ class PageView(
         if (error != null) showDrawError(error)
         val next = screen.showPreview(bitmap, drawn, requested.zoom)
         // While the fingers move, their next step shows it. Shown here too, it would only hold up that step.
-        val isMoving = withTimeoutOrNull(NEXT_STEP_MS) { viewport.first { it != requested } } != null
+        val isMoving = withTimeoutOrNull(NEXT_STEP_MS.milliseconds) { viewport.first { it != requested } } != null
         // Once the fingers are lifted, [redrawAt] draws the page: images asked for here would end its reading of them.
         if (isMoving || screen.zoomPreview !== next || redrawJob?.isActive == true) return
         CanvasEventBus.refreshUiImmediately.emit(Unit)
@@ -1130,7 +1131,7 @@ class PageView(
      * or the same page again, was shown meanwhile.
      */
     suspend fun refreshCurrentPage(): Boolean {
-        val (pageId, started) = synchronized(pageLock) { currentPageId to showing }
+        val [pageId, started] = synchronized(pageLock) { currentPageId to showing }
         log.d("Refresh page: $pageId")
         val loaded = OpenPage.load(appRepository, pageId, pageDataManager.getPageRecord(pageId))
         return withContext(Dispatchers.Main) {

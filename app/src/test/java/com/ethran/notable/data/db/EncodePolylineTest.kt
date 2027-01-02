@@ -21,7 +21,7 @@ class EncodePolylineTest {
         val decoded = decode(encode(original, precision = 5), precision = 5)
 
         assertEquals(original.size, decoded.size)
-        original.zip(decoded).forEach { (e, a) ->
+        original.zip(decoded).forEach { [e, a] ->
             assertTrue("expected $e ≈ $a", abs(e - a) < 1e-5)
         }
     }
@@ -43,7 +43,7 @@ class EncodePolylineTest {
         val decoded = decode(encoded, precision = 2)
 
         assertEquals(original.size, decoded.size)
-        original.zip(decoded).forEach { (e, a) ->
+        original.zip(decoded).forEach { [e, a] ->
             assertTrue("expected $e ≈ $a", abs(e - a) < 1e-2f)
         }
     }
@@ -65,7 +65,7 @@ class EncodePolylineTest {
         val reencodedThenDecoded = decode(reencoded, precision = 2)
 
         assertEquals(trueValues.size, reencodedThenDecoded.size)
-        trueValues.zip(reencodedThenDecoded.toList()).forEach { (original, roundTripped) ->
+        trueValues.zip(reencodedThenDecoded.toList()).forEach { [original, roundTripped] ->
             assertEquals(
                 "value $original must survive a decode-then-Float32-then-reencode cycle unchanged",
                 original.toFloat(), roundTripped, 0f
@@ -110,7 +110,7 @@ class EncodePolylineTest {
         // `delta < 0` branch of encode.
         val original = floatArrayOf(10f, 5f, 0f, -5f, -10f)
         val decoded = decode(encode(original, precision = 2), precision = 2)
-        original.zip(decoded).forEach { (e, a) ->
+        original.zip(decoded).forEach { [e, a] ->
             assertTrue("expected $e ≈ $a", abs(e - a) < 1e-2)
         }
     }

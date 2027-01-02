@@ -233,7 +233,7 @@ class StrokeRecorderTest {
     /** As when the page is turned during the merge: back in, it would push out a stroke of the new page. */
     @Test
     fun strokeDroppedWhileItIsMerged_staysDropped() = runBlocking {
-        val (left, shown) = List(2) { ring() }
+        val [left, shown] = List(2) { ring() }
         lateinit var recorder: StrokeRecorder
         var reads = 0
         val pen = CountingRenderer(object : StrokeRenderer by ShapesRenderer {
@@ -324,7 +324,7 @@ class StrokeRecorderTest {
             "written" to written, "moved" to moved, "upside down" to upsideDown,
             "thicker" to thicker, "grey" to grey,
         )
-        for ((edit, stroke) in edits) {
+        for ([edit, stroke] in edits) {
             val byPen = render { canvas, offset -> penRenderer.drawStroke(canvas, stroke, offset) }
             assertTrue("the pen draws", difference(byPen, white) > 200)
             val difference = difference(byPen, recorder.render(listOf(stroke)))
@@ -394,7 +394,7 @@ class StrokeRecorderTest {
     fun recordAhead_startsWithTheNearestStrokes_onWhicheverPage() = runBlocking {
         val pen = CountingRenderer()
         // The second page's coordinates are 5000 off those of the first.
-        val (below, beside, inView, nearOnNext) =
+        val [below, beside, inView, nearOnNext] =
             listOf(Offset(0f, 3000f), Offset(3000f, 0f), Offset.Zero, Offset(0f, 5300f))
                 .map { offsetStroke(stroke(), it) }
         val areaOnNext = Rect(areaInView).apply { offset(0, 5000) }

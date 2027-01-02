@@ -69,6 +69,8 @@ import java.lang.reflect.Field
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 // Of 255, in one colour channel. A stroke's edge is shaded a little differently when only a part of it is drawn:
 // by up to 34 when this was written.
@@ -219,7 +221,7 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
     /** Leaves the editor and opens it again on the page it was left at. */
     suspend fun reopen() {
         val pageId = view.currentPageId
-        val (width, height) = view.viewWidth to view.viewHeight
+        val [width, height] = view.viewWidth to view.viewHeight
         leave()
         scope = MainScope()
         compose(pageId, width, height)
@@ -293,12 +295,12 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
      */
     suspend fun checkPicture(ignoredLinePx: Int = 0, isExact: Boolean = false, steps: () -> String) {
         // Photos may still be read, and come with a redraw then.
-        val areRead = withTimeoutOrNull(10_000) { while (view.preparer.isReadingImages) delay(10) } != null
+        val areRead = withTimeoutOrNull(10.seconds) { while (view.preparer.isReadingImages) delay(10.milliseconds) } != null
         assertTrue("the photos are read", areRead)
         assertTrue("the page is loaded", view.isDrawable)
         // Another context, so that its reads aren't counted.
         val newPainter = ContentPainter(ContextWrapper(app))
-        val (width, height) = view.viewWidth to view.viewHeight
+        val [width, height] = view.viewWidth to view.viewHeight
         val pages = view.shownPages
         val photos = pages.pagesUnder(IntRect(0, 0, width, height)).flatMap { data.pageDataManager.getImages(it.pageId) }
         newPainter.readImages(pages.inCoordinatesOf(view.currentPageId, PageContent(images = photos)).images, view.zoom)
@@ -326,9 +328,9 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
         }
         val wrong = shown.indices.filter { isWrong(it % width, it / width) && isThick(it % width, it / width) }
         if (wrong.isEmpty()) return
-        val (x, y) = wrong.map { it % width } to wrong.map { it / width }
+        val [x, y] = wrong.map { it % width } to wrong.map { it / width }
         val largest = wrong.maxOf { colorDifference(shown[it], drawn[it]) }
-        val files = listOf("shown" to shown, "drawn" to drawn).map { (name, pixels) -> save(name, pixels, width, height) }
+        val files = listOf("shown" to shown, "drawn" to drawn).map { [name, pixels] -> save(name, pixels, width, height) }
         fail(
             "${wrong.size} pixels differ from a new drawing, by up to $largest, x ${x.min()}..${x.max()}, y ${y.min()}..${y.max()}, " +
                 "${view.viewport.value}, after ${steps()}\n$files"
@@ -337,7 +339,7 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
 
     /** Draws what the view shows, with [painter]. Returns what went wrong, or null. */
     private fun drawAnew(canvas: Canvas, screen: Rect, painter: ContentPainter): DomainError? {
-        val (page, viewport) = view.openPage to view.viewport.value
+        val [page, viewport] = view.openPage to view.viewport.value
         val vertical = view.privateField("vertical") as VerticalNotebook
         val strip = vertical.strip?.run { StripViewport(layout, placedPage(page.pageId), viewport, screen.width(), screen.height()) }
         if (strip == null) {
@@ -363,16 +365,16 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
     }
 
     /** [at] in page coordinates. */
-    fun path(vararg at: Pair<Int, Int>): List<SimplePointF> = at.map { (x, y) ->
-        val (scroll, zoom) = view.viewport.value
+    fun path(vararg at: Pair<Int, Int>): List<SimplePointF> = at.map { [x, y] ->
+        val [scroll, zoom] = view.viewport.value
         Offset(x / zoom + scroll.x, y / zoom + scroll.y).let { SimplePointF(it.x, it.y) }
     }
 
     /** [at] as the eraser and the lasso take it, on the screen. */
-    fun track(vararg at: Pair<Int, Int>): List<SimplePointF> = at.map { (x, y) -> SimplePointF(x.toFloat(), y.toFloat()) }
+    fun track(vararg at: Pair<Int, Int>): List<SimplePointF> = at.map { [x, y] -> SimplePointF(x.toFloat(), y.toFloat()) }
 
     /** What the pen reports on its way through [at], in page coordinates. */
-    fun points(vararg at: Pair<Int, Int>): List<StrokePoint> = path(*at).zipWithNext().flatMap { (a, b) ->
+    fun points(vararg at: Pair<Int, Int>): List<StrokePoint> = path(*at).zipWithNext().flatMap { [a, b] ->
         List(31) { StrokePoint(a.x + (b.x - a.x) * it / 30, a.y + (b.y - a.y) * it / 30, pressure = 0.5f) }
     }
 

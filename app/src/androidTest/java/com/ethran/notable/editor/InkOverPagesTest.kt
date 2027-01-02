@@ -74,10 +74,10 @@ class InkOverPagesTest {
         assertTrue(waitForCondition(5000) { view.pageReady })
 
         // Three strokes at the break: over it for the most part above, for the most part below, and below it.
-        for ((top, bottom) in listOf(340f to 440f, 380f to 520f, 450f to 500f)) onMain {
-            val (scroll, zoom) = view.viewport.value
+        for ([top, bottom] in listOf(340f to 440f, 380f to 520f, 450f to 500f)) onMain {
+            val [scroll, zoom] = view.viewport.value
             val points = listOf(200f to top, 230f to (top + bottom) / 2, 260f to bottom)
-                .map { (x, y) -> StrokePoint(x / zoom + scroll.x, y / zoom + scroll.y, pressure = .5f) }
+                .map { [x, y] -> StrokePoint(x / zoom + scroll.x, y / zoom + scroll.y, pressure = .5f) }
             assertNotNull(handleDraw(view, history, 5f, Color.BLACK, Pen.BALLPEN, points))
         }
         val written = content()
@@ -94,7 +94,7 @@ class InkOverPagesTest {
 
         onMain {
             val lasso = listOf(150f to 50f, 300f to 50f, 300f to 300f, 150f to 300f, 150f to 50f)
-            handleErase(view, history, lasso.map { (x, y) -> SimplePointF(x, y) }, Eraser.SELECT)
+            handleErase(view, history, lasso.map { [x, y] -> SimplePointF(x, y) }, Eraser.SELECT)
         }
         assertEquals("erased there", listOf(0, 0), counts())
         onMain { history.undo() }
@@ -109,7 +109,7 @@ class InkOverPagesTest {
     /** An export has it on both pages, but only if they scroll as one strip. */
     @Test(timeout = 60_000)
     fun inAnExportItIsOnBothPages() = runBlocking {
-        val (above, below) = views.seedNotebook(SheetSize(400, 300), SheetSize(600, 300))
+        val [above, below] = views.seedNotebook(SheetSize(400, 300), SheetSize(600, 300))
         // Each 8 px high, half of it over the break. The upper page lies 100 px in from the edge of the lower one.
         val strokes = listOf(testStroke(above, x = 100f, y = 296f), testStroke(below, x = 300f, y = -4f))
         views.data.db.strokeDao().create(strokes)

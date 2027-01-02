@@ -32,6 +32,7 @@ import org.junit.runner.RunWith
 import java.io.IOException
 import java.util.Date
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Edits made through [PageDataManager] reach the database through [PageSaver] exactly as they were
@@ -153,7 +154,7 @@ class PageSaverTest {
     /** Were only its old page saved, the ink would be on neither if the app ended before the next save. */
     @Test(timeout = 30000)
     fun inkMovedToAPageThatCannotBeSaved_isStillStoredOnItsOldOne_andOtherPagesAreSaved() = runBlocking {
-        val (from, over, to) = List(3) { seedLoadedPage(strokes = 1) }
+        val [from, over, to] = List(3) { seedLoadedPage(strokes = 1) }
         val other = seedLoadedPage(strokes = 1)
         val content = pageDataManager.getStrokes(from).single()
         fun moveTo(pageId: String, stroke: Stroke) = pageDataManager.move(stroke, stroke.copy(pageId = pageId)).added.strokes.single()
@@ -199,7 +200,7 @@ class PageSaverTest {
 
     @Test(timeout = 30000)
     fun changesToADeletedPage_areDropped_andOtherPagesAreStillSaved() = runBlocking {
-        val (deletedPage, keptPage) = TestNotebookSeeder.seedNotebook(
+        val [deletedPage, keptPage] = TestNotebookSeeder.seedNotebook(
             data.db, pageCount = 2, strokesPerPage = 5
         ).pageIds
         pageDataManager.requestPageLoadJoin(deletedPage)
@@ -239,7 +240,7 @@ class PageSaverTest {
         val beforeEdit = System.currentTimeMillis()
         pageDataManager.add(testStroke(pageId))
         val afterEdit = System.currentTimeMillis()
-        delay(50)
+        delay(50.milliseconds)
         assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
         // The page is stamped with the time of its edit, the notebook with the time of the save.
         assertTrue(pageUpdatedAt(pageId).time in beforeEdit..afterEdit)

@@ -17,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * QuickNav, a sync or a PDF that grows changes the pages of a notebook while the editor shows them as a strip: it follows,
@@ -98,7 +99,7 @@ class ChangedNotebookTest {
         changePages { add("p9") }
         model.changePage("p9")
         check("on a new page")
-        delay(700)
+        delay(700.milliseconds)
         assertEquals("shown once", showing + 1, view.currentShowing)
         changed("one page left", "p7") { retainAll(listOf("p9")) }
         assertEquals("the one there is", "p9" to true, view.currentPageId to view.showsStrip)
@@ -111,13 +112,13 @@ class ChangedNotebookTest {
         assertEquals(setOf("a"), select(on("p0", 150, 250, 450, 400)))
         moveSelection(y = 300)
         val showing = view.currentShowing
-        delay(100) // the selection is posted
+        delay(100.milliseconds) // the selection is posted
         coroutineScope {
             val posts = AtomicInteger()
             val counting = launch(start = CoroutineStart.UNDISPATCHED) { CanvasEventBus.refreshUi.collect { posts.incrementAndGet() } }
             changePages { addAll(listOf("p3", "p4")) }
             until("they join the strip") { view.shows("p4") }
-            delay(100)
+            delay(100.milliseconds)
             assertEquals("a stroke begun before still counts", showing to true, view.currentShowing to view.pageReady)
             assertEquals("no post, which would turn the pen off", 0, posts.get())
             counting.cancel()
@@ -143,7 +144,7 @@ class ChangedNotebookTest {
     fun noPen_whereThePageIsGone() {
         suspend fun TestNotebook.isClosed(what: String) {
             until("$what: shown by itself") { !view.showsStrip }
-            delay(150)
+            delay(150.milliseconds)
             assertFalse("$what: the pen", view.pageReady)
         }
         inNotebook {
@@ -171,7 +172,7 @@ class ChangedNotebookTest {
             val read = CompletableDeferred<Unit>()
             data.beforeStripRead = { read.await() }
             changePages { remove("p1") }
-            delay(500)
+            delay(500.milliseconds)
             drag(y = -A4_SHEET.height)
             until("on the deleted page") { view.currentPageId == "p1" }
             read.complete(Unit)

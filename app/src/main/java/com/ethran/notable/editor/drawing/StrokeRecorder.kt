@@ -113,9 +113,9 @@ internal class StrokeRecorder(
 
     /** The strokes of [pages] that are worth recording, those in view first. */
     private fun nearestFirst(pages: List<Pair<List<Stroke>, Rect>>): List<Stroke> = pages
-        .flatMap { (strokes, areaInView) -> worthRecording(strokes).map { it to it.distanceFrom(areaInView) } }
-        .sortedBy { (_, distance) -> distance }
-        .map { (stroke, _) -> stroke }
+        .flatMap { [strokes, areaInView] -> worthRecording(strokes).map { it to it.distanceFrom(areaInView) } }
+        .sortedBy { [_, distance] -> distance }
+        .map { [stroke, _] -> stroke }
 
     // Only slow pens, and only opaque ink: see-through ink could get a wrong colour from its recording.
     private fun worthRecording(strokes: List<Stroke>): List<Stroke> = strokes.filter {

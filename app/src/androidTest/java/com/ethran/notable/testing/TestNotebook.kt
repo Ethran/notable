@@ -44,6 +44,7 @@ import java.io.File
 import java.util.Date
 import kotlin.math.floor
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 
 /** The view of a [TestNotebook]: smaller than [A4_SHEET], so that there is something to scroll both ways. */
 internal const val VIEW_WIDTH = 820
@@ -69,10 +70,10 @@ internal fun PageContent.asSeen(): SeenContent = rows().groupingBy { it.copy(id 
 
 /** Fails with what is missing on the pages and what is there too often, if the ink isn't the [expected]. */
 internal fun assertSameContent(moment: String, expected: Map<String, SeenContent>, actual: Map<String, SeenContent>) {
-    fun SeenContent.beyond(other: SeenContent) = filter { (row, count) -> count > other.getOrDefault(row, 0) }.keys
+    fun SeenContent.beyond(other: SeenContent) = filter { [row, count] -> count > other.getOrDefault(row, 0) }.keys
         .map { "${if (it.pointCount == 0) "a photo" else "a stroke"} at ${it.left}, ${it.top}" }
     val wrong = (expected.keys + actual.keys).flatMap { page ->
-        val (wanted, found) = expected[page].orEmpty() to actual[page].orEmpty()
+        val [wanted, found] = expected[page].orEmpty() to actual[page].orEmpty()
         wanted.beyond(found).map { "$page lacks $it" } + found.beyond(wanted).map { "$page has too often $it" }
     }
     if (wrong.isNotEmpty()) throw AssertionError("$moment\n" + wrong.joinToString("\n"))
@@ -122,7 +123,7 @@ internal class TestNotebook(
         runBlocking {
             data.db.notebookDao().create(Notebook(id = id, pageIds = pages, defaultSheet = sheets.last()))
             data.db.withTransaction {
-                for ((i, sheet) in sheets.withIndex())
+                for ([i, sheet] in sheets.withIndex())
                     data.db.pageDao().create(Page(id = pages[i], notebookId = id, background = background, sheet = sheet))
             }
         }
@@ -152,8 +153,8 @@ internal class TestNotebook(
     /** Stores ink on every page, some of it over the page's bottom, its top and its left side. */
     suspend fun storeStrokes() {
         val random = Random(7)
-        val strokes = pages.zip(sheets).flatMap { (page, sheet) ->
-            val (width, height) = sheet ?: A4_SHEET
+        val strokes = pages.zip(sheets).flatMap { [page, sheet] ->
+            val [width, height] = sheet ?: A4_SHEET
             fun anywhere() = random.nextInt(width) to random.nextInt(height)
             List(12) { stroke(page, anywhere(), anywhere(), id = "$page-$it") } + listOf(
                 stroke(page, width * 3 / 10 to height - 80, width / 2 to height + 300, id = "$page-bottom"),
@@ -176,7 +177,7 @@ internal class TestNotebook(
 
     /** Gives every page a file of its own with a picture for its background: [PICTURE], with a black bar at the top. */
     suspend fun storePictures() {
-        val (width, height) = checkNotNull(sheets.first())
+        val [width, height] = checkNotNull(sheets.first())
         val picture = createBitmap(width, height)
         Canvas(picture).run {
             drawColor(PICTURE)
@@ -207,7 +208,7 @@ internal class TestNotebook(
         val end = System.nanoTime() + ms * 1_000_000
         while (!condition()) {
             assertTrue("$what: waited in vain, ${describeView()}", System.nanoTime() < end)
-            delay(5)
+            delay(5.milliseconds)
         }
     }
 
@@ -216,7 +217,7 @@ internal class TestNotebook(
 
     /** Waits until the pages are loaded, and the toolbar shows the page in focus. */
     suspend fun settle(what: String) {
-        delay(60)
+        delay(60.milliseconds)
         until("$what: the page in the toolbar") { model.toolbarState.value.pageId == view.currentPageId }
         ready()
         until("$what: its number") { model.toolbarState.value.currentPageNumber == pages.indexOf(view.currentPageId) }
@@ -310,7 +311,7 @@ internal class TestNotebook(
     }
 
     fun commit(onScreen: List<StrokePoint>) {
-        val (scroll, zoom) = view.viewport.value
+        val [scroll, zoom] = view.viewport.value
         val points = onScreen.map { it.copy(x = it.x / zoom + scroll.x, y = it.y / zoom + scroll.y) }
         handleDraw(view, editor.history, strokeSize = 5f, Color.BLACK, Pen.FOUNTAIN, points)
     }
@@ -339,12 +340,12 @@ internal class TestNotebook(
 
     suspend fun undo() {
         tower.undo()
-        delay(40)
+        delay(40.milliseconds)
     }
 
     suspend fun redo() {
         tower.redo()
-        delay(40)
+        delay(40.milliseconds)
     }
 
     /* ---------------- what a sync or QuickNav changes meanwhile ---------------- */
@@ -486,7 +487,7 @@ internal class TestNotebook(
     fun checkShows(what: String, picture: IntArray) =
         assertEquals("$what: pixels that differ, ${describeView()}", 0, differenceTo(picture))
 
-    private fun pointsThrough(at: List<Place>): List<StrokePoint> = at.zipWithNext().flatMap { (a, b) ->
+    private fun pointsThrough(at: List<Place>): List<StrokePoint> = at.zipWithNext().flatMap { [a, b] ->
         List(12) { StrokePoint(a.first + (b.first - a.first) * it / 12f, a.second + (b.second - a.second) * it / 12f, pressure = 0.5f) }
     } + at.last().let { StrokePoint(it.first.toFloat(), it.second.toFloat(), pressure = 0.5f) }
 

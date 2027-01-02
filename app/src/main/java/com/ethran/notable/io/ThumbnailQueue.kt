@@ -269,7 +269,7 @@ class ThumbnailQueue @Inject constructor(
     }
 
     private suspend fun process(request: Request) {
-        val (pageId, fullWidth) = request
+        val [pageId, fullWidth] = request
         val result = try {
             thumbnailGenerator.ensureThumbnail(pageId, fullWidth)
         } catch (e: CancellationException) {

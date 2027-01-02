@@ -124,7 +124,7 @@ class SelectionUndoTest {
         onMain {
             moveTo(50, 70)
             tower.dropSelection()
-            val moved = original.mapValues { (_, it) -> it.copy(left = it.left + 50, top = it.top + 70) }
+            val moved = original.mapValues { [_, it] -> it.copy(left = it.left + 50, top = it.top + 70) }
             assertEquals("moved twice", moved, looks())
             history.undo()
             assertEquals("one undo", original, looks())

@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -34,6 +35,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.seconds
 
 private const val DEFAULT_TITLE = "New notebook"
 
@@ -74,7 +76,7 @@ class NewNotebookViewModel @Inject constructor(
     val breadcrumbFolders: StateFlow<List<Folder>> = _state.map { it.folderId }
         .distinctUntilChanged()
         .map { appRepository.folderRepository.getFolderPath(it) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), emptyList())
 
     private val createdChannel = Channel<CreatedNotebook>(Channel.BUFFERED)
     val created: Flow<CreatedNotebook> = createdChannel.receiveAsFlow()

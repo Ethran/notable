@@ -180,7 +180,7 @@ class BugReportGenerator(
         return logs.lines().joinToString("\n") { line ->
             val match = Regex(LOG_LINE_REGEX).find(line)
             if (match != null) {
-                val (datetime, _, _, level, tag, message) = match.destructured
+                val [datetime, _, _, level, tag, message] = match.destructured
                 val flag = when (level) {
                     "E" -> "🔴"
                     "W" -> "🟠"

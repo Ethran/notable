@@ -1,7 +1,9 @@
 package com.ethran.notable.editor
 
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.toOffset
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
 import org.junit.Assert.assertEquals
@@ -108,5 +110,17 @@ class SheetLayoutTest {
         assertEquals(viewWidth / 1860f, fitZoomFor(FitMode.FIT_TO_WIDTH, sheet, viewWidth), 0f)
         assertEquals(1f, fitZoomFor(FitMode.REAL, sheet, viewWidth), 0f)
         assertEquals(1f, fitZoomFor(FitMode.FIT_TO_WIDTH, null, viewWidth), 0f)
+    }
+
+    @Test
+    fun anAreaAwayFromTheOrigin_keepsTheViewAsItsSheetWould() {
+        val sheet = SheetSize(3 * viewWidth, 3 * viewHeight)
+        val offset = IntOffset(-700, 900)
+        val moved = sheet.area.translate(offset)
+        for (far in listOf(Offset(-1e5f, -1e5f), Offset(1e5f, 1e5f))) {
+            val at = PageViewport(far, 1f)
+            assertEquals(fitted(sheet, far) + offset.toOffset(), fittedToArea(at, moved, viewWidth, viewHeight).scroll)
+            assertEquals(framed(sheet, far) + offset.toOffset(), framedOnArea(at, moved, viewWidth, viewHeight).scroll)
+        }
     }
 }

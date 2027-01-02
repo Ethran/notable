@@ -92,7 +92,7 @@ internal class StripRenderer(
     private fun drawPageContent(
         canvas: Canvas, content: PageContent, viewport: PageViewport, shown: Rect, room: StrokeRecorder.Room,
     ): DomainError? {
-        val (scroll, zoom) = viewport
+        val [scroll, zoom] = viewport
         val onPage = Rect(
             floor(shown.left / zoom + scroll.x).toInt(),
             floor(shown.top / zoom + scroll.y).toInt(),

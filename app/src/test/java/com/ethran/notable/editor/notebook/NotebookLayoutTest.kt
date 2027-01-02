@@ -41,7 +41,7 @@ class NotebookLayoutTest {
             -500.0 to "a", 0.0 to "a", 999.0 to "a", 1000.0 to "b", 1499.0 to "b", 1500.0 to "c",
             2500.0 to "c", 9000.0 to "c",
         )
-        for ((y, page) in at) assertEquals("at $y", page, layout.pageAt(y).pageId)
+        for ([y, page] in at) assertEquals("at $y", page, layout.pageAt(y).pageId)
     }
 
     @Test

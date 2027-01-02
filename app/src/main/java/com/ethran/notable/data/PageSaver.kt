@@ -173,7 +173,7 @@ class PageSaver @Inject constructor(
     /** Writes all of [changes] or, if it throws, none. */
     private suspend fun writeTogether(changes: Map<String, PageChanges>): Map<String, PageSaveTimestamps> =
         db.withTransaction {
-            buildMap { for ((pageId, pageChanges) in changes) writePage(pageId, pageChanges)?.let { put(pageId, it) } }
+            buildMap { for ([pageId, pageChanges] in changes) writePage(pageId, pageChanges)?.let { put(pageId, it) } }
         }
 
     // Returns the page's updatedAt before and after the write; null if it had no edits.
@@ -226,8 +226,8 @@ class PageSaver @Inject constructor(
 
 /** These changes in groups to save apart from each other: the pages of one edit are in one ([PageChanges.editedWith]). */
 internal fun Map<String, PageChanges>.groups(): List<Map<String, PageChanges>> =
-    entries.fold(emptyList<Set<String>>()) { groups, (pageId, changes) ->
+    entries.fold(emptyList<Set<String>>()) { groups, [pageId, changes] ->
         val pages = changes.editedWith + pageId
-        val (joined, others) = groups.partition { group -> pages.any { it in group } }
+        val [joined, others] = groups.partition { group -> pages.any { it in group } }
         others.plusElement(joined.fold(pages, Set<String>::plus))
     }.map { group -> filterKeys { it in group } }

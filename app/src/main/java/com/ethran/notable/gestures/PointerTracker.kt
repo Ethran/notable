@@ -256,7 +256,7 @@ class PointerTracker(
 
     private fun startLivePair() {
         val pressed = pointers.filterValues { it.pressed }
-        val (a, b) = pressed.values.toList()
+        val [a, b] = pressed.values.toList()
         livePair = pressed.keys.first() to pressed.keys.last()
         liveStartDistance = (a.currentPosition - b.currentPosition).getDistance()
         liveStartCentroid = (a.currentPosition + b.currentPosition) / 2f
@@ -273,7 +273,7 @@ class PointerTracker(
     }
 
     private fun distance(pair: Pair<Long, Long>?): Float? {
-        val (a, b) = pair ?: return null
+        val [a, b] = pair ?: return null
         val trackA = pointers[a] ?: return null
         val trackB = pointers[b] ?: return null
         return (trackA.currentPosition - trackB.currentPosition).getDistance()

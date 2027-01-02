@@ -79,7 +79,7 @@ import android.graphics.Color as AndroidColor
 private fun AppSettings.withToolbarEdit(
     edit: (ToolbarLayout, List<ToolbarPen>) -> Pair<ToolbarLayout, List<ToolbarPen>>
 ): AppSettings {
-    val (layout, pens) = edit((toolbarLayout ?: ToolbarLayout.DEFAULT).validated(toolbarPens), toolbarPens)
+    val [layout, pens] = edit((toolbarLayout ?: ToolbarLayout.DEFAULT).validated(toolbarPens), toolbarPens)
     return copy(toolbarLayout = layout.validated(pens), toolbarPens = pens)
 }
 

@@ -134,7 +134,7 @@ class NotebookSerializerPageTest {
 
     private fun assertPointsApprox(expected: List<StrokePoint>, actual: List<StrokePoint>) {
         assertEquals("point count", expected.size, actual.size)
-        expected.zip(actual).forEachIndexed { i, (e, a) ->
+        expected.zip(actual).forEachIndexed { i, [e, a] ->
             assertTrue("x[$i] ${e.x} ≈ ${a.x}", abs(e.x - a.x) < 1e-2f)
             assertTrue("y[$i] ${e.y} ≈ ${a.y}", abs(e.y - a.y) < 1e-2f)
             // SB v2 quantizes normalized pressure to uint16 => ~1/65535 tolerance.
@@ -272,7 +272,7 @@ class NotebookSerializerPageTest {
         val result = NotebookSerializer.deserializePage(json)
 
         assertTrue("expected Success, got $result", result is AppResult.Success)
-        val (restoredPage, restoredStrokes, restoredImages) = (result as AppResult.Success).data
+        val [restoredPage, restoredStrokes, restoredImages] = (result as AppResult.Success).data
 
         assertEquals(page.id, restoredPage.id)
         assertEquals(page.notebookId, restoredPage.notebookId)
@@ -283,7 +283,7 @@ class NotebookSerializerPageTest {
         assertEquals(page.updatedAt, restoredPage.updatedAt)
 
         assertEquals(2, restoredStrokes.size)
-        restoredStrokes.zip(strokes).forEach { (restored, original) ->
+        restoredStrokes.zip(strokes).forEach { [restored, original] ->
             assertEquals(original.id, restored.id)
             assertEquals(original.size, restored.size)
             assertEquals(original.pen, restored.pen)
@@ -319,7 +319,7 @@ class NotebookSerializerPageTest {
         val result = NotebookSerializer.deserializePage(json)
 
         assertTrue(result is AppResult.Success)
-        val (restoredPage, strokes, images) = (result as AppResult.Success).data
+        val [restoredPage, strokes, images] = (result as AppResult.Success).data
         assertEquals("empty-page", restoredPage.id)
         assertEquals(0, strokes.size)
         assertEquals(0, images.size)
@@ -343,7 +343,7 @@ class NotebookSerializerPageTest {
 
         val result = NotebookSerializer.deserializePage(newerPenJson)
         assertTrue(result is AppResult.Success)
-        val (_, strokes, _) = (result as AppResult.Success).data
+        val [_, strokes, _] = (result as AppResult.Success).data
         assertEquals(listOf("known", "newer"), strokes.map { it.id })
         assertEquals(listOf(Pen.MARKER, Pen.BALLPEN), strokes.map { it.pen })
     }
@@ -366,7 +366,7 @@ class NotebookSerializerPageTest {
 
         val result = NotebookSerializer.deserializePage(corruptedJson)
         assertTrue(result is AppResult.Success)
-        val (_, strokes, _) = (result as AppResult.Success).data
+        val [_, strokes, _] = (result as AppResult.Success).data
         assertEquals(1, strokes.size)
         assertEquals("good", strokes[0].id)
     }
@@ -443,7 +443,7 @@ class NotebookSerializerPageTest {
         val result = NotebookSerializer.deserializePage(json)
 
         assertTrue(result is AppResult.Success)
-        val (_, strokes, _) = (result as AppResult.Success).data
+        val [_, strokes, _] = (result as AppResult.Success).data
         assertEquals(1, strokes.size)
         assertPointsApprox(points, strokes[0].points)
         // Spot-check tilt + dt survived the Base64 + SB trip.

@@ -74,7 +74,7 @@ class ReceiverSecrets @Inject constructor(
 
     /** Writes [values] (null removes a key); false when they couldn't be written to disk. */
     private fun store(values: Map<String, String?>): Boolean = prefs.edit().apply {
-        values.forEach { (key, value) -> if (value == null) remove(key) else putString(key, value) }
+        values.forEach { [key, value] -> if (value == null) remove(key) else putString(key, value) }
     }.commit()
 
     /**

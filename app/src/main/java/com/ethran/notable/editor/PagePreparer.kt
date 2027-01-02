@@ -18,6 +18,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.milliseconds
 
 // How long a redraw at another zoom waits for what it shows from files: its background and images. Without that the
 // page is drawn twice: blurry, then sharp.
@@ -78,7 +79,7 @@ internal class PagePreparer(
         try {
             coroutineScope {
                 if (!isInputWaiting) filesWait = launch {
-                    val _ = withTimeoutOrNull(FILES_WAIT_MS) { prepareFiles(toDraw) }
+                    val _ = withTimeoutOrNull(FILES_WAIT_MS.milliseconds) { prepareFiles(toDraw) }
                 }
                 recordStrokes(toDraw)
             }

@@ -18,7 +18,6 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokeRepository
 import com.ethran.notable.data.db.getPageIndex
 import com.ethran.notable.data.db.newPage
-import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.sync.downloadedPageRow
 import io.shipbook.shipbooksdk.ShipBook
@@ -187,7 +186,7 @@ class AppRepository @Inject constructor(
             updatedAt = Date()
         )
         bookRepository.createEmpty(copy)
-        for ((sourcePageId, pageId) in source.pageIds.zip(pageIds)) {
+        for ([sourcePageId, pageId] in source.pageIds.zip(pageIds)) {
             // Throwing rolls the whole copy back.
             val page = pageRepository.getWithDataById(sourcePageId)
                 ?: error("Page $sourcePageId of notebook $notebookId is missing")

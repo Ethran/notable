@@ -65,7 +65,7 @@ class UndoStepsTest {
     /** Undoing the first move here would bring the ink back where it began, though it is on the last page still. */
     @Test
     fun `a step with ink on a page that is gone is over, and those before it`() {
-        for ((id, from, to) in listOf(Triple(1, "A", "B"), Triple(2, "B", "C"), Triple(3, "C", "D")))
+        for ([id, from, to] in listOf(Triple(1, "A", "B"), Triple(2, "B", "C"), Triple(3, "C", "D")))
             steps.add("strip", PageEdit(removed = content("$id", page = from), added = content("${id + 1}", page = to)))
         steps.add("strip", drawn("5"))
         pages -= "C"

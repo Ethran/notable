@@ -35,11 +35,11 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>) {
     }
 
     /** As wide as the widest page. */
-    val width: Int = sheets.maxOf { (_, sheet) -> sheet.width }
+    val width: Int = sheets.maxOf { [_, sheet] -> sheet.width }
 
     val pages: List<PlacedPage> = buildList(sheets.size) {
         var top = 0
-        sheets.forEachIndexed { index, (pageId, sheet) ->
+        sheets.forEachIndexed { index, [pageId, sheet] ->
             add(PlacedPage(index, pageId, sheet, left = (width - sheet.width) / 2, top = top))
             top += sheet.height
         }

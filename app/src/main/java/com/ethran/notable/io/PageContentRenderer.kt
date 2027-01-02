@@ -34,7 +34,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 sealed class RenderTarget {
-    object Full : RenderTarget()
+    data object Full : RenderTarget()
     /**
      * The page scaled to [width] pixels wide: its sheet, or on an infinite page the screen from
      * [top] down, held upright.
@@ -67,11 +67,11 @@ class PageContentRenderer @Inject constructor(
         ensureNotMainThread("PageContentRenderer")
         return withContext(Dispatchers.Default) {
             val size = when (target) {
-                RenderTarget.Full -> exportSize(data).let { (width, height) -> RenderSize(width, height, 1f) }
+                RenderTarget.Full -> exportSize(data).let { [width, height] -> RenderSize(width, height, 1f) }
                 is RenderTarget.Thumbnail -> {
                     // A thumbnail shows its sheet; on an infinite page, one screen held upright,
                     // however far the ink reaches.
-                    val (shownWidth, shownHeight) = data.page.sheet?.let { it.width to it.height }
+                    val [shownWidth, shownHeight] = data.page.sheet?.let { it.width to it.height }
                         ?: (screenShortSide to screenLongSide)
                     val height = (target.width.toLong() * shownHeight / shownWidth).toInt().coerceAtLeast(1)
                     RenderSize(target.width, height, target.width.toFloat() / shownWidth)

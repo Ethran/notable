@@ -79,7 +79,7 @@ fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
 
 /** Page bounds of a selection of [content], all of one page: tight around images, with room around strokes. */
 fun selectionBounds(content: PageContent): Rect {
-    val (strokes, images) = content
+    val [strokes, images] = content
     val bounds = Rect()
     if (images.isNotEmpty()) bounds.union(imageBoundsInt(images))
     if (strokes.isNotEmpty()) {
@@ -156,8 +156,8 @@ fun handleSelect(
                 state.firstPageCut = completePoints
             }
             // let's get stroke selection from that
-            val (_, after) = divideStrokesFromCut(page.pageDataManager.getStrokes(cutPage.pageId), state.firstPageCut!!)
-            val (middle, _) = divideStrokesFromCut(after, state.secondPageCut!!)
+            val [_, after] = divideStrokesFromCut(page.pageDataManager.getStrokes(cutPage.pageId), state.firstPageCut!!)
+            val [middle, _] = divideStrokesFromCut(after, state.secondPageCut!!)
             if (middle.isNotEmpty()) selection.select(PageContent(middle))
         }
     } else {
@@ -189,7 +189,7 @@ fun selectContentInRectangle(
     val byBounds = maxOf(rectToSelect.width(), rectToSelect.height()) <
         convertDpToPixel(SELECT_BY_BOUNDS_MAX_SIZE, page.context)
     // Of the pages that are loaded.
-    val found = page.shownPages.pagesUnder(rectToSelect.toComposeIntRect()).mapNotNull { (pageId, viewport) ->
+    val found = page.shownPages.pagesUnder(rectToSelect.toComposeIntRect()).mapNotNull { [pageId, viewport] ->
         val inPageCoordinates = toPageCoordinates(rectToSelect, viewport.zoom, viewport.scroll)
         val images = page.pageDataManager.getImagesInRectangle(inPageCoordinates, pageId)
         val strokes = page.pageDataManager.getStrokesInRectangle(inPageCoordinates, pageId, byBounds)

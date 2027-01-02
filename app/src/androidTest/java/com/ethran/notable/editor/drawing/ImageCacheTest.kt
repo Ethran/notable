@@ -36,6 +36,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.concurrent.CountDownLatch
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 /** An image's file is read once, with the pixels it needs, and never by a draw. A deleted file shows what is kept. */
 @RunWith(AndroidJUnit4::class)
@@ -131,9 +133,9 @@ class ImageCacheTest {
         val freeMain = CountDownLatch(1)
         launch(Dispatchers.Main) { freeMain.await() }
         launch(Dispatchers.Default) { cache.decodeAhead(listOf(image()), zoom = 1f) }
-        delay(200)
+        delay(200.milliseconds)
         try {
-            withTimeout(5000) {
+            withTimeout(5.seconds) {
                 cache.decodeAhead(emptyList(), zoom = 1f)
                 cache.decodeAhead(listOf(there), zoom = 1f)
             }

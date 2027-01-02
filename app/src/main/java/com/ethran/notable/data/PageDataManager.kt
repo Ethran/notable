@@ -406,7 +406,7 @@ class PageDataManager @Inject constructor(
     }
 
     private fun evictCandidatesLocked(): List<EvictCandidate> =
-        entries.map { (id, e) -> EvictCandidate(id, e.sizeBytes, isPinnedLocked(id, e), e.lastAccessSeq) }
+        entries.map { [id, e] -> EvictCandidate(id, e.sizeBytes, isPinnedLocked(id, e), e.lastAccessSeq) }
 
     /* ---------------- memory reporting ---------------- */
 
@@ -421,7 +421,7 @@ class PageDataManager @Inject constructor(
      */
     fun memorySnapshot(): MemorySnapshot = synchronized(lock) {
         val runtime = Runtime.getRuntime()
-        val pages = entries.map { (id, e) ->
+        val pages = entries.map { [id, e] ->
             PageMemoryRow(
                 pageId = id,
                 strokeCount = e.strokes?.size ?: 0,
@@ -604,7 +604,7 @@ class PageDataManager @Inject constructor(
     fun cancelLoadsExcept(keep: Set<String>) {
         synchronized(lock) {
             val toCancel = entries
-                .filter { (id, e) -> e.loadJob?.isActive == true && id !in keep && id !in held }
+                .filter { [id, e] -> e.loadJob?.isActive == true && id !in keep && id !in held }
                 .keys.toList()
             for (id in toCancel) {
                 entries[id]?.loadJob?.cancel()
@@ -1063,7 +1063,7 @@ class PageDataManager @Inject constructor(
      * lay them over the database rows, which may or may not include them yet.
      */
     internal fun takeUnsaved(): Map<String, PageChanges> = synchronized(lock) {
-        for ((pageId, changes) in unsaved) {
+        for ([pageId, changes] in unsaved) {
             saving.getOrPut(pageId) { PageChanges() }.putAll(changes)
         }
         unsaved.clear()
@@ -1093,7 +1093,7 @@ class PageDataManager @Inject constructor(
         wakeSaverOnFailure: Boolean = false,
     ) {
         synchronized(lock) {
-            for ((pageId, changes) in saving) {
+            for ([pageId, changes] in saving) {
                 if (pageId in failedPageIds) {
                     unsaved[pageId]?.let { changes.putAll(it) }
                     unsaved[pageId] = changes
@@ -1223,7 +1223,7 @@ class PageDataManager @Inject constructor(
         width: Int,
         renderWidth: Int = width,
     ): Bitmap? {
-        val (entry, request) = synchronized(lock) {
+        val [entry, request] = synchronized(lock) {
             val entry = getOrCreateEntryLocked(pageId)
             entry.backgroundJob?.cancel()
             entry.backgroundJob = null
@@ -1361,7 +1361,7 @@ class PageDataManager @Inject constructor(
             }
             // A decode of this revision at least as wide serves this one too.
             val joinable = if (joinWider) width..Int.MAX_VALUE else width..width
-            backgroundDecodes.entries.firstOrNull { (decode, _) ->
+            backgroundDecodes.entries.firstOrNull { [decode, _] ->
                 decode.source == source && decode.version === version && decode.width in joinable
             }?.value ?: startDecodeLocked(BackgroundDecode(source, width, version))
         }
@@ -1386,7 +1386,7 @@ class PageDataManager @Inject constructor(
 
     /** Decodes [decode] on a worker, and pools the render if its file is still at its version. */
     private fun startDecodeLocked(decode: BackgroundDecode): Deferred<CachedBackground?> {
-        val (source, width, version) = decode
+        val [source, width, version] = decode
         return dataLoadingScope.async(Dispatchers.IO) {
             val rendered = CachedBackground(source.path, source.pageNumber, width, version.number)
             var result: CachedBackground? = null
@@ -1474,7 +1474,7 @@ class PageDataManager @Inject constructor(
         version: BackgroundVersion? = null,
     ): Boolean {
         var rendered = true
-        for ((entry, request) in visible) {
+        for ([entry, request] in visible) {
             val result = loadBackground(entry, request, version)
             if (result?.bitmap == null && synchronized(lock) {
                     entry.pageId in held && wantsBackgroundLocked(entry, request)
@@ -1482,7 +1482,7 @@ class PageDataManager @Inject constructor(
             ) rendered = false
         }
         if (visible.isNotEmpty() && (version == null || version.publish {}))
-            CanvasEventBus.forceUpdate.emit(visible.mapTo(HashSet()) { (entry, _) -> entry.pageId })
+            CanvasEventBus.forceUpdate.emit(visible.mapTo(HashSet()) { [entry, _] -> entry.pageId })
         return rendered
     }
 
@@ -1490,7 +1490,7 @@ class PageDataManager @Inject constructor(
         val page = appRepository.pageRepository.getById(pageId) ?: return false
         val next = backgroundToLoad(page) ?: return true
         if (canonicalPath(next.path) != file) return true
-        val (entry, request) = synchronized(lock) {
+        val [entry, request] = synchronized(lock) {
             val entry = getOrCreateEntryLocked(pageId)
             // Any width the page already asks for, but for the PDF page it shows now.
             entry to requestBackgroundLocked(entry, next.path, next.pageNumber, next.width, keep = 1..Int.MAX_VALUE)
@@ -1502,7 +1502,7 @@ class PageDataManager @Inject constructor(
     @WorkerThread
     internal fun revalidateReceivedBackground(pageId: String) {
         ensureNotMainThread("revalidateReceivedBackground")
-        val (source, cached, version) = synchronized(lock) {
+        val [source, cached, version] = synchronized(lock) {
             val source = entries[pageId]?.backgroundSource ?: return
             Triple(source, backgroundCache[source], versionOfLocked(source.path))
         }
@@ -1680,7 +1680,7 @@ class PageDataManager @Inject constructor(
     /** Drop every unpinned page (used on real device-memory pressure / backgrounding). */
     private fun dropAllUnpinned() {
         synchronized(lock) {
-            val victims = entries.filter { (id, e) -> !isPinnedLocked(id, e) }.keys.toList()
+            val victims = entries.filter { [id, e] -> !isPinnedLocked(id, e) }.keys.toList()
             log.d("dropAllUnpinned evicting ${victims.size} page(s)")
             victims.forEach { removePageLocked(it) }
         }

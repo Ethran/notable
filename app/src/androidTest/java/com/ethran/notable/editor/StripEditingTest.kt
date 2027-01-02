@@ -26,6 +26,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.hypot
+import kotlin.time.Duration.Companion.milliseconds
 
 private val WIDE = SheetSize(900, 400)
 
@@ -67,7 +68,7 @@ class StripEditingTest {
 
         val old = "p0" to 1300
         assertEquals(setOf(old, "p1" to -60), starts())
-        for ((by, place) in listOf(-300 to ("p0" to 1040), -20 to ("p1" to -80), 2000 to ("p2" to 540))) {
+        for ([by, place] in listOf(-300 to ("p0" to 1040), -20 to ("p1" to -80), 2000 to ("p2" to 540))) {
             assertEquals("selected", 1, select(Rect(150, 545, 290, 700)).size)
             putDown(y = by)
             assertEquals("moved by $by", setOf(old, place), starts())
@@ -214,7 +215,7 @@ class StripEditingTest {
         val before = picture()
         val around = Rect(150, 50, 450, 200)
         val other = "p5" to 100 // if that page is in memory
-        for ((by, place) in listOf(850 to ("p2" to 150), 500 to ("p1" to 200), 0 to ("p0" to 100))) {
+        for ([by, place] in listOf(850 to ("p2" to 150), 500 to ("p1" to 200), 0 to ("p0" to 100))) {
             assertEquals("selected", 1, select(around).size)
             putDown(y = by)
             assertEquals("moved by $by", setOf(place), starts() - other)
@@ -244,7 +245,7 @@ class StripEditingTest {
         open()
         scroll(-700)
         focusOn("p0")
-        for ((x, y, place) in listOf(Triple(40, 0, "p0" to 1330), Triple(-30, -5, "p0" to 1325), Triple(0, 200, "p1" to 130))) {
+        for ([x, y, place] in listOf(Triple(40, 0, "p0" to 1330), Triple(-30, -5, "p0" to 1325), Triple(0, 200, "p1" to 130))) {
             assertEquals("selected", 1, select(on("p0", 290, 1320, 520, 1390)).size)
             putDown(x, y)
             assertEquals("moved by $x, $y", setOf(place), starts())
@@ -396,14 +397,14 @@ class StripEditingTest {
         write(100 to 100, 300 to 300)
         val strokes = savedIdsByPage()
         turnTo("p8")
-        delay(100)
+        delay(100.milliseconds)
         data.pageDataManager.removePage("p0")
         val read = CompletableDeferred<Unit>()
         data.beforePageRead = { if (it == "p0") read.await() }
         tower.undo()
         read.complete(Unit)
         settle("loaded")
-        delay(100)
+        delay(100.milliseconds)
         if (data.pageDataManager.getStrokes("p0").isNotEmpty()) undo()
         check("undone once it is loaded")
         assertEquals("gone", emptyMap<String, Set<String>>(), savedIdsByPage())
@@ -417,14 +418,14 @@ class StripEditingTest {
     fun theLassoEraser_flickedAcrossAStroke() {
         fun flick(from: Place, to: Place, bend: Float): Array<Place> = Array(40) { i ->
             val at = i / 39f
-            val (x, y) = to.first - from.first to to.second - from.second
+            val [x, y] = to.first - from.first to to.second - from.second
             val aside = bend * 4 * at * (1 - at) / hypot(x.toFloat(), y.toFloat())
             (from.first + x * at - y * aside).toInt() to (from.second + y * at + x * aside).toInt()
         }
         for (isStrip in listOf(true, false)) inNotebook(settings = { it.copy(verticalNotebooks = isStrip) }) {
             open()
             // A perfectly straight one encloses nothing.
-            for (bend in listOf(3f, 12f)) for ((from, to) in listOf((782 to 752) to (400 to 1000), (520 to 700) to (540 to 1030))) {
+            for (bend in listOf(3f, 12f)) for ([from, to] in listOf((782 to 752) to (400 to 1000), (520 to 700) to (540 to 1030))) {
                 write(342 to 848, 642 to 900, 360 to 950, 651 to 1000, 350 to 1074)
                 erase(*flick(from, to, bend), eraser = Eraser.SELECT)
                 assertEquals("bent by $bend, $from to $to, strip: $isStrip", emptyMap<String, Set<String>>(), idsByPage())

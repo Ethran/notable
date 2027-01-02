@@ -15,7 +15,7 @@ import kotlin.math.min
 data class ShownPage(val pageId: String, val viewport: PageViewport) {
     /** [track], drawn on the screen, in this page's coordinates. */
     fun toPage(track: List<SimplePointF>): List<SimplePointF> {
-        val (scroll, zoom) = viewport
+        val [scroll, zoom] = viewport
         return track.map { SimplePointF(it.x / zoom + scroll.x, it.y / zoom + scroll.y) }
     }
 }
@@ -62,7 +62,7 @@ class ShownPages private constructor(
         var right = Float.NEGATIVE_INFINITY
         var bottom = Float.NEGATIVE_INFINITY
         fun add(pageId: String, itemLeft: Float, itemTop: Float, itemRight: Float, itemBottom: Float) {
-            val (scroll, zoom) = this[pageId]?.viewport ?: return
+            val [scroll, zoom] = this[pageId]?.viewport ?: return
             left = min(left, (itemLeft - scroll.x) * zoom)
             top = min(top, (itemTop - scroll.y) * zoom)
             right = max(right, (itemRight - scroll.x) * zoom)

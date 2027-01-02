@@ -34,6 +34,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
 
 class ReceiverRoutesTest {
     @get:Rule
@@ -176,7 +177,7 @@ class ReceiverRoutesTest {
             Triple("name=a.pdf&page=2", false, notebook),
             Triple("name=a.pdf", true, notebook),
         )
-        for ((query, imported, shown) in cases) {
+        for ([query, imported, shown] in cases) {
             val host = FakeHost().apply { pushed = Pushed(notebook, imported) }
             receiver(host) { assertEquals(HttpStatusCode.OK, push(query).status) }
             assertEquals("$query, imported: $imported", listOf(File(folder.root, "a.pdf").path to shown), host.redrawn)
@@ -224,7 +225,7 @@ class ReceiverRoutesTest {
             Pushed(Target.Failed("Import failed: no pages"), imported = true) to HttpStatusCode.Accepted,
             Pushed(Target.AskToImport(DeepLink.Pdf("/x.pdf"), isReceived = false)) to HttpStatusCode.Accepted,
         )
-        for ((pushed, status) in cases) {
+        for ([pushed, status] in cases) {
             val host = FakeHost().apply { this.pushed = pushed }
             receiver(host) { assertEquals(pushed.toString(), status, push("name=a.pdf").status) }
         }
@@ -253,7 +254,7 @@ class ReceiverRoutesTest {
                         })
                     }
                 }
-                while (received().none { it.endsWith(".part") }) delay(10)
+                while (received().none { it.endsWith(".part") }) delay(10.milliseconds)
                 assertEquals(HttpStatusCode.OK, push("name=a.pdf&page=2", body = later).status)
                 rest.complete(Unit)
                 assertEquals(HttpStatusCode.Conflict, first.await().status)
@@ -275,11 +276,11 @@ class ReceiverRoutesTest {
             coroutineScope {
                 // While another push opens, both pushes of a.pdf rename and then wait to open.
                 val other = async { push("name=other.pdf") }
-                while (host.found.isEmpty()) delay(10)
+                while (host.found.isEmpty()) delay(10.milliseconds)
                 val first = async { push("name=a.pdf&page=1", body = earlier) }
-                while (!earlier.contentEquals(contentOf("a.pdf"))) delay(10)
+                while (!earlier.contentEquals(contentOf("a.pdf"))) delay(10.milliseconds)
                 val second = async { push("name=a.pdf&page=2", body = later) }
-                while (!later.contentEquals(contentOf("a.pdf"))) delay(10)
+                while (!later.contentEquals(contentOf("a.pdf"))) delay(10.milliseconds)
                 otherOpened.complete(Unit)
                 assertEquals(HttpStatusCode.OK, other.await().status)
                 assertEquals(HttpStatusCode.Conflict, first.await().status)
@@ -307,7 +308,7 @@ class ReceiverRoutesTest {
                 val first = async { push("name=a.pdf&page=1", body = earlier) }
                 firstRedrawing.await()
                 val second = async { push("name=a.pdf&page=2", body = later) }
-                while (!later.contentEquals(contentOf("a.pdf"))) delay(10)
+                while (!later.contentEquals(contentOf("a.pdf"))) delay(10.milliseconds)
                 laterRenamed.complete(Unit)
                 assertEquals(HttpStatusCode.Conflict, first.await().status)
                 assertEquals(HttpStatusCode.OK, second.await().status)
@@ -337,7 +338,7 @@ class ReceiverRoutesTest {
                 // The server's side of the request, as when the client goes away or the server stops.
                 calls.single().cancel()
                 cancelled.complete(Unit)
-                while (host.redrawn.isEmpty()) delay(10)
+                while (host.redrawn.isEmpty()) delay(10.milliseconds)
                 request.cancel()
             }
         }
@@ -370,11 +371,11 @@ class ReceiverRoutesTest {
         receiver(host, pushes) {
             coroutineScope {
                 val second = async { push("name=a.pdf&page=2", body = later) }
-                while (!later.contentEquals(contentOf("a.pdf"))) delay(10)
+                while (!later.contentEquals(contentOf("a.pdf"))) delay(10.milliseconds)
                 laterRenamed.complete(Unit)
                 assertEquals(HttpStatusCode.OK, second.await().status)
                 // Also the first push's redraw, which a later push replaced.
-                while (host.redrawsEnded.get() < 2) delay(10)
+                while (host.redrawsEnded.get() < 2) delay(10.milliseconds)
             }
         }
         assertEquals(listOf(1, 2), host.found.map { it.page })

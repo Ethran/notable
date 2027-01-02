@@ -108,7 +108,7 @@ internal class VerticalNotebook(
      * is called on the main thread. To be read before it is.
      */
     suspend fun previewsFor(strip: NotebookStrip, view: () -> StripViewport): Map<String, Bitmap> {
-        val (shown, unread) = withContext(Dispatchers.Main) {
+        val [shown, unread] = withContext(Dispatchers.Main) {
             val shown = view()
             shown to shown.pagesBetween().filterNot {
                 nearby.isReady(it.pageId) || !shown.isOverview && pageDataManager.isInMemory(it.pageId) ||
@@ -226,6 +226,6 @@ internal class VerticalNotebook(
         val read = pages.map { page ->
             async { page.pageId to reader.readPreview(strip.page(page.pageId), view.previewWidth(page), wait = false) }
         }.awaitAll()
-        buildMap { for ((pageId, preview) in read) if (preview != null) put(pageId, preview) }
+        buildMap { for ([pageId, preview] in read) if (preview != null) put(pageId, preview) }
     }
 }

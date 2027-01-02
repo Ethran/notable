@@ -31,6 +31,7 @@ import java.io.File
 import java.io.InputStream
 import java.net.InetAddress
 import java.net.UnknownHostException
+import kotlin.time.Duration.Companion.milliseconds
 
 /** What the receiver needs from the app, so that its HTTP side can be tested on the JVM. */
 interface ReceiverHost {
@@ -113,7 +114,7 @@ internal fun Application.pdfReceiver(
             // Read before answering, so the client sees the answer and not a reset connection. For
             // a short while only: a sender that stalls, e.g. without the token, gets it at once.
             suspend fun refuse(status: HttpStatusCode, text: String) {
-                withTimeoutOrNull(REFUSE_DRAIN_MILLIS) { call.receiveChannel().discard(MAX_PDF_BYTES) }
+                withTimeoutOrNull(REFUSE_DRAIN_MILLIS.milliseconds) { call.receiveChannel().discard(MAX_PDF_BYTES) }
                     ?: call.response.header(HttpHeaders.Connection, "close")
                 reply(status, text)
             }
@@ -137,7 +138,7 @@ internal fun Application.pdfReceiver(
             if (!host.isReady())
                 return@put refuse(HttpStatusCode.ServiceUnavailable, "Finish setting up Notable on the tablet first")
 
-            val (status, text) = call.receivePush(host, pushes, name, page, length)
+            val [status, text] = call.receivePush(host, pushes, name, page, length)
             reply(status, text)
         }
 

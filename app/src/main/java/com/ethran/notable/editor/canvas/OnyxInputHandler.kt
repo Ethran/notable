@@ -136,7 +136,7 @@ class OnyxInputHandler(
         log.i("Update pen and stroke")
         when (toolbarState.mode) {
             Mode.Draw, Mode.Line -> {
-                val (style, width) = liveStroke()
+                val [style, width] = liveStroke()
                 pen.setStroke(style, width, toolbarState.activePenSetting.color)
                 // Match the live square-pen nib angle to the dry render (+45°) so the calligraphy
                 // stroke doesn't rotate on pen-up.
@@ -215,7 +215,7 @@ class OnyxInputHandler(
 
             Mode.Line -> commitGesture("Line", showing, plist, startTime) {
                 val viewport = page.viewport.value
-                val (startPoint, endPoint) = getModifiedStrokeEndpoints(
+                val [startPoint, endPoint] = getModifiedStrokeEndpoints(
                     plist.points,
                     viewport.scroll,
                     viewport.zoom

@@ -53,6 +53,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 
 private const val REFRESH_MS = 1000L
 private const val COPIED_HINT_MS = 2000L
@@ -102,7 +103,7 @@ fun MemorySettings() {
     LaunchedEffect(copyTick) {
         if (copyTick == 0) return@LaunchedEffect
         showCopied = true
-        delay(COPIED_HINT_MS)
+        delay(COPIED_HINT_MS.milliseconds)
         showCopied = false
     }
 
@@ -112,7 +113,7 @@ fun MemorySettings() {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 sample()
-                delay(REFRESH_MS)
+                delay(REFRESH_MS.milliseconds)
             }
         }
     }
@@ -334,7 +335,7 @@ private fun StackedBar(total: Long, segments: List<Pair<Long, Color>>) {
     ) {
         if (total <= 0) return@Row
         var remaining = total
-        for ((bytes, color) in segments) {
+        for ([bytes, color] in segments) {
             val shown = bytes.coerceIn(0L, remaining)
             if (shown == 0L) continue
             remaining -= shown
@@ -425,11 +426,11 @@ private fun breakdownText(snap: MemorySnapshot): String = buildString {
 /** Maps each id to its LRU rank, 1 = least recently used = evicted first. */
 private fun lruRanks(idsWithSeq: List<Pair<String, Long>>): Map<String, Int> =
     idsWithSeq.sortedBy { it.second }
-        .mapIndexed { index, (id, _) -> id to index + 1 }
+        .mapIndexed { index, [id, _] -> id to index + 1 }
         .toMap()
 
 private fun headerRow(columns: List<Pair<String, Int>>): String =
-    "  " + columns.joinToString("") { (label, width) -> pad(label, width) }
+    "  " + columns.joinToString("") { [label, width] -> pad(label, width) }
 
 private fun dataRow(cells: List<String>, columns: List<Pair<String, Int>>): String =
     "  " + cells.mapIndexed { i, cell -> pad(cell, columns[i].second) }.joinToString("")

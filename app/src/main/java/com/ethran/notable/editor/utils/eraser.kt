@@ -131,7 +131,7 @@ fun handleScribbleToErase(
     val pages = page.shownPages
     val scribble = createStroke(page.currentPageId, touchPoints, strokeSize, color, pen)
     val drawn = PageContent(listOf(scribble))
-    val deletedStrokes = pages.pagesUnder(pages.screenAreaOf(drawn)).flatMap { (pageId, _) ->
+    val deletedStrokes = pages.pagesUnder(pages.screenAreaOf(drawn)).flatMap { [pageId, _] ->
         val onPage = pages.inCoordinatesOf(pageId, drawn).strokes.single().points
         strokesScribbledOver(page.pageDataManager.getStrokes(pageId), onPage, strokeSizeForDetection)
     }

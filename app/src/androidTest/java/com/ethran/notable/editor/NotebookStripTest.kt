@@ -29,6 +29,8 @@ import org.junit.runner.RunWith
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private val MIXED = listOf(A4_SHEET, SheetSize(700, 990), A4_SHEET, SheetSize(1240, 700), A4_SHEET, A4_SHEET)
 
@@ -41,7 +43,7 @@ class NotebookStripTest {
 
     @Test(timeout = 120_000)
     fun scrolling_atSeveralZooms() {
-        for ((zoom, besideToo) in listOf(1f to false, 1f to true, 1.37f to false, 0.43f to false)) {
+        for ([zoom, besideToo] in listOf(1f to false, 1f to true, 1.37f to false, 0.43f to false)) {
             for (hasInk in listOf(false, true)) inNotebook(MIXED, settings = { it.copy(writeBesideSheet = besideToo) }) {
                 if (hasInk) storeStrokes()
                 open()
@@ -74,7 +76,7 @@ class NotebookStripTest {
                 )
                 view.previewTransform(view.currentPageId, listOf(by))
             }
-            if (round % 3 == 0) delay(300) // The fingers rest: the strip is drawn meanwhile.
+            if (round % 3 == 0) delay(300.milliseconds) // The fingers rest: the strip is drawn meanwhile.
             view.settleTransform(view.currentPageId, emptyList(), snapPivotPx = Offset(400f, 500f).takeIf { round % 2 == 0 })
             view.focusCentrePage()
             ready()
@@ -95,7 +97,7 @@ class NotebookStripTest {
             view.previewTransform(view.currentPageId, listOf(ScreenTransform(pan = Offset(0f, -30.3f), scaleFactor = scale)))
         until("p1 shows its strokes") { "p1" in pagesOnScreen() && inkShownOn("p1") > 0 }
         // While the fingers rest, the strip isn't drawn again and again.
-        withTimeout(5000) { while (withTimeoutOrNull(300) { CanvasEventBus.refreshUiImmediately.drop(1).first() } != null) yield() }
+        withTimeout(5.seconds) { while (withTimeoutOrNull(300.milliseconds) { CanvasEventBus.refreshUiImmediately.drop(1).first() } != null) yield() }
         rest()
         check("zoomed out")
     }
@@ -146,7 +148,7 @@ class NotebookStripTest {
         open()
         pan(0f, -2000f)
         rest()
-        delay(250)
+        delay(250.milliseconds)
         assertFalse("no pen while a page on the screen loads", view.pageReady)
         assertTrue("but it can be scrolled on", view.isTransformationAllowed)
         read.complete(Unit)
@@ -156,12 +158,12 @@ class NotebookStripTest {
         loads.clear()
         repeat(60) {
             pan(0f, -700f)
-            delay(4)
+            delay(4.milliseconds)
         }
         settle("a flick")
         rest()
         settle("at rest")
-        delay(250)
+        delay(250.milliseconds)
         assertTrue("most of the 30 pages passed aren't loaded: $loads", loads.size <= 15)
         assertTrue("what shows is held, and not much more: ${held()}", held().containsAll(pagesOnScreen()) && held().size <= 10)
         checkPicture("after a flick")
@@ -202,7 +204,7 @@ class NotebookStripTest {
         // A turn while a finger scrolls.
         val token = drag(y = -100, ended = false)
         model.goToNextPage()
-        delay(150)
+        delay(150.milliseconds)
         repeat(5) { tower.requestTransform(token, Offset(0f, -20f), 1f, Offset.Zero) }
         tower.settleTransform(token)
         check("turned during a scroll")
@@ -276,20 +278,20 @@ class NotebookStripTest {
     fun pictures_comeWithTheirPages() = inNotebook(List(24) { SLIDE_SHEET }) {
         storePictures()
         open()
-        delay(300)
+        delay(300.milliseconds)
         coroutineScope {
             val late = AtomicInteger()
             val counting = launch(start = CoroutineStart.UNDISPATCHED) { CanvasEventBus.forceUpdate.collect { late.incrementAndGet() } }
             repeat(16) {
                 pan(0f, -420f)
-                delay(30)
+                delay(30.milliseconds)
             }
             rest()
-            delay(1000)
+            delay(1.seconds)
             check("after a flick")
             // From nearer a picture has no more to show, unlike a page of a PDF.
             zoomTo(1.9f)
-            delay(500)
+            delay(500.milliseconds)
             check("zoomed in")
             assertEquals("pictures that came later", 0, late.get())
             counting.cancel()
@@ -317,13 +319,13 @@ class NotebookStripTest {
             val read = CompletableDeferred<Unit>()
             data.beforePageRead = { if (it == "p1") read.await() }
             open()
-            delay(100)
+            delay(100.milliseconds)
             coroutineScope {
                 val posts = AtomicInteger()
                 val counting = launch(start = CoroutineStart.UNDISPATCHED) { CanvasEventBus.refreshUi.collect { posts.incrementAndGet() } }
                 read.complete(Unit)
                 until("p1 is loaded") { nearby.isReady("p1") }
-                delay(100)
+                delay(100.milliseconds)
                 assertEquals("posted, its ink reaches in: $reachesIn", reachesIn, posts.get() > 0)
                 counting.cancel()
             }
