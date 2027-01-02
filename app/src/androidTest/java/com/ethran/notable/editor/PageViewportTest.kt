@@ -316,6 +316,24 @@ class PageViewportTest {
         repaints.cancel()
     }
 
+    /** On the way out of a zoom the page is drawn smaller than shown. Once the fingers rest, it is as sharp as after the zoom. */
+    @Test(timeout = 30000)
+    fun restAfterZoomingOut_isSharp() = runBlocking {
+        val lines = IntArray(400 * 600) { if (it / 400 / 3 % 2 == 0) Color.BLACK else Color.WHITE }
+        val (pageId, view) = showBackground("lines.png", BackgroundType.Image) {
+            Bitmap.createBitmap(lines, 400, 600, Bitmap.Config.ARGB_8888)
+        }
+        lateinit var sharp: Bitmap
+        onMain {
+            view.previewTransform(pageId, listOf(ScreenTransform(scaleFactor = 0.5f)))
+            view.drawAreaScreenCoordinates(Rect(0, 0, view.viewWidth, view.viewHeight))
+            sharp = view.screen().first
+            view.windowedBitmap.eraseColor(Color.RED)
+        }
+        assertTrue(waitForCondition(5000) { view.windowedBitmap.sameAs(sharp) })
+        view.disposeOldPage()
+    }
+
     /** Holds the renders of files that begin from now on, until the result is completed. */
     private fun holdRenders(): CompletableDeferred<Unit> {
         val rendered = CompletableDeferred<Unit>()

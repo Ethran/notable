@@ -55,6 +55,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
@@ -65,6 +66,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.system.measureTimeMillis
 
@@ -79,6 +81,9 @@ private const val FRAMED_SLACK_PX = 0.5f
 // How long a redraw at another zoom waits for what it shows from files: its background and images. Without that the
 // page is drawn twice: blurry, then sharp.
 private const val FILES_WAIT_MS = 200L
+
+// How long a page drawn during a zoom waits for the next step to show it. Moving fingers make one about every 45 ms.
+private const val NEXT_STEP_MS = 50L
 
 /** What the toolbar shows of a [PageView]: the shown page's [sheet], the [fit] in force, and whether the view [isOffFit]. */
 data class ViewFit(val sheet: SheetSize?, val fit: FitMode, val isOffFit: Boolean)
@@ -885,9 +890,11 @@ class PageView(
     /**
      * A zooming transform's preview source: [bitmap] is the page as drawn last, at [viewport]. Each
      * step draws it where the current viewport shows it. Belongs to the shown page: a page change
-     * drops it.
+     * drops it. [viewZoom] is the view's own zoom when that draw began ([aheadOf]).
      */
-    private class TransformPreview(val bitmap: Bitmap, val viewport: PageViewport, val background: BackgroundFrame?)
+    private class TransformPreview(
+        val bitmap: Bitmap, val viewport: PageViewport, val viewZoom: Float, val background: BackgroundFrame?,
+    )
 
     private var transformPreview: TransformPreview? = null
 
@@ -936,7 +943,7 @@ class PageView(
         val next = commitViewport(pageId, target) ?: return
         if (transformPreview == null) {
             // The screen as it is becomes the preview's source; the view draws into the spare buffer.
-            transformPreview = TransformPreview(windowedBitmap, start, windowedBackground)
+            transformPreview = TransformPreview(windowedBitmap, start, start.zoom, windowedBackground)
             windowedBitmap = takeSpareBitmap()
         }
         showPreview(next)
@@ -960,7 +967,8 @@ class PageView(
      */
     private suspend fun drawPreview() {
         val preview = transformPreview ?: return
-        val at = viewport.value
+        val now = viewport.value
+        val at = aheadOf(now, preview.viewZoom)
         val frame = frameForFullDraw()
         val bitmap = takeSpareBitmap()
         val screen = Rect(0, 0, bitmap.width, bitmap.height)
@@ -971,10 +979,26 @@ class PageView(
         if (transformPreview !== preview) return
         // Images are read only once the fingers rest, not for every zoom on the way.
         val isWhole = viewport.value == at && !readMissingImages(screen) && success
-        transformPreview = TransformPreview(bitmap, at, frame.takeIf { isWhole })
+        transformPreview = TransformPreview(bitmap, at, now.zoom, frame.takeIf { isWhole })
         viewportBackBuffer = preview.bitmap
-        showPreview(viewport.value)
+        // While the fingers move, their next step shows it. Shown here too, it would only hold up that step.
+        val isMoving = withTimeoutOrNull(NEXT_STEP_MS) { viewport.first { it != now } } != null
+        if (isMoving || transformPreview?.bitmap !== bitmap) return
+        showPreview(now)
         CanvasEventBus.refreshUiImmediately.emit(Unit)
+        // The fingers rest: scaled up from further out, it isn't sharp yet.
+        if (at != now) previewRequests.trySend(Unit)
+    }
+
+    /**
+     * Where to draw the page for a view at [now] that had [zoomBefore] when the last draw began. On the way out that is
+     * further out, where the view will be once the next draw is done: what this one doesn't reach stays white until then.
+     */
+    private fun aheadOf(now: PageViewport, zoomBefore: Float): PageViewport {
+        if (now.zoom >= zoomBefore) return now
+        val further = (zoomBefore / now.zoom).pow(2).coerceIn(1.1f, 1.6f)
+        val middle = Offset(viewWidth / 2f, viewHeight / 2f)
+        return afterSamples(now, listOf(ScreenTransform(scaleFactor = 1f / further, zoomPivotPx = middle)))
     }
 
     /**
