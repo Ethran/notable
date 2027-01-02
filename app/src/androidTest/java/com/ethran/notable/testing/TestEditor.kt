@@ -93,6 +93,7 @@ internal class TestEditor : AutoCloseable {
     private val views = SheetPageViews(app)
     private val scope = MainScope()
     val data get() = views.data
+    val pagesLeft: List<String> get() = views.left
     val viewModel = createEditorViewModelForTest(app, data.db, data.pageDataManager)
 
     lateinit var view: PageView
@@ -289,6 +290,9 @@ internal class TestEditor : AutoCloseable {
         val picture = createBitmap(width, height).apply { setPixels(pixels, 0, width, 0, 0, width, height) }
         file.outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
+
+    /** A pen's track through [at]. */
+    fun track(vararg at: Pair<Int, Int>): List<SimplePointF> = at.map { [x, y] -> SimplePointF(x.toFloat(), y.toFloat()) }
 
     /** [at] in page coordinates. */
     fun path(vararg at: Pair<Int, Int>): List<SimplePointF> = at.map { [x, y] ->

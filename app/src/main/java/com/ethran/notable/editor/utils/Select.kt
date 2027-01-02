@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Path
 import android.graphics.Rect
 import android.graphics.RectF
+import androidx.compose.ui.graphics.toComposeIntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toOffset
@@ -21,6 +22,7 @@ import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
 import io.shipbook.shipbooksdk.ShipBook
 import kotlin.math.ceil
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sqrt
 
@@ -41,6 +43,9 @@ private val log = ShipBook.getLogger("Select")
 // A selection smaller than this on both sides (a hold without a real drag) picks strokes by their
 // bounding box, so pressing on a word or inside a circle selects it.
 private val SELECT_BY_BOUNDS_MAX_SIZE = 20.dp
+
+// A line that begins and ends this near to the two sides of a page, on the screen, is a page cut.
+private const val CUT_MARGIN_PX = 50f
 
 fun selectStrokesFromPath(strokes: List<Stroke>, path: Path): List<Stroke> {
     val bounds = RectF()
@@ -76,7 +81,7 @@ fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
 }
 
 
-/** Page bounds of a selection of [content]: tight around images, with room around strokes. */
+/** Page bounds of a selection of [content], all of one page: tight around images, with room around strokes. */
 fun selectionBounds(content: PageContent): Rect {
     val [strokes, images] = content
     val bounds = Rect()
@@ -111,34 +116,47 @@ fun selectionBitmap(page: PageView, pageBounds: Rect, content: PageContent): Bit
 }
 
 /**
- * Selects with the lasso [points] (page coordinates): strokes by [lassoMode], images with all corners inside. A line
- * from one side of the page to the other is a page cut instead: the first one stays open, and a second one selects the
- * strokes between them.
+ * Selects with the lasso [track], as drawn on the screen: strokes by [lassoMode], images with all corners inside. In a
+ * strip it selects on every page with ink there. A line from one side of a page to the other is a page cut instead:
+ * the first one stays open, and a second one selects the strokes of its page between them.
  */
 fun handleSelect(
     page: PageView,
     selection: SelectionController,
     lassoMode: LassoMode,
-    points: List<SimplePointF>
+    track: List<SimplePointF>
 ) {
     val state = selection.state
+    val pages = page.shownPages
+    // The second cut goes with the first, which is one of the page under it.
+    val cutPage = state.cutPageId?.let { pages[it] } ?: pages.pageAt(trackBounds(track).center.y.toFloat())
+    val points = cutPage.toPage(track)
 
-    val firstPointPosition =
-        if (points.first().x < 50) SelectPointPosition.LEFT else if (points.first().x > page.viewWidth - 50) SelectPointPosition.RIGHT else SelectPointPosition.CENTER
-    val lastPointPosition =
-        if (points.last().x < 50) SelectPointPosition.LEFT else if (points.last().x > page.viewWidth - 50) SelectPointPosition.RIGHT else SelectPointPosition.CENTER
+    // The sides of the page, or of the view where the page goes on past it.
+    val inView = cutPage.viewport.toPage(Rect(0, 0, page.viewWidth, page.viewHeight))
+    val left = if (cutPage.sheet != null) max(0, inView.left) else inView.left
+    val right = cutPage.sheet?.let { min(it.width, inView.right) } ?: inView.right
+    val margin = CUT_MARGIN_PX / cutPage.viewport.zoom
+    fun positionOf(point: SimplePointF) = when {
+        point.x < left + margin -> SelectPointPosition.LEFT
+        point.x > right - margin -> SelectPointPosition.RIGHT
+        else -> SelectPointPosition.CENTER
+    }
+    val firstPointPosition = positionOf(points.first())
+    val lastPointPosition = positionOf(points.last())
 
     if (firstPointPosition != SelectPointPosition.CENTER && lastPointPosition != SelectPointPosition.CENTER && firstPointPosition != lastPointPosition) {
         // Page cut situation
         val correctedPoints =
             if (firstPointPosition === SelectPointPosition.LEFT) points else points.reversed()
-        // lets make this end to end
+        // lets make this end to end, over what is out of view too
         val completePoints =
-            listOf(SimplePointF(0f, correctedPoints.first().y)) + correctedPoints + listOf(
-                SimplePointF(page.viewWidth.toFloat(), correctedPoints.last().y)
+            listOf(SimplePointF(min(0, left).toFloat(), correctedPoints.first().y)) + correctedPoints + listOf(
+                SimplePointF(max(right, cutPage.sheet?.width ?: 0).toFloat(), correctedPoints.last().y)
             )
         if (state.firstPageCut == null) {
             // this is the first page cut
+            state.cutPageId = cutPage.pageId
             state.firstPageCut = completePoints
             log.i("Registered first cut")
         } else {
@@ -151,45 +169,48 @@ fun handleSelect(
                 state.firstPageCut = completePoints
             }
             // let's get stroke selection from that
-            val [_, after] = divideStrokesFromCut(page.strokes, state.firstPageCut!!)
+            val [_, after] = divideStrokesFromCut(page.pageDataManager.getStrokes(cutPage.pageId), state.firstPageCut!!)
             val [middle, _] = divideStrokesFromCut(after, state.secondPageCut!!)
             if (middle.isNotEmpty()) selection.select(PageContent(middle))
         }
     } else {
-        // lasso selection
-
-        // recreate the lasso selection
-        val selectionPath = pointsToPath(points)
-        selectionPath.close()
-
-        val selected = PageContent(
-            selectStrokesInLasso(page.strokes, points, lassoMode),
-            selectImagesFromPath(page.images, selectionPath),
-        )
+        val selected = contentInLasso(page, track, lassoMode)
         if (!selected.isEmpty) selection.select(selected)
     }
 }
 
+/** What is in the lasso [track], drawn on the screen, of every page with ink there. */
+private fun contentInLasso(page: PageView, track: List<SimplePointF>, lassoMode: LassoMode): PageContent =
+    page.shownPages.pagesToCheck(trackBounds(track)).map { shown ->
+        val lasso = shown.toPage(track)
+        val path = pointsToPath(lasso).apply { close() }
+        PageContent(
+            selectStrokesInLasso(page.pageDataManager.getStrokes(shown.pageId), lasso, lassoMode),
+            selectImagesFromPath(page.pageDataManager.getImages(shown.pageId), path),
+        )
+    }.reduce(PageContent::plus)
 
-/** Selects what is in [rectToSelect], a rectangle on the screen. Says so if there is nothing. */
+
+/** Selects what is in [rectToSelect] of the screen, on every page with ink there. Says so if there is nothing. */
 fun selectContentInRectangle(
     page: PageView,
     selection: SelectionController,
     viewModel: EditorViewModel,
     rectToSelect: Rect
 ) {
-    val viewport = page.viewport.value
-    val inPageCoordinates = toPageCoordinates(rectToSelect, viewport.zoom, viewport.scroll)
-
-    val imagesToSelect =
-        page.pageDataManager.getImagesInRectangle(inPageCoordinates, page.currentPageId)
     val byBounds = maxOf(rectToSelect.width(), rectToSelect.height()) <
         convertDpToPixel(SELECT_BY_BOUNDS_MAX_SIZE, page.context)
-    val strokesToSelect =
-        page.pageDataManager.getStrokesInRectangle(inPageCoordinates, page.currentPageId, byBounds)
-    if (imagesToSelect != null && strokesToSelect != null) {
-        if (imagesToSelect.isNotEmpty() || strokesToSelect.isNotEmpty()) {
-            selection.select(PageContent(strokesToSelect, imagesToSelect))
+    // Null for a page that isn't loaded.
+    val found = page.shownPages.pagesToCheck(rectToSelect.toComposeIntRect()).mapNotNull { [pageId, viewport] ->
+        val onPage = toPageCoordinates(rectToSelect, viewport.zoom, viewport.scroll)
+        val images = page.pageDataManager.getImagesInRectangle(onPage, pageId)
+        val strokes = page.pageDataManager.getStrokesInRectangle(onPage, pageId, byBounds)
+        if (images == null || strokes == null) null else PageContent(strokes, images)
+    }
+    if (found.isNotEmpty()) {
+        val selected = found.reduce(PageContent::plus)
+        if (!selected.isEmpty) {
+            selection.select(selected)
         } else {
             viewModel.snackDispatcher.showOrUpdateSnack(
                 SnackConf(
