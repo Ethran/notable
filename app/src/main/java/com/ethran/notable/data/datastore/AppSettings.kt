@@ -127,8 +127,6 @@ data class AppSettings(
     val debugMode: Boolean = false,
     /** A BOOX writes with the pen of other devices ([com.ethran.notable.editor.canvas.AndroidPen]), to test it. */
     val androidPenOnBoox: Boolean = false,
-    /** A finger writes like a pen, to try this on a device without one. Not with an Onyx pen. */
-    val fingerWrites: Boolean = false,
     val muPdfRendering: Boolean = true,
     val destructiveMigrations: Boolean = false,
 

@@ -96,9 +96,9 @@ class LiveLook(val pen: Pen, val size: Float, val color: Int, val alpha: Int = 2
 class LiveStroke(
     private val look: LiveLook,
     private val pageId: String,
-    private val showing: Long,
+    val showing: Long,
     private val viewport: PageViewport,
-    private val limit: Rect,
+    val limit: Rect,
 ) {
     private class Piece(val picture: Bitmap, val left: Float, val top: Float)
 
@@ -113,6 +113,7 @@ class LiveStroke(
     val bounds = Rect()
     var posted = false
 
+    /** [page] still shows what this was written on, in the same place. */
     fun isOn(page: PageView) = showing == page.currentShowing && viewport == page.viewport.value
 
     fun add(added: List<StrokePoint>) {

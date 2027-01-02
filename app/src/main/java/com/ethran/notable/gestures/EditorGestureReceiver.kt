@@ -217,7 +217,7 @@ private suspend fun AwaitPointerEventScope.trackGesture(
                 recognizer.tracker.update(relandEvent.changes)
             }
         }
-        if (ctx.penTouches.tookTouch) { // and this is the palm, or the finger that writes
+        if (ctx.penTouches.tookTouch) { // and this is the palm
             if (recognizer.mode != GestureMode.Normal) return TrackResult.Aborted
             continue
         }

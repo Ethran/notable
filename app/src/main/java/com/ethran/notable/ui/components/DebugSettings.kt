@@ -44,13 +44,6 @@ fun DebugSettings(
             )
         }
         SettingToggleRow(
-            label = "Write with a finger (not with the Onyx pen)",
-            value = settings.fingerWrites,
-            onToggle = { isChecked ->
-                onSettingsChange { s -> s.copy(fingerWrites = isChecked) }
-            }
-        )
-        SettingToggleRow(
             label = "Use MuPdf as a renderer for pdfs.",
             value = settings.muPdfRendering,
             onToggle = { isChecked ->

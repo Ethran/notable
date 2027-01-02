@@ -8,7 +8,6 @@ import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.largestShade
-import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
 import com.ethran.notable.editor.utils.Eraser
@@ -18,8 +17,6 @@ import com.ethran.notable.editor.utils.toScreenPoints
 import com.ethran.notable.editor.utils.liveStroke
 import com.ethran.notable.editor.utils.onSurfaceInit
 import com.ethran.notable.editor.utils.penToStroke
-import com.ethran.notable.editor.utils.rawDrawingArea
-import com.ethran.notable.ui.convertDpToPixel
 import com.onyx.android.sdk.data.note.TouchPoint
 import com.onyx.android.sdk.pen.RawInputCallback
 import com.onyx.android.sdk.pen.TouchHelper
@@ -93,11 +90,7 @@ class OnyxInputHandler(
 
     /** This surface's Onyx pen; null without one. Declared after [inputCallback], which it uses. */
     val pen: TouchHelperPenDevice? = createTouchHelper()?.let { helper ->
-        TouchHelperPenDevice(helper, drawCanvas, inputCallback) {
-            val toolbarHeight = if (toolbarState.isToolbarOpen)
-                convertDpToPixel(TOOLBAR_HEIGHT, drawCanvas.context).toInt() else 0
-            rawDrawingArea(drawCanvas, toolbarHeight, page.penArea)
-        }
+        TouchHelperPenDevice(helper, drawCanvas, inputCallback, drawCanvas::penArea)
     }
 
     private fun createTouchHelper(): TouchHelper? {

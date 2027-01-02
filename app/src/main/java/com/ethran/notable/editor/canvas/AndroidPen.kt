@@ -7,9 +7,7 @@ import androidx.core.graphics.toRect
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.state.Mode
-import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.utils.DT_MAX_VALUE_MS
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
@@ -17,8 +15,6 @@ import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.calculateBoundingBox
-import com.ethran.notable.editor.utils.rawDrawingArea
-import com.ethran.notable.ui.convertDpToPixel
 import kotlinx.coroutines.CoroutineScope
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -49,12 +45,9 @@ class AndroidPen(
     /** The stroke under way. */
     private class Active(
         val pointerId: Int,
-        val finger: Boolean,
         val erases: Boolean,
         val startTime: Long,
-        val showing: Long,
-        val viewport: PageViewport,
-        val limit: Rect,
+        val live: LiveStroke,
     ) {
         val points = ArrayList<StrokePoint>() // on the screen
         var outside = false
@@ -69,17 +62,14 @@ class AndroidPen(
     private val sample = MotionEvent.PointerCoords()
     private val toolbarState get() = viewModel.toolbarState.value
 
-    /** Takes [event] of a pen or, for trying this without one, of a [finger]. Returns whether it writes. */
-    fun onTouch(event: MotionEvent, finger: Boolean = false): Boolean {
+    /** Takes [event] of any touch. Returns whether the pen writes. */
+    fun onTouch(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 cancel() // a stroke whose end never came
-                begin(event, finger)
+                begin(event)
             }
-            MotionEvent.ACTION_POINTER_DOWN -> {
-                if (active?.finger == true) cancel()
-                begin(event, finger = false)
-            }
+            MotionEvent.ACTION_POINTER_DOWN -> begin(event)
             MotionEvent.ACTION_MOVE -> add(event)
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> {
                 val track = active ?: return false
@@ -92,25 +82,18 @@ class AndroidPen(
         return active != null
     }
 
-    private fun begin(event: MotionEvent, finger: Boolean) {
+    private fun begin(event: MotionEvent) {
         val index = event.actionIndex
         val tool = event.getToolType(index)
-        val writes = finger || tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER
-        if (active != null || !writes || !view.canWrite) return
+        val isPen = tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER
+        if (active != null || !isPen || !view.canWrite) return
         val erases = tool == MotionEvent.TOOL_TYPE_ERASER || event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
-        val toolbarHeight = if (toolbarState.isToolbarOpen) convertDpToPixel(TOOLBAR_HEIGHT, view.context).toInt() else 0
         val viewport = page.viewport.value
-        val limit = rawDrawingArea(view, toolbarHeight, page.penArea).limit
-        active = Active(
-            pointerId = event.getPointerId(index),
-            finger = finger,
-            erases = erases,
-            startTime = event.eventTime,
-            showing = page.currentShowing,
-            viewport = viewport,
-            limit = limit,
+        val live = LiveStroke(
+            look(erases, viewport.zoom), page.currentPageId, page.currentShowing, viewport, view.penArea().limit,
         )
-        liveInk.start(LiveStroke(look(erases, viewport.zoom), page.currentPageId, page.currentShowing, viewport, limit))
+        active = Active(event.getPointerId(index), erases, event.eventTime, live)
+        liveInk.start(live)
         add(event)
         view.requestUnbufferedDispatch(event)
     }
@@ -132,7 +115,7 @@ class AndroidPen(
     private fun add(event: MotionEvent) {
         val track = active ?: return
         val index = event.findPointerIndex(track.pointerId)
-        if (index < 0 || !isCurrent(track) || !view.canWrite) return cancel()
+        if (index < 0 || !track.live.isOn(page) || !view.canWrite) return cancel()
         val before = track.points.size
         // Android puts several samples into one event.
         for (h in 0 until event.historySize) {
@@ -145,7 +128,7 @@ class AndroidPen(
     }
 
     private fun addSample(track: Active, time: Long) {
-        if (!track.limit.contains(sample.x.toInt(), sample.y.toInt())) track.outside = true
+        if (!track.live.limit.contains(sample.x.toInt(), sample.y.toInt())) track.outside = true
         // Ends at the edge: coming back in would draw a line straight across the page.
         if (track.outside) return
         val last = track.points.lastOrNull()
@@ -197,9 +180,6 @@ class AndroidPen(
         }
     }
 
-    private fun isCurrent(track: Active) =
-        track.showing == page.currentShowing && track.viewport == page.viewport.value
-
     private fun finish(event: MotionEvent) {
         add(event)
         val track = active ?: return
@@ -211,7 +191,7 @@ class AndroidPen(
             points = track.points,
             startTime = track.startTime,
             endTime = event.eventTime,
-            showing = track.showing,
+            showing = track.live.showing,
             inkArea = calculateBoundingBox(track.points) { Pair(it.x, it.y) }.toRect().apply { inset(-10, -10) },
         )
         if (track.erases) committer.eraseAlong(penTrack) else committer.commitTrack(penTrack)
@@ -219,7 +199,7 @@ class AndroidPen(
 
     /** [area] of the page (null: all of it) was posted. */
     fun pagePosted(area: Rect?) {
-        active?.let { if (!isCurrent(it)) cancel() }
+        active?.let { if (!it.live.isOn(page)) cancel() }
         liveInk.pagePosted(area)
     }
 

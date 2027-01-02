@@ -12,8 +12,12 @@ import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.state.History
+import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.utils.DeviceCompat
+import com.ethran.notable.editor.utils.RawDrawingArea
 import com.ethran.notable.editor.utils.onSurfaceChanged
+import com.ethran.notable.editor.utils.rawDrawingArea
+import com.ethran.notable.ui.convertDpToPixel
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 
@@ -115,6 +119,13 @@ class DrawCanvas(
 
     /** Whether [androidPen] may write now. */
     val canWrite: Boolean get() = penMayWrite && rawDrawing.showsPage
+
+    /** Where a pen may write now: on the sheet, but not under the toolbar. */
+    fun penArea(): RawDrawingArea {
+        val toolbarHeight =
+            if (viewModel.toolbarState.value.isToolbarOpen) convertDpToPixel(TOOLBAR_HEIGHT, context).toInt() else 0
+        return rawDrawingArea(this, toolbarHeight, page.penArea)
+    }
 
     private val observers = CanvasObserverRegistry(
         coroutineScope, this, page, viewModel, inputHandler

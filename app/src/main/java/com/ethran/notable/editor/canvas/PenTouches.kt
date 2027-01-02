@@ -9,12 +9,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.input.pointer.pointerInput
-import com.ethran.notable.data.datastore.GlobalAppSettings
 
 /**
  * Brings every touch of one editor to its [AndroidPen], also a pen that comes after a resting palm:
- * the canvas itself never gets a touch that began with a finger. With a debug setting, for devices without
- * a pen, a finger writes too; two fingers still move the page.
+ * the canvas itself never gets a touch that began with a finger.
  */
 class PenTouches {
     /** The pen of the editor's canvas; null with an Onyx pen, whose strokes come from the SDK. */
@@ -39,10 +37,7 @@ class PenTouches {
         }
 
     private fun onTouch(event: MotionEvent) {
-        val isDown = event.actionMasked == MotionEvent.ACTION_DOWN
-        val finger = isDown && GlobalAppSettings.current.fingerWrites && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
-        val writes = pen?.onTouch(event, finger) == true
-        // A second finger ends the stroke of the first, and the two make a gesture.
-        tookTouch = writes || (tookTouch && !isDown && event.pointerCount == 1)
+        val writes = pen?.onTouch(event) == true
+        tookTouch = writes || tookTouch && event.actionMasked != MotionEvent.ACTION_DOWN
     }
 }
