@@ -63,17 +63,14 @@ internal class StrokeRecorder(
         }
     }
 
-    /**
-     * Records [strokes], as many as fit in memory, on background threads and returns when they are
-     * done, so that drawing them doesn't run a slow pen. Those in [areaInView] come first, then the
-     * nearest to it.
-     */
-    suspend fun recordAhead(strokes: List<Stroke>, areaInView: Rect) = recordAhead(listOf(strokes to areaInView))
-
     /** Whether drawing [strokes] runs no slow pen. */
     fun isRecorded(strokes: List<Stroke>): Boolean = worthRecording(strokes).all { recordingOf(it) != null }
 
-    /** [recordAhead] for the strokes of several [pages], each with the area in view in the coordinates of its page. */
+    /**
+     * Records the strokes of [pages], as many as fit in memory, on background threads and returns when
+     * they are done, so that drawing them doesn't run a slow pen. Each page comes with the area in view,
+     * in its coordinates: the strokes there come first, then the nearest to it.
+     */
     suspend fun recordAhead(pages: List<Pair<List<Stroke>, Rect>>) = recordInOrder(nearestFirst(pages))
 
     private suspend fun recordInOrder(strokes: List<Stroke>) {
@@ -97,12 +94,9 @@ internal class StrokeRecorder(
     }
 
     /**
-     * [recordAhead] for a page that is shown already: after that it merges the shapes in the recordings
-     * of [strokes] ([StrokeRecording.merged]), which takes about 6 ms a stroke on a Note Air 4C.
+     * [recordAhead] for [pages] that are shown already: after that it merges the shapes in the recordings
+     * of the strokes ([StrokeRecording.merged]), which takes about 6 ms a stroke on a Note Air 4C.
      */
-    suspend fun recordAndMerge(strokes: List<Stroke>, areaInView: Rect) = recordAndMerge(listOf(strokes to areaInView))
-
-    /** The same for the strokes of several [pages], as in [recordAhead]. */
     suspend fun recordAndMerge(pages: List<Pair<List<Stroke>, Rect>>) {
         val strokes = nearestFirst(pages)
         recordInOrder(strokes)

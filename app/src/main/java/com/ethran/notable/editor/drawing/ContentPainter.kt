@@ -59,8 +59,6 @@ internal class ContentPainter(context: Context) {
         // Looked up once: on another thread than the main one, the cache can drop a bitmap during the draw.
         val bitmaps = content.images.associate { it.id to imageCache.bitmapOf(it) }
         val ready = content.copy(images = content.images.filter { bitmaps[it.id] != null || imageCache.isUnreadable(it) })
-        return drawContent(canvas, ready, scroll, { bitmaps[it.id] }) { onto, strokes, offset ->
-            strokeRecorder.drawStrokes(onto, strokes, offset)
-        }
+        return drawContent(canvas, ready, scroll, { bitmaps[it.id] }, strokeRecorder::drawStrokes)
     }
 }
