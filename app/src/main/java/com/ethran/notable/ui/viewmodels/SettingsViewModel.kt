@@ -39,11 +39,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.WhileSubscribed
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import kotlin.time.Duration.Companion.seconds
 
 data class GestureRowModel(
     val titleRes: Int,
@@ -158,7 +160,7 @@ class SettingsViewModel @Inject constructor(
     val receiver: StateFlow<ReceiverUiState> = combine(
         receiverSecrets.token, pdfReceiver.directStatus, receiverSecrets.directCredentials,
         ::ReceiverUiState
-    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ReceiverUiState())
+    ).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5.seconds), ReceiverUiState())
 
     init {
         // Only read: they are made when Wi-Fi Direct is first turned on.

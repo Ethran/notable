@@ -62,6 +62,8 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 private const val WIDTH = 400
 private const val HEIGHT = 600
@@ -223,7 +225,7 @@ internal class TestEditor : AutoCloseable {
      */
     suspend fun checkPicture(ignoredLinePx: Int = 0, steps: () -> String) {
         // Photos may still be read, and come with a redraw then.
-        val areRead = withTimeoutOrNull(10_000) { while (view.preparer.isReadingImages) delay(10) } != null
+        val areRead = withTimeoutOrNull(10.seconds) { while (view.preparer.isReadingImages) delay(10.milliseconds) } != null
         assertTrue("the photos are read", areRead)
         assertTrue("the page is loaded", view.isPageDataLoaded)
         // Another context, so that its reads aren't counted.

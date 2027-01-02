@@ -32,6 +32,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.Date
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Edits made through [PageDataManager] reach the database through [PageSaver] exactly as they were
@@ -214,7 +215,7 @@ class PageSaverTest {
         val beforeEdit = System.currentTimeMillis()
         pageDataManager.add(pageId, testStroke(pageId))
         val afterEdit = System.currentTimeMillis()
-        delay(50)
+        delay(50.milliseconds)
         assertEquals(AppResult.Success(Unit), pageSaver.saveAll())
         // The page is stamped with the time of its edit, the notebook with the time of the save.
         assertTrue(pageUpdatedAt(pageId).time in beforeEdit..afterEdit)

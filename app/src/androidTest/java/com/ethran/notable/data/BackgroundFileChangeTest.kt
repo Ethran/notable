@@ -60,6 +60,8 @@ import java.io.FileOutputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 // An image is decoded at its own size, whatever width it is asked for.
 private const val IMAGE_WIDTH = 1000
@@ -285,7 +287,7 @@ class BackgroundFileChangeTest {
             }
         }
         try {
-            withTimeout(5000) { decoding.await() }
+            withTimeout(5.seconds) { decoding.await() }
             current.set(false)
             releaseDecode.countDown()
             assertFalse(refresh.await())
@@ -501,7 +503,7 @@ class BackgroundFileChangeTest {
         val view = PageView(app, viewScope, pageDataManager, PageLeases(pageDataManager), data.appRepository,
             page.id, 400, 600, SnackState(), onPageShown = { shown.complete(Unit) })
         try {
-            withTimeout(5000) { shown.await() }
+            withTimeout(5.seconds) { shown.await() }
             withContext(Dispatchers.Main) {
                 assertEquals("the old template was not reused", Color.WHITE, view.windowedBitmap.center())
                 view.drawAreaScreenCoordinates(Rect(0, 0, 400, 600))
@@ -643,7 +645,7 @@ class BackgroundFileChangeTest {
     }
 
     private suspend fun waitForView(condition: () -> Boolean): Boolean = withTimeoutOrNull(5000) {
-        while (!withContext(Dispatchers.Main) { condition() }) delay(20)
+        while (!withContext(Dispatchers.Main) { condition() }) delay(20.milliseconds)
         true
     } ?: false
 

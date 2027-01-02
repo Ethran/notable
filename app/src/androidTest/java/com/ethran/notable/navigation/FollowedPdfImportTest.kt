@@ -38,6 +38,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Importing a PDF that the notebook follows, from links that may arrive while it is imported. */
 @RunWith(AndroidJUnit4::class)
@@ -107,7 +108,7 @@ class FollowedPdfImportTest {
         assertTrue(waitForCondition(10_000) { db.notebookDao().getAll().isNotEmpty() })
         val second = async { resolver.import(link(4)) }
         val resolved = async { resolver.resolve(link(5)) }
-        delay(200) // Both have asked by now.
+        delay(200.milliseconds) // Both have asked by now.
         pageWrites.complete(Unit)
         val targets = listOf(first.await(), second.await(), resolved.await())
 

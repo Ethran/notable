@@ -53,6 +53,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.time.Duration.Companion.milliseconds
 
 private const val REFRESH_MS = 1000L
 private const val COPIED_HINT_MS = 2000L
@@ -102,7 +103,7 @@ fun MemorySettings() {
     LaunchedEffect(copyTick) {
         if (copyTick == 0) return@LaunchedEffect
         showCopied = true
-        delay(COPIED_HINT_MS)
+        delay(COPIED_HINT_MS.milliseconds)
         showCopied = false
     }
 
@@ -112,7 +113,7 @@ fun MemorySettings() {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 sample()
-                delay(REFRESH_MS)
+                delay(REFRESH_MS.milliseconds)
             }
         }
     }

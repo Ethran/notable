@@ -39,6 +39,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 // Longer than the queue's settle delay of 2 s.
 private const val PAST_SETTLE_MS = 3000L
@@ -142,7 +144,7 @@ class ThumbnailQueueTest {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private fun passSettleDelay() {
-        scheduler.advanceTimeBy(PAST_SETTLE_MS)
+        scheduler.advanceTimeBy(PAST_SETTLE_MS.milliseconds)
         scheduler.runCurrent()
     }
 
@@ -159,7 +161,7 @@ class ThumbnailQueueTest {
 
         try {
             showAndClose(queue(), pageId) { it.applyEdit(PageEdit(added = PageContent(listOf(stroke)))) }
-            withTimeout(10000) { writeStarted.await() }
+            withTimeout(10.seconds) { writeStarted.await() }
             passSettleDelay()
             assertNoRenderStarted("render started while the write was blocked")
         } finally {
@@ -185,7 +187,7 @@ class ThumbnailQueueTest {
         try {
             data.pageDataManager.add(pageId, stroke)
             queue.pageLeft(pageId)
-            withTimeout(10000) { writeStarted.await() }
+            withTimeout(10.seconds) { writeStarted.await() }
             // The editor settles with the page unsaved; then another page is shown.
             passSettleDelay()
             assertNoRenderStarted("render started before the save")
@@ -193,7 +195,7 @@ class ThumbnailQueueTest {
         } finally {
             releaseWrite.complete(Unit)
         }
-        withTimeout(10000) { saved.await() }
+        withTimeout(10.seconds) { saved.await() }
         assertNoRenderStarted("render started while navigating")
 
         passSettleDelay()

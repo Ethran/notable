@@ -25,6 +25,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import kotlin.math.floor
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 
 internal const val VIEW_WIDTH = 400
 internal const val VIEW_HEIGHT = 600
@@ -114,13 +115,13 @@ internal class TestNotebook : AutoCloseable {
         val end = System.nanoTime() + ms * 1_000_000
         while (!condition()) {
             assertTrue("$what: waited in vain, ${describeView()}", System.nanoTime() < end)
-            delay(5)
+            delay(5.milliseconds)
         }
     }
 
     /** Waits until the page asked for last is loaded, and the view has come to rest. */
     suspend fun settle(what: String) {
-        delay(60)
+        delay(60.milliseconds)
         val page = model.pageRequest.value?.pageId ?: pages.first()
         until("$what: the page asked for takes the pen") { view.currentPageId == page && view.pageReady && view.isPageDataLoaded }
         until("$what: the zoom is over") { view.restingViewport.value == view.viewport.value }

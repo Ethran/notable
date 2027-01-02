@@ -59,6 +59,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * How a [PageView] views its pages: each page keeps its own scroll and zoom while the view is
@@ -243,7 +244,7 @@ class PageViewportTest {
         } finally {
             if (CanvasEventBus.drawingInProgress.isLocked) CanvasEventBus.drawingInProgress.unlock()
         }
-        withTimeout(5000) { step.join() }
+        withTimeout(5.seconds) { step.join() }
 
         assertEquals(PageViewport(), view.viewport.value)
         view.showAndWait(first)
@@ -382,7 +383,7 @@ class PageViewportTest {
             val zooming = viewScope.launch(Dispatchers.Main) { zoom() }
             assertTrue(waitForCondition(5000) { CanvasEventBus.drawingInProgress.isLocked })
             change()
-            assertNotNull("still waiting", withTimeoutOrNull(2000) { zooming.join() })
+            assertNotNull("still waiting", withTimeoutOrNull(2.seconds) { zooming.join() })
         } finally {
             if (CanvasEventBus.drawingInProgress.isLocked) CanvasEventBus.drawingInProgress.unlock()
         }
@@ -430,7 +431,7 @@ class PageViewportTest {
         } finally {
             if (CanvasEventBus.drawingInProgress.isLocked) CanvasEventBus.drawingInProgress.unlock()
         }
-        withTimeout(5000) { step.join() }
+        withTimeout(5.seconds) { step.join() }
 
         assertEquals(PageViewport(), view.viewport.value)
         assertSame(bitmap, view.windowedBitmap)

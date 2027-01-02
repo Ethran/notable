@@ -39,6 +39,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * A [PageView] on pages with a sheet: every scroll and zoom step goes through the sheet's fit, the
@@ -276,7 +277,7 @@ class SheetViewportTest {
             assertEquals(PageViewport(), page.viewport.value)
             views.show(page, views.seedPage(null))
             assertEquals(PageViewport(), page.viewport.value)
-            withTimeout(2_000) { area.first { it == IntRect(0, 0, viewWidth, viewHeight) } }
+            withTimeout(2.seconds) { area.first { it == IntRect(0, 0, viewWidth, viewHeight) } }
         } finally {
             watcher.cancel()
         }

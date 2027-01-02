@@ -129,9 +129,9 @@ class PageChangeTest {
         }
         try {
             val view = createPageView(first) {}
-            withTimeout(5000) { readStarted.getValue(first).await() }
+            withTimeout(5.seconds) { readStarted.getValue(first).await() }
             view.changePage(PageRequest.to(next))
-            withTimeout(5000) { readStarted.getValue(next).await() }
+            withTimeout(5.seconds) { readStarted.getValue(next).await() }
             // Another number each time the page on the screen is drawn on.
             suspend fun picture() = withContext(Dispatchers.Main) { view.windowedBitmap.generationId }
             assertTrue(waitForCondition(5000) { view.currentPageId == next })
@@ -184,7 +184,7 @@ class PageChangeTest {
                 view.await().changePage(PageRequest.to(next))
             }
 
-            val closed = withTimeout(5000) { atClose.await() }
+            val closed = withTimeout(5.seconds) { atClose.await() }
             // Let the interrupted step run to its end.
             Thread.sleep(500)
             assertTrue(waitForCondition(5000) { pageDataManager.memorySnapshot().pages.none { it.loading } })
@@ -221,10 +221,10 @@ class PageChangeTest {
         val viewModel = createEditorViewModelForTest(app, data.db, pageDataManager = pdm)
 
         withContext(Dispatchers.Main) { viewModel.onPageShown(pages[1], notebookId = null) }
-        withTimeout(5000) { firstJoinStarted.await() }
+        withTimeout(5.seconds) { firstJoinStarted.await() }
         withContext(Dispatchers.Main) { viewModel.onPageShown(pages[3], notebookId = null) }
 
-        assertEquals(listOf(pages[4], pages[2]), withTimeout(5000) { prefetched.await() })
+        assertEquals(listOf(pages[4], pages[2]), withTimeout(5.seconds) { prefetched.await() })
         coVerifyOrder {
             pdm.cancelLoadsExcept(setOf(pages[2], pages[0], pages[1]))
             pdm.awaitPageLoad(pages[1])

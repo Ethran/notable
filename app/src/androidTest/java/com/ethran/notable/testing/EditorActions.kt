@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertTrue
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Before any action but those for what is selected, that is put down. */
 internal val PUT_DOWN = EditorAction("put down", onSelection = true) {
@@ -62,7 +63,7 @@ internal val EDITOR_ACTIONS: List<EditorAction> = listOf(
         val token = tower.beginTransform()
         repeat(3) {
             tower.requestTransform(token, Offset(3.3f, -8.7f), .8f + random.nextFloat() * .45f, from.run { Offset(first.toFloat(), second.toFloat()) })
-            delay(8)
+            delay(8.milliseconds)
         }
         tower.settleTransform(token)
     },
@@ -118,7 +119,7 @@ internal class Turn(val action: EditorAction, seed: Int) {
     suspend fun edit(change: TestNotebook.() -> Unit): Boolean {
         val showing = notebook.view.currentShowing
         if (!editing.takesInk()) return false
-        delay(penDownMs)
+        delay(penDownMs.milliseconds)
         if (showing != notebook.view.currentShowing || !editing.takesInk()) return false
         editing.countEdit()
         notebook.change()
