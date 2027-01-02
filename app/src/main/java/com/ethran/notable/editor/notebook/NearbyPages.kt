@@ -90,6 +90,7 @@ internal class NearbyPages(
         page.isLoaded = reader.isReady(pageId, view)
         if (!page.isLoaded) page.preview = preview
         page.loadJob = scope.launch(Dispatchers.IO) {
+            reader.checkBackground(pageId)
             // At once, also for a page that is only scrolled past: reading it is quick.
             if (!page.isLoaded && preview == null) reader.readPreview(pageId)?.let {
                 withContext(Dispatchers.Main) {

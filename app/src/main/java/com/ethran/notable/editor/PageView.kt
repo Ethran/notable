@@ -453,7 +453,7 @@ class PageView(
      * again once it has loaded.
      */
     private suspend fun switchInStrip(strip: NotebookStrip, request: PageRequest, skipIfReplaced: Boolean): Boolean {
-        val previews = stripSession.readPreviews(strip, withContext(Dispatchers.Main) { viewAt(strip, request) })
+        val previews = stripSession.prepareToShow(strip, withContext(Dispatchers.Main) { viewAt(strip, request) })
         return withContext(Dispatchers.Main) {
             // Checked where the page is shown, so no later request comes in between.
             if (skipIfReplaced && requested.value.number != request.number) return@withContext true

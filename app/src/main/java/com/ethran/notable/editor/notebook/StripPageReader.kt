@@ -31,6 +31,9 @@ internal class StripPageReader(
 ) {
     private val log = ShipBook.getLogger("StripPageReader")
 
+    /** Forgets the background of [pageId] if another app has changed its file: the next draw has it rendered again. */
+    fun checkBackground(pageId: String) = pageDataManager.revalidateReceivedBackground(pageId)
+
     /** Whether the page's strokes and images are in memory. */
     fun isInMemory(pageId: String): Boolean = pageDataManager.validatePageDataLoaded(pageId)
 
@@ -45,7 +48,6 @@ internal class StripPageReader(
 
     /** What shows [page] until it is loaded, or null if there is nothing. */
     suspend fun readPreview(page: OpenPage): Bitmap? = try {
-        if (page.backgroundFilePage != null) pageDataManager.revalidateReceivedBackground(page.pageId)
         firstPaint.preview(page)
     } catch (e: CancellationException) {
         throw e
@@ -59,7 +61,7 @@ internal class StripPageReader(
         val page = pageOf(pageId) ?: return false
         return try {
             pageDataManager.setBackgroundRequest(pageId, page.backgroundName, page.backgroundFilePage, renderWidth(page))
-            if (page.backgroundFilePage != null) pageDataManager.revalidateReceivedBackground(pageId)
+            checkBackground(pageId) // only now is it known which one it is, if the page wasn't in memory
             pageDataManager.requestPageLoadJoin(pageId)
             // As wide as the page is drawn by now.
             page.backgroundFilePage?.let { pageDataManager.renderBackground(pageId, page.backgroundName, it, renderWidth(page)) }

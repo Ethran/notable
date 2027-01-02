@@ -69,14 +69,19 @@ internal class StripSession(
         return if (now != null) next.viewTurnedTo(pageId, now) else next.viewOpenedAt(pageId, fit, size)
     }
 
-    /** The previews of the pages [view] of [strip] shows whose ink isn't ready: to show them at once, and not blank first. */
-    suspend fun readPreviews(strip: NotebookStrip, view: StripViewport): Map<String, Bitmap> = withContext(Dispatchers.IO) {
-        view.visiblePages().map { it.pageId }.filterNot { reader.isReady(it, view) }.take(MAX_PAGES)
+    /**
+     * Before [strip] is shown as [view]: checks the backgrounds of the pages there, and returns the previews of those whose
+     * ink isn't ready, to show them at once and not blank first.
+     */
+    suspend fun prepareToShow(strip: NotebookStrip, view: StripViewport): Map<String, Bitmap> = withContext(Dispatchers.IO) {
+        val visible = view.visiblePages().map { it.pageId }
+        visible.forEach(reader::checkBackground)
+        visible.filterNot { reader.isReady(it, view) }.take(MAX_PAGES)
             .map { pageId -> async { reader.readPreview(strip.page(pageId))?.let { pageId to it } } }
             .awaitAll().filterNotNull().toMap()
     }
 
-    /** The view shows [strip] from now on, as [firstView], and is going to stay there. [previews] are from [readPreviews]. */
+    /** The view shows [strip] from now on, as [firstView], and is going to stay there. [previews] are from [prepareToShow]. */
     @MainThread
     fun show(strip: NotebookStrip, firstView: StripViewport, previews: Map<String, Bitmap>) {
         shown.value = strip

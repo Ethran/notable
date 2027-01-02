@@ -1,6 +1,8 @@
 package com.ethran.notable.editor
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
@@ -12,6 +14,7 @@ import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.editor.utils.writeThumbnail
+import com.ethran.notable.io.getReceivedFilesDir
 import com.ethran.notable.io.thumbnailFile
 import com.ethran.notable.io.thumbnailKeyFor
 import com.ethran.notable.testing.A6_SHEET
@@ -27,6 +30,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
@@ -131,6 +135,33 @@ class NotebookStripTest {
         data.db.pageDao().update(page.copy(sheet = SheetSize(300, 300)))
         turnTo(pages[4])
         assertEquals(300, view.pageToDraw(view.viewport.value).strip!!.view.layout[pages[5]]?.sheet?.height)
+    }
+
+    /** Received files aren't watched, so a turn has to look. */
+    @Test(timeout = 60_000)
+    fun aTurn_showsABackgroundThatAnotherAppChanged() = inStrip {
+        val folder = getReceivedFilesDir().apply { val _ = mkdirs() }
+        val file = File.createTempFile("received", ".png", folder)
+        fun write(color: Int, size: Int) = createBitmap(size, size).apply { eraseColor(color) }
+            .let { image -> file.outputStream().use { assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it)) } }
+        fun shows(color: Int) = createBitmap(VIEW_WIDTH, VIEW_HEIGHT).run {
+            view.drawScreen(Canvas(this), Rect(0, 0, width, height))
+            (0 until height).any { getPixel(width / 2, it) == color }
+        }
+        try {
+            write(Color.RED, size = 300)
+            val page = checkNotNull(data.db.pageDao().getById(pages[1]))
+            data.db.pageDao().update(page.copy(background = file.path, backgroundType = BackgroundType.Image.key))
+            turnTo(pages[1])
+            until("the background shows") { shows(Color.RED) }
+            turnTo(pages[0])
+            allLoaded()
+            write(Color.BLUE, size = 400)
+            turnTo(pages[1])
+            until("the new one shows") { shows(Color.BLUE) && !shows(Color.RED) }
+        } finally {
+            file.delete()
+        }
     }
 
     /** The strip lies on whole pixels, here a bit past where the fit puts it. */
