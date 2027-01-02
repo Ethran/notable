@@ -46,7 +46,8 @@ page   = screen / zoom + scroll
 For example, with scroll (100, 50) and zoom 2, a stroke at page point
 (120, 80) appears at screen point (40, 60). Use the same viewport for both
 ends of a conversion. [SheetLayout](../app/src/main/java/com/ethran/notable/editor/SheetLayout.kt)
-defines the fit and bounds. An infinite page has no sheet. The scroll indicator
+defines the fit and bounds, and [ViewportController](../app/src/main/java/com/ethran/notable/editor/ViewportController.kt)
+holds where the view is: only `PageView` moves it. An infinite page has no sheet. The scroll indicator
 uses the bottom of the strokes and images as the content height.
 
 ## Panning and zooming
