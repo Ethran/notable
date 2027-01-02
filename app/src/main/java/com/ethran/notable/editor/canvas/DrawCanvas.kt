@@ -80,9 +80,11 @@ class DrawCanvas(
     val inputHandler =
         OnyxInputHandler(this, page, viewModel, strokeCommitter, coroutineScope)
 
-    /** The pen when there is no Onyx pen, or a setting turned it off. */
-    val androidPen: AndroidPen? =
-        if (inputHandler.pen == null) AndroidPen(this, page, viewModel, strokeCommitter, coroutineScope) else null
+    private val pen: PenDevice =
+        inputHandler.pen ?: AndroidPen(this, page, viewModel, strokeCommitter, coroutineScope)
+
+    /** The pen, if it isn't an Onyx pen. */
+    val androidPen: AndroidPen? = pen as? AndroidPen
 
     private val surfaceWriter = SurfaceWriter(this, page, viewModel)
 
@@ -92,11 +94,11 @@ class DrawCanvas(
 
     /**
      * The only owner of this surface's content and, with an Onyx pen, of raw drawing. Without
-     * one it drives [NoPenDevice] under the same surface rules.
+     * one it only tells [AndroidPen] when the surface comes and goes.
      */
     val rawDrawing: RawDrawingController<Bitmap> = RawDrawingController(
-        pen = inputHandler.pen ?: if (DeviceCompat.isOnyxDevice) OnyxPenOff(this) else NoPenDevice,
-        drawingWanted = { inputHandler.pen != null && penMayWrite },
+        pen = pen,
+        drawingWanted = { androidPen == null && penMayWrite },
         configurePen = inputHandler::configurePen,
         postToSurface = { area, preview, rough ->
             surfaceWriter.write(area?.toRect(), preview, rough).also { if (it && preview == null) pagePosted(area) }
@@ -113,11 +115,6 @@ class DrawCanvas(
 
     /** Whether [androidPen] may write now. */
     val canWrite: Boolean get() = penMayWrite && rawDrawing.showsPage
-
-    override fun onDetachedFromWindow() {
-        androidPen?.reset()
-        super.onDetachedFromWindow()
-    }
 
     private val observers = CanvasObserverRegistry(
         coroutineScope, this, page, viewModel, inputHandler
@@ -192,9 +189,8 @@ class DrawCanvas(
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             log.i("surface destroyed ${this@DrawCanvas.hashCode()}")
-            // Closes the session of this canvas's own TouchHelper; surfaceCreated reopens it.
+            // Closes the session of this canvas's own pen; surfaceCreated reopens it.
             loadedShowingPosted = null // the next surface has nothing on it
-            androidPen?.reset()
             rawDrawing.closeSession()
         }
     }

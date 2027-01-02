@@ -42,7 +42,7 @@ class AndroidPen(
     private val viewModel: EditorViewModel,
     private val committer: StrokeCommitter,
     scope: CoroutineScope,
-) {
+) : PenDevice by NoPenDevice {
     /** Shows the strokes while they are written. */
     val liveInk = LiveInk(view, page, scope)
 
@@ -95,8 +95,8 @@ class AndroidPen(
     private fun begin(event: MotionEvent, finger: Boolean) {
         val index = event.actionIndex
         val tool = event.getToolType(index)
-        val isPen = tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER
-        if (active != null || !isPen && !finger || !view.canWrite) return
+        val writes = finger || tool == MotionEvent.TOOL_TYPE_STYLUS || tool == MotionEvent.TOOL_TYPE_ERASER
+        if (active != null || !writes || !view.canWrite) return
         val erases = tool == MotionEvent.TOOL_TYPE_ERASER || event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
         val toolbarHeight = if (toolbarState.isToolbarOpen) convertDpToPixel(TOOLBAR_HEIGHT, view.context).toInt() else 0
         val viewport = page.viewport.value
@@ -229,8 +229,12 @@ class AndroidPen(
         liveInk.cancel()
     }
 
-    /** Drops all live ink too: the surface is going away. */
-    fun reset() {
+    override fun openSession() {
+        if (DeviceCompat.isOnyxDevice) turnOffLeftOnyxPen(view)
+    }
+
+    /** The surface is going away: drops all live ink too. */
+    override fun closeSession() {
         active = null
         liveInk.clear()
     }

@@ -93,7 +93,7 @@ interface PenDevice {
     fun closeSession()
 }
 
-/** A [PenDevice] for surfaces without an Onyx pen: there is no firmware layer to drive. */
+/** What a pen without a firmware layer does when the layer is switched: nothing. */
 object NoPenDevice : PenDevice {
     override fun setDrawingEnabled(enabled: Boolean) = Unit
     override fun setRenderEnabled(enabled: Boolean) = Unit
@@ -105,13 +105,11 @@ object NoPenDevice : PenDevice {
 }
 
 /**
- * For a BOOX without its Onyx pen. The firmware keeps the pen of an app that was killed while writing, and
- * would draw its ink over ours and hold the screen: this turns it off.
+ * Turns off a pen that the firmware kept from an app killed while writing: it would draw its ink over that
+ * of [AndroidPen], and hold the screen.
  */
-class OnyxPenOff(private val view: View) : PenDevice by NoPenDevice {
-    override fun openSession() = timed("setScreenHandWritingPenState(off)") {
-        EpdController.setScreenHandWritingPenState(view, PEN_STATE_OFF)
-    }
+fun turnOffLeftOnyxPen(view: View) = timed("setScreenHandWritingPenState(off)") {
+    EpdController.setScreenHandWritingPenState(view, PEN_STATE_OFF)
 }
 
 /**
