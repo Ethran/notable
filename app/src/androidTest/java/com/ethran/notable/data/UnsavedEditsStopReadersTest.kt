@@ -116,7 +116,7 @@ class UnsavedEditsStopReadersTest {
             },
         )
         try {
-            for ((name, failure) in failures) {
+            for ([name, failure] in failures) {
                 val bookRepository = mockk<BookRepository>(relaxed = true)
                 val saver = mockk<PageSaver>()
                 val xoppFile = mockk<XoppFile>(relaxed = true)
@@ -208,7 +208,7 @@ class UnsavedEditsStopReadersTest {
                     orchestrator.resolvePageConflict("notebook", "page", PageConflictResolution.UPLOAD_DB)
                 },
             )
-            for ((name, run) in runs) {
+            for ([name, run] in runs) {
                 val result = withTimeout(5000) { run() }
                 val error = (result as? AppResult.Error)?.error
                 assertTrue("$name: $result", error is DomainError.SyncError && error.recoverable)

@@ -169,7 +169,7 @@ class DirectGroup @Inject constructor(
     private inner class Requests : P2pRequests {
         @SuppressLint("MissingPermission")
         override suspend fun group(): SeenGroup? {
-            val (manager, channel) = p2p()
+            val [manager, channel] = p2p()
             return suspendCancellableCoroutine { cont ->
                 manager.requestGroupInfo(channel) { group ->
                     if (!cont.isActive) return@requestGroupInfo
@@ -192,13 +192,13 @@ class DirectGroup @Inject constructor(
                 .enablePersistentMode(false)
                 .setGroupOperatingBand(WifiP2pConfig.GROUP_OWNER_BAND_AUTO)
                 .build()
-            val (manager, channel) = p2p()
+            val [manager, channel] = p2p()
             awaitAction("createGroup") { manager.createGroup(channel, config, it) }
         }
 
         override suspend fun remove(name: String) {
             logger.i("Removing the group $name")
-            val (manager, channel) = p2p()
+            val [manager, channel] = p2p()
             awaitAction("removeGroup") { manager.removeGroup(channel, it) }
         }
 

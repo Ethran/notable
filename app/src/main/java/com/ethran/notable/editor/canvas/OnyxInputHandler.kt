@@ -224,7 +224,7 @@ class OnyxInputHandler(
 
             Mode.Line -> commitGesture("Line", showing, plist, startTime) {
                 val viewport = page.viewport.value
-                val (startPoint, endPoint) = getModifiedStrokeEndpoints(
+                val [startPoint, endPoint] = getModifiedStrokeEndpoints(
                     plist.points,
                     viewport.scroll,
                     viewport.zoom

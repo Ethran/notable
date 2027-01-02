@@ -97,7 +97,7 @@ internal class ImageCache(private val context: Context, private val maxBytes: In
      * [areaInView], the nearest first, as many as there is memory for beside those in it.
      */
     suspend fun decodeOthers(pageImages: List<Image>, zoom: Float, areaInView: Rect): Unit = withContext(Dispatchers.IO) {
-        val (inView, others) = pageImages.partition { it.distanceTo(areaInView) < 0 }
+        val [inView, others] = pageImages.partition { it.distanceTo(areaInView) < 0 }
         // An image with a copy in view counts twice: this can read one too few, but never push out one in view.
         var free = maxBytes - inView.distinctBy { it.uri }.sumOf { bytesOf(it) }
         for (image in largestCopies(others.sortedBy { it.distanceTo(areaInView) })) {

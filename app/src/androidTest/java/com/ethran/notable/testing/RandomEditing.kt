@@ -61,7 +61,7 @@ internal class RandomEditing(val notebook: TestNotebook, private val turns: List
         suspend fun step(turn: Turn) {
             done += "$turn"
             turn.act()
-            for ((what, isKept) in turn.promises) assertTrue("$what, ${describe()}", notebook.isKept())
+            for ([what, isKept] in turn.promises) assertTrue("$what, ${describe()}", notebook.isKept())
             rest()
             checkPicture(describe())
             // What is selected changes its page once it is put down.

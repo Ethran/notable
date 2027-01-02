@@ -62,11 +62,11 @@ fun <T> calculateBoundingBox(
 ): RectF {
     require(touchPoints.isNotEmpty()) { "touchPoints cannot be empty" }
 
-    val (startX, startY) = getCoordinates(touchPoints[0])
+    val [startX, startY] = getCoordinates(touchPoints[0])
     val boundingBox = RectF(startX, startY, startX, startY)
 
     for (point in touchPoints) {
-        val (x, y) = getCoordinates(point)
+        val [x, y] = getCoordinates(point)
         boundingBox.union(x, y)
     }
 

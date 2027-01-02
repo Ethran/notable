@@ -334,7 +334,7 @@ private fun StackedBar(total: Long, segments: List<Pair<Long, Color>>) {
     ) {
         if (total <= 0) return@Row
         var remaining = total
-        for ((bytes, color) in segments) {
+        for ([bytes, color] in segments) {
             val shown = bytes.coerceIn(0L, remaining)
             if (shown == 0L) continue
             remaining -= shown
@@ -425,11 +425,11 @@ private fun breakdownText(snap: MemorySnapshot): String = buildString {
 /** Maps each id to its LRU rank, 1 = least recently used = evicted first. */
 private fun lruRanks(idsWithSeq: List<Pair<String, Long>>): Map<String, Int> =
     idsWithSeq.sortedBy { it.second }
-        .mapIndexed { index, (id, _) -> id to index + 1 }
+        .mapIndexed { index, [id, _] -> id to index + 1 }
         .toMap()
 
 private fun headerRow(columns: List<Pair<String, Int>>): String =
-    "  " + columns.joinToString("") { (label, width) -> pad(label, width) }
+    "  " + columns.joinToString("") { [label, width] -> pad(label, width) }
 
 private fun dataRow(cells: List<String>, columns: List<Pair<String, Int>>): String =
     "  " + cells.mapIndexed { i, cell -> pad(cell, columns[i].second) }.joinToString("")

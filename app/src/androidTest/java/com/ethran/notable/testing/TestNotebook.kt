@@ -43,11 +43,11 @@ internal fun PageContent.asSeen(): SeenContent = rows().groupingBy { it.copy(id 
 
 /** Fails with what is missing on the pages and what is there too often, if the ink isn't the [expected]. */
 internal fun assertSameContent(moment: String, expected: Map<String, SeenContent>, actual: Map<String, SeenContent>) {
-    fun SeenContent.beyond(other: SeenContent) = filter { (row, count) -> count > other.getOrDefault(row, 0) }.keys
+    fun SeenContent.beyond(other: SeenContent) = filter { [row, count] -> count > other.getOrDefault(row, 0) }.keys
         .map { "${if (it.pointCount == 0) "a photo" else "a stroke"} at ${it.left}, ${it.top}" }
     val pages = expected.keys.toList()
     val wrong = pages.flatMap { page ->
-        val (wanted, found) = expected.getValue(page) to actual[page].orEmpty()
+        val [wanted, found] = expected.getValue(page) to actual[page].orEmpty()
         val name = "page ${pages.indexOf(page)}"
         wanted.beyond(found).map { "$name lacks $it" } + found.beyond(wanted).map { "$name has too often $it" }
     }
@@ -91,8 +91,8 @@ internal class TestNotebook : AutoCloseable {
         pages = sheets.map { editor.newPage(it) }
         val random = Random(7)
         val photo = editor.newPhoto(width = 120, height = 80).toString()
-        for ((page, sheet) in pages.zip(sheets)) {
-            val (width, height) = sheet ?: A6_SHEET
+        for ([page, sheet] in pages.zip(sheets)) {
+            val [width, height] = sheet ?: A6_SHEET
             fun anywhere() = random.nextInt(width) to random.nextInt(height)
             val strokes = List(8) { stroke(page, anywhere(), anywhere()) } + listOf(
                 stroke(page, width / 3 to height - 80, width / 2 to height + 200), // over the edges of the paper
@@ -149,7 +149,7 @@ internal class TestNotebook : AutoCloseable {
     fun write(vararg at: Place) {
         for (points in strokesIn(at.asList())) {
             editor.nowMs += 1000
-            val (scroll, zoom) = view.viewport.value
+            val [scroll, zoom] = view.viewport.value
             val onPage = points.map { it.copy(x = it.x / zoom + scroll.x, y = it.y / zoom + scroll.y) }
             val _ = handleDraw(view, view.currentPageId, editor.history, strokeSize = 5f, Color.BLACK, Pen.FOUNTAIN, onPage)
         }
@@ -232,7 +232,7 @@ internal class TestNotebook : AutoCloseable {
         }
     }
 
-    private fun pointsThrough(at: List<Place>): List<StrokePoint> = at.zipWithNext().flatMap { (a, b) ->
+    private fun pointsThrough(at: List<Place>): List<StrokePoint> = at.zipWithNext().flatMap { [a, b] ->
         List(12) { StrokePoint(a.first + (b.first - a.first) * it / 12f, a.second + (b.second - a.second) * it / 12f, pressure = 0.5f) }
     } + at.last().let { StrokePoint(it.first.toFloat(), it.second.toFloat(), pressure = 0.5f) }
 }

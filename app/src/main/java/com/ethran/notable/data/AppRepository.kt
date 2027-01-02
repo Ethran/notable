@@ -183,7 +183,7 @@ class AppRepository @Inject constructor(
             updatedAt = Date()
         )
         bookRepository.createEmpty(copy)
-        for ((sourcePageId, pageId) in source.pageIds.zip(pageIds)) {
+        for ([sourcePageId, pageId] in source.pageIds.zip(pageIds)) {
             // Throwing rolls the whole copy back.
             val page = pageRepository.getWithDataById(sourcePageId)
                 ?: error("Page $sourcePageId of notebook $notebookId is missing")

@@ -238,7 +238,7 @@ class XoppFile @Inject constructor(
             // notebook's .xopp is written this way on every close.
             val strokes = pageWithData.strokes
             val images = pageWithData.images
-            val (widthPx, heightPx) = exportSize(pageWithData)
+            val [widthPx, heightPx] = exportSize(pageWithData)
             val scale = exportScale(widthPx)
             val heightPt = heightPx * scale
 
@@ -531,7 +531,7 @@ class XoppFile @Inject constructor(
         val color = parseColor(colorString)
 
         // Parse width attribute (strokeWidth [pressure0 pressure1 …]) into reusable buffer.
-        val (newWidthsBuf, widthCount) = extractFloatsInto(widthString, state.widthsBuffer)
+        val [newWidthsBuf, widthCount] = extractFloatsInto(widthString, state.widthsBuffer)
         state.widthsBuffer = newWidthsBuf
         val strokeSize = if (widthCount > 0) state.widthsBuffer[0] / state.scale else 1.0f
 
@@ -549,7 +549,7 @@ class XoppFile @Inject constructor(
 
         // Parse coordinate pairs into reusable buffer. copyOf only occurs when this stroke
         // is larger than any previously seen — after warm-up, no allocation at all.
-        val (newCoordsBuf, coordCount) = extractFloatsInto(text, state.coordsBuffer)
+        val [newCoordsBuf, coordCount] = extractFloatsInto(text, state.coordsBuffer)
         state.coordsBuffer = newCoordsBuf
         val pointsCount = coordCount / 2
 

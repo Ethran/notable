@@ -230,11 +230,11 @@ internal class TestEditor : AutoCloseable {
         val newPainter = ContentPainter(ContextWrapper(app))
         newPainter.readImages(view.images, view.zoom)
 
-        val (width, height) = view.viewWidth to view.viewHeight
+        val [width, height] = view.viewWidth to view.viewHeight
         val screen = Rect(0, 0, width, height)
         val shown = createBitmap(width, height).also { view.drawScreen(Canvas(it), screen) }.pixels()
         val newBitmap = createBitmap(width, height)
-        val (page, viewport) = view.openPage to view.viewport.value
+        val [page, viewport] = view.openPage to view.viewport.value
         val background = PageBackground(app, view.pageDataManager)
         isDrawingForCheck = true
         try {
@@ -263,9 +263,9 @@ internal class TestEditor : AutoCloseable {
         }
         val wrong = shown.indices.filter { isWrong(it % width, it / width) && isThick(it % width, it / width) }
         if (wrong.isEmpty()) return
-        val (x, y) = wrong.map { it % width } to wrong.map { it / width }
+        val [x, y] = wrong.map { it % width } to wrong.map { it / width }
         val largest = wrong.maxOf { colorDifference(shown[it], drawn[it]) }
-        val files = listOf("shown" to shown, "drawn" to drawn).map { (name, pixels) -> save(name, pixels, width, height) }
+        val files = listOf("shown" to shown, "drawn" to drawn).map { [name, pixels] -> save(name, pixels, width, height) }
         fail(
             "${wrong.size} pixels differ from a new drawing, by up to $largest, x ${x.min()}..${x.max()}, y ${y.min()}..${y.max()}, " +
                 "${view.viewport.value}, after ${steps()}\n$files"
@@ -282,13 +282,13 @@ internal class TestEditor : AutoCloseable {
     }
 
     /** [at] in page coordinates. */
-    fun path(vararg at: Pair<Int, Int>): List<SimplePointF> = at.map { (x, y) ->
-        val (scroll, zoom) = view.viewport.value
+    fun path(vararg at: Pair<Int, Int>): List<SimplePointF> = at.map { [x, y] ->
+        val [scroll, zoom] = view.viewport.value
         Offset(x / zoom + scroll.x, y / zoom + scroll.y).let { SimplePointF(it.x, it.y) }
     }
 
     /** What the pen reports on its way through [at], in page coordinates. */
-    fun points(vararg at: Pair<Int, Int>): List<StrokePoint> = path(*at).zipWithNext().flatMap { (a, b) ->
+    fun points(vararg at: Pair<Int, Int>): List<StrokePoint> = path(*at).zipWithNext().flatMap { [a, b] ->
         List(31) { StrokePoint(a.x + (b.x - a.x) * it / 30, a.y + (b.y - a.y) * it / 30, pressure = 0.5f) }
     }
 

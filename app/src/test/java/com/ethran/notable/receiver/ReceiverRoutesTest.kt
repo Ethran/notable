@@ -176,7 +176,7 @@ class ReceiverRoutesTest {
             Triple("name=a.pdf&page=2", false, notebook),
             Triple("name=a.pdf", true, notebook),
         )
-        for ((query, imported, shown) in cases) {
+        for ([query, imported, shown] in cases) {
             val host = FakeHost().apply { pushed = Pushed(notebook, imported) }
             receiver(host) { assertEquals(HttpStatusCode.OK, push(query).status) }
             assertEquals("$query, imported: $imported", listOf(File(folder.root, "a.pdf").path to shown), host.redrawn)
@@ -224,7 +224,7 @@ class ReceiverRoutesTest {
             Pushed(Target.Failed("Import failed: no pages"), imported = true) to HttpStatusCode.Accepted,
             Pushed(Target.AskToImport(DeepLink.Pdf("/x.pdf"), isReceived = false)) to HttpStatusCode.Accepted,
         )
-        for ((pushed, status) in cases) {
+        for ([pushed, status] in cases) {
             val host = FakeHost().apply { this.pushed = pushed }
             receiver(host) { assertEquals(pushed.toString(), status, push("name=a.pdf").status) }
         }

@@ -211,7 +211,7 @@ fun encodeStrokePoints(points: StrokePoints): ByteArray {
     bodyBuffer.get(rawBody) // Copy from position to limit into new array
     require(rawBodySize == rawBody.size) { "Body size mismatch: expected $rawBodySize, got ${rawBody.size}" }
 
-    val (compressionFlag, finalBody) = compress(rawBody)
+    val [compressionFlag, finalBody] = compress(rawBody)
     // Allocate final buffer: header + body
     val totalSize =
         HEADER_SIZE + finalBody.size + (if (compressionFlag == COMPRESSION_LZ4) 4 else 0)

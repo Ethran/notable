@@ -23,7 +23,7 @@ import kotlin.math.floor
  */
 fun sheetAreaFor(sheet: SheetSize?, viewport: PageViewport, viewWidth: Int, viewHeight: Int): IntRect {
     if (sheet == null) return IntRect(0, 0, viewWidth, viewHeight)
-    val (scroll, zoom) = viewport
+    val [scroll, zoom] = viewport
     val left = startOnView(-scroll.x * zoom)
     val top = startOnView(-scroll.y * zoom)
     val right = endOnView((sheet.width - scroll.x) * zoom, viewWidth)

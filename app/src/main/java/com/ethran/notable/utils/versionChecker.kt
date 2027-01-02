@@ -47,7 +47,7 @@ data class Version(
 
         fun fromString(versionString: String): Version? {
             nextVersionRegex.find(versionString)?.let { match ->
-                val (major, minor, patch, dateStr) = match.destructured
+                val [major, minor, patch, dateStr] = match.destructured
                 return try {
                     val localDateTime = LocalDateTime.parse(dateStr, dateFormatter)
                     val instant = localDateTime.atOffset(ZoneOffset.UTC).toInstant()
@@ -58,7 +58,7 @@ data class Version(
                 }
             }
             stableVersionRegex.find(versionString)?.let { match ->
-                val (major, minor, patch) = match.destructured
+                val [major, minor, patch] = match.destructured
                 return Version(major.toInt(), minor.toInt(), patch.toInt())
             }
             return null

@@ -80,7 +80,7 @@ class ExportEngine @Inject constructor(
         // Exporters read pages from the database, so it must have every edit made so far.
         pageSaver.saveAll().onError { return "Export cancelled: ${it.userMessage}" }
         // prepare file name and folder
-        val (folderUri, baseFileName) = createFileNameAndFolder(target, format, options)
+        val [folderUri, baseFileName] = createFileNameAndFolder(target, format, options)
         // TODO: Retrieve all necessary data from the target, so that specific format exporter does not need to handle reading from db.
         //       For book it should be done page by page.
         return when (format) {
@@ -116,7 +116,7 @@ class ExportEngine @Inject constructor(
                 // overwritten with an older version of the book.
                 pageSaver.saveAll()
                     .flatMap {
-                        val (folderUri, fileName) = createFileNameAndFolder(
+                        val [folderUri, fileName] = createFileNameAndFolder(
                             target, ExportFormat.XOPP,
                             ExportOptions(targetFolderUri = uriStr.toUri()),
                         )
@@ -192,7 +192,7 @@ class ExportEngine @Inject constructor(
         format: ExportFormat,
         options: ExportOptions
     ): String {
-        val (ext, mime, compressFormat) = when (format) {
+        val [ext, mime, compressFormat] = when (format) {
             ExportFormat.PNG -> Triple("png", "image/png", Bitmap.CompressFormat.PNG)
             ExportFormat.JPEG -> Triple("jpg", "image/jpeg", Bitmap.CompressFormat.JPEG)
             ExportFormat.PDF, ExportFormat.XOPP -> error("$format is not an image format")
@@ -398,7 +398,7 @@ class ExportEngine @Inject constructor(
     internal suspend fun writePageToPdfDocument(doc: PdfDocument, pageId: String, pageNumber: Int) {
         ensureNotMainThread("ExportPdf")
         val data = pageContentRenderer.loadPageContent(pageId) ?: return
-        val (width, height) = exportSize(data)
+        val [width, height] = exportSize(data)
         val scale = exportScale(width)
         // A page with a sheet is one PDF page of its sheet; an infinite page is cut into A4 pages if set.
         val parts = if (data.page.sheet == null && GlobalAppSettings.current.paginatePdf) a4PdfPages(width, contentBottom(data))

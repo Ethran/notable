@@ -58,7 +58,7 @@ fun GestureSelectorRow(
     availableGestures: List<Pair<AppSettings.GestureAction, Any>>
 ) {
     // Map the Pair list to the format expected by SelectorRow
-    val options = availableGestures.map { (action, resource) ->
+    val options = availableGestures.map { [action, resource] ->
         val label = when (resource) {
             is Int -> stringResource(resource)
             is String -> resource

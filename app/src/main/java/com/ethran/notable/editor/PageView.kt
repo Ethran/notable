@@ -809,7 +809,7 @@ class PageView(
      * or the same page again, was shown meanwhile.
      */
     suspend fun refreshCurrentPage(): Boolean {
-        val (pageId, started) = synchronized(pageLock) { currentPageId to showing }
+        val [pageId, started] = synchronized(pageLock) { currentPageId to showing }
         log.d("Refresh page: $pageId")
         val loaded = OpenPage.load(appRepository, pageId, pageDataManager.getPageRecord(pageId))
         return withContext(Dispatchers.Main) {

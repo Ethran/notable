@@ -63,7 +63,7 @@ class PageDataManagerUnsavedEditsTest {
     fun pageReloadedAroundASave_showsEveryEdit() = runBlocking {
         val pageId = seedPage(strokes = 20)
         pageDataManager.requestPageLoadJoin(pageId)
-        val (moved, erased) = pageDataManager.getStrokes(pageId)
+        val [moved, erased] = pageDataManager.getStrokes(pageId)
         pageDataManager.move(pageId, moved, moved.movedDown(200f))
         pageDataManager.remove(pageId, erased)
         pageDataManager.add(pageId, testStroke(pageId))

@@ -78,7 +78,7 @@ fun selectImagesFromPath(images: List<Image>, path: Path): List<Image> {
 
 /** Page bounds of a selection of [content]: tight around images, with room around strokes. */
 fun selectionBounds(content: PageContent): Rect {
-    val (strokes, images) = content
+    val [strokes, images] = content
     val bounds = Rect()
     if (images.isNotEmpty()) bounds.union(imageBoundsInt(images))
     if (strokes.isNotEmpty()) {
@@ -150,8 +150,8 @@ fun handleSelect(
                 state.firstPageCut = completePoints
             }
             // let's get stroke selection from that
-            val (_, after) = divideStrokesFromCut(page.strokes, state.firstPageCut!!)
-            val (middle, _) = divideStrokesFromCut(after, state.secondPageCut!!)
+            val [_, after] = divideStrokesFromCut(page.strokes, state.firstPageCut!!)
+            val [middle, _] = divideStrokesFromCut(after, state.secondPageCut!!)
             if (middle.isNotEmpty()) selection.select(PageContent(middle))
         }
     } else {

@@ -80,7 +80,7 @@ class PageScopedInputTest {
     @Test(timeout = 60000)
     fun penInputAndUndo_stayWithThePageTheyWereMadeOn() = runBlocking {
         val pages = TestNotebookSeeder.seedNotebook(data.db, pageCount = 4, strokesPerPage = 5).pageIds
-        val (a, b, c, d) = pages
+        val [a, b, c, d] = pages
         val view = createPageView(a)
         val history = History(view, data.appEventBus)
         // Strokes drawn at the same time share an undo step; advancing it starts a new one.

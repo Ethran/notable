@@ -173,7 +173,7 @@ class PageSaverTest {
 
     @Test(timeout = 30000)
     fun changesToADeletedPage_areDropped_andOtherPagesAreStillSaved() = runBlocking {
-        val (deletedPage, keptPage) = TestNotebookSeeder.seedNotebook(
+        val [deletedPage, keptPage] = TestNotebookSeeder.seedNotebook(
             data.db, pageCount = 2, strokesPerPage = 5
         ).pageIds
         pageDataManager.requestPageLoadJoin(deletedPage)

@@ -91,7 +91,7 @@ class SheetViewportTest {
         val page = open(A6_SHEET, viewWidth, viewHeight)
         // Off-centre, as fingers rarely pinch around the middle of the screen.
         val pivot = Offset(viewWidth * 0.7f, viewHeight * 0.4f)
-        for ((factor, zoom) in listOf(0.75f to 0.75f, 4f / 3f to 1f)) {
+        for ([factor, zoom] in listOf(0.75f to 0.75f, 4f / 3f to 1f)) {
             val underFingers = page.scroll + pivot / page.zoom
             val sample = ScreenTransform(scaleFactor = factor, zoomPivotPx = pivot)
             onMain { page.previewTransform(page.currentPageId, listOf(sample)) }

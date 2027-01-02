@@ -268,7 +268,7 @@ private class EditorSession(
     /** Draws [strokes] quickly one after the other, so that they are undone at once. Returns their ids. */
     suspend fun writeWord(vararg strokes: List<Pair<Int, Int>>): Array<String> {
         editor.nowMs += 1000
-        for ((i, at) in strokes.withIndex()) {
+        for ([i, at] in strokes.withIndex()) {
             val color = COLORS[(log.size + i) % COLORS.size]
             val points = editor.points(*at.toTypedArray())
             assertNotNull("drawn", handleDraw(view, view.currentPageId, history, 5f, color, pen, points))
@@ -297,7 +297,7 @@ private class EditorSession(
         var pieces = emptyList<StrokeRow>()
         step("trim ${namesOf(*strokes)}") { before, new ->
             pieces = new
-            val (below, rest) = before.indexOfFirst { it.id in strokes }.let { before.take(it) to before.drop(it) }
+            val [below, rest] = before.indexOfFirst { it.id in strokes }.let { before.take(it) to before.drop(it) }
             below + new + rest.filterNot { it.id in strokes }
         }
         return pieces
@@ -307,7 +307,7 @@ private class EditorSession(
     suspend fun scribbleOver(vararg strokes: String, at: Pair<Int, Int>) {
         val scribble = List(80) { i ->
             val across = i % 10 * 5
-            val (x, y) = (if (i / 10 % 2 == 0) across else 45 - across) to i * 3 / 4
+            val [x, y] = (if (i / 10 % 2 == 0) across else 45 - across) to i * 3 / 4
             editor.path(at.first + x to at.second + y).single().let { StrokePoint(it.x, it.y, pressure = 0.5f) }
         }
         val before = page.strokes
@@ -466,7 +466,7 @@ private class EditorSession(
 
     /** What was recorded has to do for every later drawing: moved, erased and undone, scrolled, and on another page. */
     fun checkPenRuns() {
-        val repeated = editor.penRuns.filterValues { it > 1 }.map { (id, runs) -> "${namesOf(id)} $runs times" }
+        val repeated = editor.penRuns.filterValues { it > 1 }.map { [id, runs] -> "${namesOf(id)} $runs times" }
         assertEquals("the slow pen ran again, $log", emptyList<String>(), repeated)
     }
 

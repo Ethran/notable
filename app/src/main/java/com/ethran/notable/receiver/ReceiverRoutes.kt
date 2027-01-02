@@ -137,7 +137,7 @@ internal fun Application.pdfReceiver(
             if (!host.isReady())
                 return@put refuse(HttpStatusCode.ServiceUnavailable, "Finish setting up Notable on the tablet first")
 
-            val (status, text) = call.receivePush(host, pushes, name, page, length)
+            val [status, text] = call.receivePush(host, pushes, name, page, length)
             reply(status, text)
         }
 

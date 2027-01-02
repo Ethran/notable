@@ -165,7 +165,7 @@ class StrokeSplitTest {
         val spans = splitByLasso(zigzag, rect(-5f, 205f))
         assertEquals(81, spans.size)
         assertEquals(40, spans.count { it.inside })
-        assertTrue(spans.zipWithNext().all { (a, b) -> a.to == b.from && a.inside != b.inside })
+        assertTrue(spans.zipWithNext().all { [a, b] -> a.to == b.from && a.inside != b.inside })
         assertEquals(0.5f, insideFraction(spans), 0.001f)
     }
 

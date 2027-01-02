@@ -157,7 +157,7 @@ class FollowedPdfImportTest {
     private fun writePdf(file: File, sizes: List<Pair<Int, Int>>) {
         val document = PdfDocument()
         try {
-            sizes.forEachIndexed { i, (width, height) ->
+            sizes.forEachIndexed { i, [width, height] ->
                 val page = document.startPage(PdfDocument.PageInfo.Builder(width, height, i + 1).create())
                 document.finishPage(page)
             }

@@ -90,7 +90,7 @@ class PageChangeTest {
 
     @Test(timeout = 30000)
     fun pagesAskedForWhileAPageChangeRuns_onlyTheLastIsShown_andOnlyItIsLeased() = runBlocking {
-        val (first, slow, skipped, last, after) = seedPages(5)
+        val [first, slow, skipped, last, after] = seedPages(5)
         val shown = ConcurrentLinkedQueue<String>()
         val slowShown = CountDownLatch(1)
         val slowMayFinish = CountDownLatch(1)
@@ -120,7 +120,7 @@ class PageChangeTest {
 
     @Test(timeout = 30000)
     fun noFullRedrawBeforeThePageShownHasItsData_theLoadDoesItThen() = runBlocking {
-        val (first, next) = seedPages(2)
+        val [first, next] = seedPages(2)
         val readStarted = mapOf(first to CompletableDeferred<Unit>(), next to CompletableDeferred())
         val release = mapOf(first to CompletableDeferred<Unit>(), next to CompletableDeferred())
         data.beforePageRead = { pageId ->
@@ -162,7 +162,7 @@ class PageChangeTest {
     @Test(timeout = 60000)
     fun viewClosedAtAnyStepOfShowingAPage_leavesNothingBehind() = runBlocking {
         for (step in CloseStep.entries) {
-            val (first, next) = seedPages(2)
+            val [first, next] = seedPages(2)
             val view = CompletableDeferred<PageView>()
             val atClose = CompletableDeferred<MemorySnapshot>()
             suspend fun closeAt(at: CloseStep, pageId: String) {
@@ -255,7 +255,7 @@ class PageChangeTest {
     @Test(timeout = 30000)
     fun closingEditorWithWritesPendingPersistsTheLastShownPage() = runBlocking<Unit> {
         val notebook = TestNotebookSeeder.seedNotebook(data.db, pageCount = 3, strokesPerPage = 5)
-        val (first, next, last) = notebook.pageIds
+        val [first, next, last] = notebook.pageIds
         val viewModel = createEditorViewModelForTest(app, data.db)
         val view = createPageView(first) {}
         try {
