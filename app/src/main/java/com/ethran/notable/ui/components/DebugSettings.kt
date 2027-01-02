@@ -41,13 +41,6 @@ fun DebugSettings(
             }
         )
         SettingToggleRow(
-            label = "Use openGL rendering for eraser.",
-            value = settings.openGLRendering,
-            onToggle = { isChecked ->
-                onSettingsChange { s -> s.copy(openGLRendering = isChecked) }
-            }
-        )
-        SettingToggleRow(
             label = "Use MuPdf as a renderer for pdfs.",
             value = settings.muPdfRendering,
             onToggle = { isChecked ->

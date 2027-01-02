@@ -127,7 +127,6 @@ data class AppSettings(
     val debugMode: Boolean = false,
     /** A finger writes like a pen, to try this on a device without one. Not on a BOOX. */
     val fingerWrites: Boolean = false,
-    val openGLRendering: Boolean = true,
     val muPdfRendering: Boolean = true,
     val destructiveMigrations: Boolean = false,
 
