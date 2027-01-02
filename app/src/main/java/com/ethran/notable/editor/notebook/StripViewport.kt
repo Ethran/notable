@@ -60,6 +60,10 @@ class StripViewport(
     /** Whether the view shows something of [page]'s sheet. Else it shows at most ink running over from it. */
     fun isOnScreen(page: PlacedPage): Boolean = screenAreaOf(page).overlaps(IntRect(0, 0, size.width, size.height))
 
+    /** Where the last page ends on the screen, at the middle of what shows of it across the view. */
+    val end: IntOffset
+        get() = screenAreaOf(layout.pages.last()).run { IntOffset((max(left, 0) + min(right, size.width)) / 2, bottom) }
+
     // Pages are looked up by where they are drawn, so a screen pixel belongs to the page that is seen there.
 
     /** The page under the screen point [y] down the view; past an end of the strip, the nearest one. */

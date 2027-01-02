@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -170,12 +171,44 @@ class NotebookStripTest {
         checkPicture("turned")
     }
 
+    /** Pages come, go and change by a sync, and by QuickNav, while the strip shows. */
     @Test(timeout = 60_000)
-    fun aTurn_takesInWhatASyncChanged() = inStrip {
+    fun pagesChangedElsewhere_changeTheStrip_andTheViewStays() = inStrip {
+        turnTo(pages[4])
+        allLoaded()
+        val at = view.viewport.value
+        fun shown() = view.pageToDraw(view.viewport.value).strip!!.view.layout
+
+        data.appRepository.deletePage(pages[0])
+        until("the page is gone") { shown()[pages[0]] == null }
+        assertEquals(pages[4], view.currentPageId)
+        assertEquals("not a pixel away", 0f, (view.viewport.value.scroll - at.scroll).getDistance() * at.zoom, 1f)
+        allLoaded()
+        checkPicture("a page above is gone")
+
         val page = checkNotNull(data.db.pageDao().getById(pages[5]))
         data.db.pageDao().update(page.copy(sheet = SheetSize(300, 300)))
-        turnTo(pages[4])
-        assertEquals(300, view.pageToDraw(view.viewport.value).strip!!.view.layout[pages[5]]?.sheet?.height)
+        until("the page has its new size") { shown()[pages[5]]?.sheet?.height == 300 }
+        allLoaded()
+        checkPicture("the page below is smaller")
+
+        data.appRepository.deletePage(pages[4])
+        until("the page after it has the focus") { view.currentPageId == pages[5] && model.toolbarState.value.pageId == pages[5] }
+        allLoaded()
+        checkPicture("the page shown is gone")
+    }
+
+    @Test(timeout = 60_000)
+    fun aPageAddedAtTheEnd_isShown_asLargeAsTheLast() = inStrip {
+        turnTo(pages.last())
+        assertNotNull("there is a place for the button", view.stripEnd.first())
+        val notebook = checkNotNull(data.db.pageDao().getById(pages[0])?.notebookId)
+        val added = checkNotNull(data.appRepository.newPageAtEnd(notebook))
+        turnTo(added)
+        allLoaded()
+        assertEquals(SHEETS.last(), view.openPage.sheet)
+        assertEquals("it is the last", added, view.pageToDraw(view.viewport.value).strip!!.view.layout.pages.last().pageId)
+        checkPicture("added")
     }
 
     /** Received files aren't watched, so a turn has to look. */
@@ -216,6 +249,7 @@ class NotebookStripTest {
                 val page = checkNotNull(data.db.pageDao().getById(id))
                 data.db.pageDao().update(page.copy(background = "strip.pdf", backgroundType = BackgroundType.Pdf(index).key))
             }
+            until("the strip has the backgrounds") { view.pageToDraw(view.viewport.value).strip!!.run { pages.all { page(it).backgroundName == "strip.pdf" } } }
             turnTo(pages[2])
             allLoaded()
             view.settleTransform(view.currentShowing, listOf(ScreenTransform(scaleFactor = 4f, zoomPivotPx = Offset(200f, 300f))), snapPivotPx = null)
