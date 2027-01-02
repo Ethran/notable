@@ -21,6 +21,7 @@ import com.ethran.notable.io.ThumbnailQueue
 import com.ethran.notable.io.ThumbnailResult
 import com.ethran.notable.io.thumbnailFile
 import com.ethran.notable.io.thumbnailKeyFor
+import com.ethran.notable.testing.NeedsAndroid
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.add
@@ -119,6 +120,7 @@ class FirstPaintTest {
         }
     }
 
+    @NeedsAndroid("the app's pictures")
     @Test
     fun aRepeatingBackgroundFillsTheViewBelowTheThumbnailWhenZoomedOut() {
         val background = BackgroundType.ImageRepeating
@@ -132,6 +134,7 @@ class FirstPaintTest {
         assertEquals(withoutThumbnail.toList(), paintRow(page, viewport, 95).toList())
     }
 
+    @NeedsAndroid("a PDF writer")
     @Test
     fun anObservedPdfChangeRegeneratesTheThumbnailAtTheSamePath() = runBlocking {
         val pdf = File(cache, "background.pdf")

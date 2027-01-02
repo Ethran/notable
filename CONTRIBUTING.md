@@ -48,6 +48,9 @@ Every PR runs the unit tests (`./gradlew testDebugUnitTest`). Instrumented tests
 (`app/src/androidTest`) run on an emulator only when a maintainer adds the `run-android-tests`
 label to the PR. The label is removed when the run ends, so it can be added again to rerun.
 
+Most of them also run on your computer, in about two minutes and without a device: `./gradlew :app:desktopTest`.
+A new tool or gesture in the editor needs an entry in `testing/EditorActions.kt`: it is then tried together with all others.
+
 ## The PR description must be written by you
 
 **Write the PR description yourself, in your own words.** 

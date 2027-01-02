@@ -16,9 +16,9 @@ import kotlin.random.Random
 
 /** Before any action but those for what is selected, that is put down. */
 internal val PUT_DOWN = EditorAction("put down", onSelection = true) {
-    val before = notebook.contentCount()
+    val count = notebook.contentCountPutDown()
     tower.dropSelection()
-    promise("no ink is lost") { contentCount() >= before }
+    promise("no ink is lost or doubled") { contentCount() == count }
 }
 
 /**
@@ -38,16 +38,20 @@ internal val EDITOR_ACTIONS: List<EditorAction> = listOf(
     EditorAction("erase with the lasso") { edit { eraseIn(around) } },
     EditorAction("trim") { edit { erase(from, to, from.first to to.second, eraser = Eraser.TRIM) } },
 
-    EditorAction("select and drag", share = 4) {
+    EditorAction("select and drag", share = 4, selects = true) {
         edit { if (select(around).isNotEmpty()) moveSelection(random.nextInt(-80, 80), random.nextInt(-300, 300) * random.nextInt(1, 6)) }
     },
-    EditorAction("duplicate", onSelection = true) { onSelection(SelectionAction.Duplicate) },
-    EditorAction("resize", onSelection = true) { onSelection(SelectionAction.Resize(listOf(-20, 30).random(random))) },
-    EditorAction("copy", onSelection = true) { onSelection(SelectionAction.Copy) },
-    EditorAction("cut", onSelection = true) { onSelection(SelectionAction.Cut) },
-    EditorAction("delete", onSelection = true) { onSelection(SelectionAction.Delete) },
+    EditorAction("duplicate", onSelection = true) {
+        val before = notebook.contentCountPutDown()
+        val copies = notebook.selection.selection?.content?.ids?.size ?: 0
+        if (onSelection(SelectionAction.Duplicate)) promise("there is one more of each") { contentCountPutDown() == before + copies }
+    },
+    EditorAction("resize", onSelection = true) { val _ = onSelection(SelectionAction.Resize(listOf(-20, 30).random(random))) },
+    EditorAction("copy", onSelection = true) { val _ = onSelection(SelectionAction.Copy) },
+    EditorAction("cut", onSelection = true) { val _ = onSelection(SelectionAction.Cut) },
+    EditorAction("delete", onSelection = true) { val _ = onSelection(SelectionAction.Delete) },
     PUT_DOWN,
-    EditorAction("paste", share = 2) { edit { tower.selection.paste() } },
+    EditorAction("paste", share = 2, selects = true) { edit { tower.selection.paste() } },
 
     EditorAction("undo", share = 2, isHistory = true) { tower.undo() },
     EditorAction("redo", isHistory = true) { tower.redo() },
@@ -88,13 +92,14 @@ internal val EDITOR_ACTIONS: List<EditorAction> = listOf(
 
 /**
  * @property share How often it is done, next to the others.
+ * @property selects Something is selected after it, if there was anything.
  * @property onSelection It goes on with what is selected ([PUT_DOWN]).
  * @property isHistory It goes back or forth itself, so undo isn't the way back from it.
  * @property changesPages It is for a notebook whose pages come and go.
  */
 internal class EditorAction(
-    val name: String, val share: Int = 1, val onSelection: Boolean = false, val isHistory: Boolean = false,
-    val changesPages: Boolean = false, val act: suspend Turn.() -> Unit,
+    val name: String, val share: Int = 1, val selects: Boolean = false, val onSelection: Boolean = false,
+    val isHistory: Boolean = false, val changesPages: Boolean = false, val act: suspend Turn.() -> Unit,
 )
 
 /** One time that [action] is done. All that is random about it comes from its [seed]: it is the same whatever was done before. */
@@ -119,6 +124,9 @@ internal class Turn(val action: EditorAction, seed: Int) {
 
     fun promise(what: String, isKept: suspend TestNotebook.() -> Boolean) { promises += what to isKept }
 
+    /** Before it is done once more. */
+    fun forget() { promises = emptyList() }
+
     /**
      * The pen goes down now and up a little later, and then makes [change]: if what it began on is still shown, and takes
      * ink. Returns whether it did.
@@ -133,11 +141,12 @@ internal class Turn(val action: EditorAction, seed: Int) {
         return true
     }
 
-    /** Does [what] to what is selected, if anything is. */
-    fun onSelection(what: SelectionAction) {
-        if (notebook.selection.selection == null || !editing.hasUndoLeft()) return
+    /** Does [what] to what is selected, if anything is. Returns whether it did. */
+    fun onSelection(what: SelectionAction): Boolean {
+        if (notebook.selection.selection == null || !editing.hasUndoLeft()) return false
         editing.countEdit()
         tower.selection.onAction(what)
+        return true
     }
 
     override fun toString() = "${action.name} (from $from to $to, page ${(pageAt * 100).toInt()}% down)"

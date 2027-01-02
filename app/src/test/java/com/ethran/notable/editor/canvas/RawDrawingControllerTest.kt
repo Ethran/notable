@@ -126,12 +126,13 @@ class RawDrawingControllerTest {
         val at: Long,
         val area: ScreenArea?,
         val preview: String?,
-        val force: Boolean,
+        val rough: List<ScreenArea>,
         val ok: Boolean,
         val input: Boolean,
         val render: Boolean,
     ) {
         val wholePage get() = preview == null && area == null
+        val force get() = rough.isNotEmpty()
     }
 
     /** [panelMillis]: how long a post needs to the panel. 0: at once, for the tests of other rules. */
@@ -176,8 +177,9 @@ class RawDrawingControllerTest {
             pen = device,
             drawingWanted = { drawingWanted },
             configurePen = { device.armed = true },
-            postToSurface = { area, preview, force ->
-                writes += Write(timer.now, area, preview, force, surfaceValid, device.input, device.render)
+            postToSurface = { area, preview, rough ->
+                val force = rough.isNotEmpty()
+                writes += Write(timer.now, area, preview, rough, surfaceValid, device.input, device.render)
                 assertTrue("write without a session", device.created)
                 if (preview == null) {
                     assertEquals("page written over a preview", null, this.preview)
@@ -194,7 +196,8 @@ class RawDrawingControllerTest {
                     posted = page
                     if (loaded) loadedPagePosted = page
                 }
-                if (surfaceValid && preview == null) pending.removeAll { covers(area, it) }
+                // A rough picture is not the page yet.
+                if (surfaceValid && preview == null && !force) pending.removeAll { covers(area, it) }
                 surfaceValid
             },
             pagePicture = { PagePicture(page, look to loaded) },
@@ -271,10 +274,10 @@ class RawDrawingControllerTest {
             showPageIfChanged(redrawn)
         }
 
-        fun commitErase(area: ScreenArea, areaErase: Boolean) {
+        fun commitErase(area: ScreenArea, byPen: Boolean) {
             look++
             pending += area
-            controller.commitErase(area, areaErase)
+            controller.commitErase(area, byPen)
         }
 
         /** A stroke handled; the firmware shows it if the pen is still on, else the app does. */
@@ -368,9 +371,9 @@ class RawDrawingControllerTest {
                     }
                     in 10..12 -> {
                         val a = area(random)
-                        val areaErase = random.nextBoolean()
-                        h.commitErase(a, areaErase)
-                        "commitErase($a, $areaErase)"
+                        val byPen = random.nextBoolean()
+                        h.commitErase(a, byPen)
+                        "commitErase($a, $byPen)"
                     }
                     22, 23 -> {
                         // Also a late one, handled after the pen went off.
@@ -680,29 +683,51 @@ class RawDrawingControllerTest {
 
     // --- Erase ---
 
+    /** The pen is back 200 ms after the second picture, or when the settle of the erase ends. */
     @Test
-    fun theSettleOfAnEraseKeepsThePenOffUntilItEnds() {
-        val h = Harness()
-        h.rebuildSession()
-        h.commitErase(box, areaErase = false)
-        assertFalse(h.device.input)
-        h.timer.advanceBy(149)
-        assertFalse(h.device.input)
-        h.timer.advanceBy(1)
-        assertTrue(h.device.input)
+    fun anEraseIsShownRoughlyAndThenAsItIsBeforeThePenComesBack() {
+        for ((byPen, penBackAt) in listOf(false to 350L, true to 500L)) {
+            val h = Harness()
+            h.rebuildSession()
+            val writes = h.writes.size
+            h.commitErase(box, byPen)
+            h.timer.advanceBy(penBackAt - 1)
+            assertFalse("off until $penBackAt ms", h.device.input)
+            h.timer.advanceBy(1)
+            assertTrue("on at $penBackAt ms", h.device.input)
+            val (rough, finished) = h.writes.drop(writes).also { assertEquals(2, it.size) }
+            assertEquals(listOf(0L, 150L), listOf(rough.at, finished.at))
+            assertEquals(listOf(box, box), listOf(rough.area, finished.area))
+            assertEquals(listOf(box), rough.rough)
+            assertFalse(finished.force)
+        }
     }
 
     @Test
-    fun anEraseCommitPushesOnlyTheErasedArea() {
+    fun aRefreshRightAfterAnEraseWaitsForItsSecondPicture() {
         val h = Harness()
         h.rebuildSession()
-        val writes = h.writes.size
-        h.commitErase(box, areaErase = true)
+        h.commitErase(box, byPen = false)
+        h.showPage(otherBox)
+        assertTrue("only the rough picture so far", h.writes.last().force)
+        h.timer.advanceBy(150)
+        assertEquals(box.union(otherBox), h.writes.last().area)
+        assertTrue(h.pending.isEmpty())
+    }
+
+    /** The second picture comes due while a refresh just before it is being handled. */
+    @Test
+    fun aRefreshJustBeforeTheSecondPictureDoesNotLoseIt() {
+        val h = Harness()
+        h.rebuildSession()
+        h.commitErase(box, byPen = false)
+        h.timer.advanceBy(149)
+        h.timer.millisPerLook = 1
+        h.showPage(otherBox)
+        h.timer.millisPerLook = 0
         h.timer.advanceUntilIdle()
-        val push = h.writes.drop(writes).single()
-        assertEquals(box, push.area)
-        assertTrue("forced, with input off", push.force)
-        assertTrue(h.device.input)
+        assertTrue("shown as it is", h.pending.isEmpty())
+        assertTrue("the pen is back", h.device.input)
     }
 
     @Test
@@ -710,7 +735,7 @@ class RawDrawingControllerTest {
         val h = Harness()
         h.rebuildSession()
         h.surfaceValid = false
-        h.commitErase(box, areaErase = false)
+        h.commitErase(box, byPen = false)
         h.surfaceValid = true
         h.timer.advanceBy(150)
         assertEquals(box, h.pageWrites().last().area)
@@ -724,7 +749,7 @@ class RawDrawingControllerTest {
         val h = Harness()
         h.rebuildSession()
         h.surfaceValid = false
-        h.commitErase(box, areaErase = false) // the forced push fails
+        h.commitErase(box, byPen = false) // the forced push fails
         h.surfaceValid = true
         h.timer.advanceBy(150) // the erase settle ends; the plain post succeeds
         assertTrue(h.pageWrites().last().let { it.ok && it.at == 150L })
@@ -740,7 +765,7 @@ class RawDrawingControllerTest {
         val h = Harness()
         h.rebuildSession()
         h.surfaceValid = false
-        h.commitErase(box, areaErase = false)
+        h.commitErase(box, byPen = false)
         h.surfaceValid = true
         h.wanted = false // a popup opens during the settle
         h.drawingConditionsChanged()
@@ -756,8 +781,9 @@ class RawDrawingControllerTest {
         val h = Harness()
         h.rebuildSession()
         h.strokeDrawn(otherBox)
-        h.commitErase(box, areaErase = false)
+        h.commitErase(box, byPen = false)
         assertEquals(box.union(otherBox), h.writes.last().area)
+        assertEquals("greys between the two stay", listOf(otherBox, box), h.writes.last().rough)
     }
 
     @Test
@@ -767,7 +793,7 @@ class RawDrawingControllerTest {
         h.strokeDrawn(otherBox)
         h.showPage(null) // the pen goes off: the page is posted with the stroke, the layer dropped
         h.timer.advanceUntilIdle()
-        h.commitErase(box, areaErase = false)
+        h.commitErase(box, byPen = false)
         assertEquals("only the erased area", box, h.writes.last().area)
     }
 
@@ -791,7 +817,7 @@ class RawDrawingControllerTest {
         h.showPreview("p1")
         assertFalse("pen off for the preview", h.device.input)
         val writes = h.writes.size
-        h.commitErase(box, areaErase = false) // a late erase
+        h.commitErase(box, byPen = false) // a late erase
         h.showPage(null) // a background redraw
         h.surfaceValid = false
         h.timer.advanceUntilIdle()

@@ -48,6 +48,9 @@ also leave strokes without live ink.
 - The firmware's own fast refresh starts with every vertical swipe and ends ours with a flash.
   `disableFirmwareScrollRefresh` keeps it out of the main window and each `ScaledDialog` on BOOX
   with Android 12 and later. Because of it, long screenshots of the app show one screen only.
+- **The firmware's own refreshes.** By itself, the firmware shows the first picture after a lift of the pen
+  or a finger in a mode that lets all ink on the page fade and come back, and flashes after every 20th tap.
+  `disableFirmwareTapRefresh()` switches that off each time the app comes to the front.
 
 ## Stroke points
 
@@ -76,10 +79,12 @@ also leave strokes without live ink.
   `refreshUi` always posts: a change in the toolbar may need the pen to go off.
 - **Page moving.** During a scroll, pan or zoom (`pageMoving`) the pen stays off.
   Once the page settles it is posted whole, then the post settle applies.
-- **Erase.** With the pen active, the controller blocks input and forces through
-  a post covering the erase and any firmware-only ink before clearing the
-  firmware layer. The erase settle is 150 ms for a stroke erase and 500 ms for
-  an area erase or scribble-to-erase.
+- **Erase, undo and redo.** With the pen active, the controller blocks input and forces through
+  a post covering the change and any firmware-only ink before clearing the
+  firmware layer. Ink that goes in one normal picture leaves a ghost, so this post is
+  rough: black and white, with no greys where something changed (`drawRough`). The page as it is
+  follows 150 ms later, and the pen 200 ms after that. The erase settle, 500 ms after
+  an eraser or scribble-to-erase, keeps it off longer.
 - **QuickNav.** A preview owns the surface for its scrub. Page redraws wait and
   the pen stays off. The preview shows what the page opens with. When the scrub
   ends on another page (in a strip, on any), the preview stays until it is shown (at most

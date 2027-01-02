@@ -30,6 +30,11 @@ Room record and notebook position must come from the same snapshot. See
 [showing a page](editor-data-flow.md#showing-a-page) for viewport restoration,
 leases and the difference between displaying a page and accepting input.
 
+`PageView` decides which page is shown, and moves, draws and loads it in the right
+order. Where the view is, the bitmaps behind the screen, the drawing and what has
+to be ready for it are `ViewportController`, `ScreenBuffers`, `PageRenderer` and
+`PagePreparer`. They don't know `PageView`.
+
 **Page coordinates** are pixels at zoom 1, measured from the page origin.
 Strokes, images, sheet dimensions and the saved scroll use these units.
 **Screen coordinates** start at the drawing surface's top left. They describe
@@ -46,7 +51,8 @@ page   = screen / zoom + scroll
 For example, with scroll (100, 50) and zoom 2, a stroke at page point
 (120, 80) appears at screen point (40, 60). Use the same viewport for both
 ends of a conversion. [SheetLayout](../app/src/main/java/com/ethran/notable/editor/SheetLayout.kt)
-defines the fit and bounds. An infinite page has no sheet. The scroll indicator
+defines the fit and bounds, and [ViewportController](../app/src/main/java/com/ethran/notable/editor/ViewportController.kt)
+holds where the view is: only `PageView` moves it. An infinite page has no sheet. The scroll indicator
 uses the bottom of the strokes and images as the content height.
 
 ## Panning and zooming

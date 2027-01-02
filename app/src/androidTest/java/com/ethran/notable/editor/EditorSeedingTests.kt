@@ -2,6 +2,7 @@ package com.ethran.notable.editor
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.testing.TestDatabaseFactory
 import com.ethran.notable.testing.TestNotebookSeeder
@@ -11,7 +12,9 @@ import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(AndroidJUnit4::class)
 class EditorSeedingTests {
 
     private lateinit var db: AppDatabase

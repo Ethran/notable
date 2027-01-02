@@ -8,14 +8,9 @@ import android.graphics.Rect
 import android.graphics.RectF
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.toRect
-import androidx.core.graphics.withClip
 import com.ethran.notable.data.PageContent
-import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
-import com.ethran.notable.data.model.BackgroundType
-import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.utils.imageBounds
 import com.ethran.notable.editor.utils.plus
 import com.ethran.notable.utils.DomainError
@@ -90,49 +85,6 @@ fun drawDebugRectWithLabels(
     )
 }
 
-
-/**
- * Draws the content of the page shown in [page] at [viewport] in [pageArea], within [canvasClipBounds] of the scaled
- * [canvas], over its background within [backgroundClipBounds] (none if null). Returns what went wrong, or null.
- */
-fun drawOnCanvasFromPage(
-    page: PageView,
-    canvas: Canvas,
-    viewport: PageViewport,
-    canvasClipBounds: Rect,
-    backgroundClipBounds: Rect?,
-    pageArea: Rect,
-): DomainError? {
-    val shown = page.openPage
-    val backgroundType = shown.backgroundType ?: BackgroundType.Native
-    val background = shown.backgroundName
-    pageDrawingLog.d("drawOnCanvasFromPage, zoom: ${viewport.zoom}, background: $background, type: $backgroundType")
-
-    var error: DomainError? = null
-
-    // Canvas is scaled, it will scale page area.
-    canvas.withClip(canvasClipBounds) {
-        backgroundClipBounds?.let {
-            withClip(it) {
-                drawColor(Color.WHITE)
-                page.drawBgToCanvas(this, viewport)
-            }
-        }
-        if (GlobalAppSettings.current.debugMode) {
-            drawDebugRectWithLabels(canvas, RectF(canvasClipBounds), Color.BLACK)
-        }
-        error = try {
-            page.contentPainter.draw(this, page.contentToDraw(shown.pageId).inArea(pageArea), viewport.scroll)
-        } catch (e: Exception) {
-            pageDrawingLog.e("Drawing the strokes and images of page ${shown.pageId} failed", e)
-            DomainError.DrawingError("Strokes and images failed: ${e.message ?: e}")
-        }
-    }
-    pageDrawingLog.d(
-        "drawOnCanvasFromPage, finished drawing to canvas: ${canvas.hashCode()}"
-    )
-    return error
-}
 
 /** This content of a page, as far as it reaches into [area] of it. */
 internal fun PageContent.inArea(area: Rect): PageContent = PageContent(

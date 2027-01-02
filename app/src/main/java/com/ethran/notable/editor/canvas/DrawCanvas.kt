@@ -109,8 +109,8 @@ class DrawCanvas(
                 page.pageReady && loadedShowingPosted == page.currentShowing
         },
         configurePen = inputHandler::configurePen,
-        postToSurface = { area, preview, force ->
-            surfaceWriter.write(area?.toRect(), preview, force).also { if (it && preview == null) pagePosted(area) }
+        postToSurface = { area, preview, rough ->
+            surfaceWriter.write(area?.toRect(), preview, rough).also { if (it && preview == null) pagePosted(area) }
         },
         pagePicture = surfaceWriter::pagePicture,
         timer = ScopeMainTimer(coroutineScope),
@@ -127,7 +127,8 @@ class DrawCanvas(
     // [area] of the page (null: all of it) is on the panel now. A strip is ready again only once the
     // page scrolled into it has loaded, and is posted anew then.
     private fun pagePosted(area: ScreenArea?) {
-        if (area == null) loadedShowingPosted = page.currentShowing.takeIf { page.pageReady }
+        if (!page.pageReady) loadedShowingPosted = null
+        else if (area == null) loadedShowingPosted = page.currentShowing
     }
 
     /**
@@ -151,6 +152,17 @@ class DrawCanvas(
     suspend fun refreshUiSuspend() {
         CanvasEventBus.waitForDrawing()
         refreshUi(null)
+    }
+
+    /**
+     * Shows what an undo or redo changed in [area] (screen coordinates), after the stroke being
+     * drawn (if any). The same way as an erase: it mostly takes ink away.
+     */
+    suspend fun showHistoryArea(area: Rect) {
+        CanvasEventBus.waitForDrawing()
+        val inView = Rect(area)
+        if (!inView.intersect(0, 0, page.viewWidth, page.viewHeight)) return // scrolled out of view
+        post { rawDrawing.commitErase(inView.toScreenArea(), byPen = false) }
     }
 
     /**

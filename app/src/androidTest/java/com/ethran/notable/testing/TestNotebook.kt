@@ -425,6 +425,10 @@ internal class TestNotebook(
     /** How many strokes and photos all pages have. What is selected counts where it was, and what is pasted only once it is put down. */
     suspend fun contentCount(): Int = allContent().values.sumOf { it.values.sum() }
 
+    /** As [contentCount], once what is selected is put down: what it adds to the pages counts, what it has lifted off them not twice. */
+    suspend fun contentCountPutDown(): Int = contentCount() +
+        (selection.selection?.run { content.ids.size - lifted.ids.size } ?: 0)
+
     /** Whether the page that commands go to is on the screen, if only by the room beside it. */
     fun isFocusOnScreen(): Boolean = !view.showsStrip || view.currentPageId in pagesOnScreen() ||
         on(view.currentPageId, 0, 0, 1, checkNotNull(view.sheet).height).let { it.bottom > 0 && it.top < view.viewHeight }
@@ -453,7 +457,8 @@ internal class TestNotebook(
 
     /* ---------------- what shows ---------------- */
 
-    fun picture(): IntArray = view.shownPicture().pixels()
+    fun picture(): IntArray = createBitmap(view.viewWidth, view.viewHeight)
+        .also { view.drawScreen(Canvas(it), Rect(0, 0, it.width, it.height)) }.pixels()
 
     /** How many dark pixels there are in [rows] and [columns]. */
     fun dark(rows: IntRange, columns: IntRange = 0 until view.viewWidth, below: Int = DARK): Int =

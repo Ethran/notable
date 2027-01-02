@@ -34,7 +34,10 @@ internal class RandomEditing(val notebook: TestNotebook, private val turns: List
     private val view get() = notebook.view
 
     init {
-        turns.forEach { it.editing = this }
+        for (turn in turns) {
+            turn.editing = this
+            turn.forget()
+        }
         // Not what another test copied.
         ClipboardStore.set(PageContent(listOf(notebook.stroke(notebook.pages.first(), 100 to 100, 300 to 200, id = "copied"))))
     }
@@ -155,11 +158,17 @@ internal class RandomEditing(val notebook: TestNotebook, private val turns: List
     }
 }
 
-/** [count] actions, each as often as its share says. */
+/** [count] actions, each as often as its share says. Something is mostly done to what is selected, before others put it down. */
 internal fun randomTurns(seed: Int, count: Int, pagesChange: Boolean = false): List<Turn> {
     val random = Random(seed)
     val choice = EDITOR_ACTIONS.filter { pagesChange || !it.changesPages }.flatMap { action -> List(action.share) { action } }
-    return List(count) { Turn(choice.random(random), seed = random.nextInt()) }
+    var last: EditorAction? = null
+    return List(count) {
+        val goesOn = last?.run { selects || onSelection && this != PUT_DOWN } == true && random.nextInt(3) > 0
+        val action = (if (goesOn) EDITOR_ACTIONS.filter { it.onSelection } else choice).random(random)
+        last = action
+        Turn(action, seed = random.nextInt())
+    }
 }
 
 /**

@@ -29,6 +29,8 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
@@ -62,7 +64,8 @@ internal class VerticalNotebook(
 ) {
     private val shown = MutableStateFlow<NotebookStrip?>(null)
 
-    /** The strip shown, or null. Written on the main thread. */
+    /** The strip shown, or null. Changes on the main thread. */
+    val strips: StateFlow<NotebookStrip?> = shown.asStateFlow()
     val strip: NotebookStrip? get() = shown.value
 
     // Where the view is on it. Written on the main thread, and read by the pages' loads.

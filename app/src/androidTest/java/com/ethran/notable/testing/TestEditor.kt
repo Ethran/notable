@@ -5,10 +5,12 @@ import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.blue
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.green
@@ -24,6 +26,9 @@ import com.ethran.notable.data.events.DefaultAppEventBus
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.EditorControlTower
+import com.ethran.notable.editor.PageBackground
+import com.ethran.notable.editor.PageRenderer
+import com.ethran.notable.editor.PageToDraw
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.canvas.CanvasEventBus
@@ -31,27 +36,32 @@ import com.ethran.notable.editor.drawing.AppStrokeRenderer
 import com.ethran.notable.editor.drawing.ContentPainter
 import com.ethran.notable.editor.drawing.StrokeStyleRegistry
 import com.ethran.notable.editor.drawing.onyx.OnyxStrokeRenderer
+import com.ethran.notable.editor.notebook.StripViewport
+import com.ethran.notable.editor.notebook.VerticalNotebook
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.ImageHandler
 import com.ethran.notable.io.ThumbnailResult
+import com.ethran.notable.io.copyBitmapToClipboard
 import com.ethran.notable.io.uriToBitmap
 import com.ethran.notable.ui.DefaultSnackDispatcher
-import com.ethran.notable.io.copyBitmapToClipboard
 import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
 import io.mockk.every
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkObject
 import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import java.io.File
@@ -283,8 +293,9 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
      */
     suspend fun checkPicture(ignoredLinePx: Int = 0, isExact: Boolean = false, steps: () -> String) {
         // Photos may still be read, and come with a redraw then.
-        @Suppress("UNCHECKED_CAST")
-        await("the photos are read") { (view.privateField("imageJobs") as List<Job>).all { it.isCompleted } }
+        val areRead = withTimeoutOrNull(10_000) { while (view.preparer.isReadingImages) delay(10) } != null
+        assertTrue("the photos are read", areRead)
+        assertTrue("the page is loaded", view.isDrawable)
         // Another context, so that its reads aren't counted.
         val newPainter = ContentPainter(ContextWrapper(app))
         val (width, height) = view.viewWidth to view.viewHeight
@@ -292,20 +303,15 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
         val photos = pages.pagesUnder(IntRect(0, 0, width, height)).flatMap { data.pageDataManager.getImages(it.pageId) }
         newPainter.readImages(pages.inCoordinatesOf(view.currentPageId, PageContent(images = photos)).images, view.zoom)
 
-        val shown = view.windowedBitmap.pixels()
+        val screen = Rect(0, 0, width, height)
+        val shown = createBitmap(width, height).also { view.drawScreen(Canvas(it), screen) }.pixels()
         val newBitmap = createBitmap(width, height)
-        // Put back after it: what the view keeps from step to step is a part of the test.
-        val renderer = view.privateField("vertical")!!.privateField("renderer")!!
-        val kept = (listOf("contentPainter", "windowedCanvas", "windowedBackground").map { view to it } + (renderer to "contentPainter"))
-            .map { (holder, name) -> Triple(holder, name, holder.privateField(name)) }
-        for (holder in listOf(view, renderer)) holder.field("contentPainter").set(holder, newPainter)
-        view.field("windowedCanvas").set(view, Canvas(newBitmap).apply { scale(view.zoom, view.zoom) })
+        val canvas = Canvas(newBitmap).apply { scale(view.zoom, view.zoom) }
         isDrawingForCheck = true
         try {
-            assertTrue("drawn", view.redrawIfLoaded())
+            assertNull("drawn", drawAnew(canvas, screen, newPainter))
         } finally {
             isDrawingForCheck = false
-            for ((holder, name, value) in kept) holder.field(name).set(holder, value)
         }
         val drawn = newBitmap.pixels()
         if (shown.contentEquals(drawn)) return
@@ -327,6 +333,28 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
             "${wrong.size} pixels differ from a new drawing, by up to $largest, x ${x.min()}..${x.max()}, y ${y.min()}..${y.max()}, " +
                 "${view.viewport.value}, after ${steps()}\n$files"
         )
+    }
+
+    /** Draws what the view shows, with [painter]. Returns what went wrong, or null. */
+    private fun drawAnew(canvas: Canvas, screen: Rect, painter: ContentPainter): DomainError? {
+        val (page, viewport) = view.openPage to view.viewport.value
+        val vertical = view.privateField("vertical") as VerticalNotebook
+        val strip = vertical.strip?.run { StripViewport(layout, placedPage(page.pageId), viewport, screen.width(), screen.height()) }
+        if (strip == null) {
+            val toDraw = PageToDraw(
+                page, viewport, IntSize(screen.width(), screen.height()), strip = null,
+                GlobalAppSettings.current.writeBesideSheet, selection.state.liftedIds,
+            )
+            return PageRenderer(view.pageDataManager, painter, PageBackground(app, view.pageDataManager)).draw(canvas, screen, toDraw)
+        }
+        val renderer = checkNotNull(vertical.privateField("renderer"))
+        val kept = renderer.privateField("contentPainter")
+        renderer.field("contentPainter").set(renderer, painter)
+        try {
+            return vertical.draw(canvas, strip, screen)
+        } finally {
+            renderer.field("contentPainter").set(renderer, kept)
+        }
     }
 
     private fun save(name: String, pixels: IntArray, width: Int, height: Int): File = File(app.baseContext.cacheDir, "editor-$name.png").also { file ->

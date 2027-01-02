@@ -31,8 +31,8 @@ import com.ethran.notable.testing.rows
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Ignore
 import org.junit.Test
@@ -78,8 +78,8 @@ class EditorSessionTest {
         editor.data.pageDataManager.removePage(first)
         editor.viewModel.changePage(first)
         editor.await("the page is shown, without its content") { editor.view.currentPageId == first && !editor.view.isPageDataLoaded }
-        assertFalse("undone", editor.history.undo())
-        assertFalse("redone", editor.history.redo())
+        assertNull("undone", editor.history.undo())
+        assertNull("redone", editor.history.redo())
         read.complete(Unit)
         editor.awaitPage(first)
         check("the page is loaded")
@@ -414,21 +414,21 @@ private class EditorSession(
 
     suspend fun undo() {
         page.undo()
-        assertTrue("undone", history.undo())
+        assertNotNull("undone", history.undo())
         check("undo")
     }
 
     suspend fun redo() {
         page.redo()
-        assertTrue("redone", history.redo())
+        assertNotNull("redone", history.redo())
         check("redo")
     }
 
     suspend fun undoAndRedoEverything() {
         while (page.canUndo) undo()
-        assertFalse("something left to undo", history.undo())
+        assertNull("something left to undo", history.undo())
         while (page.canRedo) redo()
-        assertFalse("something left to redo", history.redo())
+        assertNull("something left to redo", history.redo())
         checkSaved()
     }
 

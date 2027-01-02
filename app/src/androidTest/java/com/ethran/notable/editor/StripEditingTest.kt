@@ -111,7 +111,7 @@ class StripEditingTest {
             undo()
             checkShows("undone, $left left", pictures[left])
         }
-        assertFalse("nothing more to undo", editor.history.undo())
+        assertNull("nothing more to undo", editor.history.undo())
         for (there in 1..3) {
             redo()
             checkShows("redone, $there there", pictures[there])
@@ -119,7 +119,7 @@ class StripEditingTest {
         undo()
         undo()
         write(600 to 200, 700 to 200)
-        assertFalse("a new edit ends the redo of every page", editor.history.redo())
+        assertNull("a new edit ends the redo of every page", editor.history.redo())
         assertEquals("the focus stays", "p1", view.currentPageId)
 
         scroll(-4000)

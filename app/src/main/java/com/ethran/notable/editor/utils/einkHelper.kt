@@ -1,5 +1,6 @@
 package com.ethran.notable.editor.utils
 
+import android.annotation.SuppressLint
 import android.graphics.Rect
 import android.os.Build
 import android.os.SystemClock
@@ -158,6 +159,22 @@ fun disableFirmwareScrollRefresh(window: Window) {
     window.decorView.scrollCaptureHint = View.SCROLL_CAPTURE_HINT_EXCLUDE_DESCENDANTS
 }
 
+/**
+ * Stops the refreshes the firmware makes by itself: the first picture after a lift of the pen or a finger lets all
+ * ink on the screen fade and come back, every 20th tap flashes, and each picture is held back for 80 ms. They start
+ * again for the app that comes to the front, so call this each time. Nothing is saved.
+ */
+@SuppressLint("PrivateApi") // the SDK has no call for this; where it is missing, all stays as it was
+fun disableFirmwareTapRefresh() {
+    if (!DeviceCompat.isOnyxDevice) return
+    runCatching {
+        val int = Int::class.java
+        Class.forName("android.onyx.ViewUpdateHelper")
+            .getMethod("debouncer", Boolean::class.java, int, int, int, int)
+            .invoke(null, false, 0, 0, 0, 0)
+    }.onFailure { log.w("The firmware still decides when the screen refreshes: $it") }
+}
+
 object DeviceCompat {
     /**
      * True when running on an ONYX BOOX device and Onyx SDK classes are present.
@@ -198,8 +215,8 @@ object DeviceCompat {
     fun postSettleMillis(): Long = if (isColorDevice()) 500 else 300
 
     /**
-     * How long the pen stays off after an erase commit: 150ms for a stroke erase, 500ms for an
-     * area (lasso) erase and for scribble-to-erase (150ms was too short after a large scribble).
+     * How long the pen stays off at least after an erase commit: 500ms after an eraser or a
+     * scribble-to-erase (150ms was too short after a large scribble), 150ms after an undo or redo.
      */
-    fun eraseSettleMillis(areaErase: Boolean): Long = if (areaErase) 500 else 150
+    fun eraseSettleMillis(byPen: Boolean): Long = if (byPen) 500 else 150
 }

@@ -10,6 +10,7 @@ import com.ethran.notable.editor.drawing.largestShade
 import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.DeviceCompat
+import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.calculateBoundingBox
@@ -144,10 +145,10 @@ class OnyxInputHandler(
                 }
             }
 
-            // The hand eraser's feedback: a grey marker for the pen eraser, a dashed line for the
-            // lasso. (The side-button eraser draws the firmware's own track, see configurePen.)
+            // The hand eraser leaves the same track as the side button's: light dots for the pen
+            // eraser, a dashed line for the lasso.
             Mode.Erase -> when (toolbarState.eraser) {
-                Eraser.PEN -> pen.setStroke(penToStroke(Pen.MARKER), 30f, Color.GRAY)
+                Eraser.PEN -> pen.setPenEraserStroke()
                 Eraser.SELECT, Eraser.TRIM -> pen.setDashedStroke(width = 3f, color = Color.BLACK)
             }
 
@@ -269,8 +270,7 @@ class OnyxInputHandler(
                     // still frozen. Scribble is not drawn into the page bitmap — we only
                     // need the region to cover the firmware's live track.
                     val dirty = penTrackArea(plist).apply { union(erasedByScribbleDirtyRect) }
-                    // Use areaErase=true for the longer 500ms settle (scribble is a large gesture).
-                    rawDrawing.commitErase(dirty.toScreenArea(), areaErase = true)
+                    rawDrawing.commitErase(dirty.toScreenArea(), byPen = true)
                 }
             }
         }
@@ -320,13 +320,13 @@ class OnyxInputHandler(
 
     private fun onRawErasingList(plist: TouchPointList?, showing: Long) {
         if (plist == null) return
-        val strokeArea = trackArea(plist)
+        // Half of the eraser's track lies beside the points.
+        val reach = (ERASER_SWATH_WIDTH / 2).toInt()
+        val strokeArea = trackArea(plist).apply { inset(-reach, -reach) }
         if (!takesInput(showing, plist)) {
             // Made on a page no longer shown, or not loaded yet: only the eraser track is cleared.
             log.i("Erasing dropped, its page is not shown any more or not loaded")
-            rawDrawing.commitErase(
-                strokeArea.toScreenArea(), areaErase = toolbarState.eraser.isLasso
-            )
+            rawDrawing.commitErase(strokeArea.toScreenArea(), byPen = true)
             return
         }
         val dirty = Rect(strokeArea)
@@ -338,11 +338,7 @@ class OnyxInputHandler(
         // their union both wipes the indicator and shows the erased result in one pass.
         // commitErase blocks input, draws synchronously, then drops the firmware overlay so
         // indicator + strokes disappear together (no double refresh, no gap to draw into).
-        // Area (lasso/select) erase needs the longer 500ms settle; the
-        // pen/marker erase uses the 150ms stroke settle.
-        rawDrawing.commitErase(
-            dirty.toScreenArea(), areaErase = toolbarState.eraser.isLasso
-        )
+        rawDrawing.commitErase(dirty.toScreenArea(), byPen = true)
     }
 
 }

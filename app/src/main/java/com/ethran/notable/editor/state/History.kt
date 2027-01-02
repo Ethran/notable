@@ -67,13 +67,13 @@ class History @AssistedInject constructor(
     fun record(edit: PageEdit) = steps.add(pageView.undoScope, edit)
 
     /**
-     * Undoes the last step of what is shown, and scrolls a strip to it, or says that there is none. Returns
-     * whether anything changed.
+     * Undoes the last step of what is shown, and scrolls a strip to it, or says that there is none. Returns the area
+     * of the screen it changed, or null.
      */
-    fun undo(): Boolean = move(R.string.no_undo_to_perform, steps::undo)
+    fun undo(): Rect? = move(R.string.no_undo_to_perform, steps::undo)
 
     /** Makes the last step undone again, as [undo] does it. */
-    fun redo(): Boolean = move(R.string.no_redo_to_perform, steps::redo)
+    fun redo(): Rect? = move(R.string.no_redo_to_perform, steps::redo)
 
     private fun applyEdit(edit: PageEdit): PageEdit = pageView.applyEdit(edit).also { applied ->
         log.d("On ${applied.pageIds}: out ${applied.removed.summary()}, in ${applied.added.summary()}")
@@ -82,13 +82,12 @@ class History @AssistedInject constructor(
     private fun move(
         emptyMessage: Int,
         step: (scope: String, exists: (pageId: String) -> Boolean, applyEdit: (PageEdit) -> PageEdit) -> PageEdit?,
-    ): Boolean {
+    ): Rect? {
         // A step reads and writes the page's content, so that has to be loaded.
-        if (!pageView.isDrawable) return false
+        if (!pageView.isDrawable) return null
         val applied = step(pageView.undoScope, pageView::shows, ::applyEdit)
         if (applied == null) appEventBus.tryEmit(AppEvent.ActionHint(pageView.context.getString(emptyMessage), 3000))
-        else if (!pageView.scrollToEdit(applied)) pageView.drawEdit(applied)
-        return applied != null
+        return applied?.let { pageView.scrollToEdit(it) ?: pageView.drawEdit(it) }
     }
 
     private fun PageContent.summary() = "${strokes.size} strokes and ${images.size} images"
