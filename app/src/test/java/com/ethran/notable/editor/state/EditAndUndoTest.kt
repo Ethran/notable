@@ -26,12 +26,12 @@ private fun stroke(id: String, pageId: String, top: Int = 0) = Stroke(
 class EditAndUndoTest {
     @Test(timeout = 5000)
     fun `random edits, undone and redone, give each page the strokes it had`() =
-        repeat(200) { seed -> Session(seed, inOrder = false).run() }
+        repeat(60) { seed -> Session(seed, inOrder = false).run() }
 
     @Ignore("#470")
     @Test(timeout = 5000)
     fun `random edits, undone and redone, give each page the order it had`() =
-        repeat(200) { seed -> Session(seed, inOrder = true).run() }
+        repeat(60) { seed -> Session(seed, inOrder = true).run() }
 
     @Ignore("#470")
     @Test
@@ -62,11 +62,11 @@ private class EditedPage(val id: String) {
         return PageEdit(PageContent(applied.removed), PageContent(applied.added))
     }
 
-    /** An edit should give the page [strokes]. Nothing can be redone after it, and 20 edits can be undone. */
+    /** An edit should give the page [strokes]. Nothing can be redone after it, and 60 edits can be undone. */
     fun expect(strokes: List<Stroke>) {
         states.subList(now + 1, states.size).clear()
         states += strokes
-        if (states.size > 21) states.removeAt(0)
+        if (states.size > 61) states.removeAt(0)
         now = states.lastIndex
     }
 
@@ -88,7 +88,7 @@ private class Session(private val seed: Int, private val inOrder: Boolean) {
     private var nowMs = 0L
 
     fun run() {
-        repeat(60) { step(pages.random(random)) }
+        repeat(300) { step(pages.random(random)) }
         for (page in pages) {
             while (undo(page)) Unit
             while (redo(page)) Unit

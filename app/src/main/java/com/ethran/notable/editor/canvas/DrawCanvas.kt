@@ -147,13 +147,14 @@ class DrawCanvas(
 
     /**
      * Shows what an undo or redo changed in [area] (screen coordinates), after the stroke being
-     * drawn (if any). The same way as an erase: it mostly takes ink away.
+     * drawn (if any). The same way as an erase, as it mostly takes ink away, or if it is the whole view, as a page.
      */
     suspend fun showHistoryArea(area: Rect) {
         CanvasEventBus.waitForDrawing()
         val inView = Rect(area)
         if (!inView.intersect(0, 0, page.viewWidth, page.viewHeight)) return // scrolled out of view
-        post { rawDrawing.commitErase(inView.toScreenArea(), byPen = false) }
+        if (inView == Rect(0, 0, page.viewWidth, page.viewHeight)) refreshUi(null)
+        else post { rawDrawing.commitErase(inView.toScreenArea(), byPen = false) }
     }
 
     /**
