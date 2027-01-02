@@ -1493,7 +1493,10 @@ class PageDataManager @Inject constructor(
         return loadBackground(entry, request, version)?.bitmap != null
     }
 
-    /** Checks for changes by other apps before a received page can reuse its screen bitmap. */
+    /**
+     * Checks for changes by other apps before a received page can reuse its screen bitmap. After one, the pages on screen
+     * that show the file are rendered and drawn again too.
+     */
     @WorkerThread
     internal fun revalidateReceivedBackground(pageId: String) {
         ensureNotMainThread("revalidateReceivedBackground")
@@ -1505,12 +1508,11 @@ class PageDataManager @Inject constructor(
         // Without a render to compare, the next render reads the file anyway.
         if (cached == null || cached.frame.revision != version.number || !cached.fileChanged()) return
         version.publish {
-            synchronized(lock) {
-                // The page about to open loads its background next, so the pages shown need no reload.
-                if (versionOfLocked(source.path) === version && backgroundCache[source] === cached) {
-                    val _ = invalidateBackgroundsLocked(setOf(source.path), version.publishIfCurrent)
-                }
+            val visible = synchronized(lock) {
+                if (versionOfLocked(source.path) !== version || backgroundCache[source] !== cached) return@publish
+                invalidateBackgroundsLocked(setOf(source.path), version.publishIfCurrent)
             }
+            if (visible.isNotEmpty()) dataLoadingScope.launch { val _ = reloadVisibleBackgrounds(visible) }
         }
     }
 

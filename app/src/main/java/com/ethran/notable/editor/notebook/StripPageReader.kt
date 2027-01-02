@@ -31,7 +31,7 @@ internal class StripPageReader(
 ) {
     private val log = ShipBook.getLogger("StripPageReader")
 
-    /** Forgets the background of [pageId] if another app has changed its file: the next draw has it rendered again. */
+    /** Forgets the background of [pageId] if another app has changed its file, and has it rendered again. */
     fun checkBackground(pageId: String) = pageDataManager.revalidateReceivedBackground(pageId)
 
     /** Whether the page's strokes and images are in memory. */

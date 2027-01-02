@@ -28,6 +28,7 @@ import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.io.canonicalPath
+import com.ethran.notable.io.getReceivedFilesDir
 import com.ethran.notable.io.loadBackgroundBitmap
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.waitForCondition
@@ -184,6 +185,32 @@ class BackgroundFileChangeTest {
                 Color.BLUE,
                 pageDataManager.getBackground(pageId).bitmap?.center(),
             )
+        }
+    }
+
+    /** Received files aren't watched: the check of another page finds the change, after the one on screen was drawn. */
+    @Test(timeout = 30000)
+    fun aReceivedFileChangedByAnotherApp_isDrawnAgainOnThePageOnScreen() = runBlocking {
+        val image = File.createTempFile("received", ".png", getReceivedFilesDir().apply { mkdirs() })
+        fun write(color: Int, size: Int) =
+            image.outputStream().use { solid(color, size).compress(Bitmap.CompressFormat.PNG, 100, it) }
+        write(Color.RED, size = 100)
+        val [onScreen, next] = List(2) { createPage(notebookId = null, image, BackgroundType.Image) }
+        try {
+            for (pageId in listOf(onScreen, next)) pageDataManager.requestPageLoadJoin(pageId)
+            pageDataManager.hold(onScreen)
+            val atRepaint = CompletableDeferred<Int?>()
+            val _ = viewScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                CanvasEventBus.redrawPages.collect {
+                    if (onScreen in it) atRepaint.complete(pageDataManager.getBackground(onScreen).bitmap?.center())
+                }
+            }
+            write(Color.BLUE, size = 200)
+            withContext(Dispatchers.IO) { pageDataManager.revalidateReceivedBackground(next) }
+            assertEquals("background at the repaint", Color.BLUE, withTimeout(5.seconds) { atRepaint.await() })
+        } finally {
+            pageDataManager.release(onScreen)
+            image.delete()
         }
     }
 
@@ -663,7 +690,7 @@ class BackgroundFileChangeTest {
         file.outputStream().use { solid(color).compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
 
-    private fun solid(color: Int): Bitmap = createBitmap(100, 100).apply { eraseColor(color) }
+    private fun solid(color: Int, size: Int = 100): Bitmap = createBitmap(size, size).apply { eraseColor(color) }
 
     /** Writes a PDF to [file] with a page of each of [colors]. */
     private fun writePdf(file: File, vararg colors: Int) {
