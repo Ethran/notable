@@ -4,9 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
-import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.ImageHandler
-import com.ethran.notable.editor.utils.cleanAllStrokes
 import com.ethran.notable.editor.utils.refreshScreenRegion
 import com.ethran.notable.io.ThumbnailQueueEntryPoint
 import dagger.hilt.EntryPoints
@@ -39,7 +37,6 @@ class CanvasObserverRegistry(
     private val drawCanvas: DrawCanvas,
     private val page: PageView,
     private val viewModel: EditorViewModel,
-    private val history: History,
     private val inputHandler: OnyxInputHandler,
 ) {
     private val log = ShipBook.getLogger("CanvasObservers")
@@ -84,7 +81,6 @@ class CanvasObserverRegistry(
         observeRefreshUi()
         observeHistoryArea()
         observeResume()
-        observeClearPage()
         observeRestartAfterConfChange()
         observeReloadFromDb()
         observePenChanges()
@@ -160,16 +156,6 @@ class CanvasObserverRegistry(
     private fun redrawIfPenStaysOff() {
         if (viewModel.toolbarState.value.isDrawing) return
         drawCanvas.refreshUi(null)
-    }
-
-    private fun observeClearPage() {
-        observerScope.launch {
-            CanvasEventBus.clearPageSignal.collect {
-                log.v("Clear page signal!")
-                val _ = cleanAllStrokes(page, history) // the whole screen refreshes next
-                drawCanvas.refreshUiSuspend()
-            }
-        }
     }
 
     private fun observeRestartAfterConfChange() {

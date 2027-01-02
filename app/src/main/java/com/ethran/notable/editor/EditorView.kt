@@ -22,7 +22,6 @@ import com.ethran.notable.editor.ui.toolbar.PositionedToolbar
 import com.ethran.notable.gestures.EditorGestureReceiver
 import com.ethran.notable.navigation.NavigationDestination
 import com.ethran.notable.ui.LocalSnackContext
-import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
 import com.ethran.notable.ui.theme.InkaTheme
 import io.shipbook.shipbooksdk.ShipBook
@@ -156,17 +155,7 @@ fun EditorView(
                     CanvasCommand.Paste -> editorControlTower.selection.paste()
                     CanvasCommand.ResetView -> editorControlTower.resetZoomAndScroll()
                     is CanvasCommand.ChangeFit -> editorControlTower.setFit(command.fit)
-                    CanvasCommand.ClearAllStrokes -> {
-                        editorControlTower.dropSelection() // so that one undo brings everything back
-                        CanvasEventBus.clearPageSignal.emit(Unit)
-                        snackManager.showOrUpdateSnack(
-                            SnackConf(
-                                text = "Cleared all strokes",
-                                duration = 2000
-                            )
-                        )
-                    }
-
+                    CanvasCommand.ClearAllStrokes -> editorControlTower.clearPage()
                     CanvasCommand.RefreshCanvas -> {
                         CanvasEventBus.reloadFromDb.emit(Unit)
                     }

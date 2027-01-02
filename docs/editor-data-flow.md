@@ -30,8 +30,9 @@ together. `onPageLeft` and `onPageShown` run under that lock, so hand off IDs
 and defer slow work. See [how requests supersede each other](editor-concurrency.md#keep-a-page-and-its-work-together).
 
 **Distinguish shown from ready.** `shownRequests` tracks the swap. `pageReady`
-gates pen, pan and zoom input until the load ends. Failure must also release
-the input gate if the page is still shown. The [drawing controller](raw-drawing.md)
+gates pan and zoom until the load ends, and so does `PageView.isReadOnly` the
+edits: of the pen, selections and commands. `History` makes none then.
+Failure must also release both if the page is still shown. The [drawing controller](raw-drawing.md)
 additionally waits for a full surface post before enabling live ink.
 
 Concurrent requests for the same page share one load. Cancelling a view's wait

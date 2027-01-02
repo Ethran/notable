@@ -303,6 +303,7 @@
     <string name="toolbar_element_menu">Menu</string>
     <string name="toolbar_element_divider">Divider</string>
     <string name="toolbar_element_fit_mode">Fit mode</string>
+    <string name="page_still_loading">The page is still loading</string>
     <string name="no_undo_to_perform">Nothing to undo</string>
     <string name="no_redo_to_perform">Nothing to redo</string>
     <string name="toolbar_eraser">Eraser</string>

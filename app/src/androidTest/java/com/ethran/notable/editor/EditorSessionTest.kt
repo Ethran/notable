@@ -8,15 +8,17 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.core.graphics.get
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.PageContent
+import com.ethran.notable.data.PageEdit
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.data.model.SimplePointF
+import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.LassoMode
 import com.ethran.notable.editor.utils.Pen
-import com.ethran.notable.editor.utils.cleanAllStrokes
+import com.ethran.notable.editor.utils.createStroke
 import com.ethran.notable.editor.utils.handleDraw
 import com.ethran.notable.editor.utils.handleErase
 import com.ethran.notable.editor.utils.handleScribbleToErase
@@ -29,6 +31,7 @@ import com.ethran.notable.testing.onMain
 import com.ethran.notable.testing.pinchAndSettle
 import com.ethran.notable.testing.rows
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -37,6 +40,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Ignore
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Whole sessions of editing on real pages. After every step the page must have the right strokes and photos, and the
@@ -80,9 +84,21 @@ class EditorSessionTest {
         editor.await("the page is shown, without its content") { editor.view.currentPageId == first && !editor.view.isPageDataLoaded }
         assertNull("undone", editor.history.undo())
         assertNull("redone", editor.history.redo())
+        val stroke = PageContent(listOf(createStroke(first, listOf(StrokePoint(9f, 9f), StrokePoint(90f, 90f)), 5f, Color.BLACK, Pen.BALLPEN)))
+        editor.history.commit(PageEdit(added = stroke))
+        ClipboardStore.set(stroke)
+        editor.selection.paste()
+        editor.tower.clearPage()
+        CanvasEventBus.addImageByUri.value = editor.newPhoto(60, 40)
+        editor.await("the photo is read") { editor.photoReads.get() > 0 }
+        delay(100.milliseconds)
+        assertNull("selected", editor.selection.state.selection)
         read.complete(Unit)
         editor.awaitPage(first)
+        editor.await("the photo is selected once the page is loaded") { editor.selection.state.selection != null }
         check("the page is loaded")
+        val _ = putDownNew(by = IntOffset(0, 50))
+        undo()
         undo()
         redo()
     }
@@ -119,7 +135,7 @@ class EditorSessionTest {
         undo()
         redo()
         redo()
-        erase(*allIds()) { cleanAllStrokes(editor.view, editor.history) }
+        erase(*allIds()) { editor.tower.clearPage() }
         write(300 to 300, 380 to 500)
         undoAndRedoEverything()
     }
@@ -200,7 +216,7 @@ class EditorSessionTest {
             editor.selection.onAction(SelectionAction.Delete)
         }
         undo()
-        erase(red) { cleanAllStrokes(editor.view, editor.history) }
+        erase(red) { editor.tower.clearPage() }
         undo()
         val first = editor.view.currentPageId
         turnTo(editor.newPage())

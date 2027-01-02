@@ -9,6 +9,7 @@ import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.state.Mode
+import com.ethran.notable.editor.utils.cleanAllStrokes
 import com.ethran.notable.editor.utils.divideStrokesFromCut
 import com.ethran.notable.editor.utils.movedBy
 import com.ethran.notable.editor.utils.refreshScreen
@@ -291,6 +292,15 @@ class EditorControlTower(
         }
     }
 
+    /** Erases all strokes of the page shown. */
+    fun clearPage() {
+        if (history.refusesEdits()) return
+        dropSelection() // so that one undo brings everything back
+        if (cleanAllStrokes(page, history) == null) return
+        scope.launch { CanvasEventBus.refreshUi.emit(Unit) }
+        viewModel.showHint("Cleared all strokes", durationMs = 2000)
+    }
+
     fun resetZoomAndScroll() {
         val pageId = page.currentPageId
         scope.launch {
@@ -323,8 +333,8 @@ class EditorControlTower(
         viewModel.selectionState.reset()
     }
 
-    override val isPageReady: Boolean
-        get() = page.pageReady
+    override val isReadOnly: Boolean
+        get() = page.isReadOnly
 
     override fun showHint(text: String) = viewModel.showHint(text)
 
