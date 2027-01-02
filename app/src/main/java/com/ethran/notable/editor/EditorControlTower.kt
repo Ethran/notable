@@ -291,6 +291,14 @@ class EditorControlTower(
         }
     }
 
+    /** Erases all strokes of the page shown. */
+    fun clearPage() {
+        if (history.refusesEdits()) return
+        dropSelection() // so that one undo brings everything back
+        scope.launch { CanvasEventBus.clearPageSignal.emit(Unit) }
+        viewModel.showHint("Cleared all strokes", durationMs = 2000)
+    }
+
     fun resetZoomAndScroll() {
         val pageId = page.currentPageId
         scope.launch {
@@ -323,8 +331,8 @@ class EditorControlTower(
         viewModel.selectionState.reset()
     }
 
-    override val isPageReady: Boolean
-        get() = page.pageReady
+    override val isReadOnly: Boolean
+        get() = page.isReadOnly
 
     override fun showHint(text: String) = viewModel.showHint(text)
 

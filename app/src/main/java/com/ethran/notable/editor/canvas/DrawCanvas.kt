@@ -92,7 +92,7 @@ class DrawCanvas(
         pen = inputHandler.pen ?: NoPenDevice,
         drawingWanted = {
             inputHandler.pen != null && viewModel.toolbarState.value.isDrawing &&
-                page.pageReady && loadedShowingPosted == page.currentShowing
+                !page.isReadOnly && loadedShowingPosted == page.currentShowing
         },
         configurePen = inputHandler::configurePen,
         postToSurface = { area, preview, rough ->

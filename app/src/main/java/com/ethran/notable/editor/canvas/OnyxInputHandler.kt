@@ -58,7 +58,7 @@ class OnyxInputHandler(
 
     // The pen is turned off once the page shown is not loaded, but only after the post that a swap
     // makes; a gesture committed in between is dropped here.
-    private fun takesInput(showing: Long) = showing == page.currentShowing && page.pageReady
+    private fun takesInput(showing: Long) = showing == page.currentShowing && !page.isReadOnly
     private val log = ShipBook.getLogger("DrawCanvas")
     private val toolbarState get() = viewModel.toolbarState.value
 

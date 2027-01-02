@@ -187,10 +187,23 @@ class PageView(
     val isPageDataLoaded: Boolean
         get() = pageDataManager.validatePageDataLoaded(currentPageId)
 
-    /** Whether the shown page's load has ended, even failed, and the page takes canvas input. */
-    @Volatile
-    var pageReady = false
-        private set
+    private val pageReadyFlow = MutableStateFlow(false)
+
+    /** Whether the shown page's load has ended, even failed: it can be scrolled and zoomed from then on. */
+    val pageReady: Boolean
+        get() = pageReadyFlow.value
+
+    /**
+     * Whether the shown page's strokes and images can't be changed now: while it loads. The pen stays off, nothing can be
+     * selected, and [History][com.ethran.notable.editor.state.History] makes no edit.
+     */
+    val isReadOnly: Boolean
+        get() = !pageReady
+
+    /** Waits until the page shown by then isn't [isReadOnly]. */
+    suspend fun awaitEditable() {
+        val _ = pageReadyFlow.first { it }
+    }
 
     /** Which showing of a page is up: a new number at each page shown, the same page again too. */
     val currentShowing: Long
@@ -388,7 +401,7 @@ class PageView(
 
             redrawOnLoad = false
             showing++
-            pageReady = false
+            pageReadyFlow.value = false
             openPageFlow.value = page
             viewportController.show(page.pageId, shown)
             // Under the lock, so no page is reported after [disposeOldPage] returns.
@@ -520,7 +533,7 @@ class PageView(
         checkMainThread("PageView.openToInput")
         return synchronized(pageLock) {
             if (disposed || currentPageId != pageId) return false
-            pageReady = true
+            pageReadyFlow.value = true
             true
         }
     }

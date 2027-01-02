@@ -52,9 +52,11 @@ class ImageHandler(
             )
             return
         }
-        // A page that is being opened takes it: selected before that is shown, it would be lost. The same goes for a page
-        // turned to while this waits.
-        val _ = page.shownRequests.first { it >= (viewModel.pageRequest.value?.number ?: 0) }
+        // A page that is being opened takes it, once it is loaded. The same goes for a page turned to while this waits.
+        do {
+            val _ = page.shownRequests.first { it >= requestedPage() }
+            page.awaitEditable()
+        } while (page.isReadOnly || page.shownRequests.value < requestedPage())
         // The view may have moved meanwhile.
         val placed = image.copy(
             x = (page.viewWidth - image.width) / 2 + page.scroll.x.toInt(),
@@ -64,6 +66,8 @@ class ImageHandler(
         // image will be added to database when released, the same as with paste element.
         selection.select(PageContent(images = listOf(placed)), lifted = PageContent())
     }
+
+    private fun requestedPage(): Long = viewModel.pageRequest.value?.number ?: 0
 
     /**
      * The image at [uri], read already so that it shows as soon as it is selected; null if that fails.
