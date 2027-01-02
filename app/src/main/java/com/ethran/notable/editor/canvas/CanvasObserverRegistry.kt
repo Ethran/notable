@@ -86,7 +86,7 @@ class CanvasObserverRegistry(
         observeForceUpdate()
         observeRefreshUi()
         observeResume()
-        observeZoom()
+        observePenArea()
         observeClearPage()
         observeRestartAfterConfChange()
         observeReloadFromDb()
@@ -160,13 +160,7 @@ class CanvasObserverRegistry(
     }
 
     @OptIn(FlowPreview::class)
-    private fun observeZoom() {
-        observerScope.launch {
-            page.viewport.map { it.zoom }.distinctUntilChanged().drop(1).collect { zoom ->
-                log.v("zoom level change: $zoom")
-                inputHandler.updatePenAndStroke()
-            }
-        }
+    private fun observePenArea() {
         // Where the pen works (the sheet, unless writing beside it is on) follows the viewport and
         // the shown page's sheet, so the session is rebuilt over the new area when it changes. Once
         // it has settled: a pan or pinch changes it at every step, and a rebuild takes tens of
