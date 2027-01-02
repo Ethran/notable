@@ -29,9 +29,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+private const val MAX_GAP_PX = 4f
 
 /**
  * PROTOTYPE. The pen of a device without an Onyx pen: reads Android's events, shows the live ink and
@@ -164,7 +168,7 @@ class AndroidPen(
         // Android's tilt is the angle from upright, towards [orientation], clockwise from the top.
         val tilt = Math.toDegrees(sample.getAxisValue(MotionEvent.AXIS_TILT).toDouble())
         val direction = sample.orientation.toDouble()
-        track.points += StrokePoint(
+        val point = StrokePoint(
             x = sample.x,
             y = sample.y,
             pressure = sample.pressure.coerceIn(0f, 1f),
@@ -172,6 +176,28 @@ class AndroidPen(
             tiltY = (-tilt * cos(direction)).roundToInt().coerceIn(-90, 90),
             dt = (time - track.startTime).coerceIn(0L, DT_MAX_VALUE_MS).toUShort(),
         )
+        if (last != null) fillGap(track.points, last, point)
+        track.points += point
+    }
+
+    /**
+     * The renderer of the saved fountain pen smooths over a number of points, not a distance. Without points
+     * between those of a quick stroke, it pulls the corners in.
+     */
+    private fun fillGap(points: MutableList<StrokePoint>, from: StrokePoint, to: StrokePoint) {
+        val pieces = ceil(hypot(to.x - from.x, to.y - from.y) / MAX_GAP_PX).toInt()
+        for (i in 1 until pieces) {
+            val part = i.toFloat() / pieces
+            fun between(a: Int, b: Int) = (a + (b - a) * part).roundToInt()
+            points += StrokePoint(
+                x = from.x + (to.x - from.x) * part,
+                y = from.y + (to.y - from.y) * part,
+                pressure = (from.pressure ?: 1f).let { it + ((to.pressure ?: 1f) - it) * part },
+                tiltX = between(from.tiltX ?: 0, to.tiltX ?: 0),
+                tiltY = between(from.tiltY ?: 0, to.tiltY ?: 0),
+                dt = between(from.dt?.toInt() ?: 0, to.dt?.toInt() ?: 0).toUShort(),
+            )
+        }
     }
 
     private fun isCurrent(track: Active) =
