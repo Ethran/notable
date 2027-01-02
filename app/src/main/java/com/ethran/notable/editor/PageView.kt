@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.toRect
+import androidx.core.graphics.toRectF
+import androidx.core.graphics.transform
 import androidx.core.graphics.withScale
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
@@ -913,8 +915,10 @@ class PageView(
     @MainThread
     fun drawScreen(canvas: Canvas, area: Rect) {
         val zoom = zoomPreview ?: return canvas.drawBitmap(windowedBitmap, area, area, null)
-        canvas.drawColor(Color.WHITE)
-        canvas.drawBitmap(zoom.bitmap, zoom.viewport.screenTransformTo(viewport.value), null)
+        val toScreen = zoom.viewport.screenTransformTo(viewport.value)
+        val reached = Rect(0, 0, zoom.bitmap.width, zoom.bitmap.height).toRectF().transform(toScreen)
+        if (!reached.contains(area.toRectF())) canvas.drawColor(Color.WHITE)
+        canvas.drawBitmap(zoom.bitmap, toScreen, null)
     }
 
     /**
@@ -980,6 +984,7 @@ class PageView(
         val now = viewport.value
         val at = aheadOf(now, preview.viewZoom)
         val bitmap = takeSpareBitmap()
+        bitmap.setHasAlpha(false) // so that the steps copy it to the screen, and don't blend it
         val screen = Rect(0, 0, bitmap.width, bitmap.height)
         val error = withContext(Dispatchers.Default) {
             drawWindowedArea(Canvas(bitmap).apply { scale(at.zoom, at.zoom) }, screen, at)
