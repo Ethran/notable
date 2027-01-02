@@ -1,0 +1,53 @@
+package com.ethran.notable.editor.drawing
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Rect
+import androidx.compose.ui.geometry.Offset
+import com.ethran.notable.data.PageContent
+import com.ethran.notable.data.db.Image
+import com.ethran.notable.data.db.Stroke
+import com.ethran.notable.utils.DomainError
+
+/**
+ * Draws strokes and images for a view, and keeps what takes long to make: the bitmaps of images
+ * ([ImageCache]), and what slow pens drew ([StrokeRecorder]). That is freed with the view.
+ */
+internal class ContentPainter(context: Context) {
+
+    private val imageCache = ImageCache(context)
+    private val strokeRecorder = StrokeRecorder(StrokeRenderers.current)
+
+    /** Reads the images that are drawn together at [zoom], on another thread ([ImageCache.decodeAhead]). */
+    suspend fun readImages(imagesInView: List<Image>, zoom: Float) = imageCache.decodeAhead(imagesInView, zoom)
+
+    /** Reads what fits of a page's other images, for when they come into view ([ImageCache.decodeOthers]). */
+    suspend fun readOtherImages(pageImages: List<Image>, zoom: Float, areaInView: Rect) =
+        imageCache.decodeOthers(pageImages, zoom, areaInView)
+
+    /** Whether a [draw] of [area] lacks pixels that [readImages] can get ([ImageCache.lacks]). */
+    fun lacksImages(imagesInView: List<Image>, zoom: Float, area: Rect): Boolean =
+        imageCache.lacks(imagesInView, zoom, area)
+
+    /** Whether [image] has been read, so that [draw] shows it. */
+    fun hasImage(image: Image): Boolean = imageCache.bitmapOf(image) != null
+
+    /** Runs the slow pens of [strokes], on other threads ([StrokeRecorder.recordAhead]). */
+    suspend fun recordStrokes(strokes: List<Stroke>, areaInView: Rect) =
+        strokeRecorder.recordAhead(strokes, areaInView)
+
+    /**
+     * [recordStrokes], and then makes [strokes] quicker to draw ([StrokeRecorder.recordAndMerge]). That takes
+     * long, so it is for a page that is shown already.
+     */
+    suspend fun recordAndMergeStrokes(strokes: List<Stroke>, areaInView: Rect) =
+        strokeRecorder.recordAndMerge(strokes, areaInView)
+
+    /** [drawContent] with what is kept. Images that aren't read yet are left out; slow pens that haven't run yet do so now. */
+    @IgnorableReturnValue
+    fun draw(canvas: Canvas, content: PageContent, scroll: Offset): DomainError? {
+        val ready = if (content.images.none(imageCache::isPending)) content
+        else content.copy(images = content.images.filterNot(imageCache::isPending))
+        return drawContent(canvas, ready, scroll, imageCache::bitmapOf, strokeRecorder::drawStrokes)
+    }
+}

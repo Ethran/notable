@@ -13,11 +13,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.toRect
 import androidx.core.graphics.withScale
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.BackgroundFrame
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.SheetSize
@@ -28,23 +30,21 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
 import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
-import com.ethran.notable.editor.drawing.ImageCache
-import com.ethran.notable.editor.drawing.StrokeRecorder
-import com.ethran.notable.editor.drawing.StrokeRenderers
+import com.ethran.notable.editor.drawing.ContentPainter
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawStrips
+import com.ethran.notable.editor.drawing.largestInkBounds
 import com.ethran.notable.editor.drawing.stripsAround
 import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
 import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.utils.divideStrokesFromCut
+import com.ethran.notable.editor.utils.imageBounds
 import com.ethran.notable.editor.utils.minus
 import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackState
-import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.checkMainThread
 import com.ethran.notable.utils.ensureNotMainThread
-import com.ethran.notable.utils.onError
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -265,11 +265,18 @@ class PageView(
     private val pageBackground = PageBackground(context, pageDataManager)
     private val firstPaint = FirstPaint(context, pageDataManager, pageBackground)
 
-    /** Draws the strokes of the pages this view shows. Its recordings are freed with the view. */
-    internal val strokeRecorder = StrokeRecorder(StrokeRenderers.current)
+    /** Draws the strokes and images of the pages this view shows. */
+    internal val contentPainter = ContentPainter(context)
 
-    /** The images of the pages this view shows. Its bitmaps are freed with the view. */
-    internal val imageCache = ImageCache(context)
+    /** The shown page's content in [area], without what an open selection has lifted off the page. */
+    internal fun contentToDraw(area: Rect): PageContent {
+        val lifted = liftedIds()
+        val content = pageDataManager.getContent(currentPageId)
+        return PageContent(
+            strokes = content.strokes.filter { it.id !in lifted && largestInkBounds(it).intersect(area) },
+            images = content.images.filter { it.id !in lifted && imageBounds(it).toRect().intersect(area) },
+        )
+    }
 
     init {
         coroutineScope.launch(Dispatchers.IO) {
@@ -534,7 +541,7 @@ class PageView(
             // A job of its own: [resetView] waits for the load and needn't wait for this.
             recordingJob = coroutineScope.launch(Dispatchers.Default) {
                 loading.join()
-                strokeRecorder.recordAndMerge(pageDataManager.getStrokes(pageId), areaInView(viewport.value))
+                contentPainter.recordAndMergeStrokes(pageDataManager.getStrokes(pageId), areaInView(viewport.value))
             }
         }
     }
@@ -584,7 +591,7 @@ class PageView(
     private suspend fun recordStrokes(page: OpenPage, viewport: PageViewport) = withContext(Dispatchers.Default) {
         val area = areaInView(viewport)
         val strokes = pageDataManager.getStrokesInRectangle(area, page.pageId, byBounds = true)
-        strokeRecorder.recordAhead(strokes.orEmpty(), area)
+        contentPainter.recordStrokes(strokes.orEmpty(), area)
     }
 
     /** Gets ready what [page] shows from files at [viewport]: its background, and its images in view. */
@@ -606,12 +613,12 @@ class PageView(
     private fun readImages(pageId: String, viewport: PageViewport, whenRead: suspend () -> Unit = {}): Job {
         stopReadingImages()
         val inView = coroutineScope.launch(Dispatchers.Main) {
-            imageCache.decodeAhead(imagesInView(pageId, viewport), viewport.zoom)
+            contentPainter.readImages(imagesInView(pageId, viewport), viewport.zoom)
             whenRead()
         }
         val others = coroutineScope.launch(Dispatchers.Main) {
             inView.join()
-            imageCache.decodeOthers(pageDataManager.getImages(pageId), viewport.zoom, areaInView(viewport))
+            contentPainter.readOtherImages(pageDataManager.getImages(pageId), viewport.zoom, areaInView(viewport))
         }
         imageJobs = listOf(inView, others)
         return inView
@@ -849,24 +856,19 @@ class PageView(
         backgroundArea: Rect?,
     ): Boolean {
         val pageArea = toPageCoordinates(screenArea)
-        val result = drawOnCanvasFromPage(
+        val error = drawOnCanvasFromPage(
             page = this,
             canvas = activeCanvas,
             canvasClipBounds = removeScroll(pageArea),
             backgroundClipBounds = backgroundArea?.let { removeScroll(toPageCoordinates(it)) },
             pageArea = pageArea,
-            liftedIds = liftedIds(),
-        ).onError {
-            snackManager.showOrUpdateSnack(
-                SnackConf(
-                    text = "Error during drawing page area: ${it.userMessage}",
-                    duration = 3000
-                )
-            )
-        }
-        val lacksImages = imageCache.lacks(imagesInView(currentPageId, viewport.value), zoom, pageArea)
+        )
+        if (error != null) snackManager.showOrUpdateSnack(
+            SnackConf(text = "Error during drawing page area: ${error.userMessage}", duration = 3000)
+        )
+        val lacksImages = contentPainter.lacksImages(imagesInView(currentPageId, viewport.value), zoom, pageArea)
         if (lacksImages) readImages(currentPageId, viewport.value) { CanvasEventBus.forceUpdate.emit(Unit) }
-        return result is AppResult.Success && !lacksImages
+        return error == null && !lacksImages
     }
 
     fun alreadyDrawnRectAfterShift(

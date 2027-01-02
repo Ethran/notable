@@ -9,13 +9,13 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toOffset
 import androidx.core.graphics.createBitmap
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
-import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.convertDpToPixel
@@ -97,19 +97,14 @@ private const val MAX_PICTURE_PIXELS = 20_000_000f
 fun pictureScale(pageBounds: Rect, zoom: Float): Float =
     min(zoom, sqrt(MAX_PICTURE_PIXELS / pageBounds.width() / pageBounds.height()))
 
-/**
- * The selection's picture: [images] and [strokes] drawn over [pageBounds], at [pictureScale]. Images that aren't read
- * yet are left out.
- */
-fun selectionBitmap(page: PageView, pageBounds: Rect, images: List<Image>, strokes: List<Stroke>): Bitmap {
+/** The selection's picture: [content] drawn over [pageBounds], at [pictureScale]. Images that aren't read yet are left out. */
+fun selectionBitmap(page: PageView, pageBounds: Rect, content: PageContent): Bitmap {
     val scale = pictureScale(pageBounds, page.zoom)
     val size = pageBounds.sizeAt(scale)
     val bitmap = createBitmap(size.width, size.height)
     val canvas = Canvas(bitmap)
     canvas.scale(scale, scale)
-    val origin = -pageBounds.takeTopLeftCornel().toOffset()
-    images.filterNot(page.imageCache::isPending).forEach { drawImage(canvas, it, page.imageCache.bitmapOf(it), origin) }
-    page.strokeRecorder.drawStrokes(canvas, strokes, origin)
+    page.contentPainter.draw(canvas, content, pageBounds.takeTopLeftCornel().toOffset())
     return bitmap
 }
 

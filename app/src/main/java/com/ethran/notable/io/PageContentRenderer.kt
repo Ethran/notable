@@ -10,6 +10,7 @@ import androidx.compose.ui.res.imageResource
 import androidx.core.graphics.createBitmap
 import com.ethran.notable.R
 import com.ethran.notable.data.AppRepository
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.db.PageRepository
 import com.ethran.notable.data.db.PageWithData
 import com.ethran.notable.data.db.getBackgroundType
@@ -18,8 +19,8 @@ import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.BackgroundType.Native
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.drawTemplate
-import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.editor.drawing.StrokeRenderers
+import com.ethran.notable.editor.drawing.drawContent
 import com.ethran.notable.screenLongSide
 import com.ethran.notable.screenShortSide
 import com.ethran.notable.utils.ensureNotMainThread
@@ -159,10 +160,15 @@ class PageContentRenderer @Inject constructor(
                 repeat = resolvedBackgroundType is BackgroundType.ImageRepeating
             )
 
-            data.images.forEach { image ->
-                drawImage(canvas, image, image.uri?.let { uriToBitmap(context, imageAddress(it)) }, -scroll)
-            }
-            data.strokes.forEach { StrokeRenderers.current.drawStroke(canvas, it, -scroll) }
+            drawContent(
+                canvas,
+                PageContent(data.strokes, data.images),
+                scroll,
+                bitmapOf = { image -> image.uri?.let { uriToBitmap(context, imageAddress(it)) } },
+                drawStrokes = { onto, strokes, offset ->
+                    strokes.forEach { StrokeRenderers.current.drawStroke(onto, it, offset) }
+                },
+            )
         }
     }
 }

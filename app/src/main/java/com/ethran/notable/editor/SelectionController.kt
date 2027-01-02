@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toOffset
+import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.editor.canvas.CanvasEventBus
@@ -104,7 +105,7 @@ class SelectionController(
         log.v("select: images=${images.size}, strokes=${strokes.size}, mode=$mode")
         if (isPageLeaving) return
         val bounds = selectionBounds(images, strokes)
-        val picture = selectionBitmap(page, bounds, images, strokes)
+        val picture = selectionBitmap(page, bounds, PageContent(strokes, images))
         open(Selection(images, strokes, mode, bounds, picture, isPictureWhole = areAllRead(images)))
         page.drawAreaPageCoordinates(bounds)
         refreshPage()
@@ -168,15 +169,15 @@ class SelectionController(
         imagesJob?.cancel()
         val selection = state.selection ?: return
         val scale = pictureScale(selection.bounds, page.zoom)
-        if (!page.imageCache.lacks(selection.images, scale, selection.bounds)) return
+        if (!page.contentPainter.lacksImages(selection.images, scale, selection.bounds)) return
         imagesJob = scope.launch {
-            page.imageCache.decodeAhead(selection.images, scale)
+            page.contentPainter.readImages(selection.images, scale)
             redrawPicture()
         }
     }
 
     /** Whether a picture drawn now has all of [images]. */
-    private fun areAllRead(images: List<Image>): Boolean = images.all { page.imageCache.bitmapOf(it) != null }
+    private fun areAllRead(images: List<Image>): Boolean = images.all { page.contentPainter.hasImage(it) }
 
     /** The selection's picture, for another app; null, with a message, while its images are read or if it lacks one. */
     private fun pictureToSend(): Bitmap? {
@@ -305,7 +306,7 @@ class SelectionController(
 
     /** The same selection with its picture drawn again, or null if there is no memory for that. */
     private fun Selection.withPictureRedrawn(): Selection? = try {
-        copy(picture = selectionBitmap(page, bounds, images, strokes), isPictureWhole = areAllRead(images))
+        copy(picture = selectionBitmap(page, bounds, PageContent(strokes, images)), isPictureWhole = areAllRead(images))
     } catch (e: OutOfMemoryError) {
         log.e("No memory for the selection's picture", e)
         null
