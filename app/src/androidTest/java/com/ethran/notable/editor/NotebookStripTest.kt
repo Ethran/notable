@@ -27,6 +27,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.ConcurrentLinkedQueue
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -99,6 +100,18 @@ class NotebookStripTest {
             .filter { it.x in 0f..<VIEW_WIDTH.toFloat() && it.y in 0f..<VIEW_HEIGHT.toFloat() }
         assertTrue("with its ink", ink.isNotEmpty() && ink.all { isInkAt(it.x, it.y) })
         checkPicture("loaded late", ignoredLinePx = 1)
+    }
+
+    @Test(timeout = 60_000)
+    fun afterAScroll_thePageAtTheMiddleIsLoadedFirst() = inStrip {
+        allLoaded()
+        val read = ConcurrentLinkedQueue<String>()
+        data.beforePageRead = { read += it }
+        view.previewTransform(view.currentPageId, listOf(ScreenTransform(pan = Offset(0f, -1500f))))
+        allLoaded()
+        val centre = view.pageToDraw(view.viewport.value).strip!!.view.centrePage.pageId
+        assertEquals(pages.indexOf(centre), pages.indexOf(read.first()))
+        assertTrue("others came too", read.size > 1)
     }
 
     @Test(timeout = 60_000)

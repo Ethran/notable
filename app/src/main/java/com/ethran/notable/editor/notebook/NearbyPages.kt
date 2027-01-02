@@ -7,8 +7,12 @@ import com.ethran.notable.editor.PageLeases
 import com.ethran.notable.utils.checkMainThread
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,6 +50,9 @@ internal class NearbyPages(
 
     private val pages = HashMap<String, NearbyPage>()
 
+    // The page at the middle of the view, which is loaded first.
+    private val centrePageId = MutableStateFlow<String?>(null)
+
     // Prepares the ink of the pages that are loaded. One for all of them, as they share the memory.
     private var prepareJob: Job? = null
 
@@ -62,6 +69,7 @@ internal class NearbyPages(
     fun show(view: StripViewport, scrolled: Boolean, previews: Map<String, Bitmap> = emptyMap()) {
         checkMainThread("NearbyPages.show")
         // Page commands need the data of the one in focus, wherever it is.
+        centrePageId.value = view.centrePage.pageId
         val near = (listOf(view.focus) + view.visiblePages() + view.pagesToDraw()).map { it.pageId }.distinct().take(MAX_PAGES)
         (pages.keys - near.toSet()).forEach(::release)
         // A jump can show more of a page than its ink is ready for.
@@ -75,9 +83,8 @@ internal class NearbyPages(
         pages.keys.toList().forEach(::release)
     }
 
-    /** Loads the page for [view], after the one in focus, so as not to slow that down. */
+    /** Loads the page for [view], after the one at its middle, so as not to slow that down. */
     private fun holdAndLoad(pageId: String, view: StripViewport, scrolled: Boolean, preview: Bitmap?) {
-        val focusLoad = pages[view.focus.pageId]?.loadJob
         val page = NearbyPage(pageLeases.acquire(pageId)).also { pages[pageId] = it }
         // Asked once it is held: until then it may still drop out of memory. Whatever moved the view draws it then.
         page.isLoaded = reader.isReady(pageId, view)
@@ -91,7 +98,7 @@ internal class NearbyPages(
                 }
             }
             if (scrolled && !reader.isInMemory(pageId)) delay(SCROLL_PAST_DELAY)
-            focusLoad?.join()
+            awaitTurn(pageId)
             val isNew = !page.isLoaded && reader.load(pageId)
             withContext(Dispatchers.Main) {
                 if (isNew) {
@@ -102,6 +109,13 @@ internal class NearbyPages(
                 prepareAhead()
             }
         }
+    }
+
+    /** Returns once the page at the middle of the view is loaded, or is [pageId] itself. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun awaitTurn(pageId: String) = withContext(Dispatchers.Main) {
+        // The latest one: a scroll goes on meanwhile.
+        centrePageId.mapLatest { if (it != pageId) pages[it]?.loadJob?.join() }.first()
     }
 
     /** Starts over with the pages that are loaded by now, after the loads under way: what is on the screen comes first. */
