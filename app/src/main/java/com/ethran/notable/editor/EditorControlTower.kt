@@ -282,12 +282,12 @@ class EditorControlTower(
 
     override fun redo() = moveHistory("Redo", history::redo)
 
-    private fun moveHistory(what: String, move: () -> Boolean) {
+    private fun moveHistory(what: String, move: () -> Rect?) {
         // So that what was done to the selection is the last step, and a step never changes what is lifted.
         dropSelection()
         scope.launch {
             logEditorControlTower.i("$what called")
-            if (move()) CanvasEventBus.refreshUi.emit(Unit)
+            move()?.let { CanvasEventBus.historyAreaChanged.emit(it) }
         }
     }
 

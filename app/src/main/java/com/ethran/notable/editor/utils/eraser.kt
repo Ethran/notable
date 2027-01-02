@@ -18,9 +18,7 @@ import java.util.Date
 import java.util.UUID
 
 enum class Eraser {
-    PEN, SELECT, TRIM;
-
-    val isLasso get() = this == SELECT || this == TRIM
+    PEN, SELECT, TRIM
 }
 
 const val SCRIBBLE_TO_ERASE_GRACE_PERIOD_MS = 150L

@@ -85,6 +85,7 @@ class CanvasObserverRegistry(
         observeRefreshUiImmediately()
         observeForceUpdate()
         observeRefreshUi()
+        observeHistoryArea()
         observeResume()
         observePenArea()
         observeClearPage()
@@ -125,6 +126,12 @@ class CanvasObserverRegistry(
                 log.v("Refreshing UI!")
                 drawCanvas.refreshUiSuspend()
             }
+        }
+    }
+
+    private fun observeHistoryArea() {
+        observerScope.launch(Dispatchers.Default) {
+            CanvasEventBus.historyAreaChanged.collect { drawCanvas.showHistoryArea(it) }
         }
     }
 

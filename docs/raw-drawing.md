@@ -70,10 +70,12 @@ also leave strokes without live ink.
   `refreshUi` always posts: a change in the toolbar may need the pen to go off.
 - **Page moving.** During a scroll, pan or zoom (`pageMoving`) the pen stays off.
   Once the page settles it is posted whole, then the post settle applies.
-- **Erase.** With the pen active, the controller blocks input and forces through
-  a post covering the erase and any firmware-only ink before clearing the
-  firmware layer. The erase settle is 150 ms for a stroke erase and 500 ms for
-  an area erase or scribble-to-erase.
+- **Erase, undo and redo.** With the pen active, the controller blocks input and forces through
+  a post covering the change and any firmware-only ink before clearing the
+  firmware layer. Ink that goes in one normal picture leaves a ghost, so this post is
+  rough: black and white, with no greys where something changed (`drawRough`). The page as it is
+  follows 150 ms later, and the pen 200 ms after that. The erase settle, 500 ms after
+  an eraser or scribble-to-erase, keeps it off longer.
 - **QuickNav.** A preview owns the surface for its scrub. Page redraws wait and
   the pen stays off. The preview shows what the page opens with. When the scrub
   ends on another page, the preview stays until that page is shown (at most

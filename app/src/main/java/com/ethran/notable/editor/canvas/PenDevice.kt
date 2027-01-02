@@ -22,12 +22,14 @@ private const val ERASER_STROKE_STYLE = 8
 /** The eraser track's width: the diameter `handleErase` deletes, so the track shows what goes. */
 private const val ERASER_STROKE_WIDTH = ERASER_SWATH_WIDTH
 
-/**
- * Style 8's 2nd and 3rd parameters: shape (edge, smoothing), not colour. Sweeping the first from
- * 0.01 to 0.8 on a device changed the track only slightly and never its colour.
- */
+/** Style 8's 2nd parameter, the edge: from 0.01 to 0.8 the track changes only slightly. */
 private const val ERASER_STROKE_PARAM1 = 0.5f
-private const val ERASER_STROKE_PARAM2 = 1f // effect unknown; the value found to work
+
+/**
+ * Style 8's 3rd parameter, the share of black in the track: 1 is solid. Light dots left the least
+ * to see after an erase on a Note Air 4C.
+ */
+private const val ERASER_STROKE_PARAM2 = 0.1f
 
 /**
  * The eraser track's colour. The eraser channel has no colour of its own: the firmware uses the
@@ -155,6 +157,10 @@ class TouchHelperPenDevice(
         }
     }
 
+    /** The live stroke as the pen eraser's track, set up by [enableEraserTrack]. */
+    fun setPenEraserStroke() =
+        setStroke(ERASER_STROKE_STYLE, ERASER_STROKE_WIDTH, ERASER_INDICATOR_COLOR)
+
     /** See [enableNativeEraser]. */
     fun enableEraserTrack(eraser: Eraser) =
         timed("enableEraserTrack($eraser)") { enableNativeEraser(helper, eraser) }
@@ -200,7 +206,7 @@ private fun enableNativeEraser(touchHelper: TouchHelper, eraser: Eraser) {
                     .setStrokeParameters(SELECT_ERASER_STYLE, SELECT_ERASER_PARAMS)
                 touchHelper.setEraserRawDrawingEnabled(true, SELECT_ERASER_STYLE)
             }
-            // Drag/pen erase: the wide marker track (style 8), width from its own params.
+            // Drag/pen erase: a wide track of light dots (style 8), width from its own params.
             Eraser.PEN -> {
                 Device.currentDevice().setStrokeParameters(
                     ERASER_STROKE_STYLE,

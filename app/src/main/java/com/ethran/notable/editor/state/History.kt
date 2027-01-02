@@ -60,19 +60,21 @@ class History @AssistedInject constructor(
     /** Takes [edit] as a step of its own, without making or drawing it. */
     fun record(edit: PageEdit) = steps.add(pageView.currentPageId, edit)
 
-    /** Undoes the last step on the page shown, or says that there is none. Returns whether anything changed. */
-    fun undo(): Boolean = move(R.string.no_undo_to_perform, steps::undo)
+    /**
+     * Undoes the last step on the page shown, or says that there is none. Returns the area of the
+     * screen it changed, or null.
+     */
+    fun undo(): Rect? = move(R.string.no_undo_to_perform, steps::undo)
 
     /** Makes the last step undone again, as [undo] does it. */
-    fun redo(): Boolean = move(R.string.no_redo_to_perform, steps::redo)
+    fun redo(): Rect? = move(R.string.no_redo_to_perform, steps::redo)
 
-    private fun move(emptyMessage: Int, step: (pageId: String, applyEdit: (PageEdit) -> PageEdit) -> PageEdit?): Boolean {
+    private fun move(emptyMessage: Int, step: (pageId: String, applyEdit: (PageEdit) -> PageEdit) -> PageEdit?): Rect? {
         // A step reads and writes the page's content, so that has to be loaded.
-        if (!pageView.isPageDataLoaded) return false
+        if (!pageView.isPageDataLoaded) return null
         val applied = step(pageView.currentPageId, pageView::applyEdit)
         if (applied == null) appEventBus.tryEmit(AppEvent.ActionHint(pageView.context.getString(emptyMessage), 3000))
-        else pageView.drawEdit(applied)
-        return applied != null
+        return applied?.let(pageView::drawEdit)
     }
 
     @AssistedFactory
