@@ -61,9 +61,9 @@ import kotlin.system.measureTimeMillis
 private const val NEXT_STEP_MS = 50L
 
 /**
- * Manages the state and rendering of a single page within the editor.
- * It delegates task to PageDataManager, which is responsible for loading data from db,
- * and caching it.
+ * The editor's view of a page: it decides which page is shown, and has it loaded, moved and drawn in the right order.
+ * [ViewportController] knows where the view is, [ScreenBuffers] what is on the screen; [PagePreparer] and
+ * [PageRenderer] draw the page, which [PageDataManager] loads and keeps.
  *
  * Pages are read off the main thread but swapped in on it, where scroll and zoom steps run too, so
  * a step always sees the shown page together with its viewport and its screen bitmap.
@@ -92,8 +92,6 @@ class PageView(
     /** The ids of the ink an open selection has lifted off the page: the page is drawn without it. */
     private val liftedIds: () -> Set<String> = { emptySet() },
 ) {
-    // TODO: unify width height variable
-
     val log = ShipBook.getLogger("PageView")
     private val logCache = ShipBook.getLogger("PageViewCache")
 
@@ -215,13 +213,9 @@ class PageView(
     internal val contentPainter = ContentPainter(context)
 
     private val renderer = PageRenderer(pageDataManager, contentPainter, pageBackground)
-    internal val preparer =
-        PagePreparer(coroutineScope, openPageFlow, viewportController, pageDataManager, contentPainter, pageBackground)
+    internal val preparer = PagePreparer(coroutineScope, pageDataManager, contentPainter, pageBackground)
 
-    /**
-     * Whether there is newer input to show. A redraw, under way or yet to start, then goes on without
-     * waiting for its background and images. Main thread only.
-     */
+    /** Whether there is newer input to show ([PagePreparer.isInputWaiting]). Main thread only. */
     var isInputWaiting by preparer::isInputWaiting
 
     init {
@@ -451,9 +445,9 @@ class PageView(
             val loading = coroutineScope.launch(Dispatchers.IO) { awaitPageData(pageId, redraw) }
             loadingJob = loading
             // A job of its own: [resetView] waits for the load and needn't wait for this.
-            recordingJob = coroutineScope.launch(Dispatchers.Default) {
+            recordingJob = coroutineScope.launch(Dispatchers.Main) {
                 loading.join()
-                preparer.recordAndMergeStrokes(pageId)
+                preparer.recordAndMergeStrokes(pageToDraw(viewport.value))
             }
         }
     }
@@ -475,8 +469,8 @@ class PageView(
                 withContext(Dispatchers.Main) {
                     val shown = openPage
                     if (shown.pageId != pageId) return@withContext false
-                    val at = viewport.value
-                    if (redraw) preparer.prepareFullDraw(shown, at) else preparer.prepareShelvedPage(shown, at)
+                    val toDraw = pageToDraw(viewport.value)
+                    if (redraw) preparer.prepareFullDraw(toDraw) else preparer.prepareShelvedPage(toDraw)
                     finishPageLoad(shown, redraw)
                 }
             }
@@ -575,7 +569,7 @@ class PageView(
         if (fullDraw || omitsInk) screen.background = null
         val error = renderer.draw(activeCanvas, screenArea, toDraw)
         if (error != null) showDrawError(error)
-        if (preparer.readMissingImages(screenArea) || error != null) screen.background = null
+        if (preparer.readMissingImages(toDraw, screenArea) || error != null) screen.background = null
         else if (fullDraw) screen.background = frame
     }
 
@@ -700,8 +694,7 @@ class PageView(
         // The zoom has ended, or another page has come.
         if (screen.zoomPreview !== preview) return
         if (error != null) showDrawError(error)
-        val next = ScreenBuffers.ZoomPreview(bitmap, drawn, requested.zoom, preview.start)
-        screen.showPreview(next, previous = preview)
+        val next = screen.showPreview(bitmap, drawn, requested.zoom)
         // While the fingers move, their next step shows it. Shown here too, it would only hold up that step.
         val isMoving = withTimeoutOrNull(NEXT_STEP_MS) { viewport.first { it != requested } } != null
         // Once the fingers are lifted, [redrawAt] draws the page: images asked for here would end its reading of them.
@@ -709,7 +702,8 @@ class PageView(
         CanvasEventBus.refreshUiImmediately.emit(Unit)
         // The fingers rest. Scaled up from further out, the page isn't sharp yet. Once it is, its images are read too,
         // not for every zoom on the way.
-        if (drawn != requested) previewRequests.trySend(Unit) else preparer.readMissingImages(wholeScreen)
+        if (drawn != requested) previewRequests.trySend(Unit)
+        else preparer.readMissingImages(pageToDraw(viewport.value), wholeScreen)
     }
 
     /**
@@ -785,7 +779,7 @@ class PageView(
     private suspend fun redrawAt(pageId: String, target: PageViewport) = coroutineScope {
         // Not the immediate dispatcher: there a cancel would run the caller at once, in the middle of the change.
         redrawJob = launch(Dispatchers.Main) {
-            preparer.prepareRedraw(target)
+            preparer.prepareRedraw(pageToDraw(viewportController.withinLimits(target)))
             waitForDrawingWithSnack()
             // Drawn before its data is in, the page would lose its first paint.
             if (pageReady) redrawNow(pageId, target)

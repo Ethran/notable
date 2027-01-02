@@ -1,6 +1,5 @@
 package com.ethran.notable.editor
 
-import android.graphics.Rect
 import androidx.annotation.MainThread
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntRect
@@ -165,9 +164,6 @@ internal class ViewportController(private val openPage: StateFlow<OpenPage>, vie
     }
 
     /* ---------------- areas ---------------- */
-
-    /** The part of the page that the view shows at [viewport], in page coordinates. */
-    fun areaInView(viewport: PageViewport): Rect = viewport.toPage(Rect(0, 0, size.width, size.height))
 
     /** Where the shown page's sheet lies on the screen now; the whole view for an infinite page. */
     val sheetArea: IntRect get() = sheetAreaFor(sheet, viewport.value, size.width, size.height)

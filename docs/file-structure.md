@@ -51,6 +51,7 @@ com.ethran.notable/
     - PageView.kt — The editor's view of the shown page: page changes, loading, and the order of scrolling, zooming and drawing.
     - ViewportController.kt — Where the view is on its page: scroll, zoom, the fit, the view's size, the pen's area.
     - ScreenBuffers.kt — The bitmaps behind the screen: the page's, a spare one, and the page as drawn last during a zoom.
+    - PageToDraw.kt — What one draw of a page goes by: the page, where, and without which ink.
     - PageRenderer.kt — Draws an area of a page at a viewport, on any thread.
     - PagePreparer.kt — Gets ready what a draw needs: recordings of slow pens, the background, images.
     - OpenPage.kt — Snapshot of the page a PageView shows.

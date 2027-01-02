@@ -184,11 +184,12 @@ internal class ScreenBuffers(width: Int, height: Int, private val viewport: Stat
         zoomPreview = ZoomPreview(bitmap, start, start.zoom, start)
     }
 
-    /** From now on the screen shows [next], drawn during the zoom, in place of [previous]. */
+    /** From now on the screen shows [drawn], the page drawn at [at] during the zoom ([ZoomPreview]). Returns that. */
     @MainThread
-    fun showPreview(next: ZoomPreview, previous: ZoomPreview) {
-        zoomPreview = next
+    fun showPreview(drawn: Bitmap, at: PageViewport, requestedZoom: Float): ZoomPreview {
+        val previous = checkNotNull(zoomPreview) { "no zoom has begun" }
         if (previous.bitmap !== bitmap) spare = previous.bitmap
+        return ZoomPreview(drawn, at, requestedZoom, previous.start).also { zoomPreview = it }
     }
 
     /** The screen shows [bitmap] again. */
