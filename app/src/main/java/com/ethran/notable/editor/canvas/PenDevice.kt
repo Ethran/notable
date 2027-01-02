@@ -22,12 +22,14 @@ private const val ERASER_STROKE_STYLE = 8
 /** The eraser track's width: the diameter `handleErase` deletes, so the track shows what goes. */
 private const val ERASER_STROKE_WIDTH = ERASER_SWATH_WIDTH
 
-/**
- * Style 8's 2nd and 3rd parameters: shape (edge, smoothing), not colour. Sweeping the first from
- * 0.01 to 0.8 on a device changed the track only slightly and never its colour.
- */
+/** Style 8's 2nd parameter, the edge: from 0.01 to 0.8 the track changes only slightly. */
 private const val ERASER_STROKE_PARAM1 = 0.5f
-private const val ERASER_STROKE_PARAM2 = 1f // effect unknown; the value found to work
+
+/**
+ * Style 8's 3rd parameter, the share of black in the track. A solid track (1) leaves a grey band on
+ * the screen after it is gone, light dots don't.
+ */
+private const val ERASER_STROKE_PARAM2 = 0.1f
 
 /**
  * The eraser track's colour. The eraser channel has no colour of its own: the firmware uses the
