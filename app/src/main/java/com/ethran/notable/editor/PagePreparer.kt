@@ -140,7 +140,7 @@ internal class PagePreparer(
     fun readMissingImages(toDraw: PageToDraw, screenArea: Rect): Boolean {
         val at = toDraw.viewport
         val lacksImages = contentPainter.lacksImages(imagesInView(toDraw), at.zoom, at.toPage(screenArea))
-        if (lacksImages) readImages(toDraw) { CanvasEventBus.forceUpdate.emit(Unit) }
+        if (lacksImages) readImages(toDraw) { CanvasEventBus.redrawPages.emit(setOf(toDraw.page.pageId)) }
         return lacksImages
     }
 }

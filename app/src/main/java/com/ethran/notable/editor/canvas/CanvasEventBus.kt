@@ -17,8 +17,8 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 object CanvasEventBus {
-    /** Redraw the whole page into its bitmap and show it. */
-    val forceUpdate = MutableSharedFlow<Unit>()
+    /** The background or images of these pages (ids) have loaded or changed: draw the page shown again if it is one of them. */
+    val redrawPages = MutableSharedFlow<Set<String>>()
 
     /**
      * Show the page again once the stroke being drawn is in it, also when it looks the same: the pen

@@ -136,7 +136,7 @@ class BackgroundFileChangeTest {
 
         val repainted = AtomicBoolean(false)
         val repaints = viewScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            CanvasEventBus.forceUpdate.collect { repainted.set(true) }
+            CanvasEventBus.redrawPages.collect { repainted.set(true) }
         }
         image.outputStream().use { solid(Color.BLUE).compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue("background drawn once its file is there", waitForView {
@@ -164,7 +164,7 @@ class BackgroundFileChangeTest {
         pageDataManager.hold(alsoUsing)
         val repainted = AtomicBoolean(false)
         val repaints = viewScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            CanvasEventBus.forceUpdate.collect { repainted.set(true) }
+            CanvasEventBus.redrawPages.collect { repainted.set(true) }
         }
 
         // Rewritten until the watcher, armed in the background, reports the change.
@@ -198,7 +198,7 @@ class BackgroundFileChangeTest {
         // make one on the main thread.
         val atRepaint = CompletableDeferred<Int?>()
         val repaints = viewScope.launch(start = CoroutineStart.UNDISPATCHED) {
-            CanvasEventBus.forceUpdate.collect {
+            CanvasEventBus.redrawPages.collect {
                 atRepaint.complete(pageDataManager.getBackground(pageId).bitmap?.center())
             }
         }
@@ -235,7 +235,7 @@ class BackgroundFileChangeTest {
                     view.windowedBitmap.center() == color
             }
             val repaints = viewScope.launch(Dispatchers.Main, start = CoroutineStart.UNDISPATCHED) {
-                CanvasEventBus.forceUpdate.collect { view.drawAreaScreenCoordinates(Rect(0, 0, 450, 600)) }
+                CanvasEventBus.redrawPages.collect { view.drawAreaScreenCoordinates(Rect(0, 0, 450, 600)) }
             }
             try {
                 assertTrue("first page loaded", waitForCondition(5000) { view.isPageDataLoaded })

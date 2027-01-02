@@ -854,15 +854,10 @@ class PageView(
         checkMainThread("PageView.updateCanvasDimensions")
         // The shown page goes to the new size's fit here, the pages left before when they come back.
         val _ = commitViewport(openPage.pageId, viewportController.atFit(scroll))
-        // Blank at the new size, rather than read from disk on the main thread; the redraw below
-        // fills it.
         screen.show(createBitmap(viewWidth, viewHeight).apply { eraseColor(Color.WHITE) }, zoom, background = null)
         redrawJob?.cancel()
-        // TODO: it might be worth to do it
-        //  by redrawing only part of the screen, like in scroll and zoom.
-        coroutineScope.launch {
-            CanvasEventBus.forceUpdate.emit(Unit)
-        }
+        // Whoever resizes the view posts it next. A page still loading stays blank until its load draws it.
+        val _ = redrawIfLoaded()
     }
 
 

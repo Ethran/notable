@@ -310,7 +310,7 @@ class PageViewportTest {
         var colour = Color.RED
         val [pageId, view] = showBackground("pinched.pdf", BackgroundType.Pdf(0)) { solid(colour) }
         val repaints = viewScope.launch(Dispatchers.Main, start = CoroutineStart.UNDISPATCHED) {
-            CanvasEventBus.forceUpdate.collect { val _ = view.redrawIfLoaded() }
+            CanvasEventBus.redrawPages.collect { val _ = view.redrawIfLoaded() }
         }
         colour = Color.BLUE
         onMain { view.previewTransform(pageId, listOf(ScreenTransform(scaleFactor = 1.3f))) }
