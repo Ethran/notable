@@ -1,5 +1,6 @@
 package com.ethran.notable.editor.ui
 
+import android.widget.FrameLayout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
@@ -9,6 +10,7 @@ import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.canvas.DrawCanvas
+import com.ethran.notable.editor.canvas.FastInkView
 import com.ethran.notable.editor.state.History
 import io.shipbook.shipbooksdk.ShipBook
 
@@ -27,15 +29,21 @@ fun EditorSurface(
 
     AndroidView(
         factory = { ctx ->
-            DrawCanvas(
+            val canvas = DrawCanvas(
                 context = ctx,
                 coroutineScope = coroutineScope,
                 viewModel = viewModel,
                 page = page,
                 history = history,
                 selection = selection,
-            ).apply {
-                registerObservers()
+            )
+            canvas.registerObservers()
+            val pen = canvas.androidPen
+            if (pen == null) canvas
+            else FrameLayout(ctx).apply {
+                addView(canvas)
+                addView(FastInkView(ctx).also { pen.fastInk = it })
+                addView(pen.exactInk)
             }
         },
         modifier = Modifier.fillMaxSize()

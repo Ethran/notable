@@ -60,9 +60,11 @@ class DrawCanvas(
         if (hasAnyStylusPointer(event)) {
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
+            // While something is selected the pen doesn't write ([canWrite]), it only puts that down.
+            val _ = androidPen?.onTouch(event)
             putDownSelection(event)
 
-            // The strokes of an Onyx pen come from the SDK ([OnyxInputHandler]). Without one the pen doesn't write.
+            // The strokes of an Onyx pen come from the SDK ([OnyxInputHandler]).
             // Consume completely. This prevents Compose underneath from ever
             // seeing this event IF the stylus was the first thing to touch the screen.
             return true
@@ -80,6 +82,10 @@ class DrawCanvas(
     val inputHandler =
         OnyxInputHandler(this, page, viewModel, strokeCommitter, coroutineScope)
 
+    /** The pen of a device without an Onyx pen. */
+    val androidPen: AndroidPen? =
+        if (inputHandler.pen == null) AndroidPen(this, page, viewModel, strokeCommitter, coroutineScope) else null
+
     private val surfaceWriter = SurfaceWriter(this, page, viewModel)
 
     // The showing of the page last posted whole once loaded. The pen comes on only once the showing
@@ -92,10 +98,7 @@ class DrawCanvas(
      */
     val rawDrawing: RawDrawingController<Bitmap> = RawDrawingController(
         pen = inputHandler.pen ?: NoPenDevice,
-        drawingWanted = {
-            inputHandler.pen != null && viewModel.toolbarState.value.isDrawing &&
-                !page.isReadOnly && loadedShowingPosted == page.currentShowing
-        },
+        drawingWanted = { inputHandler.pen != null && penMayWrite },
         configurePen = inputHandler::configurePen,
         postToSurface = { area, preview, rough ->
             surfaceWriter.write(area?.toRect(), preview, rough).also { if (it && preview == null) pagePosted(area) }
@@ -105,6 +108,24 @@ class DrawCanvas(
         postSettleMillis = DeviceCompat::postSettleMillis,
         eraseSettleMillis = DeviceCompat::eraseSettleMillis,
     )
+
+    // The one rule for every pen.
+    private val penMayWrite: Boolean
+        get() = viewModel.toolbarState.value.isDrawing && !page.isReadOnly && loadedShowingPosted == page.currentShowing
+
+    /** Whether [androidPen] may write now. */
+    val canWrite: Boolean get() = penMayWrite && rawDrawing.showsPage
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        FingerPen.pen = androidPen
+    }
+
+    override fun onDetachedFromWindow() {
+        androidPen?.cancel()
+        if (FingerPen.pen === androidPen) FingerPen.pen = null
+        super.onDetachedFromWindow()
+    }
 
     private val observers = CanvasObserverRegistry(
         coroutineScope, this, page, viewModel, inputHandler
@@ -180,6 +201,7 @@ class DrawCanvas(
             log.i("surface destroyed ${this@DrawCanvas.hashCode()}")
             // Closes the session of this canvas's own TouchHelper; surfaceCreated reopens it.
             loadedShowingPosted = null // the next surface has nothing on it
+            androidPen?.cancel()
             rawDrawing.closeSession()
         }
     }

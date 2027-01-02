@@ -9,7 +9,7 @@ import com.onyx.android.sdk.data.note.TouchPoint
 // (~65 s). Strokes longer than that clamp their tail to this value (acceptable: such
 // durations only occur for pathological strokes). Keep in sync with
 // StrokePointConverter.DT_MAX_VALUE_INT.
-private const val DT_MAX_VALUE_MS = 65534L
+internal const val DT_MAX_VALUE_MS = 65534L
 
 /** The points of a pen stroke from the Onyx SDK, still in screen coordinates. */
 fun List<TouchPoint>.toScreenPoints(): List<StrokePoint> {

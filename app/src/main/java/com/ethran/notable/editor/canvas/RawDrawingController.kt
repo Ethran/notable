@@ -119,6 +119,10 @@ class RawDrawingController<P : Any>(
     /** The page is being panned or zoomed: the pen stays off. */
     private var pageMoving = false
 
+    /** The surface shows the page as it is now: a pen without firmware may write on it. */
+    val showsPage: Boolean
+        get() = sessionOpen && !pageMoving && preview == null && pageStale == null
+
     /** The next page post is a new view of the page: the pen comes back only once it has settled. */
     private var settleNextPost = false
 

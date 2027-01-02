@@ -125,6 +125,10 @@ data class AppSettings(
     val showWelcome: Boolean = true,
     // [system information -- does not have a setting]
     val debugMode: Boolean = false,
+    /** Prototype of the Android pen: a finger writes, to try it on a phone. */
+    val fingerWrites: Boolean = false,
+    /** Prototype of the Android pen: live ink goes straight to the screen, and only looks about like the saved ink. */
+    val fastPenPreview: Boolean = false,
     val openGLRendering: Boolean = true,
     val muPdfRendering: Boolean = true,
     val destructiveMigrations: Boolean = false,

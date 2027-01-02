@@ -14,16 +14,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
+import com.ethran.notable.editor.canvas.FingerPen
 import com.ethran.notable.editor.ui.SelectionVisualCues
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 
@@ -79,6 +82,7 @@ private class Recognizer {
 private enum class TrackResult { Completed, Aborted, ConsumedByOther }
 
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun EditorGestureReceiver(
     actions: GestureActions,
@@ -90,6 +94,7 @@ fun EditorGestureReceiver(
     val view = LocalView.current
     Box(
         modifier = Modifier
+            .then(if (appSettings.fingerWrites) Modifier.motionEventSpy(FingerPen::onTouch) else Modifier)
             .pointerInput(appSettings) {
                 val ctx = GestureContext(
                     actions = actions,
@@ -130,6 +135,7 @@ fun EditorGestureReceiver(
                             TrackResult.Completed -> {}
                         }
 
+                        if (appSettings.fingerWrites && FingerPen.tookTouch) return@awaitEachGesture // it was a stroke
                         if (finishModalGesture(recognizer, ctx)) return@awaitEachGesture
                         if (ctx.shouldAbort()) return@awaitEachGesture
 
@@ -211,6 +217,7 @@ private suspend fun AwaitPointerEventScope.trackGesture(
                 recognizer.tracker.update(relandEvent.changes)
             }
         }
+        if (ctx.appSettings.fingerWrites && FingerPen.tookTouch) continue // a finger writes
         // events are only sent on change; hold detection re-evaluates against
         // "now" inside the hold predicates
         applyModeTransitions(recognizer, ctx)

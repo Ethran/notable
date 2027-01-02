@@ -34,6 +34,20 @@ fun DebugSettings(
             }
         )
         SettingToggleRow(
+            label = "Android pen prototype: write with a finger",
+            value = settings.fingerWrites,
+            onToggle = { isChecked ->
+                onSettingsChange { s -> s.copy(fingerWrites = isChecked) }
+            }
+        )
+        SettingToggleRow(
+            label = "Android pen prototype: fast fountain pen",
+            value = settings.fastPenPreview,
+            onToggle = { isChecked ->
+                onSettingsChange { s -> s.copy(fastPenPreview = isChecked) }
+            }
+        )
+        SettingToggleRow(
             label = "Use openGL rendering for eraser.",
             value = settings.openGLRendering,
             onToggle = { isChecked ->
