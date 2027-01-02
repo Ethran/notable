@@ -106,7 +106,7 @@ or one with a cover, is shown page by page.
 
 `DrawCanvas` consumes stylus and eraser events before they reach Compose.
 `OnyxInputHandler` handles raw input, and `StrokeCommitter` puts it into the page. On other devices, or if
-`TouchHelper` fails to start, the pen doesn't write. For surface writes,
+`TouchHelper` fails to start, `AndroidPen` takes the place of `OnyxInputHandler`. For surface writes,
 pen timing and refreshes, see [raw drawing](raw-drawing.md).
 
 On close, finish any selection move and release its refresh handle so the next

@@ -41,6 +41,7 @@ private val log = ShipBook.getLogger("GestureReceiver")
  */
 private class GestureContext(
     val actions: GestureActions,
+    val penOwnsTouch: () -> Boolean,
     val appSettings: AppSettings,
     val scope: CoroutineScope,
     val view: View,
@@ -79,9 +80,12 @@ private class Recognizer {
 private enum class TrackResult { Completed, Aborted, ConsumedByOther }
 
 
+/** [modifier] gets every touch before the gestures do. They leave a touch alone once [penOwnsTouch]. */
 @Composable
 fun EditorGestureReceiver(
     actions: GestureActions,
+    penOwnsTouch: () -> Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val appSettings = GlobalAppSettings.current
@@ -89,10 +93,11 @@ fun EditorGestureReceiver(
     var rectangleBounds by remember { mutableStateOf<Rect?>(null) }
     val view = LocalView.current
     Box(
-        modifier = Modifier
+        modifier = modifier
             .pointerInput(appSettings) {
                 val ctx = GestureContext(
                     actions = actions,
+                    penOwnsTouch = penOwnsTouch,
                     appSettings = appSettings,
                     scope = coroutineScope,
                     view = view,
@@ -130,6 +135,7 @@ fun EditorGestureReceiver(
                             TrackResult.Completed -> {}
                         }
 
+                        if (penOwnsTouch()) return@awaitEachGesture // it was a stroke
                         if (finishModalGesture(recognizer, ctx)) return@awaitEachGesture
                         if (ctx.shouldAbort()) return@awaitEachGesture
 
@@ -210,6 +216,10 @@ private suspend fun AwaitPointerEventScope.trackGesture(
                 }
                 recognizer.tracker.update(relandEvent.changes)
             }
+        }
+        if (ctx.penOwnsTouch()) { // and this is the palm
+            if (recognizer.mode != GestureMode.Normal) return TrackResult.Aborted
+            continue
         }
         // events are only sent on change; hold detection re-evaluates against
         // "now" inside the hold predicates

@@ -50,8 +50,12 @@ internal fun List<StrokePoint>.pointAt(distance: Float, cumulative: FloatArray):
     val b = this[next]
     val length = cumulative[next] - cumulative[next - 1]
     if (length <= 0f) return a
-    val t = ((distance - cumulative[next - 1]) / length).coerceIn(0f, 1f)
-    return a.copy(
+    return interpolate(a, b, ((distance - cumulative[next - 1]) / length).coerceIn(0f, 1f))
+}
+
+/** The point [t] of the way from [a] to [b]. */
+internal fun interpolate(a: StrokePoint, b: StrokePoint, t: Float): StrokePoint =
+    a.copy(
         x = lerp(a.x, b.x, t),
         y = lerp(a.y, b.y, t),
         pressure = lerpOrNull(a.pressure, b.pressure, t),
@@ -59,7 +63,6 @@ internal fun List<StrokePoint>.pointAt(distance: Float, cumulative: FloatArray):
         tiltY = lerpOrNull(a.tiltY?.toFloat(), b.tiltY?.toFloat(), t)?.roundToInt(),
         dt = lerpOrNull(a.dt?.toFloat(), b.dt?.toFloat(), t)?.roundToInt()?.toUShort(),
     )
-}
 
 /** First index whose value is >= [value] in this ascending array, or its size if none. */
 private fun FloatArray.firstIndexAtLeast(value: Float): Int {

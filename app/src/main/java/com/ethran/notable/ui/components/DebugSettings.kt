@@ -3,6 +3,7 @@ package com.ethran.notable.ui.components
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import com.ethran.notable.data.datastore.AppSettings
+import com.ethran.notable.editor.utils.DeviceCompat
 
 @Composable
 fun DebugSettings(
@@ -33,13 +34,15 @@ fun DebugSettings(
                 onSettingsChange { s -> s.copy(debugMode = isChecked) }
             }
         )
-        SettingToggleRow(
-            label = "Use openGL rendering for eraser.",
-            value = settings.openGLRendering,
-            onToggle = { isChecked ->
-                onSettingsChange { s -> s.copy(openGLRendering = isChecked) }
-            }
-        )
+        if (DeviceCompat.isOnyxDevice) {
+            SettingToggleRow(
+                label = "Use the Android pen instead of the Onyx pen (slower). Reopen the page to apply.",
+                value = settings.androidPenOnBoox,
+                onToggle = { isChecked ->
+                    onSettingsChange { s -> s.copy(androidPenOnBoox = isChecked) }
+                }
+            )
+        }
         SettingToggleRow(
             label = "Use MuPdf as a renderer for pdfs.",
             value = settings.muPdfRendering,

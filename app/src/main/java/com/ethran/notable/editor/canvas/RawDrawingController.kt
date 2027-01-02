@@ -52,7 +52,7 @@ private const val FINISH_SETTLE_MS = 200L
  *   write under the pen.
  * - Without a session nothing is written; a new session shows the whole page.
  *
- * @param drawingWanted whether the user wants the pen to draw now (`ToolbarUiState.isDrawing`).
+ * @param drawingWanted whether the firmware should draw now (`ToolbarUiState.isDrawing`); false for another pen.
  * @param configurePen eraser channel and pen style; run after every [PenDevice.resetPenDefaults].
  * @param postToSurface draws an area (null: all) of the page or a preview and posts it; returns
  *   whether it was posted. With rough areas, it has no greys there, and it is forced: it reaches the
@@ -77,8 +77,11 @@ class RawDrawingController<P : Any>(
 
     private var sessionOpen = false
 
-    /** The pen draws: input and render on (what the SDK was last told). */
-    var enabled = false
+    /**
+     * The firmware reads the pen and shows its ink (what the SDK was last told). A stroke made meanwhile isn't
+     * posted ([strokeDrawn]). Never true for a pen without firmware.
+     */
+    var firmwareInkEnabled = false
         private set
 
     /** The showing of a page that the pen last came on for, and so writes on. The app hears of a touch late. */
@@ -119,6 +122,10 @@ class RawDrawingController<P : Any>(
     /** The page is being panned or zoomed: the pen stays off. */
     private var pageMoving = false
 
+    /** The surface shows the page as it is now: a pen without firmware may write on it. */
+    val showsPage: Boolean
+        get() = sessionOpen && !pageMoving && preview == null && pageStale == null
+
     /** The next page post is a new view of the page: the pen comes back only once it has settled. */
     private var settleNextPost = false
 
@@ -143,7 +150,7 @@ class RawDrawingController<P : Any>(
         pen.closeSession()
         pen.openSession()
         sessionOpen = true
-        enabled = false // openSession cleared the SDK's flags
+        firmwareInkEnabled = false // openSession cleared the SDK's flags
         newSurface()
         steps += "session opened"
         applyState("session rebuilt")
@@ -155,7 +162,7 @@ class RawDrawingController<P : Any>(
         pen.setDrawingEnabled(false)
         pen.closeSession()
         sessionOpen = false
-        enabled = false
+        firmwareInkEnabled = false
         newSurface()
         steps += "session closed"
         applyState("session closed")
@@ -183,7 +190,7 @@ class RawDrawingController<P : Any>(
         pageMoving = moving
         if (moving) {
             // Turning the pen off posts the page under it: that post settles too.
-            if (enabled) holdPenFor(postSettleMillis())
+            if (firmwareInkEnabled) holdPenFor(postSettleMillis())
         } else {
             markPage(Stale.Whole)
             settleNextPost = true
@@ -257,7 +264,7 @@ class RawDrawingController<P : Any>(
      */
     fun commitErase(area: ScreenArea, byPen: Boolean) {
         checkThread()
-        if (enabled) {
+        if (firmwareInkEnabled) {
             applyState("erase commit", PendingErase(area, eraseSettleMillis(byPen)))
         } else {
             markPage(Stale.Part(area))
@@ -272,7 +279,7 @@ class RawDrawingController<P : Any>(
      */
     fun strokeDrawn(area: ScreenArea) {
         checkThread()
-        if (enabled) {
+        if (firmwareInkEnabled) {
             firmwareInk += area
         } else {
             markPage(Stale.Part(area))
@@ -294,8 +301,8 @@ class RawDrawingController<P : Any>(
         var wake: Long? = null
         if (sessionOpen) {
             erase?.let { commitPendingErase(it) }
-            if (enabled && !penAllowed(timer.nowMillis)) turnPenOff()
-            if (enabled && pageStale != null) {
+            if (firmwareInkEnabled && !penAllowed(timer.nowMillis)) turnPenOff()
+            if (firmwareInkEnabled && pageStale != null) {
                 // A write under the pen: off for the post, back once it has settled.
                 turnPenOff()
                 holdPenFor(postSettleMillis())
@@ -305,7 +312,7 @@ class RawDrawingController<P : Any>(
             val now = timer.nowMillis
             // The page is on the panel, or recovery gave up on it (the pen should not stay off).
             val pageReadyOrRetriesExhausted = pageStale == null || failures > RECOVERY_ATTEMPTS
-            if (!enabled && penAllowed(now) && pageReadyOrRetriesExhausted) turnPenOn()
+            if (!firmwareInkEnabled && penAllowed(now) && pageReadyOrRetriesExhausted) turnPenOn()
             wake = scheduleWake(now)
         }
         if (steps.isNotEmpty()) {
@@ -355,7 +362,7 @@ class RawDrawingController<P : Any>(
      */
     private fun exitRawDrawing() {
         pen.setDrawingEnabled(false)
-        enabled = false
+        firmwareInkEnabled = false
         firmwareInk.clear()
     }
 
@@ -366,7 +373,7 @@ class RawDrawingController<P : Any>(
         configurePen()
         pen.setInputEnabled(true)
         pen.setRenderEnabled(true)
-        enabled = true
+        firmwareInkEnabled = true
         penShowing = pagePicture().showing
         steps += "pen on"
     }
@@ -429,7 +436,7 @@ class RawDrawingController<P : Any>(
         val samePage = picture.showing == shownPicture?.showing
         shownPicture = when {
             !ok || preview != null -> null
-            area == null && !enabled -> picture
+            area == null && !firmwareInkEnabled -> picture
             else -> shownPicture?.copy(look = null)
         }
         if (shownPicture == picture && !samePage) onPanelAt = timer.nowMillis + panelMillis
@@ -473,7 +480,7 @@ class RawDrawingController<P : Any>(
             true -> "preview"
             false -> "preview pending"
         }
-        return "pen=${if (enabled) "on" else "off"}, wanted=${drawingWanted()}, " +
+        return "pen=${if (firmwareInkEnabled) "on" else "off"}, wanted=${drawingWanted()}, " +
             "hold=${max(0L, holdEnd() - now)} ms, open=$sessionOpen, surface=$surface, " +
             "page stale=${pageStale ?: "none"}, failures=$failures, " +
             "wake=${wake?.let { "in ${it - now} ms" } ?: "none"}"

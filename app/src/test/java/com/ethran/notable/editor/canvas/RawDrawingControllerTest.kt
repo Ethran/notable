@@ -283,7 +283,7 @@ class RawDrawingControllerTest {
         /** A stroke handled; the firmware shows it if the pen is still on, else the app does. */
         fun strokeDrawn(area: ScreenArea) {
             look++
-            if (!controller.enabled) pending += area
+            if (!controller.firmwareInkEnabled) pending += area
             controller.strokeDrawn(area)
         }
 
@@ -318,7 +318,7 @@ class RawDrawingControllerTest {
         /** Holds after every event. */
         fun assertInvariants(step: String) {
             assertEquals("$step: input and render together", device.input, device.render)
-            assertEquals("$step: record matches the device", device.input, controller.enabled)
+            assertEquals("$step: record matches the device", device.input, controller.firmwareInkEnabled)
             assertTrue("$step: enabled without the pen style", !device.input || device.armed)
             assertEquals("$step: a touch is for the page the pen came on for", penPage, controller.penShowing)
             if (preview != null) assertFalse("$step: pen on over a preview", device.input)
