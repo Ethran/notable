@@ -48,13 +48,14 @@ internal class RandomEditing(val notebook: TestNotebook, private val turns: List
 
     private fun describe() = "after:\n" + done.joinToString("\n").ifEmpty { "nothing" } + "\n${notebook.describeView()}"
 
-    fun hasUndoLeft(): Boolean = edits.getOrDefault(view.currentPageId, 0) < MAX_EDITS
+    fun hasUndoLeft(): Boolean = edits.getOrDefault(view.undoScope, 0) < MAX_EDITS
     fun countEdit() {
-        edits.merge(view.currentPageId, 1, Int::plus)
+        edits.merge(view.undoScope, 1, Int::plus)
     }
 
-    fun takesInk(): Boolean = view.pageReady && notebook.selection.selection == null && hasUndoLeft() &&
-        view.currentPageId in notebook.pages.take(EDITED_PAGES)
+    // Undo is kept for a few pages only, but for all of a strip.
+    fun takesInk(): Boolean = !view.isReadOnly && notebook.selection.selection == null && hasUndoLeft() &&
+        (notebook.isStrip || view.currentPageId in notebook.pages.take(EDITED_PAGES))
 
     /** One after another, each with a look at the rules. */
     suspend fun oneAfterAnother() {
@@ -127,7 +128,10 @@ internal class RandomEditing(val notebook: TestNotebook, private val turns: List
             notebook.turnTo(page)
             val isAtItsEnd = (0..4).any {
                 val before = notebook.allContent()
-                repeat(MAX_EDITS) { step() }
+                repeat(MAX_EDITS) {
+                    step()
+                    if (notebook.isStrip) rest() // it may have scrolled to pages that have to load
+                }
                 rest()
                 notebook.allContent() == before
             }

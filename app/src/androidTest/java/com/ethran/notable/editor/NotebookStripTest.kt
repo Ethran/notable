@@ -9,7 +9,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.createBitmap
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.ethran.notable.data.PageEdit
+import com.ethran.notable.R
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.data.model.FitMode
 import com.ethran.notable.data.model.SheetSize
@@ -228,29 +228,21 @@ class NotebookStripTest {
     }
 
     @Test(timeout = 60_000)
-    fun nothing_canBeChanged() = inStrip {
+    fun theToolbar_changesTheNotebook_butNextPageAddsNone() = inStrip {
+        model.loadToolbarState("notebook", pages[0])
+        until("the toolbar has the notebook") { model.toolbarState.value.notebookId == "notebook" }
+        suspend fun listed() = checkNotNull(data.db.notebookDao().getById("notebook")).pageIds
+        model.onToolbarAction(ToolbarAction.AddPage)
+        until("the new page is shown") { view.currentPageId !in pages }
+        assertEquals("after the one in focus", view.currentPageId, listed()[1])
         allLoaded()
-        val before = allContent()
-        val _ = editor.history.commit(PageEdit(removed = data.pageDataManager.getContent(pages[0])))
-        tower.clearPage()
-        tower.undo()
-        editor.selection.paste()
-        assertFalse("nothing is selected", select(Rect(0, 0, VIEW_WIDTH, VIEW_HEIGHT)))
-        delay(100.milliseconds)
-        assertEquals(before, allContent())
-        checkPicture("as before")
+        checkPicture("added")
 
         turnTo(pages.last())
-        model.loadToolbarState("notebook", pages.last())
-        until("the toolbar has the notebook") { model.toolbarState.value.notebookId == "notebook" }
-        model.onToolbarAction(ToolbarAction.AddPage)
-        model.onToolbarAction(ToolbarAction.BackgroundChanged("native", "lined"))
-        model.onToolbarAction(ToolbarAction.ToggleBackgroundSelector(true))
-        assertFalse("no background can be picked", model.toolbarState.value.isBackgroundSelectorModalOpen)
-        model.goToNextPage() // there is none
+        val before = listed()
+        model.goToNextPage()
         delay(200.milliseconds)
-        assertEquals("no new page", pages, data.db.notebookDao().getById("notebook")?.pageIds)
-        assertEquals("its background", "blank", data.db.pageDao().getById(pages.last())?.background)
+        assertEquals("the button does that", before, listed())
     }
 
     /** Those beyond that show as paper, whichever they are by then. */
@@ -261,6 +253,7 @@ class NotebookStripTest {
         fun loaded() = view.pageToDraw(view.viewport.value).pages.size
         for (y in listOf(-60f, -60f, -60f, 60f, 60f, 60f)) {
             until("as many as are kept") { loaded() == 12 }
+            assertEquals("not to be edited", R.string.zoom_in_to_edit, view.readOnlyReason)
             delay(200.milliseconds)
             view.previewTransform(view.currentPageId, listOf(ScreenTransform(pan = Offset(0f, y))))
             checkPicture("moved by $y", ignoredLinePx = 1)

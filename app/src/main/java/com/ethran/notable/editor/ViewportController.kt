@@ -203,8 +203,16 @@ internal class ViewportController(
     val writeBesideSheet: Boolean
         get() = GlobalAppSettings.current.writeBesideSheet
 
-    /** Where the pen writes on the screen now: the sheet's area, or the whole view ([writeBesideSheet]). */
-    val penArea: IntRect get() = if (writeBesideSheet) wholeView(size) else sheetArea
+    /**
+     * Where the pen writes on the screen now: the sheet's area, or the whole view ([writeBesideSheet]), but never below the
+     * last page of a strip, where the button to add one is.
+     */
+    val penArea: IntRect
+        get() {
+            if (!writeBesideSheet) return sheetArea
+            val end = stripAt()?.end?.y ?: size.height
+            return wholeView(size).copy(bottom = end.coerceIn(0, size.height))
+        }
 
     private fun wholeView(size: IntSize) = IntRect(0, 0, size.width, size.height)
 }

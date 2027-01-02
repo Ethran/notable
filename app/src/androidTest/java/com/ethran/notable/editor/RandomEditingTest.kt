@@ -1,6 +1,7 @@
 package com.ethran.notable.editor
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.testing.A5_SHEET
 import com.ethran.notable.testing.A6_SHEET
 import com.ethran.notable.testing.EDITOR_ACTIONS
@@ -35,6 +36,27 @@ class RandomEditingTest {
             RandomEditing(this, randomTurns(seed, count = 60)).allAtOnce(pauses = Random(seed))
         }
     }
+
+    @Test(timeout = 300_000)
+    fun inAStrip_oneAfterAnother() {
+        for (seed in 0 until 2) failWithFewest(randomTurns(seed, count = 30)) { turns ->
+            inAStrip(seed) { RandomEditing(this, turns).oneAfterAnother() }
+        }
+    }
+
+    @Test(timeout = 180_000)
+    fun inAStrip_allAtOnce() {
+        for (seed in 0 until 2) inAStrip(seed) {
+            loadSlowly(upTo = 150)
+            RandomEditing(this, randomTurns(seed, count = 60)).allAtOnce(pauses = Random(seed))
+        }
+    }
+
+    /** Pages of different sizes below each other. */
+    private fun inAStrip(seed: Int, test: suspend TestNotebook.() -> Unit) = inNotebook(
+        sheets = listOf(A6_SHEET, SheetSize(420, 594), A5_SHEET, A6_SHEET),
+        settings = { it.copy(writeBesideSheet = seed % 2 == 0) }, isStrip = true, test = test,
+    )
 
     /** Without paper, and on paper smaller and larger than the view. */
     private fun onPages(seed: Int, test: suspend TestNotebook.() -> Unit) = inNotebook(

@@ -7,6 +7,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntOffset
 import androidx.core.graphics.blue
 import androidx.core.graphics.createBitmap
+import com.ethran.notable.R
 import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
@@ -76,7 +77,7 @@ internal fun inNotebook(
 }
 
 /** A few pages in a [TestEditor], shown one at a time, or below each other if it [isStrip]. Positions are on the screen, if nothing else is said. */
-internal class TestNotebook(private val isStrip: Boolean) : AutoCloseable {
+internal class TestNotebook(val isStrip: Boolean) : AutoCloseable {
     val editor = TestEditor()
     val data get() = editor.data
     val view get() = editor.view
@@ -132,7 +133,10 @@ internal class TestNotebook(private val isStrip: Boolean) : AutoCloseable {
     suspend fun settle(what: String) {
         delay(60.milliseconds)
         val page = model.pageRequest.value?.pageId ?: pages.first()
-        until("$what: the page asked for takes the pen") { view.currentPageId == page && view.pageReady && view.isPageDataLoaded }
+        until("$what: the page asked for takes the pen") {
+            val isZoomedOut = view.readOnlyReason == R.string.zoom_in_to_edit
+            view.currentPageId == page && view.isPageDataLoaded && (!view.isReadOnly || isZoomedOut)
+        }
         until("$what: the zoom is over") { view.restingViewport.value == view.viewport.value }
     }
 

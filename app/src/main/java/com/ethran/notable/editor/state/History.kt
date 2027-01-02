@@ -21,7 +21,7 @@ import io.shipbook.shipbooksdk.ShipBook
  * Makes the edits of the pages [pageView] shows, and undoes and redoes them ([UndoSteps]). It draws what
  * it changes into the view; the caller posts that to the screen, once for each gesture.
  *
- * Every edit of what is shown goes through here, so none is made while that is [read-only][PageView.isReadOnly].
+ * Every edit of what is shown goes through here.
  */
 @MainThread
 class History @AssistedInject constructor(
@@ -52,10 +52,17 @@ class History @AssistedInject constructor(
         return true
     }
 
-    // Whoever edits asks first whether the page takes it. Nothing is made of an edit that comes all the same.
-    private fun applyEdit(edit: PageEdit): PageEdit {
-        if (!pageView.isReadOnly) return pageView.applyEdit(edit.copy(added = pageView.shownPages.assignToPages(edit.added)))
-        log.e("Edit dropped, page ${pageView.currentPageId} is read-only")
+    private fun applyEdit(edit: PageEdit): PageEdit =
+        applyOnPages(edit.copy(added = pageView.shownPages.assignToPages(edit.added)))
+
+    /**
+     * Makes [edit], unless a page it is on was deleted: what it takes from one page might have no place to go then. Whoever
+     * edits asks first whether it may ([PageView.isReadOnly]). Only a selection is put down also where a strip still loads:
+     * that page takes it once it is in.
+     */
+    private fun applyOnPages(edit: PageEdit): PageEdit {
+        if (pageView.pageReady && edit.pageIds.all(pageView::shows)) return pageView.applyEdit(edit)
+        log.w("Edit left out: ${edit.pageIds} can't be changed")
         return PageEdit()
     }
 
@@ -95,14 +102,10 @@ class History @AssistedInject constructor(
     private fun move(emptyMessage: Int, step: (scope: String, applyEdit: (PageEdit) -> PageEdit) -> PageEdit?): Rect? {
         // A step reads and writes the page's content, which is missing also once its load has failed.
         if (refusesEdits() || !pageView.isPageDataLoaded) return null
-        val applied = step(pageView.undoScope, ::applyStep)
+        val applied = step(pageView.undoScope, ::applyOnPages)
         if (applied == null) showHint(emptyMessage)
         return applied?.let(pageView::showEdit)
     }
-
-    /** Makes [edit], unless a page it is on was deleted: what it takes from one page might have no place to go then. */
-    private fun applyStep(edit: PageEdit): PageEdit =
-        if (edit.pageIds.all(pageView::shows)) pageView.applyEdit(edit) else PageEdit()
 
     private fun showHint(@StringRes text: Int) {
         appEventBus.tryEmit(AppEvent.ActionHint(pageView.context.getString(text), 3000))

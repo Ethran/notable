@@ -308,7 +308,7 @@ class EditorViewModel @Inject constructor(
 
     // ---- Internal document context ----
     private var bookId: String? = null
-    // Whether the view shows the notebook as one strip: that can only be read so far. Null until it shows the first page.
+    // Whether the view shows the notebook as one strip. Null until it shows the first page.
     @Volatile
     private var isStripShown: Boolean? = null
     private val currentPageId: String get() = _toolbarState.value.pageId.orEmpty()
@@ -539,14 +539,10 @@ class EditorViewModel @Inject constructor(
         }
     }
 
-    /** Whether the notebook can't be changed now: it is shown as a strip, or still opens. Says so to the user then. */
+    /** Whether the notebook can't be changed now, as it still opens. Says so to the user then. */
     private fun refusesNotebookChange(): Boolean {
-        val reason = when (isStripShown) {
-            null -> R.string.page_still_loading
-            true -> R.string.strip_is_read_only
-            false -> return false
-        }
-        showHint(context.getString(reason))
+        if (isStripShown != null) return false
+        showHint(context.getString(R.string.page_still_loading))
         return true
     }
 
@@ -556,7 +552,9 @@ class EditorViewModel @Inject constructor(
         val afterPageId = currentPageId
         val request = newPageRequest()
         viewModelScope.launch(Dispatchers.IO) {
-            appRepository.newPageInBook(id, afterPageId)?.let { withContext(Dispatchers.Main) { changePage(it, request) } }
+            // In a strip as large as the page before it: without a size it would end the strip.
+            val sheet = if (isStripShown == true) appRepository.pageRepository.getById(afterPageId)?.sheet else null
+            appRepository.newPageInBook(id, afterPageId, sheet)?.let { withContext(Dispatchers.Main) { changePage(it, request) } }
         }
     }
 
@@ -840,7 +838,7 @@ class EditorViewModel @Inject constructor(
     private suspend fun getNextPageId(): String? {
         val notebookId = bookId ?: return null
         val pageId = currentPageId.ifEmpty { return null } // the toolbar hasn't loaded it yet
-        // After the last page comes a new one, unless the notebook is only read, or still opens.
+        // After the last page comes a new one, but not in a strip, which has a button for that, or while it still opens.
         return if (isStripShown == false) appRepository.getNextPageIdFromBookAndPageOrCreate(notebookId, pageId)
         else appRepository.getNextPageIdFromBookAndPage(notebookId, pageId)
     }

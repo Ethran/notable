@@ -3,9 +3,11 @@ package com.ethran.notable.editor.notebook
 import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.annotation.MainThread
+import androidx.annotation.StringRes
 import androidx.compose.ui.graphics.toAndroidRect
 import androidx.compose.ui.graphics.toComposeIntRect
 import androidx.compose.ui.unit.IntSize
+import com.ethran.notable.R
 import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.PageDataManager
 import com.ethran.notable.data.datastore.GlobalAppSettings
@@ -87,6 +89,21 @@ internal class StripSession(
 
     /** The pages drawn with what is on them, themselves or as their previews. Of the others only the paper shows. */
     val pageIdsWithContent: Set<String> @MainThread get() = nearby.loadedPageIds + nearby.previews.keys
+
+    /**
+     * The message that says why the strip's pages can't be changed now, or null if they can be, or if none is shown. Tools look
+     * at every page in view and those next to them, whose ink may run over: all of them have to be loaded.
+     */
+    @get:StringRes
+    val readOnlyReason: Int?
+        @MainThread get() {
+            val needed = view?.pagesToDraw() ?: return null
+            return when {
+                needed.size > MAX_PAGES -> R.string.zoom_in_to_edit
+                nearby.loadedPageIds.containsAll(needed.map { it.pageId }) -> null
+                else -> R.string.page_still_loading
+            }
+        }
 
     /** Where a view of [size], with [fit] in force, shows [next]: at page [pageId], or, if that is null, where it is now. */
     @MainThread
