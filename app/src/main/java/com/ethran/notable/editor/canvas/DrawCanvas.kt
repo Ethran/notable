@@ -80,7 +80,7 @@ class DrawCanvas(
     val inputHandler =
         OnyxInputHandler(this, page, viewModel, strokeCommitter, coroutineScope)
 
-    /** The pen of a device without an Onyx pen. */
+    /** The pen when there is no Onyx pen, or a setting turned it off. */
     val androidPen: AndroidPen? =
         if (inputHandler.pen == null) AndroidPen(this, page, viewModel, strokeCommitter, coroutineScope) else null
 

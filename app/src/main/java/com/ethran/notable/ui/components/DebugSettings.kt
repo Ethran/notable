@@ -3,6 +3,7 @@ package com.ethran.notable.ui.components
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import com.ethran.notable.data.datastore.AppSettings
+import com.ethran.notable.editor.utils.DeviceCompat
 
 @Composable
 fun DebugSettings(
@@ -33,8 +34,17 @@ fun DebugSettings(
                 onSettingsChange { s -> s.copy(debugMode = isChecked) }
             }
         )
+        if (DeviceCompat.isOnyxDevice) {
+            SettingToggleRow(
+                label = "Use the Android pen instead of the Onyx pen (slower). Reopen the page to apply.",
+                value = settings.androidPenOnBoox,
+                onToggle = { isChecked ->
+                    onSettingsChange { s -> s.copy(androidPenOnBoox = isChecked) }
+                }
+            )
+        }
         SettingToggleRow(
-            label = "Write with a finger (not on BOOX)",
+            label = "Write with a finger (not with the Onyx pen)",
             value = settings.fingerWrites,
             onToggle = { isChecked ->
                 onSettingsChange { s -> s.copy(fingerWrites = isChecked) }

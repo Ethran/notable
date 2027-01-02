@@ -3,6 +3,7 @@ package com.ethran.notable.editor.canvas
 import android.graphics.Color
 import android.graphics.Rect
 import androidx.core.graphics.toRect
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
@@ -100,7 +101,7 @@ class OnyxInputHandler(
     }
 
     private fun createTouchHelper(): TouchHelper? {
-        if (!DeviceCompat.isOnyxDevice) return null
+        if (!DeviceCompat.isOnyxDevice || GlobalAppSettings.current.androidPenOnBoox) return null
         return try {
             val start = System.nanoTime()
             TouchHelper.create(drawCanvas, inputCallback).also {

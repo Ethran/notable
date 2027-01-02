@@ -11,7 +11,9 @@ import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.utils.DT_MAX_VALUE_MS
+import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
+import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.calculateBoundingBox
@@ -25,6 +27,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val MAX_GAP_PX = 4f
+private const val FAST_SCREEN_AFTER_MS = 1000L
 
 // As strong as the saved marker ([com.ethran.notable.editor.drawing.MarkerTint]).
 private const val LIVE_MARKER_ALPHA = 102
@@ -58,6 +61,11 @@ class AndroidPen(
     }
 
     private var active: Active? = null
+        set(value) {
+            field = value
+            holdFastScreen(value != null)
+        }
+    private var fastScreen: EpdRefreshArbiter.Handle? = null
     private val sample = MotionEvent.PointerCoords()
     private val toolbarState get() = viewModel.toolbarState.value
 
@@ -175,6 +183,17 @@ class AndroidPen(
                 tiltY = between(from.tiltY ?: 0, to.tiltY ?: 0),
                 dt = between(from.dt?.toInt() ?: 0, to.dt?.toInt() ?: 0).toUShort(),
             )
+        }
+    }
+
+    /** E-ink shows live ink in time only in its fast mode. It stays on between the strokes of a word. */
+    private fun holdFastScreen(writes: Boolean) {
+        if (!DeviceCompat.isOnyxDevice) return
+        if (writes) {
+            if (fastScreen == null) fastScreen = EpdRefreshArbiter.acquire("android-pen")
+        } else {
+            fastScreen?.releaseAfterMillis(FAST_SCREEN_AFTER_MS)
+            fastScreen = null
         }
     }
 
