@@ -85,6 +85,7 @@ class CanvasObserverRegistry(
         observeRefreshUiImmediately()
         observeForceUpdate()
         observeRefreshUi()
+        observeUndone()
         observeResume()
         observePenArea()
         observeClearPage()
@@ -125,6 +126,12 @@ class CanvasObserverRegistry(
                 log.v("Refreshing UI!")
                 drawCanvas.refreshUiSuspend()
             }
+        }
+    }
+
+    private fun observeUndone() {
+        observerScope.launch(Dispatchers.Default) {
+            CanvasEventBus.undone.collect { drawCanvas.showUndone(it) }
         }
     }
 

@@ -1,5 +1,6 @@
 package com.ethran.notable.editor.canvas
 
+import android.graphics.Rect
 import android.net.Uri
 import com.ethran.notable.editor.PageRequest
 import io.shipbook.shipbooksdk.Log
@@ -22,6 +23,9 @@ object CanvasEventBus {
      * goes off for that, so a change in the toolbar shows too.
      */
     val refreshUi = MutableSharedFlow<Unit>()
+
+    /** An undo or redo changed this area of the screen: show it. */
+    val undone = MutableSharedFlow<Rect>()
 
     /** Show the page now, unless it is on the screen already. */
     val refreshUiImmediately = MutableSharedFlow<Unit>(

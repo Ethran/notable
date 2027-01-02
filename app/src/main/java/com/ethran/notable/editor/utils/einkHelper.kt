@@ -215,8 +215,8 @@ object DeviceCompat {
     fun postSettleMillis(): Long = if (isColorDevice()) 500 else 300
 
     /**
-     * How long the pen stays off after an erase commit: 150ms for a stroke erase, 500ms for an
-     * area (lasso) erase and for scribble-to-erase (150ms was too short after a large scribble).
+     * How long the pen stays off at least after an erase commit: 500ms after an eraser or a
+     * scribble-to-erase (150ms was too short after a large scribble), 150ms after an undo or redo.
      */
-    fun eraseSettleMillis(areaErase: Boolean): Long = if (areaErase) 500 else 150
+    fun eraseSettleMillis(byPen: Boolean): Long = if (byPen) 500 else 150
 }
