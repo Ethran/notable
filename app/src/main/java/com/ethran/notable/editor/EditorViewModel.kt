@@ -857,13 +857,13 @@ class EditorViewModel @Inject constructor(
 
     /**
      * Called by the [PageView] once it has moved the focus along its notebook's strip to [pageId]. That page is the current
-     * one now, unless the user has asked for another since [shownRequest], the last request shown. Returns whether it is.
+     * one now, unless the user has asked for another that the view, which showed [shownRequest] last, is still to show. Returns whether it is.
      */
     @MainThread
     fun onFocusMoved(pageId: String, notebookId: String?, shownRequest: Long): Boolean {
         checkMainThread("EditorViewModel.onFocusMoved")
         followPage(pageId, notebookId)
-        if (lastRequest > shownRequest) return false
+        if ((_pageRequest.value?.number ?: 0L) > shownRequest) return false
         _pageRequest.value = null
         _toolbarState.update { it.copy(pageId = pageId) }
         return true

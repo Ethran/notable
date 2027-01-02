@@ -173,7 +173,7 @@ class EditorControlTower(
                 val settled = viewportMutex.withLock {
                     render(commands).also { settled ->
                         page.isInputWaiting = pendingWork.isNotEmpty()
-                        if (pendingWork.isEmpty() && settled.containsAll(transforms.keys)) page.focusCentrePage()
+                        if (pendingWork.isEmpty() && isAtRestAfter(commands, settled)) page.focusCentrePage()
                     }
                 }
                 // Once the last transform has settled, the controller posts the page itself.
@@ -181,6 +181,16 @@ class EditorControlTower(
                 if (transforms.isEmpty() && pendingWork.isEmpty()) selection.redrawPictureForZoom()
             }
         }
+    }
+
+    /**
+     * Whether [commands] moved what is shown now, and no transform of it goes on once those [settled] are released. What
+     * is left of a transform from before a page turn moved nothing, so the focus stays on the page turned to.
+     */
+    private fun isAtRestAfter(commands: List<ViewportCommand>, settled: List<Int>): Boolean {
+        val showing = page.currentShowing
+        return commands.any { it.showing == showing } &&
+            transforms.none { (token, transform) -> transform.showing == showing && token !in settled }
     }
 
     /**

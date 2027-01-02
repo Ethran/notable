@@ -25,8 +25,10 @@ import com.ethran.notable.testing.VIEW_WIDTH
 import com.ethran.notable.testing.inNotebook
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -93,12 +95,12 @@ class NotebookStripTest {
         assertEquals("it opens there again", 0f, data.db.pageDao().getById(pages[5])!!.positionY * view.zoom, 1f)
     }
 
-    /** The fingers still on the screen don't move the place turned to. */
+    /** The fingers still on the screen move neither the place turned to nor the focus, though the middle of the view is on the page after it. */
     @Test(timeout = 60_000)
     fun aScroll_endsWithATurn_alsoInTheSameStrip() = inStrip {
         val token = tower.beginTransform()
         tower.requestTransform(token, Offset(0f, -20f), 1f, Offset.Zero)
-        turnTo(pages[5])
+        turnTo(pages[2])
         allLoaded()
         val turned = view.viewport.value
         view.previewTransform(view.currentShowing - 1, listOf(ScreenTransform(pan = Offset(0f, -100f)))) // queued before
@@ -106,6 +108,23 @@ class NotebookStripTest {
         tower.settleTransform(token)
         delay(200.milliseconds)
         assertEquals(turned, view.viewport.value)
+        assertEquals(pages[2], view.currentPageId)
+        assertEquals(pages[2], model.toolbarState.value.pageId)
+    }
+
+    /** Back from another screen, the view is a new one that has shown no request yet. */
+    @Test(timeout = 60_000)
+    fun theFocus_followsAScroll_inAViewOpenedAgain() = inStrip {
+        turnTo(pages[3])
+        drag(y = -900)
+        until("scrolled on") { view.currentPageId != pages[3] }
+        val left = view.currentPageId
+        val again = withContext(Dispatchers.IO) { editor.newView(left) }
+        again.previewTransform(again.currentShowing, listOf(ScreenTransform(pan = Offset(0f, -900f))))
+        again.focusCentrePage()
+        assertTrue("scrolled on", again.currentPageId != left)
+        assertEquals(again.currentPageId, model.toolbarState.value.pageId)
+        again.disposeOldPage()
     }
 
     @Test(timeout = 60_000)

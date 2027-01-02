@@ -130,6 +130,19 @@ internal class TestEditor : AutoCloseable {
         return Uri.fromFile(file)
     }
 
+    /** A view of [pageId] that tells the view model what it shows. Not on the main thread. */
+    fun newView(pageId: String): PageView {
+        // Of what the view model does for a new page. The rest stores it as the last one opened, and loads the settings again.
+        val closeSelection: (String, Boolean) -> Unit = { page, inStrip ->
+            if (inStrip) viewModel.onPageShown(page, notebookId = null, inStrip = true) else viewModel.selectionState.reset()
+        }
+        return views.open(pageId, WIDTH, HEIGHT, closeSelection,
+            onFocusMoved = { page, shown -> val _ = viewModel.onFocusMoved(page, notebookId = null, shown) },
+        ) {
+            viewModel.selectionState.liftedIds
+        }
+    }
+
     /** Opens the editor on [pageId]. Not on the main thread: that has to show the page meanwhile. */
     suspend fun open(pageId: String) {
         GlobalAppSettings.updateInMemory { it.copy(scribbleToEraseEnabled = true) }
@@ -152,13 +165,7 @@ internal class TestEditor : AutoCloseable {
         // The picture of what is copied is for other apps.
         mockkStatic(::copyBitmapToClipboard)
         every { copyBitmapToClipboard(any(), any()) } returns Unit
-        // Of what the view model does for a new page. The rest stores it as the last one opened, and loads the settings again.
-        val closeSelection: (String, Boolean) -> Unit = { page, inStrip ->
-            if (inStrip) viewModel.onPageShown(page, notebookId = null, inStrip = true) else viewModel.selectionState.reset()
-        }
-        view = views.open(pageId, WIDTH, HEIGHT, closeSelection, onFocusMoved = { page, shown -> val _ = viewModel.onFocusMoved(page, notebookId = null, shown) }) {
-            viewModel.selectionState.liftedIds
-        }
+        view = newView(pageId)
         history = History(view, data.appEventBus).apply { clock = { nowMs } }
         tower = EditorControlTower(scope, view, history, viewModel, ClipboardStore)
         tower.registerObservers()

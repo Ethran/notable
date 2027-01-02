@@ -505,9 +505,6 @@ class PageView(
         if (redrawPages(setOf(pageId))) coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
     }
 
-    /** Whether the view shows [pageId]: by itself, or as a page of the strip, on the screen or not. */
-    fun shows(pageId: String): Boolean = stripSession.strip?.contains(pageId) ?: (pageId == currentPageId)
-
     /**
      * Once a strip has come to rest: moves the focus to the page at the middle of the view, and records where the view is.
      * Nothing moves on the screen. Does nothing for a page by itself.
