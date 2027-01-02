@@ -10,7 +10,6 @@ import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.canvas.DrawCanvas
-import com.ethran.notable.editor.canvas.FastInkView
 import com.ethran.notable.editor.canvas.PenTouches
 import com.ethran.notable.editor.state.History
 import io.shipbook.shipbooksdk.ShipBook
@@ -45,8 +44,7 @@ fun EditorSurface(
             if (pen == null) canvas
             else FrameLayout(ctx).apply {
                 addView(canvas)
-                addView(FastInkView(ctx).also { pen.fastInk = it })
-                addView(pen.exactInk)
+                addView(pen.liveInk)
             }
         },
         modifier = Modifier.fillMaxSize()

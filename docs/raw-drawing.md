@@ -16,7 +16,12 @@ also leave strokes without live ink.
   `RawDrawingOwnershipTest` enforces these boundaries.
 - **Live ink.** `DeviceCompat.isOnyxDevice` gates `TouchHelper` creation.
   Creation can fail even on BOOX. When `inputHandler.pen` is null, the controller
-  uses `NoPenDevice` and the pen doesn't write.
+  uses `NoPenDevice`, and `AndroidPen` writes instead.
+- **Android pen.** `PenTouches` sees every touch of the editor and brings it to `AndroidPen`, also a pen that
+  comes after a resting palm. `LiveInk`, a view above the surface, shows the stroke until the page with it has been
+  posted and 80 ms more, as the two reach the screen separately. It draws with the renderer of saved ink and only
+  the end of a stroke anew for each frame. Points more than 4 px apart get others between them: the fountain pen
+  smooths over a number of points, so a quick stroke would be pulled in at its corners. Those points are saved.
 - **Live width.** The firmware's fountain pen and charcoal draw about 3 screen pixels wider
   than asked, and the saved stroke is 3 page pixels wider than its size. `liveStroke`
   ([pen.kt](../app/src/main/java/com/ethran/notable/editor/utils/pen.kt)) sets a width that

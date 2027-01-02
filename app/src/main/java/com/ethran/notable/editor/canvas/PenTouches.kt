@@ -12,9 +12,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import com.ethran.notable.data.datastore.GlobalAppSettings
 
 /**
- * PROTOTYPE. Brings every touch of one editor to its [AndroidPen], also a pen that comes after a resting palm:
- * the canvas itself never gets a touch that began with a finger. For trying this on a phone, a finger can
- * write too; two fingers still move the page.
+ * Brings every touch of one editor to its [AndroidPen], also a pen that comes after a resting palm:
+ * the canvas itself never gets a touch that began with a finger. With a debug setting, for devices without
+ * a pen, a finger writes too; two fingers still move the page.
  */
 class PenTouches {
     /** The pen of the editor's canvas; null with an Onyx pen, whose strokes come from the SDK. */
