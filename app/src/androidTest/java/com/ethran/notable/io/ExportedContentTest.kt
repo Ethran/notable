@@ -41,7 +41,7 @@ class ExportedContentTest {
             data.db.strokeDao().create(listOf(testStroke(page.id)))
 
             val renderer = PageContentRenderer(context, data.appRepository.pageRepository, data.appRepository)
-            for ((top, target) in listOf(0 to RenderTarget.Full, 60 to RenderTarget.Thumbnail(600, top = 60))) {
+            for ([top, target] in listOf(0 to RenderTarget.Full, 60 to RenderTarget.Thumbnail(600, top = 60))) {
                 val bitmap = renderer.renderPageBitmap(page.id, target)
                 assertEquals("image, from $top", Color.RED, bitmap[200, 130 - top])
                 assertTrue("stroke, from $top", (100..140).any { x ->

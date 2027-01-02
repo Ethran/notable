@@ -11,14 +11,14 @@ class PageFormatTest {
 
     @Test
     fun `a portrait sheet is as wide as the screen's short side`() {
-        for ((width, height) in screens) {
+        for ([width, height] in screens) {
             assertEquals(SheetSize(1860, 2632), PageFormat.A4.sheetSize(SheetOrientation.PORTRAIT, width, height))
         }
     }
 
     @Test
     fun `a landscape sheet is as wide as the screen's long side`() {
-        for ((width, height) in screens) {
+        for ([width, height] in screens) {
             assertEquals(SheetSize(2480, 1752), PageFormat.A4.sheetSize(SheetOrientation.LANDSCAPE, width, height))
         }
     }

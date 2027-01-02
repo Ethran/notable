@@ -116,7 +116,7 @@ private fun IndicatorTrack(
         // nowhere to go.
         if (!active || (!vertical && !geometry.onSheet)) return@BoxWithConstraints
         val scale = geometry.handle(held) ?: return@BoxWithConstraints
-        val (startPad, endPad) = handlePads(vertical, toolbarAtTop, toolbarOpen)
+        val [startPad, endPad] = handlePads(vertical, toolbarAtTop, toolbarOpen)
         ScrollIndicatorRefreshEffect()
         ScrollHandle(
             vertical = vertical,
@@ -303,7 +303,7 @@ private fun CacheDrawScope.arrows(vertical: Boolean): List<Path> {
     val tip = 12.dp.toPx()
     val base = tip + 6.dp.toPx()
     fun point(a: Float, c: Float) = if (vertical) Offset(c, a) else Offset(a, c)
-    return listOf(tip to base, length - tip to length - base).map { (tipAt, baseAt) ->
+    return listOf(tip to base, length - tip to length - base).map { [tipAt, baseAt] ->
         Path().apply {
             point(tipAt, middle).let { moveTo(it.x, it.y) }
             point(baseAt, middle - half).let { lineTo(it.x, it.y) }
@@ -334,7 +334,7 @@ private fun HandlesPreview(toolbarAtTop: Boolean) {
         )
         for (vertical in listOf(true, false)) {
             val edge = edgeOf(vertical, toolbarAtTop)
-            val (startPad, endPad) = handlePads(vertical, toolbarAtTop, toolbarOpen = true)
+            val [startPad, endPad] = handlePads(vertical, toolbarAtTop, toolbarOpen = true)
             val track = if (vertical) maxHeight else maxWidth
             for (progress in listOf(0f, 0.5f, 1f)) {
                 HandleOnTrack(

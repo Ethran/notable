@@ -268,7 +268,7 @@ fun PagesContent(
             if (draggingId != null) {
                 val originPair = reorderState.itemBounds[draggingId]
                 if (originPair != null) {
-                    val (originRoot, sizePx) = originPair
+                    val [originRoot, sizePx] = originPair
 
                     val sizeOfDragging = 0.5f
                     val wDp = with(density) { sizePx.width.toDp() } * sizeOfDragging

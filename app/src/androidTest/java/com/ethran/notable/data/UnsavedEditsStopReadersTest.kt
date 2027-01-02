@@ -51,6 +51,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
 import java.io.IOException
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Export and sync read pages from the database, so when [PageSaver] cannot write the editor's edits
@@ -116,7 +117,7 @@ class UnsavedEditsStopReadersTest {
             },
         )
         try {
-            for ((name, failure) in failures) {
+            for ([name, failure] in failures) {
                 val bookRepository = mockk<BookRepository>(relaxed = true)
                 val saver = mockk<PageSaver>()
                 val xoppFile = mockk<XoppFile>(relaxed = true)
@@ -158,7 +159,7 @@ class UnsavedEditsStopReadersTest {
             ).also { it.xoppFile = xoppFile }
 
             exportEngine.exportToLinkedFileAsync("book")
-            withTimeout(5000) { exportScope.coroutineContext.job.children.forEach { it.join() } }
+            withTimeout(5.seconds) { exportScope.coroutineContext.job.children.forEach { it.join() } }
 
             coVerify { xoppFile.writeToXoppStream(any(), any()) }
             assertTrue(folder.listFiles().orEmpty().any { it.extension == "xopp" })
@@ -208,8 +209,8 @@ class UnsavedEditsStopReadersTest {
                     orchestrator.resolvePageConflict("notebook", "page", PageConflictResolution.UPLOAD_DB)
                 },
             )
-            for ((name, run) in runs) {
-                val result = withTimeout(5000) { run() }
+            for ([name, run] in runs) {
+                val result = withTimeout(5.seconds) { run() }
                 val error = (result as? AppResult.Error)?.error
                 assertTrue("$name: $result", error is DomainError.SyncError && error.recoverable)
             }

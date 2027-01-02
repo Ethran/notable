@@ -430,7 +430,7 @@ class SystemInformationViewModel @Inject constructor() : ViewModel() {
             null
         }
 
-        return styles.map { (id, name) ->
+        return styles.map { [id, name] ->
             val params =
                 safe("getStrokeParameters($name)") { base.getStrokeParameters(id) }?.toList()
             val notes = buildString {

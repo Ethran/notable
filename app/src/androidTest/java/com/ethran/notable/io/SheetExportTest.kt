@@ -146,7 +146,7 @@ class SheetExportTest {
             mockk<PageSaver>(relaxed = true), Dispatchers.IO, CoroutineScope(Dispatchers.IO),
         )
 
-        for ((width, height) in listOf(1200 to 1800, 1800 to 1200)) {
+        for ([width, height] in listOf(1200 to 1800, 1800 to 1200)) {
             screen.set(width, height)
             writePdf { engine.writePageToPdfDocument(it, infinite, 1) }
             PdfRenderer(ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)).use { pages ->

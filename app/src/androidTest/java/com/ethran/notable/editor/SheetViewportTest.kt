@@ -39,6 +39,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * A [PageView] on pages with a sheet: every scroll and zoom step goes through the sheet's fit, the
@@ -91,7 +92,7 @@ class SheetViewportTest {
         val page = open(A6_SHEET, viewWidth, viewHeight)
         // Off-centre, as fingers rarely pinch around the middle of the screen.
         val pivot = Offset(viewWidth * 0.7f, viewHeight * 0.4f)
-        for ((factor, zoom) in listOf(0.75f to 0.75f, 4f / 3f to 1f)) {
+        for ([factor, zoom] in listOf(0.75f to 0.75f, 4f / 3f to 1f)) {
             val underFingers = page.scroll + pivot / page.zoom
             val sample = ScreenTransform(scaleFactor = factor, zoomPivotPx = pivot)
             onMain { page.previewTransform(page.currentPageId, listOf(sample)) }
@@ -276,7 +277,7 @@ class SheetViewportTest {
             assertEquals(PageViewport(), page.viewport.value)
             views.show(page, views.seedPage(null))
             assertEquals(PageViewport(), page.viewport.value)
-            withTimeout(2_000) { area.first { it == IntRect(0, 0, viewWidth, viewHeight) } }
+            withTimeout(2.seconds) { area.first { it == IntRect(0, 0, viewWidth, viewHeight) } }
         } finally {
             watcher.cancel()
         }

@@ -308,7 +308,7 @@ class CanvasObserverRegistry(
     private fun observeQuickNav() {
         observerScope.launch {
             CanvasEventBus.quickNav.previews.debounce(50.milliseconds).collectLatest { request ->
-                val (scrub, pageId) = request
+                val [scrub, pageId] = request
                 // The preview belongs to the scrub it was asked for in; dropped once that is over.
                 if (!CanvasEventBus.quickNav.isCurrent(scrub)) return@collectLatest
                 // Back on the page shown: this scrub's preview, or one an earlier scrub kept up
@@ -374,7 +374,7 @@ class CanvasObserverRegistry(
      */
     private fun observeScrubEnd() {
         observerScope.launch(Dispatchers.Main) {
-            CanvasEventBus.quickNav.ends.collect { (scrub, chosen) ->
+            CanvasEventBus.quickNav.ends.collect { [scrub, chosen] ->
                 if (chosen == null || chosen.pageId == page.currentPageId ||
                     !drawCanvas.rawDrawing.retainPreview(scrub, chosen.pageId)
                 ) {

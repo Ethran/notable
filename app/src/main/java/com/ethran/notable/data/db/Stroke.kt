@@ -1,7 +1,5 @@
 package com.ethran.notable.data.db
 
-import android.content.Context
-import androidx.compose.ui.geometry.Offset
 import androidx.room.*
 import com.ethran.notable.editor.utils.Pen
 import java.util.Date

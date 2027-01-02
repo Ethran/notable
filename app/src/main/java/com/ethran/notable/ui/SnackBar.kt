@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withContext
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.time.Duration.Companion.milliseconds
 
 val LocalSnackContext = staticCompositionLocalOf { SnackState() }
 
@@ -142,7 +143,7 @@ private fun SnackItem(snack: SnackConf, onDismiss: (String) -> Unit) {
     // This effect starts when the snack appears. It resets if the duration changes.
     LaunchedEffect(snack.id, snack.duration) {
         if (snack.duration != null && snack.duration > 0) {
-            delay(snack.duration.toLong())
+            delay(snack.duration.milliseconds)
             onDismiss(snack.id)
         }
     }

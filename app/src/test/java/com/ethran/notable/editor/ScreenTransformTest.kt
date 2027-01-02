@@ -20,7 +20,7 @@ class ScreenTransformTest {
         var viewport = PageViewport(Offset(100f, 300f), 0.8f)
         var fingers = Offset(400f, 500f)
         val underFingers = viewport.scroll + fingers / viewport.zoom
-        for ((pan, factor) in listOf(Offset(30f, -10f) to 1.2f, Offset(-5f, 40f) to 1.1f, Offset(12f, 0f) to 0.9f)) {
+        for ([pan, factor] in listOf(Offset(30f, -10f) to 1.2f, Offset(-5f, 40f) to 1.1f, Offset(12f, 0f) to 0.9f)) {
             fingers += pan
             viewport = applyScreenTransform(viewport, ScreenTransform(pan, factor, fingers))
         }

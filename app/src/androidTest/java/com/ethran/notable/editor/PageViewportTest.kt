@@ -59,6 +59,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * How a [PageView] views its pages: each page keeps its own scroll and zoom while the view is
@@ -154,8 +155,8 @@ class PageViewportTest {
     // A bitmap kept for a page shows the page as the view left it, at the viewport it was left at:
     // drawing since, on that page or another, never changes it.
     private fun assertKeptScreensUnchanged() {
-        for ((pageId, left) in leftScreens) {
-            val (kept, keptViewport) = data.pageDataManager.peekCachedBitmap(pageId) ?: continue
+        for ([pageId, left] in leftScreens) {
+            val [kept, keptViewport] = data.pageDataManager.peekCachedBitmap(pageId) ?: continue
             assertEquals("viewport kept for $pageId", left.second, keptViewport)
             assertTrue("screen kept for $pageId", kept.sameAs(left.first))
         }
@@ -167,7 +168,7 @@ class PageViewportTest {
         for (pageId in pages) drawDownThePage(pageId)
         val view = createPageView(pages[0])
         val left = HashMap<String, PageViewport>()
-        for ((i, pageId) in pages.withIndex()) {
+        for ([i, pageId] in pages.withIndex()) {
             view.showAndWait(pageId)
             assertEquals("first show of $pageId", 1f, view.zoom)
             onMain { view.moveViewBy(pageId, Offset(30f * (i + 1), 200.4f * (i + 1))) }
@@ -226,7 +227,7 @@ class PageViewportTest {
     @Test(timeout = 30000)
     fun stepRunningWhileThePageChanges_changesNoPage() = runBlocking {
         // Both pages start at the top, unzoomed, so their viewports are equal.
-        val (first, second) = seedPages(2)
+        val [first, second] = seedPages(2)
         val snack = SnackState()
         val view = createPageView(first, snack)
         view.showAndWait(first)
@@ -243,7 +244,7 @@ class PageViewportTest {
         } finally {
             if (CanvasEventBus.drawingInProgress.isLocked) CanvasEventBus.drawingInProgress.unlock()
         }
-        withTimeout(5000) { step.join() }
+        withTimeout(5.seconds) { step.join() }
 
         assertEquals(PageViewport(), view.viewport.value)
         view.showAndWait(first)
@@ -261,7 +262,7 @@ class PageViewportTest {
     @Test(timeout = 30000)
     fun zoom_waitsForItsBackground() = runBlocking {
         var colour = Color.RED
-        val (pageId, view) = showBackground("zoomed.pdf", BackgroundType.Pdf(0)) { solid(colour) }
+        val [pageId, view] = showBackground("zoomed.pdf", BackgroundType.Pdf(0)) { solid(colour) }
         // Both zooms need a wider render. A busy device may take longer than a zoom waits, so one
         // drawn with its own is enough.
         assertTrue(listOf(Color.BLUE, Color.GREEN).any {
@@ -274,7 +275,7 @@ class PageViewportTest {
     /** Gestures that wait together, behind a slow step, don't wait for each other's backgrounds. A pause after them may. */
     @Test(timeout = 30000)
     fun gesturesQueuedBehindZooms_doNotWaitForTheirBackgrounds() = runBlocking {
-        val (_, view) = showBackground("queued.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
+        val [_, view] = showBackground("queued.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
         val viewModel = createEditorViewModelForTest(app, data.db, data.pageDataManager)
         val tower = EditorControlTower(viewScope, view, History(view, data.appEventBus), viewModel, ClipboardStore)
         val rendered = holdRenders()
@@ -307,7 +308,7 @@ class PageViewportTest {
     @Test(timeout = 30000)
     fun zoom_showsItsBackgroundBeforeTheFingersAreLifted() = runBlocking {
         var colour = Color.RED
-        val (pageId, view) = showBackground("pinched.pdf", BackgroundType.Pdf(0)) { solid(colour) }
+        val [pageId, view] = showBackground("pinched.pdf", BackgroundType.Pdf(0)) { solid(colour) }
         val repaints = viewScope.launch(Dispatchers.Main, start = CoroutineStart.UNDISPATCHED) {
             CanvasEventBus.forceUpdate.collect { val _ = view.redrawIfLoaded() }
         }
@@ -321,7 +322,7 @@ class PageViewportTest {
     @Test(timeout = 30000)
     fun restAfterZoomingOut_isSharp() = runBlocking {
         val lines = IntArray(400 * 600) { if (it / 400 / 3 % 2 == 0) Color.BLACK else Color.WHITE }
-        val (pageId, view) = showBackground("lines.png", BackgroundType.Image) {
+        val [pageId, view] = showBackground("lines.png", BackgroundType.Image) {
             Bitmap.createBitmap(lines, 400, 600, Bitmap.Config.ARGB_8888)
         }
         onMain { view.pinchAndSettle(pageId, 0.5f) }
@@ -348,15 +349,15 @@ class PageViewportTest {
     /** The page left keeps the screen as it was before the zoom, not what was shown during it. */
     @Test(timeout = 30000)
     fun zoomWaitingWhileThePageChanges_isDropped() = runBlocking {
-        val (pageId, view) = showBackground("zoomed.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
-        val (other) = seedPages(1)
-        val (screen, viewport) = view.screen()
+        val [pageId, view] = showBackground("zoomed.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
+        val [other] = seedPages(1)
+        val [screen, viewport] = view.screen()
         assertDropped({ view.pinchAndSettle(pageId, 1.3f) }) {
             view.changePage(PageRequest.to(other))
             assertTrue(waitForCondition(5000) { view.currentPageId == other })
         }
         assertEquals(PageViewport(), view.viewport.value)
-        val (kept, keptViewport) = data.pageDataManager.peekCachedBitmap(pageId)!!
+        val [kept, keptViewport] = data.pageDataManager.peekCachedBitmap(pageId)!!
         assertEquals(viewport, keptViewport)
         assertTrue("kept as it was", kept.sameAs(screen))
     }
@@ -364,7 +365,7 @@ class PageViewportTest {
     /** Another height keeps the fit, so the viewport is the same before and after it. */
     @Test(timeout = 30000)
     fun zoomWaitingWhileTheViewIsResized_isDropped() = runBlocking {
-        val (pageId, view) = showBackground("zoomed.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
+        val [pageId, view] = showBackground("zoomed.pdf", BackgroundType.Pdf(0)) { solid(Color.RED) }
         val zoomIn = listOf(ScreenTransform(scaleFactor = 1.3f))
         assertDropped({ view.settleTransform(pageId, zoomIn, snapPivotPx = null) }) {
             onMain { view.updateDimensions(400, 700) }
@@ -382,7 +383,7 @@ class PageViewportTest {
             val zooming = viewScope.launch(Dispatchers.Main) { zoom() }
             assertTrue(waitForCondition(5000) { CanvasEventBus.drawingInProgress.isLocked })
             change()
-            assertNotNull("still waiting", withTimeoutOrNull(2000) { zooming.join() })
+            assertNotNull("still waiting", withTimeoutOrNull(2.seconds) { zooming.join() })
         } finally {
             if (CanvasEventBus.drawingInProgress.isLocked) CanvasEventBus.drawingInProgress.unlock()
         }
@@ -392,7 +393,7 @@ class PageViewportTest {
     @Test(timeout = 30000)
     fun zoom_readsNoImageBackgroundAgain() = runBlocking {
         val reads = AtomicInteger()
-        val (pageId, view) = showBackground("zoomed.png", BackgroundType.Image) {
+        val [pageId, view] = showBackground("zoomed.png", BackgroundType.Image) {
             reads.incrementAndGet()
             solid(Color.RED)
         }
@@ -412,7 +413,7 @@ class PageViewportTest {
 
     @Test(timeout = 30000)
     fun stepRunningWhileTheViewIsDisposed_changesNothing() = runBlocking {
-        val (pageId) = seedPages(1)
+        val [pageId] = seedPages(1)
         val snack = SnackState()
         val view = createPageView(pageId, snack)
         view.showAndWait(pageId)
@@ -430,7 +431,7 @@ class PageViewportTest {
         } finally {
             if (CanvasEventBus.drawingInProgress.isLocked) CanvasEventBus.drawingInProgress.unlock()
         }
-        withTimeout(5000) { step.join() }
+        withTimeout(5.seconds) { step.join() }
 
         assertEquals(PageViewport(), view.viewport.value)
         assertSame(bitmap, view.windowedBitmap)
@@ -440,7 +441,7 @@ class PageViewportTest {
 
     @Test(timeout = 30000)
     fun gestureBeforeThePageIsShown_changesNothing() = runBlocking {
-        val (pageId) = seedPages(1)
+        val [pageId] = seedPages(1)
         data.db.pageDao().updatePosition(pageId, positionX = 0, positionY = 300)
         val mayRead = CompletableDeferred<Unit>()
         data.beforePageRecordRead = { mayRead.await() }
@@ -460,7 +461,7 @@ class PageViewportTest {
 
     @Test(timeout = 30000)
     fun contentHeightCoversEveryStrokeAndImage_afterAnyEdit() = runBlocking {
-        val (pageId) = seedPages(1)
+        val [pageId] = seedPages(1)
         // Stored below the first screen, so the page is taller than the height shown before it loads.
         data.db.strokeDao().create(testStroke(pageId, y = (SCREEN_HEIGHT + 500).toFloat()))
         data.db.ImageDao().create(testImage(pageId, y = SCREEN_HEIGHT + 1000))
@@ -488,7 +489,7 @@ class PageViewportTest {
         val edits = listOf(
             "add" to PageEdit(added = both), "move" to PageEdit(both, moved), "remove" to PageEdit(removed = moved),
         )
-        for ((name, edit) in edits) {
+        for ([name, edit] in edits) {
             onMain { view.applyEdit(edit) }
             assertEquals(name, expected(), view.contentHeight.value)
         }

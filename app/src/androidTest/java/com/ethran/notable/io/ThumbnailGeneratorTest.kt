@@ -36,6 +36,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import kotlin.time.Duration.Companion.seconds
 
 @RunWith(AndroidJUnit4::class)
 class ThumbnailGeneratorTest {
@@ -129,7 +130,7 @@ class ThumbnailGeneratorTest {
         }
         val upgraded = async { generator.ensureThumbnail(page.id, fullWidth = true) }
         try {
-            withTimeout(5000) { checkingPublication.await() }
+            withTimeout(5.seconds) { checkingPublication.await() }
             assertEquals("keep the card populated", shown, generator.thumbnail(page.id).value)
             assertFalse("a repair of the old card must keep the new file", generator.discard(page.id, file, shown))
             assertFalse("a repair without a card token must also keep the new file", generator.discard(page.id, file, null))

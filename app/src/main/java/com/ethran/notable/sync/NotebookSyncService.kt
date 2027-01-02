@@ -1056,7 +1056,7 @@ class NotebookSyncService @Inject constructor(
         val currentEtagByPageId = client.listEtags(SyncPaths.pagesDir(notebookId)).getOrElse {
             log.w(TAG, "Page listing PROPFIND failed for ${notebook.title}; fetching all pages: ${it.userMessage}")
             emptyMap<String, ETag?>()
-        }.mapNotNull { (name, etag) ->
+        }.mapNotNull { [name, etag] ->
             if (name.endsWith(".json")) name.removeSuffix(".json") to etag else null
         }.toMap()
         // A server that lists pages but omits <getetag> makes download-skip a silent no-op (every page
@@ -1154,7 +1154,7 @@ class NotebookSyncService @Inject constructor(
 
         // 2. Deserialize (Early Return on corrupted JSON)
         val pageJson = pageBytes.decodeToString()
-        val (page, strokes, images) = NotebookSerializer.deserializePage(pageJson)
+        val [page, strokes, images] = NotebookSerializer.deserializePage(pageJson)
             .onFailure { return AppResult.Error(it) }
 
         val errors = ErrorAccumulator()

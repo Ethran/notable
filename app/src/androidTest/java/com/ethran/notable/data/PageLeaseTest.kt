@@ -55,7 +55,7 @@ class PageLeaseTest {
     fun memoryPressure_dropsAPageOnlyOnceNoViewShowsIt() = runBlocking {
         val callbacks = pageDataManager.registerComponentCallbacks(app)
         try {
-            val (shown, leftBehind) = seedPages(2)
+            val [shown, leftBehind] = seedPages(2)
             pageDataManager.requestPageLoadJoin(shown)
             pageDataManager.requestPageLoadJoin(leftBehind)
 
@@ -79,7 +79,7 @@ class PageLeaseTest {
 
     @Test(timeout = 30000)
     fun loadOfAShownPage_isNotCancelledWhenLoadsOfOtherPagesAre() = runBlocking {
-        val (pageId) = seedPages(1)
+        val [pageId] = seedPages(1)
         val lease = pageLeases.acquire(pageId)
         val reading = CompletableDeferred<Unit>()
         val readAllowed = CompletableDeferred<Unit>()
@@ -101,7 +101,7 @@ class PageLeaseTest {
 
     @Test(timeout = 30000)
     fun cancelledLoadFinishingLate_leavesTheNewerLoadOfItsPageAlone() = runBlocking {
-        val (pageId) = seedPages(1)
+        val [pageId] = seedPages(1)
         val firstReadStarted = CompletableDeferred<Unit>()
         val firstReadMayEnd = CompletableDeferred<Unit>()
         val secondReadStarted = CompletableDeferred<Unit>()

@@ -12,6 +12,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertTrue
 import kotlin.random.Random
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Before any action but those for what is selected, that is put down. */
 internal val PUT_DOWN = EditorAction("put down", onSelection = true) {
@@ -62,7 +63,7 @@ internal val EDITOR_ACTIONS: List<EditorAction> = listOf(
         val token = tower.beginTransform()
         repeat(3) {
             tower.requestTransform(token, Offset(3.3f, -8.7f), .8f + random.nextFloat() * .45f, from.run { Offset(first.toFloat(), second.toFloat()) })
-            delay(8)
+            delay(8.milliseconds)
         }
         tower.settleTransform(token)
     },
@@ -71,7 +72,7 @@ internal val EDITOR_ACTIONS: List<EditorAction> = listOf(
     EditorAction("pick a page in QuickNav") { CanvasEventBus.changePage.emit(PageRequest.to(page)) },
     EditorAction("preview a page", share = 2) { page.let { withContext(Dispatchers.IO) { notebook.view.firstBitmap(it) } } },
 
-    EditorAction("turn the device") { SIZES.random(random).let { (width, height) -> notebook.editor.resize(width, height) } },
+    EditorAction("turn the device") { SIZES.random(random).let { [width, height] -> notebook.editor.resize(width, height) } },
     EditorAction("run short of memory", share = 2) { notebook.dropFromMemory(page) },
     EditorAction("save") { assertTrue("saved", notebook.data.pageSaver.saveAll() is AppResult.Success) },
 )
@@ -96,7 +97,7 @@ internal class Turn(val action: EditorAction, seed: Int) {
     val random = Random(seed)
     val from: Place = random.nextInt(VIEW_WIDTH) to random.nextInt(VIEW_HEIGHT)
     val to: Place = from.first + random.nextInt(-150, 150) to from.second + random.nextInt(-200, 200)
-    val around = from.let { (x, y) -> random.nextInt(40, 150).let { Rect(x - it, y - it, x + it, y + it) } }
+    val around = from.let { [x, y] -> random.nextInt(40, 150).let { Rect(x - it, y - it, x + it, y + it) } }
     private val pageAt = random.nextFloat()
     private val penDownMs = random.nextLong(30)
 
@@ -118,7 +119,7 @@ internal class Turn(val action: EditorAction, seed: Int) {
     suspend fun edit(change: TestNotebook.() -> Unit): Boolean {
         val showing = notebook.view.currentShowing
         if (!editing.takesInk()) return false
-        delay(penDownMs)
+        delay(penDownMs.milliseconds)
         if (showing != notebook.view.currentShowing || !editing.takesInk()) return false
         editing.countEdit()
         notebook.change()

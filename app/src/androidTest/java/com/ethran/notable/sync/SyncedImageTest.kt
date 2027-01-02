@@ -75,7 +75,7 @@ class SyncedImageTest {
         val file = File(ensureImagesFolder(), sanitizeFileName("$name-$id.png"))
         val databases = List(2) { TestDatabaseFactory.createInMemory(context) }
         try {
-            val (repository, otherRepository) = databases.map { createAppRepositoryForTest(context, it) }
+            val [repository, otherRepository] = databases.map { createAppRepositoryForTest(context, it) }
             val picture = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
             file.outputStream().use { assertTrue(picture.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             val notebook = Notebook()
@@ -136,7 +136,7 @@ private class MemoryWebDavServer : Interceptor {
             }
             "PROPFIND" -> {
                 val children = files.filterKeys { it == path || it.substringBeforeLast('/') == path }
-                answer(207, children.entries.joinToString("", "<multistatus>", "</multistatus>") { (child, content) ->
+                answer(207, children.entries.joinToString("", "<multistatus>", "</multistatus>") { [child, content] ->
                     "<response><href>/${Uri.encode(child, "/")}</href><getetag>${etag(content)}</getetag></response>"
                 }.toByteArray())
             }

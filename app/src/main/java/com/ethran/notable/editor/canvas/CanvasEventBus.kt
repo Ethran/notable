@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.system.measureTimeMillis
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
 
 object CanvasEventBus {
     /** Redraw the whole page into its bitmap and show it. */
@@ -83,12 +85,12 @@ object CanvasEventBus {
             "DrawCanvas.waitForDrawing", "waiting"
         )
         val elapsed = measureTimeMillis {
-            withTimeoutOrNull(3000) {
+            withTimeoutOrNull(3.seconds) {
                 // Just to make sure wait 1ms before checking lock.
-                delay(1)
+                delay(1.milliseconds)
                 // Wait until drawingInProgress is unlocked before proceeding
                 while (drawingInProgress.isLocked) {
-                    delay(5)
+                    delay(5.milliseconds)
                 }
             } ?: Log.e(
                 "DrawCanvas.waitForDrawing",

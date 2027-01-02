@@ -24,7 +24,7 @@ class PageViewportTransformTest {
 
     @Test
     fun screenTransformTo_drawsEveryPagePointWhereTheTargetViewportShowsIt() {
-        for ((from, to) in viewportPairs) {
+        for ([from, to] in viewportPairs) {
             val transform = from.screenTransformTo(to)
             for (point in pagePoints) {
                 val onScreen = floatArrayOf(

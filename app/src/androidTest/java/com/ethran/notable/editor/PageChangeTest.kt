@@ -90,7 +90,7 @@ class PageChangeTest {
 
     @Test(timeout = 30000)
     fun pagesAskedForWhileAPageChangeRuns_onlyTheLastIsShown_andOnlyItIsLeased() = runBlocking {
-        val (first, slow, skipped, last, after) = seedPages(5)
+        val [first, slow, skipped, last, after] = seedPages(5)
         val shown = ConcurrentLinkedQueue<String>()
         val slowShown = CountDownLatch(1)
         val slowMayFinish = CountDownLatch(1)
@@ -120,7 +120,7 @@ class PageChangeTest {
 
     @Test(timeout = 30000)
     fun noFullRedrawBeforeThePageShownHasItsData_theLoadDoesItThen() = runBlocking {
-        val (first, next) = seedPages(2)
+        val [first, next] = seedPages(2)
         val readStarted = mapOf(first to CompletableDeferred<Unit>(), next to CompletableDeferred())
         val release = mapOf(first to CompletableDeferred<Unit>(), next to CompletableDeferred())
         data.beforePageRead = { pageId ->
@@ -129,9 +129,9 @@ class PageChangeTest {
         }
         try {
             val view = createPageView(first) {}
-            withTimeout(5000) { readStarted.getValue(first).await() }
+            withTimeout(5.seconds) { readStarted.getValue(first).await() }
             view.changePage(PageRequest.to(next))
-            withTimeout(5000) { readStarted.getValue(next).await() }
+            withTimeout(5.seconds) { readStarted.getValue(next).await() }
             // Another number each time the page on the screen is drawn on.
             suspend fun picture() = withContext(Dispatchers.Main) { view.windowedBitmap.generationId }
             assertTrue(waitForCondition(5000) { view.currentPageId == next })
@@ -162,7 +162,7 @@ class PageChangeTest {
     @Test(timeout = 60000)
     fun viewClosedAtAnyStepOfShowingAPage_leavesNothingBehind() = runBlocking {
         for (step in CloseStep.entries) {
-            val (first, next) = seedPages(2)
+            val [first, next] = seedPages(2)
             val view = CompletableDeferred<PageView>()
             val atClose = CompletableDeferred<MemorySnapshot>()
             suspend fun closeAt(at: CloseStep, pageId: String) {
@@ -184,7 +184,7 @@ class PageChangeTest {
                 view.await().changePage(PageRequest.to(next))
             }
 
-            val closed = withTimeout(5000) { atClose.await() }
+            val closed = withTimeout(5.seconds) { atClose.await() }
             // Let the interrupted step run to its end.
             Thread.sleep(500)
             assertTrue(waitForCondition(5000) { pageDataManager.memorySnapshot().pages.none { it.loading } })
@@ -221,10 +221,10 @@ class PageChangeTest {
         val viewModel = createEditorViewModelForTest(app, data.db, pageDataManager = pdm)
 
         withContext(Dispatchers.Main) { viewModel.onPageShown(pages[1], notebookId = null) }
-        withTimeout(5000) { firstJoinStarted.await() }
+        withTimeout(5.seconds) { firstJoinStarted.await() }
         withContext(Dispatchers.Main) { viewModel.onPageShown(pages[3], notebookId = null) }
 
-        assertEquals(listOf(pages[4], pages[2]), withTimeout(5000) { prefetched.await() })
+        assertEquals(listOf(pages[4], pages[2]), withTimeout(5.seconds) { prefetched.await() })
         coVerifyOrder {
             pdm.cancelLoadsExcept(setOf(pages[2], pages[0], pages[1]))
             pdm.awaitPageLoad(pages[1])
@@ -255,7 +255,7 @@ class PageChangeTest {
     @Test(timeout = 30000)
     fun closingEditorWithWritesPendingPersistsTheLastShownPage() = runBlocking<Unit> {
         val notebook = TestNotebookSeeder.seedNotebook(data.db, pageCount = 3, strokesPerPage = 5)
-        val (first, next, last) = notebook.pageIds
+        val [first, next, last] = notebook.pageIds
         val viewModel = createEditorViewModelForTest(app, data.db)
         val view = createPageView(first) {}
         try {

@@ -22,6 +22,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -94,7 +95,7 @@ class EditorSelectionThreadSafetyTests {
         }
         runBlocking {
             withTimeout(5.seconds) {
-                while (db.notebookDao().getById(seeded.notebookId)?.openPageId != next) delay(10)
+                while (db.notebookDao().getById(seeded.notebookId)?.openPageId != next) delay(10.milliseconds)
             }
         }
         runOnMain {
