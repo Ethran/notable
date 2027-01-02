@@ -48,6 +48,14 @@ class NotebookLayoutTest {
     }
 
     @Test
+    fun `ink reaches the neighbours of its page and no further`() {
+        val long = NotebookLayout(List(6) { "$it" to SheetSize(800, 1000) })
+        val inPage3 = long.pages[3].top + 500.0
+        assertEquals("234", ids(long.pagesToDraw(inPage3, inPage3 + 10)))
+        assertEquals("01", ids(long.pagesToDraw(0.0, 10.0)))
+    }
+
+    @Test
     fun `another focus shows the same view`() {
         val view = StripViewport(layout, a, PageViewport(Offset(-50f, 700.5f), 1.5f), IntSize(1200, 900))
         fun StripViewport.focusedOn(page: PlacedPage) = StripViewport(layout, page, viewportOf(page), size)

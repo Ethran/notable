@@ -63,6 +63,10 @@ class StripViewport(
     fun pagesBetween(top: Int = 0, bottom: Int = size.height): List<PlacedPage> =
         layout.pagesBetween(stripY(top.toFloat()), stripY(bottom.toFloat()))
 
+    /** The pages to draw the screen with from [top] to [bottom], by default the view ([NotebookLayout.pagesToDraw]). */
+    fun pagesToDraw(top: Int = 0, bottom: Int = size.height): List<PlacedPage> =
+        layout.pagesToDraw(stripY(top.toFloat()), stripY(bottom.toFloat()))
+
     private fun screenX(x: Int) = (x * zoom).roundToInt() - left
     private fun screenY(y: Int) = (y * zoom).roundToInt() - top
     private fun stripY(y: Float) = (top + y) / zoom
