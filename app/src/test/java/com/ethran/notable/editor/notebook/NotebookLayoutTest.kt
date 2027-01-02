@@ -66,9 +66,9 @@ class NotebookLayoutTest {
             assertEquals(view.screenAreaOf(page), onB.screenAreaOf(page))
         }
         assertEquals(view.viewport, onB.focusedOn(a).viewport)
-        assertEquals(IntRect(75, 0, 1200, 900), view.area)
-        assertEquals(view.area, onB.area)
-        assertEquals("ab", ids(view.pagesBetween()))
+        assertEquals(IntRect(75, 0, 1200, 900), view.screenArea)
+        assertEquals(view.screenArea, onB.screenArea)
+        assertEquals("ab", ids(view.visiblePages()))
         assertEquals("b", view.pageAt(600f).pageId)
     }
 
@@ -89,7 +89,7 @@ class NotebookLayoutTest {
         val long = NotebookLayout(List(20_000) { "$it" to SheetSize(1404, 1985) })
         val viewport = PageViewport(Offset(3.25f, 1000.75f), 2f)
         fun seen(index: Int) = StripViewport(long, long.pages[index], viewport, IntSize(1404, 1872)).run {
-            pagesBetween().map { screenAreaOf(it) } to pageAt(1967f).index - index
+            visiblePages().map { screenAreaOf(it) } to pageAt(1967f).index - index
         }
         assertEquals(seen(1), seen(19_000))
     }

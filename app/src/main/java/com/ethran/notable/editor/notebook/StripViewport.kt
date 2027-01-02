@@ -47,7 +47,7 @@ class StripViewport(
         IntRect(screenX(page.left), screenY(page.top), screenX(page.right), screenY(page.bottom))
 
     /** Where the whole strip lies on the screen, cut to the view: the same whichever page has the focus. */
-    val area: IntRect
+    val screenArea: IntRect
         get() = IntRect(
             screenX(0).coerceIn(0, size.width), screenY(0).coerceIn(0, size.height),
             screenX(layout.width).coerceIn(0, size.width), screenY(layout.height).coerceIn(0, size.height),
@@ -59,8 +59,8 @@ class StripViewport(
     /** The page at the middle of the view. */
     val centrePage: PlacedPage get() = pageAt(size.height / 2f)
 
-    /** The pages whose sheets show between [top] and [bottom] of the screen, by default in the view. */
-    fun pagesBetween(top: Int = 0, bottom: Int = size.height): List<PlacedPage> =
+    /** The pages whose sheets show from [top] to [bottom] of the screen, by default in the whole view. */
+    fun visiblePages(top: Int = 0, bottom: Int = size.height): List<PlacedPage> =
         layout.pagesBetween(stripY(top.toFloat()), stripY(bottom.toFloat()))
 
     /** The pages to draw the screen with from [top] to [bottom], by default the view ([NotebookLayout.pagesToDraw]). */
