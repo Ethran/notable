@@ -61,7 +61,7 @@ class StripViewport(
 
     /** The pages whose sheets show from [top] to [bottom] of the screen, by default in the whole view. */
     fun visiblePages(top: Int = 0, bottom: Int = size.height): List<PlacedPage> =
-        layout.pagesBetween(stripY(top.toFloat()), stripY(bottom.toFloat()))
+        layout.visiblePages(stripY(top.toFloat()), stripY(bottom.toFloat()))
 
     /** The pages to draw the screen with from [top] to [bottom], by default the view ([NotebookLayout.pagesToDraw]). */
     fun pagesToDraw(top: Int = 0, bottom: Int = size.height): List<PlacedPage> =

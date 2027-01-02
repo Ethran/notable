@@ -40,11 +40,11 @@ class NotebookLayoutTest {
 
     @Test
     fun `only pages with some sheet in the range are in it`() {
-        assertEquals("a", ids(layout.pagesBetween(-300.0, 1000.0)))
-        assertEquals("ab", ids(layout.pagesBetween(999.0, 1001.0)))
-        assertEquals("bc", ids(layout.pagesBetween(1000.0, 5000.0)))
-        assertEquals("", ids(layout.pagesBetween(2500.0, 5000.0)))
-        assertEquals("", ids(layout.pagesBetween(-300.0, 0.0)))
+        assertEquals("a", ids(layout.visiblePages(-300.0, 1000.0)))
+        assertEquals("ab", ids(layout.visiblePages(999.0, 1001.0)))
+        assertEquals("bc", ids(layout.visiblePages(1000.0, 5000.0)))
+        assertEquals("", ids(layout.visiblePages(2500.0, 5000.0)))
+        assertEquals("", ids(layout.visiblePages(-300.0, 0.0)))
     }
 
     @Test

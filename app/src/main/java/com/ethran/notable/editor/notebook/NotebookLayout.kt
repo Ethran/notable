@@ -55,12 +55,9 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>) {
     /** The page at height [y] of the strip; past an end, the nearest one. */
     fun pageAt(y: Double): PlacedPage = pages[indexAt(y)]
 
-    /** The pages with some of their sheet between [top] and [bottom] of the strip. */
-    fun pagesBetween(top: Double, bottom: Double): List<PlacedPage> {
-        val first = indexAt(top).let { if (pages[it].bottom <= top) it + 1 else it }
-        val last = indexAt(bottom).let { if (pages[it].top >= bottom) it - 1 else it }
-        return if (first > last) emptyList() else pages.subList(first, last + 1)
-    }
+    /** The pages that a view of the strip from [top] to [bottom] shows, in whole or in part. */
+    fun visiblePages(top: Double, bottom: Double): List<PlacedPage> =
+        pages.filter { it.bottom > top && it.top < bottom }
 
     /**
      * The pages to draw the strip with from [top] to [bottom]: those there, and the one before and
