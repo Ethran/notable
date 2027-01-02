@@ -3,11 +3,11 @@ package com.ethran.notable.editor.canvas
 import android.graphics.Color
 import android.graphics.Rect
 import androidx.core.graphics.toRect
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.state.Mode
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.drawing.largestShade
-import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
 import com.ethran.notable.editor.utils.Eraser
@@ -15,25 +15,22 @@ import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.calculateBoundingBox
 import com.ethran.notable.editor.utils.toScreenPoints
 import com.ethran.notable.editor.utils.liveStroke
-import com.ethran.notable.editor.utils.onSurfaceInit
 import com.ethran.notable.editor.utils.penToStroke
-import com.ethran.notable.editor.utils.rawDrawingArea
-import com.ethran.notable.ui.convertDpToPixel
+import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
+import com.ethran.notable.utils.getOrNull
+import com.ethran.notable.utils.onError
 import com.onyx.android.sdk.data.note.TouchPoint
 import com.onyx.android.sdk.pen.RawInputCallback
 import com.onyx.android.sdk.pen.TouchHelper
 import com.onyx.android.sdk.pen.data.TouchPointList
 import io.shipbook.shipbooksdk.ShipBook
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.launch
 
 class OnyxInputHandler(
     private val drawCanvas: DrawCanvas,
     private val page: PageView,
     private val viewModel: EditorViewModel,
     private val committer: StrokeCommitter,
-    private val coroutineScope: CoroutineScope,
 ) {
     // The showing of a page that the pen's track under way was made on. Another page can be up by the
     // time its points arrive, even when its pen-down does: then it is dropped.
@@ -91,25 +88,20 @@ class OnyxInputHandler(
     }
 
     /** This surface's Onyx pen; null without one. Declared after [inputCallback], which it uses. */
-    val pen: TouchHelperPenDevice? = createTouchHelper()?.let { helper ->
-        TouchHelperPenDevice(helper, drawCanvas, inputCallback) {
-            val toolbarHeight = if (toolbarState.isToolbarOpen)
-                convertDpToPixel(TOOLBAR_HEIGHT, drawCanvas.context).toInt() else 0
-            rawDrawingArea(drawCanvas, toolbarHeight, page.penArea)
+    val pen: TouchHelperPenDevice? =
+        if (!DeviceCompat.isOnyxDevice || GlobalAppSettings.current.androidPenOnBoox) null
+        else createTouchHelper().onError { viewModel.showHint(it.userMessage, PEN_ERROR_SHOWN_MS) }.getOrNull()?.let { helper ->
+            TouchHelperPenDevice(helper, drawCanvas, inputCallback, drawCanvas::writingArea)
         }
-    }
 
-    private fun createTouchHelper(): TouchHelper? {
-        if (!DeviceCompat.isOnyxDevice) return null
-        return try {
-            val start = System.nanoTime()
-            TouchHelper.create(drawCanvas, inputCallback).also {
-                log.d("TouchHelper.create: %.1f ms".format((System.nanoTime() - start) / 1e6))
-            }
-        } catch (t: Throwable) {
-            log.w("TouchHelper.create failed: ${t.message}")
-            null
-        }
+    private fun createTouchHelper(): AppResult<TouchHelper, DomainError> = try {
+        val start = System.nanoTime()
+        val helper = TouchHelper.create(drawCanvas, inputCallback)
+        log.d("TouchHelper.create: %.1f ms".format((System.nanoTime() - start) / 1e6))
+        AppResult.Success(helper)
+    } catch (t: Throwable) {
+        log.e("TouchHelper.create failed", t)
+        AppResult.Error(DomainError.UnexpectedState("The Onyx pen didn't start. Writing is slower without it."))
     }
 
     fun updatePenAndStroke() {
@@ -154,27 +146,6 @@ class OnyxInputHandler(
         val pen = this.pen ?: return
         pen.enableEraserTrack(toolbarState.eraser)
         updatePenAndStroke()
-    }
-
-    private var surfaceSetupJob: Job? = null
-
-    fun updateActiveSurface() {
-        // Takes at least 50ms on Note 4c, so bursts (toolbar change + surfaceCreated when the
-        // editor opens) are coalesced: a newer request cancels one that has not started yet.
-        log.i("Update editable surface")
-        surfaceSetupJob?.cancel()
-        surfaceSetupJob = coroutineScope.launch {
-            // Before surfaceCreated there is nothing to set up (no surface, possibly zero size);
-            // surfaceCreated calls this again once the surface exists.
-            if (!drawCanvas.holder.surface.isValid) {
-                log.d("Surface not ready, skipping surface setup")
-                return@launch
-            }
-            onSurfaceInit(drawCanvas)
-            // Recreates the session over the area outside the toolbar and turns the pen back on
-            // if it should draw; the pen style is armed in the same step.
-            rawDrawing.rebuildSession()
-        }
     }
 
     private fun onRawDrawingList(plist: TouchPointList) {

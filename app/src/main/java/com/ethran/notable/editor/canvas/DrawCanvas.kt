@@ -12,10 +12,17 @@ import com.ethran.notable.editor.EditorViewModel
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.state.History
+import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.utils.DeviceCompat
+import com.ethran.notable.editor.utils.RawDrawingArea
 import com.ethran.notable.editor.utils.onSurfaceChanged
+import com.ethran.notable.editor.utils.onSurfaceInit
+import com.ethran.notable.editor.utils.rawDrawingArea
+import com.ethran.notable.ui.convertDpToPixel
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 
 @SuppressLint("ViewConstructor") // we never execute constructor from XML
@@ -32,14 +39,23 @@ class DrawCanvas(
     private var selectionOpenAtPenDown = false
 
     /**
-     * A tap or stroke of the pen beside an open selection puts it down when it ends.
+     * A tap or stroke of the pen beside an open selection wasOpen it down when it ends. Returns whether the pen
+     * does that. Goes before the stroke: if it is a lasso, the selection it opens has to stay.
      */
-    private fun putDownSelection(event: MotionEvent) {
-        val action = event.actionMasked
-        // Checked before the stroke: if it is a lasso, the selection it opens has to stay.
-        if (action == MotionEvent.ACTION_DOWN) selectionOpenAtPenDown = selection.state.selection != null
-        if (selectionOpenAtPenDown && action == MotionEvent.ACTION_UP) selection.drop()
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) selectionOpenAtPenDown = false
+    @IgnorableReturnValue
+    fun putDownSelectionByPen(event: MotionEvent): Boolean {
+        val wasOpen = selectionOpenAtPenDown
+        val byPen = isStylusOrEraser(event.getToolType(event.actionIndex)) // not a palm beside it
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> selectionOpenAtPenDown = byPen && selection.state.selection != null
+            MotionEvent.ACTION_POINTER_DOWN -> if (byPen) selectionOpenAtPenDown = selection.state.selection != null
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> if (byPen) {
+                if (wasOpen) selection.drop()
+                selectionOpenAtPenDown = false
+            }
+            MotionEvent.ACTION_CANCEL -> selectionOpenAtPenDown = false
+        }
+        return wasOpen || selectionOpenAtPenDown
     }
 
     private fun isStylusOrEraser(toolType: Int): Boolean =
@@ -60,9 +76,10 @@ class DrawCanvas(
         if (hasAnyStylusPointer(event)) {
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
-            putDownSelection(event)
+            // [AndroidPen] does it itself: a pen that comes after a palm isn't seen here.
+            if (androidPen == null) putDownSelectionByPen(event)
 
-            // The strokes of an Onyx pen come from the SDK ([OnyxInputHandler]). Without one the pen doesn't write.
+            // The strokes come from the SDK ([OnyxInputHandler]) or from [PenTouches].
             // Consume completely. This prevents Compose underneath from ever
             // seeing this event IF the stylus was the first thing to touch the screen.
             return true
@@ -78,7 +95,13 @@ class DrawCanvas(
     private val strokeCommitter = StrokeCommitter(this, page, viewModel, history, coroutineScope)
 
     val inputHandler =
-        OnyxInputHandler(this, page, viewModel, strokeCommitter, coroutineScope)
+        OnyxInputHandler(this, page, viewModel, strokeCommitter)
+
+    private val pen: PenDevice =
+        inputHandler.pen ?: AndroidPen(this, page, viewModel, strokeCommitter, coroutineScope)
+
+    /** The pen, if it isn't an Onyx pen. */
+    val androidPen: AndroidPen? = pen as? AndroidPen
 
     private val surfaceWriter = SurfaceWriter(this, page, viewModel)
 
@@ -88,14 +111,12 @@ class DrawCanvas(
 
     /**
      * The only owner of this surface's content and, with an Onyx pen, of raw drawing. Without
-     * one it drives [NoPenDevice] under the same surface rules.
+     * one it only tells [AndroidPen] when the surface comes and goes.
      */
     val rawDrawing: RawDrawingController<Bitmap> = RawDrawingController(
-        pen = inputHandler.pen ?: NoPenDevice,
-        drawingWanted = {
-            inputHandler.pen != null && viewModel.toolbarState.value.isDrawing &&
-                !page.isReadOnly && loadedShowingPosted == page.currentShowing
-        },
+        pen = pen,
+        // Not for [AndroidPen]: its ink would be taken for the firmware's, and its strokes never posted.
+        drawingWanted = { androidPen == null && penMayWrite },
         configurePen = inputHandler::configurePen,
         postToSurface = { area, preview, rough ->
             surfaceWriter.write(area?.toRect(), preview, rough).also { if (it && preview == null) pagePosted(area) }
@@ -106,6 +127,42 @@ class DrawCanvas(
         eraseSettleMillis = DeviceCompat::eraseSettleMillis,
     )
 
+    // The one rule for every pen.
+    private val penMayWrite: Boolean
+        get() = viewModel.toolbarState.value.isDrawing && !page.isReadOnly && loadedShowingPosted == page.currentShowing
+
+    /** Whether [androidPen] may write now. */
+    val androidPenMayWrite: Boolean get() = penMayWrite && rawDrawing.showsPage
+
+    /** Where a pen may write now: on the sheet, but not under the toolbar. */
+    fun writingArea(): RawDrawingArea {
+        val toolbarHeight =
+            if (viewModel.toolbarState.value.isToolbarOpen) convertDpToPixel(TOOLBAR_HEIGHT, context).toInt() else 0
+        return rawDrawingArea(this, toolbarHeight, page.penArea)
+    }
+
+    private var surfaceSetupJob: Job? = null
+
+    /** The surface or the toolbar changed: starts a new session of the pen, which shows the whole page. */
+    fun updateActiveSurface() {
+        // Takes at least 50ms on Note 4c, so bursts (toolbar change + surfaceCreated when the
+        // editor opens) are coalesced: a newer request cancels one that has not started yet.
+        log.i("Update editable surface")
+        surfaceSetupJob?.cancel()
+        surfaceSetupJob = coroutineScope.launch {
+            // Before surfaceCreated there is nothing to set up (no surface, possibly zero size);
+            // surfaceCreated calls this again once the surface exists.
+            if (!holder.surface.isValid) {
+                log.d("Surface not ready, skipping surface setup")
+                return@launch
+            }
+            if (DeviceCompat.isOnyxDevice) onSurfaceInit(this@DrawCanvas)
+            // Recreates the session over the area outside the toolbar and turns the pen back on
+            // if it should draw; the pen style is armed in the same step.
+            rawDrawing.rebuildSession()
+        }
+    }
+
     private val observers = CanvasObserverRegistry(
         coroutineScope, this, page, viewModel, inputHandler
     )
@@ -115,6 +172,7 @@ class DrawCanvas(
     // [area] of the page (null: all of it) is on the panel now.
     private fun pagePosted(area: ScreenArea?) {
         if (area == null && page.pageReady) loadedShowingPosted = page.currentShowing
+        androidPen?.pagePosted(area?.toRect())
     }
 
     /**
@@ -159,7 +217,7 @@ class DrawCanvas(
         override fun surfaceCreated(holder: SurfaceHolder) {
             log.i("surface created $holder")
             // A new session over the surface: it shows the whole page, then the pen comes on.
-            inputHandler.updateActiveSurface()
+            updateActiveSurface()
         }
 
         override fun surfaceChanged(
@@ -172,13 +230,13 @@ class DrawCanvas(
 
             // Update page dimensions, redraw and refresh
             page.updateDimensions(width, height)
-            inputHandler.updateActiveSurface()
-            onSurfaceChanged(this@DrawCanvas)
+            updateActiveSurface()
+            if (DeviceCompat.isOnyxDevice) onSurfaceChanged(this@DrawCanvas)
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
             log.i("surface destroyed ${this@DrawCanvas.hashCode()}")
-            // Closes the session of this canvas's own TouchHelper; surfaceCreated reopens it.
+            // Closes the session of this canvas's own pen; surfaceCreated reopens it.
             loadedShowingPosted = null // the next surface has nothing on it
             rawDrawing.closeSession()
         }

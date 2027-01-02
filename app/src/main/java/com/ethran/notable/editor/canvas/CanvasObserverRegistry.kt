@@ -252,7 +252,7 @@ class CanvasObserverRegistry(
                 .collect { isToolbarOpen ->
                     log.v("istoolbaropen change: $isToolbarOpen")
                     // The session is rebuilt over the new area: it shows the page and arms the pen.
-                    inputHandler.updateActiveSurface()
+                    drawCanvas.updateActiveSurface()
                 }
         }
     }

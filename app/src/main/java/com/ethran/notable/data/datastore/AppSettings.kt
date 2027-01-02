@@ -125,7 +125,8 @@ data class AppSettings(
     val showWelcome: Boolean = true,
     // [system information -- does not have a setting]
     val debugMode: Boolean = false,
-    val openGLRendering: Boolean = true,
+    /** A BOOX writes with the pen of other devices ([com.ethran.notable.editor.canvas.AndroidPen]), to test it. */
+    val androidPenOnBoox: Boolean = false,
     val muPdfRendering: Boolean = true,
     val destructiveMigrations: Boolean = false,
 

@@ -13,6 +13,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.canvas.CanvasEventBus
+import com.ethran.notable.editor.canvas.PenTouches
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.ui.EditorSurface
 import com.ethran.notable.editor.ui.ScrollHandleIndicators
@@ -196,12 +197,14 @@ fun EditorView(
 
 
         InkaTheme {
-            EditorGestureReceiver(actions = editorControlTower)
+            val penTouches = remember { PenTouches() }
+            EditorGestureReceiver(editorControlTower, penTouches::penOwnsTouch, penTouches.modifier())
             EditorSurface(
                 viewModel = viewModel,
                 page = page,
                 history = history,
                 selection = editorControlTower.selection,
+                penTouches = penTouches,
             )
             SelectedBitmap(editorControlTower.selection)
             PositionedToolbar(viewModel = viewModel)
