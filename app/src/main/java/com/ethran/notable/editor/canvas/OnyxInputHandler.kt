@@ -154,7 +154,10 @@ class OnyxInputHandler(
         }
     }
 
-    /** The width to ask of the firmware, so that a stroke is as wide while it is written as once finished. */
+    /**
+     * The width to ask of the firmware, so that a stroke is as wide while it is written as once finished. It depends on
+     * the zoom, but a zoom turns the pen off, and the pen asks again when it comes back on ([configurePen]).
+     */
     private fun liveWidth(): Float {
         // These two draw about 3 px wider than asked: of the screen while writing, of the page once
         // finished. The other pens are as wide as asked, or a multiple of it.

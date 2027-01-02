@@ -30,8 +30,8 @@ private const val BYTES_PER_PIXEL = 4
  * The bitmaps of a view's images, kept between draws as long as there is memory for them. A bitmap
  * has as many pixels as it is shown with, or fewer if its file has no more.
  *
- * Images are drawn on the main thread, with the bitmaps there are ([bitmapOf]). [decodeAhead] reads the
- * files before, on another one. What a draw [lacks] all the same is read after it, for another draw.
+ * Images are drawn with the bitmaps there are ([bitmapOf]): on the main thread, or during a zoom on another.
+ * [decodeAhead] reads the files before. What a draw [lacks] all the same is read after it, for another draw.
  *
  * @property maxBytes How much memory the bitmaps may take together.
  */
@@ -59,10 +59,8 @@ internal class ImageCache(private val context: Context, private val maxBytes: In
     /** The bitmap kept of [image], or null if there is none. It can have fewer pixels than [image] is shown with. */
     fun bitmapOf(image: Image): Bitmap? = decodedOf(image)?.bitmap
 
-    /** Whether [image] has no bitmap yet, but can still get one: its file hasn't failed. */
-    fun isPending(image: Image): Boolean = bitmapOf(image) == null && !isUnreadable(image)
-
-    private fun isUnreadable(image: Image): Boolean = image.uri == null || image.uri in unreadable
+    /** Whether [image] can't get a bitmap: it has no file, or that couldn't be read the last time. */
+    fun isUnreadable(image: Image): Boolean = image.uri == null || image.uri in unreadable
 
     /**
      * Whether a draw of [area] lacks pixels that [decodeAhead] can get, with [imagesInView] shown at [zoom].
@@ -118,8 +116,9 @@ internal class ImageCache(private val context: Context, private val maxBytes: In
         val uri = image.uri ?: return
         if (!again && keptFor(image, zoom) != null) return
         val decoded = decode(uri, image, zoom)
-        // On the main thread, so that no bitmap comes or goes during a draw. Once read, it is kept even if
-        // nobody waits for it any more: the next one to ask for it doesn't read it again.
+        // On the main thread, so that no bitmap comes or goes between a draw there and the check of what it
+        // [lacks]. Once read, it is kept even if nobody waits for it any more: the next one to ask for it
+        // doesn't read it again.
         withContext(NonCancellable + Dispatchers.Main) {
             if (decoded != null) kept.put(uri, decoded)
             if (keptFor(image, zoom) == null) unreadable += uri else unreadable -= uri

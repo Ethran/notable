@@ -46,8 +46,9 @@ internal class ContentPainter(context: Context) {
     /** [drawContent] with what is kept. Images that aren't read yet are left out; slow pens that haven't run yet do so now. */
     @IgnorableReturnValue
     fun draw(canvas: Canvas, content: PageContent, scroll: Offset): DomainError? {
-        val ready = if (content.images.none(imageCache::isPending)) content
-        else content.copy(images = content.images.filterNot(imageCache::isPending))
-        return drawContent(canvas, ready, scroll, imageCache::bitmapOf, strokeRecorder::drawStrokes)
+        // Looked up once: on another thread than the main one, the cache can drop a bitmap during the draw.
+        val bitmaps = content.images.associate { it.id to imageCache.bitmapOf(it) }
+        val ready = content.copy(images = content.images.filter { bitmaps[it.id] != null || imageCache.isUnreadable(it) })
+        return drawContent(canvas, ready, scroll, { bitmaps[it.id] }, strokeRecorder::drawStrokes)
     }
 }

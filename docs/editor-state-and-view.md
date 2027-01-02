@@ -57,9 +57,14 @@ thread without suspending. Pan before scaling around the fingers' center so
 the same page point stays between them. With a page cut open, pans move the cut.
 
 During a pan, shift the bitmap and draw only exposed strips. Once a pinch
-starts, scale a preview of the original screen. A pause allows a sharper render
-to replace that preview. On release, snap near the fit or 100% and render the
-final viewport. Both renders, and a return to the fit, first wait for the
+starts, each step draws the page as drawn last, scaled, straight to the surface
+(`PageView.drawScreen`), while another thread draws it where the fingers have
+taken it by then (`PageView.drawPreview`), or further out while zooming out. The
+next step shows that drawing; it is posted by itself only once the fingers rest.
+A change of the page, or a background or image that is ready, asks for another.
+The page's bitmap stays as it was before the zoom, and so do the scroll
+indicators. On release, snap near the fit or 100% and render the
+final viewport. That render, and a return to the fit, first wait for the
 recordings of the strokes in view, and up to 200 ms for the background and the
 images at the new zoom. If those are ready by then, the page is drawn once. New
 input ends the wait for them. Another page, a resize or closing the editor drops
