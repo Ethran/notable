@@ -7,9 +7,12 @@ import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.get
+import androidx.core.graphics.red
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.PageSaver
+import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.db.AppDatabase
 import com.ethran.notable.data.db.BookRepository
 import com.ethran.notable.data.db.Notebook
@@ -164,6 +167,39 @@ class SheetExportTest {
         writePdf { engine.writePageToPdfDocument(it, a4, 1) }
         PdfRenderer(ParcelFileDescriptor.open(pdf, ParcelFileDescriptor.MODE_READ_ONLY)).use {
             assertEquals(1, it.pageCount)
+        }
+    }
+
+    /** In a strip, ink over a page's edge shows on the page next to it, so an export shows it there too. */
+    @Test
+    fun inkFromThePagesNextToIt_isInTheExport_ofANotebookShownAsAStrip() = runBlocking {
+        val settings = GlobalAppSettings.current
+        val books = BookRepository(db.notebookDao(), db.pageDao())
+        val book = Notebook().also { books.createEmpty(it) }
+        // The middle one is narrower, so it begins 200 further to the right.
+        val pages = listOf(SheetSize(1000, 1400), SheetSize(600, 800), SheetSize(1000, 1400)).map { sheet ->
+            Page(notebookId = book.id, sheet = sheet).also { db.pageDao().create(it); books.addPage(book.id, it.id) }.id
+        }
+        db.strokeDao().create(listOf(
+            testStroke(pages[0], x = 400f, y = 1500f), testStroke(pages[2], x = 500f, y = -100f), testStroke(pages[1], x = 50f, y = 300f),
+            testStroke(pages[0], x = 400f, y = 900f), // on its own page only
+        ))
+        // Each stroke goes 40 to the right and 8 down.
+        val places = listOf(200 to 100, 300 to 700, 50 to 300)
+        suspend fun inkOn(target: RenderTarget): List<Boolean> {
+            val bitmap = renderer.renderPageBitmap(pages[1], target)
+            return places.map { [x, y] ->
+                (x..x + 40).any { across -> (y - 3..y + 11).any { down -> bitmap[across, down].red < 128 } }
+            }
+        }
+        try {
+            GlobalAppSettings.updateInMemory { it.copy(verticalNotebooks = true) }
+            assertEquals(listOf(true, true, true), inkOn(RenderTarget.Full))
+            assertEquals("a thumbnail is of the page alone", listOf(false, false, true), inkOn(RenderTarget.Thumbnail(width = 600)))
+            GlobalAppSettings.updateInMemory { it.copy(verticalNotebooks = false) }
+            assertEquals("page by page it doesn't show", listOf(false, false, true), inkOn(RenderTarget.Full))
+        } finally {
+            GlobalAppSettings.updateInMemory { settings }
         }
     }
 

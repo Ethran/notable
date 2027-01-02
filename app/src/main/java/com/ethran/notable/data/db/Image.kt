@@ -77,6 +77,9 @@ interface ImageDao {
     @Query("SELECT * FROM Image WHERE id = :imageId")
     suspend fun getById(imageId: String): Image
 
+    @Query("SELECT * FROM Image WHERE pageId = :pageId AND y + height > :top AND y < :bottom")
+    suspend fun getBetween(pageId: String, top: Int, bottom: Int): List<Image>
+
     /** URIs only, for a page — used by sync GC to enumerate referenced media without loading
      *  the page's strokes (see NotebookSyncService.garbageCollectRemote). */
     @Query("SELECT uri FROM Image WHERE pageId = :pageId AND uri IS NOT NULL")
@@ -87,6 +90,9 @@ interface ImageDao {
 class ImageRepository @Inject constructor(
     private val db: ImageDao
 ) {
+
+    /** The images of a page that show between [top] and [bottom] of it, which may lie off its sheet. */
+    suspend fun getBetween(pageId: String, top: Int, bottom: Int): List<Image> = db.getBetween(pageId, top, bottom)
 
     suspend fun create(image: Image): Long {
         return db.create(image)

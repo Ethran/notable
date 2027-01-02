@@ -45,6 +45,10 @@ class AppRepository @Inject constructor(
         kvProxy.updateAppSettings { it.withLastOpenedPage(pageId) }
     }
 
+    /** What of page [pageId] shows between [top] and [bottom] of it, which may lie off its sheet. */
+    suspend fun contentBetween(pageId: String, top: Int, bottom: Int) =
+        PageContent(strokeRepository.getBetween(pageId, top, bottom), imageRepository.getBetween(pageId, top, bottom))
+
     /** Deletes the page and its notebook entry together, then cleans up Quick Nav. */
     suspend fun deletePage(pageId: String) {
         db.withTransaction {
