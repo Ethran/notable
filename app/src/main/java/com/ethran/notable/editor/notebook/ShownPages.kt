@@ -25,7 +25,7 @@ class ShownPages private constructor(private val focus: ShownPage, private val s
     fun pageAt(y: Float): ShownPage = strip?.run { shown(pageAt(y)) } ?: focus
 
     /** The pages whose ink may show in [area] of the screen: where a tool used there has to look. */
-    fun pagesUnder(area: IntRect): List<ShownPage> =
+    fun pagesToCheck(area: IntRect): List<ShownPage> =
         strip?.run { pagesToDraw(area.top, area.bottom).map(::shown) } ?: listOf(focus)
 }
 
