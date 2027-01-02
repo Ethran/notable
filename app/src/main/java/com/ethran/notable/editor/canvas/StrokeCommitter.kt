@@ -1,6 +1,7 @@
 package com.ethran.notable.editor.canvas
 
 import android.graphics.Rect
+import androidx.compose.ui.geometry.Offset
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.EditorViewModel
@@ -147,7 +148,7 @@ class StrokeCommitter(
 
     private fun pathOnPage(track: PenTrack): List<SimplePointF> {
         val viewport = page.viewport.value
-        return track.points.map { point -> viewport.toPage(point).let { SimplePointF(it.x, it.y) } }
+        return track.points.map { point -> viewport.toPage(Offset(point.x, point.y)).let { SimplePointF(it.x, it.y) } }
     }
 
     /** The live ink of [track] and what it [changed] on the screen. */

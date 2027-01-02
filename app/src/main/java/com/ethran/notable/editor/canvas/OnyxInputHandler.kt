@@ -178,23 +178,26 @@ class OnyxInputHandler(
     }
 
     private fun onRawDrawingList(plist: TouchPointList) {
+        // First of all: scribble-to-erase counts the pause before the next stroke from here.
+        val endTime = System.currentTimeMillis()
         val inkArea = when (toolbarState.mode) {
             Mode.Draw, Mode.Line -> penTrackArea(plist)
             Mode.Select -> trackArea(plist)
             Mode.Erase -> eraserTrackArea(plist)
         }
-        committer.commitStroke(penTrack(plist, takeGestureShowing(), inkArea))
+        committer.commitStroke(penTrack(plist, endTime, takeGestureShowing(), inkArea))
     }
 
     private fun onRawErasingList(plist: TouchPointList?, showing: Long) {
         if (plist == null) return
-        committer.commitErase(penTrack(plist, showing, eraserTrackArea(plist)))
+        val endTime = System.currentTimeMillis()
+        committer.commitErase(penTrack(plist, endTime, showing, eraserTrackArea(plist)))
     }
 
-    private fun penTrack(plist: TouchPointList, showing: Long, inkArea: Rect) = PenTrack(
+    private fun penTrack(plist: TouchPointList, endTime: Long, showing: Long, inkArea: Rect) = PenTrack(
         points = copyInput(plist.points),
-        startTime = plist.points.first().timestamp,
-        endTime = System.currentTimeMillis(), // the clock of the SDK's timestamps
+        startTime = plist.points.first().timestamp, // of the same clock as endTime
+        endTime = endTime,
         showing = showing,
         inkArea = inkArea,
     )

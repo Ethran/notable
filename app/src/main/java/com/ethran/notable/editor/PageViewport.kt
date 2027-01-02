@@ -29,8 +29,11 @@ data class PageViewport(val scroll: Offset = Offset.Zero, val zoom: Float = 1f) 
     fun toPage(rect: Rect): Rect = rect / zoom + scroll
 
     /** [point], on screen, in page coordinates. */
+    fun toPage(point: Offset): Offset = point / zoom + scroll
+
+    /** The same for a point of a stroke. */
     fun toPage(point: StrokePoint): StrokePoint =
-        point.copy(x = point.x / zoom + scroll.x, y = point.y / zoom + scroll.y)
+        toPage(Offset(point.x, point.y)).let { point.copy(x = it.x, y = it.y) }
 
     /**
      * Moves a screen drawn at this viewport to where [to] shows the same page points: a page point
