@@ -11,10 +11,8 @@ fitz = "1.28.5"
 googleDaggerHiltAndroid = "2.61"
 googleDevtoolsKsp = "2.3.16"
 googleGmsGoogleServices = "4.6.0"
-graphicsCore = "1.0.4"
 hiddenapibypass = "6.2"
 hiltNavigationCompose = "1.4.0"
-inputMotionprediction = "1.0.1"
 junit = "1.3.0"
 junitVersion = "4.13.2"
 kotlin = "2.5.0"
@@ -51,9 +49,7 @@ composeRulesDetekt = "0.7.0"
 [libraries]
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
-androidx-graphics-core = { group = "androidx.graphics", name = "graphics-core", version.ref = "graphicsCore" }
 androidx-hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navigation-compose", version.ref = "hiltNavigationCompose" }
-androidx-input-motionprediction = { group = "androidx.input", name = "input-motionprediction", version.ref = "inputMotionprediction" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "junit" }
 androidx-lifecycle-process = { group = "androidx.lifecycle", name = "lifecycle-process", version.ref = "lifecycleRuntimeKtx" }
 androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecycle-runtime-ktx", version.ref = "lifecycleRuntimeKtx" }
