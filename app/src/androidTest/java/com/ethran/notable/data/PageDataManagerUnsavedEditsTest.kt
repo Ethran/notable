@@ -1,7 +1,9 @@
 package com.ethran.notable.data
 
+import androidx.core.graphics.createBitmap
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ethran.notable.editor.PageViewport
 import com.ethran.notable.testing.PageDataTestHarness
 import com.ethran.notable.testing.TestNotebookSeeder
 import com.ethran.notable.testing.add
@@ -15,6 +17,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -89,6 +93,23 @@ class PageDataManagerUnsavedEditsTest {
         // Saved: the database has the edits the save took, the cache the later move.
         evictAndReload(pageId)
         assertEquals(edited, pageDataManager.getStrokes(pageId).rows())
+    }
+
+    /** A page not shown opens with the bitmap it was left with, which isn't drawn again. */
+    @Test(timeout = 30000)
+    fun inkMovedToAPageNotShown_isThereWhenItOpens() = runBlocking {
+        val [from, to, other] = List(3) { seedPage(strokes = 1) }
+        for (pageId in listOf(from, to, other)) {
+            pageDataManager.requestPageLoadJoin(pageId)
+            pageDataManager.onExit(pageId, createBitmap(40, 60), PageViewport(), BackgroundFrame.NATIVE)
+        }
+
+        val moved = pageDataManager.getStrokes(from).single()
+        pageDataManager.move(moved, moved.copy(pageId = to))
+
+        assertNull("the page it left", pageDataManager.peekCachedBitmap(from))
+        assertNull("the page it is on now", pageDataManager.peekCachedBitmap(to))
+        assertNotNull("a page not edited", pageDataManager.peekCachedBitmap(other))
     }
 
     @Test(timeout = 30000)

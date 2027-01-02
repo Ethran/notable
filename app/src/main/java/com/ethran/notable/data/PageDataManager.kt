@@ -1042,7 +1042,10 @@ class PageDataManager @Inject constructor(
         entry.images = images.items
         recomputeEntrySizeLocked(entry)
         val applied = PageEdit(PageContent(strokes.removed, images.removed), PageContent(strokes.added, images.added))
-        if (!applied.isEmpty) unsavedLocked(pageId).add(applied)
+        if (!applied.isEmpty) {
+            unsavedLocked(pageId).add(applied)
+            clearBitmapLocked(entry) // of a page not shown, it lacks the edit
+        }
         return applied
     }
 
