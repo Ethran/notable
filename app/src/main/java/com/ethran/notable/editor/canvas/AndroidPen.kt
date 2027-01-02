@@ -14,7 +14,9 @@ import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.Pen
+import com.ethran.notable.editor.utils.between
 import com.ethran.notable.editor.utils.calculateBoundingBox
+import com.ethran.notable.utils.onError
 import kotlinx.coroutines.CoroutineScope
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -47,7 +49,7 @@ class AndroidPen(
         val pointerId: Int,
         val erases: Boolean,
         val startTime: Long,
-        val live: LiveStroke,
+        val live: StrokePreview,
     ) {
         val points = ArrayList<StrokePoint>() // on the screen
         var outside = false
@@ -89,8 +91,8 @@ class AndroidPen(
         if (active != null || !isPen || !view.canWrite) return
         val erases = tool == MotionEvent.TOOL_TYPE_ERASER || event.buttonState and MotionEvent.BUTTON_STYLUS_PRIMARY != 0
         val viewport = page.viewport.value
-        val live = LiveStroke(
-            look(erases, viewport.zoom), page.currentPageId, page.currentShowing, viewport, view.penArea().limit,
+        val live = StrokePreview(
+            style(erases, viewport.zoom), page.currentPageId, page.currentShowing, viewport, view.penArea().limit,
         )
         active = Active(event.getPointerId(index), erases, event.eventTime, live)
         liveInk.start(live)
@@ -98,17 +100,17 @@ class AndroidPen(
         view.requestUnbufferedDispatch(event)
     }
 
-    private fun look(erases: Boolean, zoom: Float): LiveLook {
+    private fun style(erases: Boolean, zoom: Float): PreviewStyle {
         val mode = toolbarState.mode
         val setting = toolbarState.activePenSetting
         return when {
             (erases || mode == Mode.Erase) && toolbarState.eraser == Eraser.PEN ->
-                LiveLook(Pen.BALLPEN, ERASER_SWATH_WIDTH, Color.LTGRAY)
-            erases || mode == Mode.Erase || mode == Mode.Select -> LiveLook(Pen.BALLPEN, 3f / zoom, Color.GRAY)
+                PreviewStyle(Pen.BALLPEN, ERASER_SWATH_WIDTH, Color.LTGRAY)
+            erases || mode == Mode.Erase || mode == Mode.Select -> PreviewStyle(Pen.BALLPEN, 3f / zoom, Color.GRAY)
             // The saved marker darkens what is under it. From a layer above the page that isn't possible.
             toolbarState.pen == Pen.MARKER ->
-                LiveLook(Pen.BALLPEN, setting.strokeSize, setting.color, alpha = LIVE_MARKER_ALPHA)
-            else -> LiveLook(toolbarState.pen, setting.strokeSize, setting.color)
+                PreviewStyle(Pen.BALLPEN, setting.strokeSize, setting.color, alpha = LIVE_MARKER_ALPHA)
+            else -> PreviewStyle(toolbarState.pen, setting.strokeSize, setting.color)
         }
     }
 
@@ -155,18 +157,7 @@ class AndroidPen(
      */
     private fun fillGap(points: MutableList<StrokePoint>, from: StrokePoint, to: StrokePoint) {
         val pieces = ceil(hypot(to.x - from.x, to.y - from.y) / MAX_GAP_PX).toInt()
-        for (i in 1 until pieces) {
-            val part = i.toFloat() / pieces
-            fun between(a: Int, b: Int) = (a + (b - a) * part).roundToInt()
-            points += StrokePoint(
-                x = from.x + (to.x - from.x) * part,
-                y = from.y + (to.y - from.y) * part,
-                pressure = (from.pressure ?: 1f).let { it + ((to.pressure ?: 1f) - it) * part },
-                tiltX = between(from.tiltX ?: 0, to.tiltX ?: 0),
-                tiltY = between(from.tiltY ?: 0, to.tiltY ?: 0),
-                dt = between(from.dt?.toInt() ?: 0, to.dt?.toInt() ?: 0).toUShort(),
-            )
-        }
+        for (i in 1 until pieces) points += between(from, to, i.toFloat() / pieces)
     }
 
     /** E-ink shows live ink in time only in its fast mode. It stays on between the strokes of a word. */
@@ -184,15 +175,16 @@ class AndroidPen(
         add(event)
         val track = active ?: return
         if (track.points.isEmpty()) return cancel()
+        val inkArea = calculateBoundingBox(track.points) { Pair(it.x, it.y) }.toRect().apply { inset(-10, -10) }
         // Before the commit, which may post the page at once.
         active = null
-        liveInk.lift()
+        liveInk.lift(inkArea)
         val penTrack = PenTrack(
             points = track.points,
             startTime = track.startTime,
             endTime = event.eventTime,
             showing = track.live.showing,
-            inkArea = calculateBoundingBox(track.points) { Pair(it.x, it.y) }.toRect().apply { inset(-10, -10) },
+            inkArea = inkArea,
         )
         if (track.erases) committer.eraseAlong(penTrack) else committer.commitTrack(penTrack)
     }
@@ -210,7 +202,7 @@ class AndroidPen(
     }
 
     override fun openSession() {
-        if (DeviceCompat.isOnyxDevice) turnOffLeftOnyxPen(view)
+        if (DeviceCompat.isOnyxDevice) turnOffLeftOnyxPen(view).onError { viewModel.showHint(it.userMessage, PEN_ERROR_MS) }
     }
 
     /** The surface is going away: drops all live ink too. */

@@ -16,10 +16,13 @@ import com.ethran.notable.editor.ui.toolbar.TOOLBAR_HEIGHT
 import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.RawDrawingArea
 import com.ethran.notable.editor.utils.onSurfaceChanged
+import com.ethran.notable.editor.utils.onSurfaceInit
 import com.ethran.notable.editor.utils.rawDrawingArea
 import com.ethran.notable.ui.convertDpToPixel
 import io.shipbook.shipbooksdk.ShipBook
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 
 @SuppressLint("ViewConstructor") // we never execute constructor from XML
@@ -82,7 +85,7 @@ class DrawCanvas(
     private val strokeCommitter = StrokeCommitter(this, page, viewModel, history, coroutineScope)
 
     val inputHandler =
-        OnyxInputHandler(this, page, viewModel, strokeCommitter, coroutineScope)
+        OnyxInputHandler(this, page, viewModel, strokeCommitter)
 
     private val pen: PenDevice =
         inputHandler.pen ?: AndroidPen(this, page, viewModel, strokeCommitter, coroutineScope)
@@ -125,6 +128,28 @@ class DrawCanvas(
         val toolbarHeight =
             if (viewModel.toolbarState.value.isToolbarOpen) convertDpToPixel(TOOLBAR_HEIGHT, context).toInt() else 0
         return rawDrawingArea(this, toolbarHeight, page.penArea)
+    }
+
+    private var surfaceSetupJob: Job? = null
+
+    /** The surface or the toolbar changed: starts a new session of the pen, which shows the whole page. */
+    fun updateActiveSurface() {
+        // Takes at least 50ms on Note 4c, so bursts (toolbar change + surfaceCreated when the
+        // editor opens) are coalesced: a newer request cancels one that has not started yet.
+        log.i("Update editable surface")
+        surfaceSetupJob?.cancel()
+        surfaceSetupJob = coroutineScope.launch {
+            // Before surfaceCreated there is nothing to set up (no surface, possibly zero size);
+            // surfaceCreated calls this again once the surface exists.
+            if (!holder.surface.isValid) {
+                log.d("Surface not ready, skipping surface setup")
+                return@launch
+            }
+            if (DeviceCompat.isOnyxDevice) onSurfaceInit(this@DrawCanvas)
+            // Recreates the session over the area outside the toolbar and turns the pen back on
+            // if it should draw; the pen style is armed in the same step.
+            rawDrawing.rebuildSession()
+        }
     }
 
     private val observers = CanvasObserverRegistry(
@@ -181,7 +206,7 @@ class DrawCanvas(
         override fun surfaceCreated(holder: SurfaceHolder) {
             log.i("surface created $holder")
             // A new session over the surface: it shows the whole page, then the pen comes on.
-            inputHandler.updateActiveSurface()
+            updateActiveSurface()
         }
 
         override fun surfaceChanged(
@@ -194,8 +219,8 @@ class DrawCanvas(
 
             // Update page dimensions, redraw and refresh
             page.updateDimensions(width, height)
-            inputHandler.updateActiveSurface()
-            onSurfaceChanged(this@DrawCanvas)
+            updateActiveSurface()
+            if (DeviceCompat.isOnyxDevice) onSurfaceChanged(this@DrawCanvas)
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {

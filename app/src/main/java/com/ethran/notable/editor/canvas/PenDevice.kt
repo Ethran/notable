@@ -4,6 +4,8 @@ import android.view.View
 import com.ethran.notable.editor.utils.ERASER_SWATH_WIDTH
 import com.ethran.notable.editor.utils.Eraser
 import com.ethran.notable.editor.utils.RawDrawingArea
+import com.ethran.notable.utils.AppResult
+import com.ethran.notable.utils.DomainError
 import com.onyx.android.sdk.api.device.epd.EpdController
 import com.onyx.android.sdk.device.Device
 import com.onyx.android.sdk.pen.RawInputCallback
@@ -45,6 +47,9 @@ private val ERASER_INDICATOR_COLOR = android.graphics.Color.BLACK
  */
 private const val SELECT_ERASER_STYLE = 5
 private val SELECT_ERASER_PARAMS = floatArrayOf(5f, 9f, 9f, 0f)
+
+/** How long the user is told that a pen doesn't work. */
+internal const val PEN_ERROR_MS = 5000
 
 /** What the SDK sets when it closes a session. */
 private const val PEN_STATE_OFF = 0
@@ -108,8 +113,12 @@ object NoPenDevice : PenDevice {
  * Turns off a pen that the firmware kept from an app killed while writing: it would draw its ink over that
  * of [AndroidPen], and hold the screen.
  */
-fun turnOffLeftOnyxPen(view: View) = timed("setScreenHandWritingPenState(off)") {
-    EpdController.setScreenHandWritingPenState(view, PEN_STATE_OFF)
+fun turnOffLeftOnyxPen(view: View): AppResult<Unit, DomainError> = try {
+    timed("setScreenHandWritingPenState(off)") { EpdController.setScreenHandWritingPenState(view, PEN_STATE_OFF) }
+    AppResult.Success(Unit)
+} catch (t: Throwable) {
+    log.e("Turning off a left Onyx pen failed", t)
+    AppResult.Error(DomainError.DrawingError("The Onyx pen can't be turned off, and may draw too."))
 }
 
 /**
