@@ -1,0 +1,220 @@
+package com.ethran.notable.editor
+
+import android.graphics.Color
+import android.graphics.Rect
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntOffset
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ethran.notable.data.PageContent
+import com.ethran.notable.data.PageEdit
+import com.ethran.notable.data.db.Stroke
+import com.ethran.notable.data.model.FitMode
+import com.ethran.notable.data.model.SheetSize
+import com.ethran.notable.editor.state.Mode
+import com.ethran.notable.editor.utils.Eraser
+import com.ethran.notable.editor.utils.LassoMode
+import com.ethran.notable.editor.utils.Pen
+import com.ethran.notable.editor.utils.handleScribbleToErase
+import com.ethran.notable.editor.utils.handleSelect
+import com.ethran.notable.testing.A6_SHEET
+import com.ethran.notable.testing.Place
+import com.ethran.notable.testing.TestNotebook
+import com.ethran.notable.testing.assertSameContent
+import com.ethran.notable.testing.inNotebook
+import io.mockk.every
+import io.mockk.mockkObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import kotlin.math.roundToInt
+
+private val NARROW = SheetSize(A6_SHEET.width / 2, A6_SHEET.height)
+
+/** Every tool works over the breaks between the pages of a strip, and each stroke is on the page it begins on. */
+@RunWith(AndroidJUnit4::class)
+class StripEditingTest {
+
+    /** Opens the strip on its second page, which is [second], with the break to the third at the middle of the view, and no ink. */
+    private fun atABreak(second: SheetSize = A6_SHEET, test: suspend TestNotebook.() -> Unit) = inNotebook(
+        listOf(A6_SHEET, second, A6_SHEET, A6_SHEET), settings = { it.copy(fitPortrait = FitMode.FIT_TO_WIDTH, scribbleToEraseEnabled = true) }, isStrip = true,
+    ) {
+        allLoaded()
+        // The strip is still only read in the app. The mock stays: the view works on until it is closed.
+        mockkObject(view)
+        every { view.readOnlyReason } returns null
+        for (page in pages) data.pageDataManager.requestPageLoadJoin(page)
+        editor.history.commit(PageEdit(removed = pages.map { content(it) }.reduce { a, b -> a + b }))
+        turnTo(pages[1])
+        val down = at(2, 0, 0).second - view.viewHeight / 2
+        view.previewTransform(view.currentShowing, listOf(ScreenTransform(pan = Offset(0f, -down.toFloat()))))
+        allLoaded()
+        test()
+    }
+
+    private fun TestNotebook.content(page: String) =
+        PageContent(data.pageDataManager.getStrokes(page), data.pageDataManager.getImages(page))
+
+    /** Where ([x], [y]) of page [index] is on the screen. */
+    private fun TestNotebook.at(index: Int, x: Int, y: Int): Place {
+        val [scroll, zoom] = checkNotNull(view.shownPages[pages[index]]).viewport
+        return ((x - scroll.x) * zoom).roundToInt() to ((y - scroll.y) * zoom).roundToInt()
+    }
+
+    private fun TestNotebook.area(index: Int, left: Int, top: Int, right: Int, bottom: Int) =
+        at(index, left, top).let { [x, y] -> at(index, right, bottom).let { Rect(x, y, it.first, it.second) } }
+
+    private fun TestNotebook.strokes(index: Int): List<Stroke> = data.pageDataManager.getStrokes(pages[index])
+    private fun TestNotebook.counts() = pages.indices.map { strokes(it).size }
+
+    private fun TestNotebook.assertStart(index: Int, x: Int, y: Int) {
+        val start = strokes(index).single().points.first()
+        assertEquals("across", x.toFloat(), start.x, 2f)
+        assertEquals("down", y.toFloat(), start.y, 2f)
+    }
+
+    private val height = A6_SHEET.height
+
+    @Test(timeout = 60_000)
+    fun aStrokeOverABreak_isOnThePageItBeginsOn_andEveryEraserFindsIt() = atABreak {
+        write(at(1, 100, height - 60), at(2, 160, 60))
+        assertEquals(listOf(0, 1, 0, 0), counts())
+        assertStart(1, 100, height - 60)
+        checkPicture("written over the break")
+        val written = allContent()
+
+        erase(at(2, 100, 30), at(2, 200, 30))
+        assertEquals("erased where it runs over", 0, counts().sum())
+        checkPicture("erased")
+        val _ = editor.history.undo()
+        assertSameContent("back", written, allContent())
+
+        eraseIn(area(2, 80, 10, 220, 50))
+        assertEquals("by the lasso", 0, counts().sum())
+        val _ = editor.history.undo()
+
+        // Cut on the next page: the piece that begins there is that page's.
+        area(2, 80, 20, 220, 40).run {
+            erase(left to top, right to top, right to bottom, left to bottom, left to top, eraser = Eraser.TRIM)
+        }
+        assertEquals("a piece on each", listOf(0, 1, 1, 0), counts())
+        checkPicture("trimmed")
+        val _ = editor.history.undo()
+        assertSameContent("whole again", written, allContent())
+        checkPicture("whole again")
+
+        write(at(2, 300, 60), at(1, 300, height - 60))
+        assertEquals("upwards, from the page below", listOf(0, 1, 1, 0), counts())
+    }
+
+    @Test(timeout = 60_000)
+    fun aScribbleOnANarrowPage_erasesThere() = atABreak(NARROW) {
+        write(at(1, 60, height - 60), at(1, 100, height - 60))
+        write(at(2, 20, 200), at(2, 60, 200))
+        val zigzag = (0..8).map { at(1, if (it % 2 == 0) 50 else 110, height - 90 + it * 7) }
+        val [scroll, zoom] = view.viewport.value
+        val points = strokesIn(zigzag).single().map { it.copy(x = it.x / zoom + scroll.x, y = it.y / zoom + scroll.y) }
+        assertNotNull("erased", handleScribbleToErase(view, points, editor.history, Pen.BALLPEN, 5f, Color.BLACK, 0L, 5000L))
+        assertEquals("only the one under it", listOf(0, 0, 1, 0), counts())
+        checkPicture("scribbled over")
+    }
+
+    @Test(timeout = 60_000)
+    fun aSelectionOfTwoPages_movesAsOne() = atABreak(NARROW) {
+        write(at(1, 60, height - 80), at(1, 100, height - 60))
+        write(at(2, 160, 60), at(2, 200, 80))
+        val before = allContent()
+        fun around() = area(2, 80, -120, 260, 120)
+
+        assertTrue(select(around()))
+        assertEquals("of both pages", 2, selection.selection!!.content.strokes.size)
+        for ([x, y] in listOf(at(1, 80, height - 70), at(2, 180, 70)))
+            assertFalse("it floats, and isn't on its page", isInkAt(x.toFloat(), y.toFloat()))
+        checkPicture("lifted off")
+        tower.dropSelection()
+        assertSameContent("put back", before, allContent())
+
+        select(around())
+        moveSelection(0, 120)
+        tower.dropSelection()
+        assertEquals("both begin on the third page", listOf(0, 0, 2, 0), counts())
+        checkPicture("moved down")
+        val _ = editor.history.undo()
+        assertSameContent("undone", before, allContent())
+        checkPicture("undone")
+        val _ = editor.history.redo()
+        assertEquals("one of each", listOf(0, 0, 2, 0), counts())
+        val _ = editor.history.undo()
+
+        // The focus moves to another page while it floats.
+        select(around())
+        view.previewTransform(view.currentShowing, listOf(ScreenTransform(pan = Offset(0f, -500f))))
+        view.focusCentrePage()
+        val leftBefore = editor.pagesLeft.size
+        tower.selection.onAction(SelectionAction.Duplicate)
+        moveSelection(0, 0)
+        tower.dropSelection()
+        assertEquals("a copy of each, in its place", listOf(0, 2, 2, 0), counts())
+        for (index in 1..2) assertEquals(1, strokes(index).map { it.points.first().run { x.roundToInt() to y.roundToInt() } }.toSet().size)
+        allLoaded()
+        checkPicture("copied")
+        turnTo(pages[0])
+        assertTrue("the thumbnails of both are out of date", editor.pagesLeft.drop(leftBefore).containsAll(pages.slice(1..2)))
+    }
+
+    @Test(timeout = 60_000)
+    fun aLasso_selectsOnBothPages_andAPhotoGoesWithItsTop() = atABreak {
+        editor.insertPhoto(editor.newPhoto(width = 60, height = 40))
+        // The selection lies in the coordinates of the second page.
+        selection.update { it.copy(displacement = IntOffset(0, height + 20 - it.bounds.top)) }
+        tower.dropSelection()
+        fun photos() = pages.map { data.pageDataManager.getImages(it).size }
+        assertEquals("below the break", listOf(0, 0, 1, 0), photos())
+        write(at(1, 60, height - 60), at(1, 100, height - 40))
+        val around = area(1, 20, height - 100, 400, height + 200)
+            .run { listOf(left to top, right to top, right to bottom, left to bottom, left to top) }
+        handleSelect(view, tower.selection, LassoMode.TOUCH, editor.track(*around.toTypedArray()))
+        assertEquals("the photo and the stroke", 2, selection.selection!!.content.ids.size)
+        selection.update { it.copy(displacement = IntOffset(0, -130)) }
+        tower.dropSelection()
+        assertEquals("above it", listOf(0, 1, 0, 0), photos())
+        checkPicture("moved up", ignoredLinePx = 1)
+        val _ = editor.history.undo()
+        assertEquals(listOf(0, 0, 1, 0), photos())
+        checkPicture("undone", ignoredLinePx = 1)
+    }
+
+    /** From side to side of the page, which is narrower than the view. */
+    @Test(timeout = 60_000)
+    fun aCut_isMadeOnANarrowPage() = atABreak(NARROW) {
+        for (y in listOf(height - 120, height - 40)) write(at(1, 60, y), at(1, 100, y))
+        model.onToolbarAction(ToolbarAction.ChangeMode(Mode.Select))
+        handleSelect(view, tower.selection, LassoMode.TOUCH, editor.track(at(1, 10, height - 80), at(1, NARROW.width - 10, height - 80)))
+        assertEquals(pages[1], selection.cutPageId)
+        drag(y = 20, steps = 1)
+        until("the cut is done") { selection.firstPageCut == null }
+        val tops = strokes(1).map { it.points.first().y }.sorted()
+        assertEquals("above it", height - 120f, tops[0], 2f)
+        assertTrue("below it", tops[1] > height - 35)
+    }
+
+    /** A cut is of one page: what is selected on another closes it, and no scroll moves ink by its line. */
+    @Test(timeout = 60_000)
+    fun anOpenCut_isOfThePageUnderIt() = atABreak {
+        write(at(1, 100, height - 40), at(1, 200, height - 40))
+        write(at(2, 100, 100), at(2, 200, 100))
+        model.onToolbarAction(ToolbarAction.ChangeMode(Mode.Select))
+        val y = at(2, 0, 40).second
+        handleSelect(view, tower.selection, LassoMode.TOUCH, editor.track(*Array(21) { it * view.viewWidth / 20 to y }))
+        assertNotNull("open", selection.firstPageCut)
+        assertEquals(pages[2], selection.cutPageId)
+        drag(y = 50, steps = 1)
+        until("the cut is done") { selection.firstPageCut == null }
+        assertNull(selection.cutPageId)
+        assertEquals("the page above is left alone", (height - 40).toFloat(), strokes(1).single().points.first().y, 2f)
+        assertTrue("its own ink has moved", strokes(2).single().points.first().y > 120f)
+    }
+}

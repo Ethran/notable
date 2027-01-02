@@ -11,14 +11,15 @@ import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 
 /**
- * Strokes and images that float over the page until they are put down, in page coordinates. A move or a resize
- * makes a new one: don't change [bounds] or [picture] in place.
+ * Strokes and images that float over the view until they are put down, in the coordinates of page [pageId]. In a
+ * strip they may lie over other pages. A move or a resize makes a new one: don't change [bounds] or [picture] in place.
  */
 data class Selection(
+    val pageId: String,
     val content: PageContent,
     /**
-     * The [content] as it is on the page, which has it until the selection is put down, and is drawn without it.
-     * Empty for what isn't on the page yet: a paste, a copy or a new photo.
+     * The [content] as it is on its pages, which have it until the selection is put down, and are drawn without it.
+     * Empty for what isn't on a page yet: a paste, a copy or a new photo.
      */
     val lifted: PageContent,
     /** The part of the page that [picture] shows, before [displacement]. */
@@ -29,12 +30,13 @@ data class Selection(
     val isPictureWhole: Boolean,
     /** How far it has moved from [bounds]. */
     val displacement: IntOffset = IntOffset.Zero,
+    val isResized: Boolean = false,
 ) {
     /** Where it is now: [bounds] moved by [displacement]. */
     val movedBounds: Rect get() = Rect(bounds).apply { offset(displacement.x, displacement.y) }
 
-    /** Whether putting it down changes the page. */
-    val isChanged: Boolean get() = displacement != IntOffset.Zero || content != lifted
+    /** Whether putting it down changes a page. */
+    val isChanged: Boolean get() = lifted.isEmpty || isResized || displacement != IntOffset.Zero
 
     /** Only a single image can be resized. */
     val isResizable: Boolean get() = content.images.size == 1 && content.strokes.isEmpty()
@@ -48,8 +50,9 @@ data class Selection(
  * writer of the editor's "selection active" flag, so the flag is never behind the selection.
  */
 class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
-    // A page cut is a lasso line across the whole page, here in page coordinates. Panning moves what lies below the
-    // first one; a second one selects what lies between them.
+    // A page cut is a lasso line across the whole page, here in the coordinates of page [cutPageId]. Panning moves what
+    // lies below the first one; a second one selects what lies between them.
+    var cutPageId: String? = null
     var firstPageCut by mutableStateOf<List<SimplePointF>?>(null)
     var secondPageCut by mutableStateOf<List<SimplePointF>?>(null)
 
@@ -66,8 +69,7 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     /** Opens [new] in place of the selection open now, if any. */
     fun open(new: Selection) {
         // A page cut left open would take the next drag, and drop the selection with it.
-        firstPageCut = null
-        secondPageCut = null
+        closePageCuts()
         liftedIds = new.lifted.ids
         if (refreshHandle == null) refreshHandle = EpdRefreshArbiter.acquire("selection")
         show(new)
@@ -86,11 +88,16 @@ class SelectionState(private val onActiveChanged: (Boolean) -> Unit = {}) {
     /** Closes the selection and the page cuts. Saves nothing. */
     fun reset() {
         returnLifted()
-        firstPageCut = null
-        secondPageCut = null
+        closePageCuts()
         show(null)
         refreshHandle?.release()
         refreshHandle = null
+    }
+
+    private fun closePageCuts() {
+        cutPageId = null
+        firstPageCut = null
+        secondPageCut = null
     }
 
     private fun show(new: Selection?) {

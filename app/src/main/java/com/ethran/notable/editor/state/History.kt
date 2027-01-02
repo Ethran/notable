@@ -11,16 +11,17 @@ import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.events.AppEvent
 import com.ethran.notable.data.events.AppEventBus
 import com.ethran.notable.editor.PageView
+import com.ethran.notable.editor.notebook.ShownPages
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import io.shipbook.shipbooksdk.ShipBook
 
 /**
- * Makes the edits of the page [pageView] shows, and undoes and redoes them ([UndoSteps]). It draws what
+ * Makes the edits of the pages [pageView] shows, and undoes and redoes them ([UndoSteps]). It draws what
  * it changes into the view; the caller posts that to the screen, once for each gesture.
  *
- * Every edit of the shown page goes through here, so none is made while that is [read-only][PageView.isReadOnly].
+ * Every edit of what is shown goes through here, so none is made while that is [read-only][PageView.isReadOnly].
  */
 @MainThread
 class History @AssistedInject constructor(
@@ -33,7 +34,10 @@ class History @AssistedInject constructor(
     // The time a stroke is drawn at; tests replace it.
     internal var clock: () -> Long = SystemClock::uptimeMillis
 
-    /** Makes [edit] as one step. Returns the area of the screen it changed. */
+    /**
+     * Makes [edit] as one step, with what it adds on the pages that belongs to ([ShownPages.assignToPages]): any page of
+     * the strip shown may be named for it. Returns the area of the screen it changed.
+     */
     @IgnorableReturnValue
     fun commit(edit: PageEdit): Rect = pageView.drawEdit(commitWithoutDrawing(edit))
 
@@ -50,7 +54,7 @@ class History @AssistedInject constructor(
 
     // Whoever edits asks first whether the page takes it. Nothing is made of an edit that comes all the same.
     private fun applyEdit(edit: PageEdit): PageEdit {
-        if (!pageView.isReadOnly) return pageView.applyEdit(edit)
+        if (!pageView.isReadOnly) return pageView.applyEdit(edit.copy(added = pageView.shownPages.assignToPages(edit.added)))
         log.e("Edit dropped, page ${pageView.currentPageId} is read-only")
         return PageEdit()
     }
@@ -70,7 +74,7 @@ class History @AssistedInject constructor(
     fun commitScribble(scribble: Stroke, content: PageContent): Rect {
         val applied = applyEdit(PageEdit(removed = content))
         if (applied.isEmpty) return Rect()
-        val scribbled = PageContent(listOf(scribble))
+        val scribbled = pageView.shownPages.assignToPages(PageContent(listOf(scribble)))
         record(PageEdit(added = scribbled))
         record(applied + PageEdit(removed = scribbled))
         return pageView.drawEdit(applied)

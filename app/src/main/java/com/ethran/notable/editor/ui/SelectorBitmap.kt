@@ -51,13 +51,14 @@ val strokeStyle = Stroke(
     pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
 )
 
-/** The open selection, if any, over its page, with its buttons. */
+/** The open selection, if any, over the view, with its buttons. */
 @Composable
 fun SelectedBitmap(controller: SelectionController) {
     val selection = controller.state.selection ?: return
     val page = controller.page
-    // Read whenever the view moves: the selection lies on the page, and scrolls and zooms with it.
-    val viewport by page.viewport.collectAsStateWithLifecycle()
+    // Read whenever the view moves: the selection lies on its page, and scrolls and zooms with it.
+    val view by page.viewport.collectAsStateWithLifecycle()
+    val viewport = remember(view, selection.pageId) { page.shownPages[selection.pageId]?.viewport } ?: return
     val onPage = selection.movedBounds
     val onScreen = viewport.toScreen(onPage)
     // Not onScreen's size: that is rounded with its place, so it would change by a pixel during a drag.

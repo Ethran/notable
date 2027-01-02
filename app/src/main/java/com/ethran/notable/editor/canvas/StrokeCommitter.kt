@@ -1,7 +1,6 @@
 package com.ethran.notable.editor.canvas
 
 import android.graphics.Rect
-import androidx.compose.ui.geometry.Offset
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.EditorViewModel
@@ -63,7 +62,7 @@ class StrokeCommitter(
             rawDrawing.commitErase(track.inkArea.toScreenArea(), byPen = true)
             return
         }
-        val erased = handleErase(page, history, pathOnPage(track), eraser = toolbarState.eraser)
+        val erased = handleErase(page, history, track.path(), eraser = toolbarState.eraser)
 
         // Single atomic commit of the whole touched region: the native eraser indicator
         // track spans inkArea, the erased strokes' bounds are in erased, so repainting
@@ -96,7 +95,7 @@ class StrokeCommitter(
             page = page,
             selection = drawCanvas.selection,
             lassoMode = toolbarState.lassoMode,
-            points = pathOnPage(track)
+            track = track.path()
         )
         drawCanvas.refreshUi(track.inkArea)
     }
@@ -147,10 +146,7 @@ class StrokeCommitter(
         points
     )
 
-    private fun pathOnPage(track: PenTrack): List<SimplePointF> {
-        val viewport = page.viewport.value
-        return track.points.map { point -> viewport.toPage(Offset(point.x, point.y)).let { SimplePointF(it.x, it.y) } }
-    }
+    private fun PenTrack.path(): List<SimplePointF> = points.map { SimplePointF(it.x, it.y) }
 
     /** The live ink of [track] and what it [changed] on the screen. */
     private fun inkAreaWith(track: PenTrack, changed: Rect?) =

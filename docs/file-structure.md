@@ -49,7 +49,7 @@ com.ethran.notable/
         - NearbyPages.kt — The pages near the view: holds and loads them.
         - StripPageReader.kt — Gets one page of a strip ready to draw: its preview, then its data, background, images and strokes.
         - StripRenderer.kt, StripToDraw.kt — Draws a strip: the desk, all paper, then all ink; and what a draw goes by.
-        - ShownPages.kt — Which pages a view shows and where, a page by itself or a strip: what tools will ask.
+        - ShownPages.kt — Which pages a view shows and where, a page by itself or a strip: what tools ask.
     - state/ — Editor-specific state management:
         - History.kt — Makes and draws the edits of the shown page, and undoes and redoes them.
         - UndoSteps.kt — The edits that can be undone and redone, per page.

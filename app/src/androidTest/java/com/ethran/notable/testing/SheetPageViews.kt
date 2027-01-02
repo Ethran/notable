@@ -30,6 +30,9 @@ internal class SheetPageViews(private val context: Context) : AutoCloseable {
     private val leases = PageLeases(data.pageDataManager)
     private val views = mutableListOf<PageView>()
 
+    /** The pages a view has left, in that order. */
+    val left = mutableListOf<String>()
+
     /** A page with [sheet] (null: an infinite page), in no notebook; returns its id. */
     suspend fun seedPage(sheet: SheetSize?): String = Page(sheet = sheet).also { data.db.pageDao().create(it) }.id
 
@@ -51,6 +54,7 @@ internal class SheetPageViews(private val context: Context) : AutoCloseable {
                 viewHeight = height,
                 snackManager = SnackState(),
                 onPageShown = onPageShown,
+                onPageLeft = { left += it },
                 onFocusMoved = onFocusMoved,
                 liftedIds = liftedIds,
             )

@@ -187,7 +187,7 @@ internal class TestNotebook(private val isStrip: Boolean) : AutoCloseable {
     }
 
     fun erase(vararg at: Place, eraser: Eraser = Eraser.PEN) {
-        val _ = handleErase(view, editor.history, editor.path(*at), eraser)
+        val _ = handleErase(view, editor.history, editor.track(*at), eraser)
     }
 
     /** Encloses [area] with the lasso eraser. */
