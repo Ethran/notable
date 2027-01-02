@@ -180,10 +180,13 @@ class SelectionController(
     private fun delete() {
         checkMainThread("SelectionController.delete")
         val selection = state.selection ?: return
-        // Undo brings a moved or resized selection back as it was, and a copy or paste, which isn't on the page yet,
-        // where it was shown.
-        if (selection.lifted.isEmpty) history.record(PageEdit(removed = selection.movedContent()))
-        else history.commitWithoutDrawing(PageEdit(removed = selection.lifted))
+        // Undo brings a moved or resized selection back as it was. A copy or paste isn't on the page yet: it comes back
+        // where it was shown, and the next undo takes it away, as if it had been put down and then deleted.
+        if (selection.lifted.isEmpty) {
+            val shown = selection.movedContent()
+            history.record(PageEdit(added = shown))
+            history.record(PageEdit(removed = shown))
+        } else history.commitWithoutDrawing(PageEdit(removed = selection.lifted))
         state.reset()
         refreshIfPenStaysOff()
     }

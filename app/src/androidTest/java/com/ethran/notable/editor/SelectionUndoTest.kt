@@ -91,15 +91,22 @@ class SelectionUndoTest {
     }
 
     @Test(timeout = 60000)
-    fun undoOfADeletedCopy_bringsItBackWhereItWasShown() = runBlocking {
+    fun undoOfADeletedCopy_bringsItBackWhereItWasShown_thenTakesItAway() = runBlocking {
         onMain {
             selection.onAction(SelectionAction.Duplicate)
             val shown = selection.state.selection!!.displacement
             selection.onAction(SelectionAction.Delete)
             assertEquals("deleted", original, looks())
             history.undo()
+            val withCopies = looks()
             val copies = original.values.map { it.copy(left = it.left + shown.x, top = it.top + shown.y) }
-            assertEquals("copies", copies.toSet(), (looks() - original.keys).values.toSet())
+            assertEquals("copies", copies.toSet(), (withCopies - original.keys).values.toSet())
+            history.undo()
+            assertEquals("the copying undone", original, looks())
+            history.redo()
+            assertEquals("copied again", withCopies, looks())
+            history.redo()
+            assertEquals("deleted again", original, looks())
         }
     }
 
