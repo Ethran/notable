@@ -27,7 +27,8 @@ com.ethran.notable/
 - editor/ — The core note-taking engine
     - canvas/ — The drawing surface and its hardware-specific logic (see `docs/raw-drawing.md`):
         - DrawCanvas.kt — The `SurfaceView` the editor draws on.
-        - OnyxInputHandler.kt — Onyx raw drawing (pen input → strokes, erasing, lasso).
+        - OnyxInputHandler.kt — The Onyx pen: its style, and what it did as a `PenTrack`.
+        - StrokeCommitter.kt — Puts what a pen did into the page: strokes, erasing, lasso. The same for every pen.
         - PenTrack.kt — What a pen did from touching the screen to leaving it, without types of the Onyx SDK.
         - RawDrawingController.kt — The only owner of the canvas surface and of the pen's on/off state.
         - SurfaceWriter.kt — The only code that locks and posts the surface.

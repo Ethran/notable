@@ -35,7 +35,7 @@ also leave strokes without live ink.
   The open session moves there each time the pen comes on (`PenDevice.updateArea`).
 - Call `DrawCanvas.refreshUi(dirtyRect)` to show a changed area of the page
   bitmap. Pass the rectangle in [screen coordinates](editor-state-and-view.md#pageview)
-  after scroll and zoom, or `null` for the whole page. `OnyxInputHandler` reports
+  after scroll and zoom, or `null` for the whole page. `StrokeCommitter` reports
   strokes and commits erases after updating the page bitmap.
 - For an explicit regional e-ink refresh in `ANIMATION_MONO` mode, pass a
   screen-space rectangle to [`refreshScreenRegion`](../app/src/main/java/com/ethran/notable/editor/utils/einkHelper.kt).
@@ -51,7 +51,7 @@ also leave strokes without live ink.
 
 ## Stroke points
 
-- Convert touch points with `toStrokePoint`. Store pressure in [0, 1] with
+- Convert touch points with `copyInput`, and to the page with `PageViewport.toPage`. Store pressure in [0, 1] with
   `maxPressure = 1`, and pass `stroke.maxPressure` to the pen wrappers.
 - Hit-test line segments. A stroke can consist of just two distant points.
 
