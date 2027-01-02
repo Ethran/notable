@@ -4,9 +4,11 @@ import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.graphics.RectF
 import android.view.View
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.createBitmap
+import androidx.core.graphics.toRect
 import androidx.core.graphics.withSave
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
@@ -17,6 +19,7 @@ import com.ethran.notable.editor.drawing.inkBounds
 import com.ethran.notable.editor.drawing.isTextured
 import com.ethran.notable.editor.utils.Pen
 import com.ethran.notable.editor.utils.createStroke
+import com.ethran.notable.editor.utils.minus
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import com.ethran.notable.utils.map
@@ -124,7 +127,7 @@ class StrokePreview(
     private val rest = ArrayList<StrokePoint>()
     private var drawnBefore = 0
     private var end: Stroke? = null // of [rest], until that changes
-    private var pictureFailed = false // the whole stroke is drawn anew then
+    private var nextPictureBytes = 0L // at least; a next picture that didn't fit isn't tried again with less room
 
     // The grains of a texture would be denser where pieces overlap.
     private val overlap = if (style.pen.isTextured) 0 else OVERLAP
@@ -137,7 +140,7 @@ class StrokePreview(
         added.mapTo(rest, viewport::toPage)
         end = null
         val full = pictureBytes + room
-        while (!pictureFailed && rest.size - drawnBefore > PIECE + END) {
+        while (rest.size - drawnBefore > PIECE + END && nextPictureBytes <= full - pictureBytes) {
             val last = drawnBefore + PIECE
             if (!keep(stroke(rest.subList(0, last + 1)), full - pictureBytes)) return
             rest.subList(0, last - overlap).clear()
@@ -147,16 +150,24 @@ class StrokePreview(
 
     /** Keeps [part] as a picture. Returns false if that takes more than [room], or fails. */
     private fun keep(part: Stroke, room: Long): Boolean {
-        val area = viewport.toScreen(inkBounds(part))
+        val area = screenArea(part)
         if (!area.intersect(limit)) return true // nothing to see of it
-        if (4L * area.width() * area.height() > room) return false
+        nextPictureBytes = 4L * area.width() * area.height()
+        if (nextPictureBytes > room) return false
         val picture = picture(part, area).onFailure {
-            pictureFailed = true
+            nextPictureBytes = Long.MAX_VALUE // no more pictures of this stroke
             return false
         }
+        nextPictureBytes = 0
         pieces += Piece(picture, area.left.toFloat(), area.top.toFloat())
         pictureBytes += picture.allocationByteCount
         return true
+    }
+
+    /** Whole pixels around the ink of [part], so at least one each way. */
+    private fun screenArea(part: Stroke): Rect {
+        val ink = RectF(inkBounds(part)) - viewport.scroll
+        return RectF(ink.left * viewport.zoom, ink.top * viewport.zoom, ink.right * viewport.zoom, ink.bottom * viewport.zoom).toRect()
     }
 
     private fun picture(part: Stroke, area: Rect): AppResult<Bitmap, DomainError> = try {
