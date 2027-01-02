@@ -15,6 +15,7 @@ import com.ethran.notable.data.ensureImagesFolder
 import com.ethran.notable.editor.drawing.ImageCache
 import com.ethran.notable.editor.drawing.drawImage
 import com.ethran.notable.io.sanitizeFileName
+import com.ethran.notable.testing.NeedsAndroid
 import com.ethran.notable.testing.TestDatabaseFactory
 import com.ethran.notable.testing.createAppRepositoryForTest
 import com.ethran.notable.utils.AppResult
@@ -38,6 +39,7 @@ import java.text.Normalizer
 import java.util.UUID
 
 /** An image that was added on one device shows on another one. */
+@NeedsAndroid("the network's security")
 @RunWith(AndroidJUnit4::class)
 class SyncedImageTest {
 

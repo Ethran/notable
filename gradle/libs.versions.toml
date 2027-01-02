@@ -21,6 +21,9 @@ kotlin = "2.5.0"
 kotlinxCoroutines = "1.11.0"
 kotlinxSerializationJson = "1.13.0"
 ktor = "3.6.3"
+# Android's own graphics for the tests on a computer (desktopTest): what Android Studio draws previews with.
+layoutlib = "17.1.1"
+layoutlibApi = "32.5.3"
 lifecycleRuntimeKtx = "2.11.1"
 lz4Java = "1.17.1"
 mockk = "1.14.13"
@@ -36,6 +39,7 @@ runtime = "1.13.1"
 rxandroid = "2.1.1"
 rxjava = "2.2.21"
 shipbooksdk = "2.0.0"
+sqliteJdbc = "3.55.0.0"
 ui = "1.13.1"
 workRuntimeKtx = "2.12.0"
 # detekt bundles its own Kotlin compiler, which must not be older than our Kotlin version.
@@ -83,7 +87,11 @@ ktor-server-cio = { group = "io.ktor", name = "ktor-server-cio", version.ref = "
 ktor-server-test-host = { group = "io.ktor", name = "ktor-server-test-host", version.ref = "ktor" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
 kotlin-metadata-jvm = { group = "org.jetbrains.kotlin", name = "kotlin-metadata-jvm", version.ref = "kotlin" }
+layoutlib = { group = "com.android.tools.layoutlib", name = "layoutlib", version.ref = "layoutlib" }
+layoutlib-api = { group = "com.android.tools.layoutlib", name = "layoutlib-api", version.ref = "layoutlibApi" }
+layoutlib-runtime = { group = "com.android.tools.layoutlib", name = "layoutlib-runtime", version.ref = "layoutlib" }
 lz4-java = { group = "at.yawk.lz4", name = "lz4-java", version.ref = "lz4Java" }
+mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
 mockk-android = { group = "io.mockk", name = "mockk-android", version.ref = "mockk" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 onyxsdk-base = { group = "com.onyx.android.sdk", name = "onyxsdk-base", version.ref = "onyxsdkBase" }
@@ -92,6 +100,7 @@ onyxsdk-pen = { group = "com.onyx.android.sdk", name = "onyxsdk-pen", version.re
 rxandroid = { group = "io.reactivex.rxjava2", name = "rxandroid", version.ref = "rxandroid" }
 rxjava = { group = "io.reactivex.rxjava2", name = "rxjava", version.ref = "rxjava" }
 shipbooksdk = { group = "io.shipbook", name = "shipbooksdk", version.ref = "shipbooksdk" }
+sqlite-jdbc = { group = "org.xerial", name = "sqlite-jdbc", version.ref = "sqliteJdbc" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

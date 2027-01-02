@@ -1,13 +1,16 @@
 package com.ethran.notable.db
 
 import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.db.decode
 import com.ethran.notable.data.db.encode
-import org.junit.Test
 import kotlin.math.pow
 import kotlin.math.sqrt
+import org.junit.Test
+import org.junit.runner.RunWith
 
+@RunWith(AndroidJUnit4::class)
 class EncodingTest {
     @Test(timeout = 30000)
     fun simpleTest() {

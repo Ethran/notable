@@ -1,8 +1,8 @@
 package com.ethran.notable.data.db
 
-import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.ethran.notable.testing.TestDatabaseFactory
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -20,10 +20,7 @@ class EmptyIdEdgeCaseTest {
 
     @Before
     fun createDb() {
-        db = Room.inMemoryDatabaseBuilder(
-            ApplicationProvider.getApplicationContext(),
-            AppDatabase::class.java
-        ).allowMainThreadQueries().build()
+        db = TestDatabaseFactory.createInMemory(ApplicationProvider.getApplicationContext())
         notebookDao = db.notebookDao()
         pageDao = db.pageDao()
     }
