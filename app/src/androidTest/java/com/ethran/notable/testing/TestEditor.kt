@@ -4,8 +4,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Rect
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
@@ -48,10 +48,13 @@ import io.mockk.unmockkStatic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -216,7 +219,10 @@ internal class TestEditor : AutoCloseable {
      */
     suspend fun checkPicture(ignoredLinePx: Int = 0, steps: () -> String) {
         // Photos may still be read, and come with a redraw then.
-        await("the photos are read") { !view.preparer.isReadingImages }
+        val areRead = withTimeoutOrNull(10_000) { while (view.preparer.isReadingImages) delay(10) } != null
+        assertTrue("the photos are read", areRead)
+        assertTrue("the page is loaded", view.isPageDataLoaded)
+        assertEquals("the screen shows the page's own bitmap, not a zoom", view.windowedBitmap.generationId, view.screenKey)
         // Another context, so that its reads aren't counted.
         val newPainter = ContentPainter(ContextWrapper(app))
         newPainter.readImages(view.images, view.zoom)
