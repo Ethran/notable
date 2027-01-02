@@ -11,6 +11,7 @@ import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.SelectionController
 import com.ethran.notable.editor.canvas.DrawCanvas
 import com.ethran.notable.editor.canvas.FastInkView
+import com.ethran.notable.editor.canvas.PenTouches
 import com.ethran.notable.editor.state.History
 import io.shipbook.shipbooksdk.ShipBook
 
@@ -23,6 +24,7 @@ fun EditorSurface(
     page: PageView,
     history: History,
     selection: SelectionController,
+    penTouches: PenTouches,
 ) {
     val coroutineScope = rememberCoroutineScope()
     log.i("recompose surface")
@@ -39,6 +41,7 @@ fun EditorSurface(
             )
             canvas.registerObservers()
             val pen = canvas.androidPen
+            penTouches.pen = pen
             if (pen == null) canvas
             else FrameLayout(ctx).apply {
                 addView(canvas)

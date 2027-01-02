@@ -297,24 +297,3 @@ class AndroidPen(
         StrokeRenderers.current.drawStroke(canvas, stroke, Offset.Zero)
     }
 }
-
-/**
- * PROTOTYPE. Brings every touch of the editor to [AndroidPen], also a pen that comes after a resting palm:
- * the canvas itself never gets a touch that began with a finger. For trying this on a phone, a finger can
- * write too; two fingers still move the page.
- */
-object PenTouches {
-    var pen: AndroidPen? = null
-
-    /** The touch under way is, or was, a stroke: no gesture is made of it. */
-    var tookTouch = false
-        private set
-
-    fun onTouch(event: MotionEvent) {
-        val isDown = event.actionMasked == MotionEvent.ACTION_DOWN
-        val finger = isDown && GlobalAppSettings.current.fingerWrites && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
-        val writes = pen?.onTouch(event, finger) == true
-        // A second finger ends the stroke of the first, and the two make a gesture.
-        tookTouch = writes || (tookTouch && !isDown && event.pointerCount == 1)
-    }
-}

@@ -114,14 +114,8 @@ class DrawCanvas(
     /** Whether [androidPen] may write now. */
     val canWrite: Boolean get() = penMayWrite && rawDrawing.showsPage
 
-    override fun onAttachedToWindow() {
-        super.onAttachedToWindow()
-        PenTouches.pen = androidPen
-    }
-
     override fun onDetachedFromWindow() {
         androidPen?.reset()
-        if (PenTouches.pen === androidPen) PenTouches.pen = null
         super.onDetachedFromWindow()
     }
 

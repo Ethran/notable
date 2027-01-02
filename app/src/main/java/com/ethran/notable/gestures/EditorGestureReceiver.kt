@@ -14,12 +14,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerType
-import androidx.compose.ui.input.pointer.motionEventSpy
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
@@ -28,7 +26,6 @@ import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.editor.canvas.PenTouches
 import com.ethran.notable.editor.ui.SelectionVisualCues
-import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 
 import io.shipbook.shipbooksdk.ShipBook
@@ -45,6 +42,7 @@ private val log = ShipBook.getLogger("GestureReceiver")
  */
 private class GestureContext(
     val actions: GestureActions,
+    val penTouches: PenTouches,
     val appSettings: AppSettings,
     val scope: CoroutineScope,
     val view: View,
@@ -83,10 +81,10 @@ private class Recognizer {
 private enum class TrackResult { Completed, Aborted, ConsumedByOther }
 
 
-@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun EditorGestureReceiver(
     actions: GestureActions,
+    penTouches: PenTouches,
 ) {
     val coroutineScope = rememberCoroutineScope()
     val appSettings = GlobalAppSettings.current
@@ -95,10 +93,11 @@ fun EditorGestureReceiver(
     val view = LocalView.current
     Box(
         modifier = Modifier
-            .then(if (DeviceCompat.isOnyxDevice) Modifier else Modifier.motionEventSpy(PenTouches::onTouch))
+            .then(penTouches.modifier())
             .pointerInput(appSettings) {
                 val ctx = GestureContext(
                     actions = actions,
+                    penTouches = penTouches,
                     appSettings = appSettings,
                     scope = coroutineScope,
                     view = view,
@@ -136,7 +135,7 @@ fun EditorGestureReceiver(
                             TrackResult.Completed -> {}
                         }
 
-                        if (PenTouches.tookTouch) return@awaitEachGesture // it was a stroke
+                        if (penTouches.tookTouch) return@awaitEachGesture // it was a stroke
                         if (finishModalGesture(recognizer, ctx)) return@awaitEachGesture
                         if (ctx.shouldAbort()) return@awaitEachGesture
 
@@ -218,7 +217,7 @@ private suspend fun AwaitPointerEventScope.trackGesture(
                 recognizer.tracker.update(relandEvent.changes)
             }
         }
-        if (PenTouches.tookTouch) { // and this is the palm, or the finger that writes
+        if (ctx.penTouches.tookTouch) { // and this is the palm, or the finger that writes
             if (recognizer.mode != GestureMode.Normal) return TrackResult.Aborted
             continue
         }
