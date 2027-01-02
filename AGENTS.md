@@ -14,6 +14,7 @@ Use JDK 21 as in CI. Check `JAVA_HOME` if Gradle cannot find the JDK.
 ./gradlew testDebugUnitTest
 ./gradlew testDebugUnitTest --tests '*OpenPageTest'  # focused example
 ./gradlew :app:detekt
+./gradlew :app:desktopTest  # most Android tests, on the computer; takes --tests too
 ./gradlew connectedDebugAndroidTest  # requires a device or emulator
 ```
 

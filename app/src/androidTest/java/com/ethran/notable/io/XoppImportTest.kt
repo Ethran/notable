@@ -21,6 +21,7 @@ import com.ethran.notable.data.db.StrokeRepository
 import com.ethran.notable.data.db.toStrokePoints
 import com.ethran.notable.data.events.DefaultAppEventBus
 import com.ethran.notable.editor.utils.Pen
+import com.ethran.notable.testing.NeedsAndroid
 import com.ethran.notable.testing.ScreenSizeRule
 import com.ethran.notable.testing.TestDatabaseFactory
 import com.ethran.notable.utils.AppResult
@@ -43,6 +44,7 @@ import java.util.zip.GZIPOutputStream
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
+@NeedsAndroid("the assets of the tests")
 @RunWith(AndroidJUnit4::class)
 class XoppImportTest {
 

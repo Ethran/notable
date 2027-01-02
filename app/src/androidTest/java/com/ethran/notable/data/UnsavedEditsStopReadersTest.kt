@@ -29,6 +29,7 @@ import com.ethran.notable.sync.SyncProgressReporterImpl
 import com.ethran.notable.sync.SyncSettings
 import com.ethran.notable.sync.SyncState
 import com.ethran.notable.sync.WebDavClientFactoryPort
+import com.ethran.notable.testing.NeedsAndroid
 import com.ethran.notable.utils.AppResult
 import com.ethran.notable.utils.DomainError
 import io.mockk.Called
@@ -55,6 +56,7 @@ import java.io.IOException
  * Export and sync read pages from the database, so when [PageSaver] cannot write the editor's edits
  * there they stop before reading or sending anything, and leave the next run free to try again.
  */
+@NeedsAndroid("a PDF writer")
 @RunWith(AndroidJUnit4::class)
 class UnsavedEditsStopReadersTest {
 

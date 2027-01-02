@@ -38,6 +38,7 @@ import com.ethran.notable.editor.drawing.onyx.OnyxStrokeRenderer
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
 import com.ethran.notable.editor.utils.ImageHandler
+import com.ethran.notable.io.copyBitmapToClipboard
 import com.ethran.notable.io.uriToBitmap
 import com.ethran.notable.utils.AppResult
 import io.mockk.every
@@ -142,6 +143,9 @@ internal class TestEditor : AutoCloseable {
             if (firstArg<Context>() === app) photoReads.incrementAndGet()
             callOriginal()
         }
+        // The picture of what is copied is for other apps.
+        mockkStatic(::copyBitmapToClipboard)
+        every { copyBitmapToClipboard(any(), any()) } returns Unit
         // Of what the view model does for a new page. The rest stores it as the last one opened, and loads the settings again.
         val closeSelection: (String) -> Unit = { viewModel.selectionState.reset() }
         view = views.open(pageId, WIDTH, HEIGHT, closeSelection) { viewModel.selectionState.liftedIds }
@@ -169,6 +173,7 @@ internal class TestEditor : AutoCloseable {
         views.close()
         unmockkObject(OnyxStrokeRenderer)
         unmockkStatic(RENDER_FROM_FILE)
+        unmockkStatic(::copyBitmapToClipboard)
         photos.forEach { it.delete() }
         GlobalAppSettings.updateInMemory { settings }
     }

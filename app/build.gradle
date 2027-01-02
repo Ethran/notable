@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     alias libs.plugins.android.application
     alias libs.plugins.google.devtools.ksp
@@ -113,6 +115,15 @@ tasks.withType(org.jetbrains.kotlin.gradle.tasks.KotlinCompile).configureEach {
     }
 }
 
+configurations {
+    desktopTestRuntime
+    desktopTestData
+}
+
+def osName = System.getProperty('os.name').toLowerCase()
+def desktopSystem = osName.contains('win') ? 'win' : !osName.contains('mac') ? 'linux' :
+        System.getProperty('os.arch') == 'aarch64' ? 'mac-arm' : 'mac'
+
 dependencies {
     implementation libs.androidx.core.ktx
     implementation libs.androidx.ui
@@ -204,7 +215,47 @@ dependencies {
     testImplementation libs.ktor.server.test.host
     testImplementation libs.kotlinx.coroutines.test
 
+    // desktopTest: Android's own graphics on a computer
+    testCompileOnly libs.layoutlib
+    testCompileOnly libs.layoutlib.api
+    desktopTestRuntime libs.layoutlib
+    desktopTestRuntime libs.layoutlib.api
+    desktopTestRuntime libs.sqlite.jdbc
+    desktopTestData(variantOf(libs.layoutlib.runtime) { classifier(desktopSystem) }) { transitive = false }
+    testImplementation libs.mockk
+
     detektPlugins libs.compose.rules.detekt
+}
+
+def desktopTestData = tasks.register('desktopTestData', Sync) {
+    from { configurations.desktopTestData.collect { zipTree(it) } }
+    include 'data/**'
+    into layout.buildDirectory.dir('layoutlib')
+}
+
+// Runs the Android tests on this computer, without a tablet or an emulator: what they need of Android is
+// in src/test, package desktop. Left out are those that use the screen or Android's own database.
+tasks.register('desktopTest', Test) {
+    description = 'Runs the Android tests that need no device on this computer.'
+    group = 'verification'
+    def unitTests = tasks.named('testDebugUnitTest', Test)
+    def androidTests = tasks.named('compileDebugAndroidTestKotlin').flatMap { it.destinationDirectory }
+    testClassesDirs = files(androidTests)
+    // src/test comes first, as it has stand-ins for some classes of the app and of src/androidTest. Layoutlib comes in
+    // place of Gradle's android.jar, which has no code.
+    classpath = files(unitTests.map { it.classpath.filter { it.name != 'android.jar' } }, androidTests, configurations.desktopTestRuntime)
+    def onDevice = ['androidx/compose/ui/test', 'androidx/room/testing', 'android/graphics/pdf']
+    exclude { file ->
+        !file.directory && onDevice.any { file.file.getText('ISO-8859-1').contains(it) }
+    }
+    inputs.files(desktopTestData)
+    systemProperty 'layoutlib', layout.buildDirectory.dir('layoutlib').get().asFile.path
+    systemProperty 'java.awt.headless', 'true'
+    jvmArgs '--enable-native-access=ALL-UNNAMED', '-Djdk.attach.allowAttachSelf=true', '-XX:+EnableDynamicAgentLoading',
+            *['java.lang', 'java.util', 'java.io', 'java.lang.reflect', 'java.net'].collect { "--add-opens=java.base/$it=ALL-UNNAMED" }
+    maxHeapSize = '1g'
+    maxParallelForks = Math.max(1, Runtime.runtime.availableProcessors().intdiv(4))
+    timeout = Duration.ofMinutes(10)
 }
 
 // Static analysis (config: config/detekt). The baseline holds old findings, so only new code
