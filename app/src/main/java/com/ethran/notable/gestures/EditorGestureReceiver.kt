@@ -26,8 +26,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import com.ethran.notable.data.datastore.AppSettings
 import com.ethran.notable.data.datastore.GlobalAppSettings
-import com.ethran.notable.editor.canvas.FingerPen
+import com.ethran.notable.editor.canvas.PenTouches
 import com.ethran.notable.editor.ui.SelectionVisualCues
+import com.ethran.notable.editor.utils.DeviceCompat
 import com.ethran.notable.editor.utils.EpdRefreshArbiter
 
 import io.shipbook.shipbooksdk.ShipBook
@@ -94,7 +95,7 @@ fun EditorGestureReceiver(
     val view = LocalView.current
     Box(
         modifier = Modifier
-            .then(if (appSettings.fingerWrites) Modifier.motionEventSpy(FingerPen::onTouch) else Modifier)
+            .then(if (DeviceCompat.isOnyxDevice) Modifier else Modifier.motionEventSpy(PenTouches::onTouch))
             .pointerInput(appSettings) {
                 val ctx = GestureContext(
                     actions = actions,
@@ -135,7 +136,7 @@ fun EditorGestureReceiver(
                             TrackResult.Completed -> {}
                         }
 
-                        if (appSettings.fingerWrites && FingerPen.tookTouch) return@awaitEachGesture // it was a stroke
+                        if (PenTouches.tookTouch) return@awaitEachGesture // it was a stroke
                         if (finishModalGesture(recognizer, ctx)) return@awaitEachGesture
                         if (ctx.shouldAbort()) return@awaitEachGesture
 
@@ -217,7 +218,10 @@ private suspend fun AwaitPointerEventScope.trackGesture(
                 recognizer.tracker.update(relandEvent.changes)
             }
         }
-        if (ctx.appSettings.fingerWrites && FingerPen.tookTouch) continue // a finger writes
+        if (PenTouches.tookTouch) { // and this is the palm, or the finger that writes
+            if (recognizer.mode != GestureMode.Normal) return TrackResult.Aborted
+            continue
+        }
         // events are only sent on change; hold detection re-evaluates against
         // "now" inside the hold predicates
         applyModeTransitions(recognizer, ctx)

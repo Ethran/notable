@@ -26,10 +26,8 @@ import com.ethran.notable.editor.utils.createStroke
 import com.ethran.notable.editor.utils.rawDrawingArea
 import com.ethran.notable.ui.convertDpToPixel
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -77,6 +75,8 @@ class AndroidPen(
         val points = ArrayList<StrokePoint>() // on the screen
         var outside = false
         var lastTime = startTime
+        var bounds = Rect()
+        var posted = false
     }
 
     private val exactAge = InkAge("exact preview")
@@ -90,8 +90,14 @@ class AndroidPen(
     /** Takes [event] of a pen or, for trying this without one, of a [finger]. Returns whether it writes. */
     fun onTouch(event: MotionEvent, finger: Boolean = false): Boolean {
         when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> begin(event, finger)
-            MotionEvent.ACTION_POINTER_DOWN -> if (active?.finger == true) cancel() else begin(event, finger)
+            MotionEvent.ACTION_DOWN -> {
+                cancel() // a stroke whose end never came
+                begin(event, finger)
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (active?.finger == true) cancel()
+                begin(event, finger = false)
+            }
             MotionEvent.ACTION_MOVE -> add(event)
             MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP -> {
                 val track = active ?: return false
@@ -215,24 +221,40 @@ class AndroidPen(
         add(event)
         val track = active ?: return
         if (track.points.isEmpty()) return cancel()
+        track.bounds = calculateBoundingBox(track.points) { Pair(it.x, it.y) }.toRect()
+        // Before the commit, which may post the page at once.
+        active = null
+        lifted += track
         val penTrack = PenTrack(
             points = track.points,
             startTime = track.startTime,
             endTime = event.eventTime,
             showing = track.showing,
-            inkArea = calculateBoundingBox(track.points) { Pair(it.x, it.y) }.toRect().apply { inset(-10, -10) },
+            inkArea = Rect(track.bounds).apply { inset(-10, -10) },
         )
         if (track.erases) committer.eraseAlong(penTrack) else committer.commitTrack(penTrack)
         exactAge.report()
         fastInk?.age?.report()
-        active = null
-        lifted += track
-        scope.launch(Dispatchers.Main.immediate) {
-            CanvasEventBus.drawingInProgress.withLock { }
+    }
+
+    /** [area] of the page (null: all of it) was posted: the strokes in it can lose their live ink. */
+    fun pagePosted(area: Rect?) {
+        active?.let { if (!isCurrent(it)) cancel() }
+        if (lifted.removeAll { !isCurrent(it) }) hideLifted()
+        val shown = lifted.filter { !it.posted && (area == null || area.contains(it.bounds)) }
+        if (shown.isEmpty()) return
+        shown.forEach { it.posted = true }
+        scope.launch {
             delay(PAGE_SHOWN_AFTER)
-            lifted -= track
-            hideLifted()
+            if (lifted.removeAll(shown)) hideLifted()
         }
+    }
+
+    /** Drops all live ink: the surface is going away. */
+    fun reset() {
+        cancel()
+        lifted.clear()
+        hideLifted()
     }
 
     /** Takes away the live ink of strokes that are on the page. [fastInk] is only cleared whole, so not during a stroke. */
@@ -276,8 +298,12 @@ class AndroidPen(
     }
 }
 
-/** PROTOTYPE. Lets a finger write, to try [AndroidPen] on a phone. Two fingers still move the page. */
-object FingerPen {
+/**
+ * PROTOTYPE. Brings every touch of the editor to [AndroidPen], also a pen that comes after a resting palm:
+ * the canvas itself never gets a touch that began with a finger. For trying this on a phone, a finger can
+ * write too; two fingers still move the page.
+ */
+object PenTouches {
     var pen: AndroidPen? = null
 
     /** The touch under way is, or was, a stroke: no gesture is made of it. */
@@ -285,8 +311,10 @@ object FingerPen {
         private set
 
     fun onTouch(event: MotionEvent) {
-        if (event.getToolType(0) != MotionEvent.TOOL_TYPE_FINGER) return
-        val writes = pen?.onTouch(event, finger = true) == true
-        tookTouch = if (event.actionMasked == MotionEvent.ACTION_DOWN) writes else tookTouch && writes
+        val isDown = event.actionMasked == MotionEvent.ACTION_DOWN
+        val finger = isDown && GlobalAppSettings.current.fingerWrites && event.getToolType(0) == MotionEvent.TOOL_TYPE_FINGER
+        val writes = pen?.onTouch(event, finger) == true
+        // A second finger ends the stroke of the first, and the two make a gesture.
+        tookTouch = writes || (tookTouch && !isDown && event.pointerCount == 1)
     }
 }

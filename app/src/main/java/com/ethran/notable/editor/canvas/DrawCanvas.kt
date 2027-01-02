@@ -60,11 +60,9 @@ class DrawCanvas(
         if (hasAnyStylusPointer(event)) {
             // Block parent scrolling
             parent?.requestDisallowInterceptTouchEvent(true)
-            // While something is selected the pen doesn't write ([canWrite]), it only puts that down.
-            val _ = androidPen?.onTouch(event)
             putDownSelection(event)
 
-            // The strokes of an Onyx pen come from the SDK ([OnyxInputHandler]).
+            // The strokes come from the SDK ([OnyxInputHandler]) or from [PenTouches].
             // Consume completely. This prevents Compose underneath from ever
             // seeing this event IF the stylus was the first thing to touch the screen.
             return true
@@ -118,12 +116,12 @@ class DrawCanvas(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        FingerPen.pen = androidPen
+        PenTouches.pen = androidPen
     }
 
     override fun onDetachedFromWindow() {
-        androidPen?.cancel()
-        if (FingerPen.pen === androidPen) FingerPen.pen = null
+        androidPen?.reset()
+        if (PenTouches.pen === androidPen) PenTouches.pen = null
         super.onDetachedFromWindow()
     }
 
@@ -136,6 +134,7 @@ class DrawCanvas(
     // [area] of the page (null: all of it) is on the panel now.
     private fun pagePosted(area: ScreenArea?) {
         if (area == null && page.pageReady) loadedShowingPosted = page.currentShowing
+        androidPen?.pagePosted(area?.toRect())
     }
 
     /**
@@ -201,7 +200,7 @@ class DrawCanvas(
             log.i("surface destroyed ${this@DrawCanvas.hashCode()}")
             // Closes the session of this canvas's own TouchHelper; surfaceCreated reopens it.
             loadedShowingPosted = null // the next surface has nothing on it
-            androidPen?.cancel()
+            androidPen?.reset()
             rawDrawing.closeSession()
         }
     }
