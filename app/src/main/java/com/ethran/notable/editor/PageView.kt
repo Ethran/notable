@@ -551,6 +551,9 @@ class PageView(
     val shownPages: ShownPages
         get() = viewportController.stripAt()?.let(::ShownPages) ?: ShownPages(currentPageId, viewport.value)
 
+    /** What shares its undo steps: the strip shown, or the page by itself. */
+    val undoScope: String get() = stripSession.strip?.notebookId ?: currentPageId
+
     /** Whether the view shows [pageId]: by itself, or as a page of the strip, on the screen or not. */
     fun shows(pageId: String): Boolean = stripSession.strip?.contains(pageId) ?: (pageId == currentPageId)
 
@@ -727,6 +730,26 @@ class PageView(
     @MainThread
     fun drawEdit(edit: PageEdit): Rect =
         shownPages.screenAreaOf(edit.removed + edit.added).also { drawAreaScreenCoordinates(it) }
+
+    /**
+     * As [drawEdit], for an edit made without the user's pen there, by undo or redo: a strip with nothing of it on the
+     * screen scrolls to it, and all of the screen is the area then.
+     */
+    @MainThread
+    fun showEdit(edit: PageEdit): Rect {
+        // Where ink came, or else where it went. Not both as one: the screen could be between them.
+        val areas = listOf(edit.added, edit.removed).map(shownPages::screenAreaOf).filterNot { it.isEmpty }
+        val screenArea = Rect(0, 0, viewWidth, viewHeight)
+        if (stripSession.strip == null || areas.isEmpty() || areas.any { Rect.intersects(it, screenArea) }) return drawEdit(edit)
+        val [x, y] = areas.first().run { toMiddle(left, right, viewWidth) to toMiddle(top, bottom, viewHeight) }
+        redrawJob?.cancel() // a zoom that settles would take the view back
+        redrawNow(currentPageId, PageViewport(scroll + Offset(x, y) / zoom, zoom))
+        focusCentrePage()
+        return screenArea
+    }
+
+    /** How far to scroll for what is from [start] to [end] to be in the middle of a view [size] long; 0 if it is in view. */
+    private fun toMiddle(start: Int, end: Int, size: Int): Float = if (end > 0 && start < size) 0f else (start + end - size) / 2f
 
     // Measured and published in one step, so a measurement never overwrites a newer one.
     private fun updateContentHeight() {

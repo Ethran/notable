@@ -44,7 +44,7 @@ class History @AssistedInject constructor(
     /** As [commit], for when the screen needs no more than the caller draws. Returns the edit as applied. */
     @IgnorableReturnValue
     fun commitWithoutDrawing(edit: PageEdit): PageEdit =
-        applyEdit(edit).also { steps.add(pageView.currentPageId, it) }
+        applyEdit(edit).also { steps.add(pageView.undoScope, it) }
 
     /** Whether the page can't be changed now. Says so to the user then: for a command to ask before it does anything. */
     fun refusesEdits(): Boolean {
@@ -62,7 +62,7 @@ class History @AssistedInject constructor(
     /** As [commit], for a [stroke] just drawn: a word written quickly is undone at once. */
     fun commitStroke(stroke: Stroke): Rect {
         val applied = applyEdit(PageEdit(added = PageContent(listOf(stroke))))
-        steps.addStroke(pageView.currentPageId, applied, clock())
+        steps.addStroke(pageView.undoScope, applied, clock())
         return pageView.drawEdit(applied)
     }
 
@@ -81,10 +81,10 @@ class History @AssistedInject constructor(
     }
 
     /** Takes [edit] as a step of its own, without making or drawing it. */
-    fun record(edit: PageEdit) = steps.add(pageView.currentPageId, edit)
+    fun record(edit: PageEdit) = steps.add(pageView.undoScope, edit)
 
     /**
-     * Undoes the last step on the page shown, or says that there is none. Returns the area of the
+     * Undoes the last step on the page or strip shown, or says that there is none. Returns the area of the
      * screen it changed, or null.
      */
     fun undo(): Rect? = move(R.string.no_undo_to_perform, steps::undo)
@@ -92,13 +92,17 @@ class History @AssistedInject constructor(
     /** Makes the last step undone again, as [undo] does it. */
     fun redo(): Rect? = move(R.string.no_redo_to_perform, steps::redo)
 
-    private fun move(emptyMessage: Int, step: (pageId: String, applyEdit: (PageEdit) -> PageEdit) -> PageEdit?): Rect? {
+    private fun move(emptyMessage: Int, step: (scope: String, applyEdit: (PageEdit) -> PageEdit) -> PageEdit?): Rect? {
         // A step reads and writes the page's content, which is missing also once its load has failed.
         if (refusesEdits() || !pageView.isPageDataLoaded) return null
-        val applied = step(pageView.currentPageId, pageView::applyEdit)
+        val applied = step(pageView.undoScope, ::applyStep)
         if (applied == null) showHint(emptyMessage)
-        return applied?.let(pageView::drawEdit)
+        return applied?.let(pageView::showEdit)
     }
+
+    /** Makes [edit], unless a page it is on was deleted: what it takes from one page might have no place to go then. */
+    private fun applyStep(edit: PageEdit): PageEdit =
+        if (edit.pageIds.all(pageView::shows)) pageView.applyEdit(edit) else PageEdit()
 
     private fun showHint(@StringRes text: Int) {
         appEventBus.tryEmit(AppEvent.ActionHint(pageView.context.getString(text), 3000))

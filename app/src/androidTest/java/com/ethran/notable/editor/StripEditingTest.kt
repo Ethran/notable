@@ -47,7 +47,8 @@ class StripEditingTest {
         mockkObject(view)
         every { view.readOnlyReason } returns null
         for (page in pages) data.pageDataManager.requestPageLoadJoin(page)
-        editor.history.commit(PageEdit(removed = pages.map { content(it) }.reduce { a, b -> a + b }))
+        view.applyEdit(PageEdit(removed = pages.map { content(it) }.reduce { a, b -> a + b })) // not a step to undo
+        val _ = view.redrawIfLoaded()
         turnTo(pages[1])
         val down = at(2, 0, 0).second - view.viewHeight / 2
         view.previewTransform(view.currentPageId, listOf(ScreenTransform(pan = Offset(0f, -down.toFloat()))))
@@ -183,6 +184,55 @@ class StripEditingTest {
         val _ = editor.history.undo()
         assertEquals(listOf(0, 0, 1, 0), photos())
         checkPicture("undone", ignoredLinePx = 1)
+    }
+
+    @Test(timeout = 60_000)
+    fun undo_goesBackThroughAllPages_andToWhereTheyChanged() = atABreak {
+        val contents = mutableListOf(allContent())
+        write(at(1, 100, height - 80), at(1, 200, height - 60))
+        contents += allContent()
+        write(at(2, 100, 60), at(2, 200, 80))
+        contents += allContent()
+        select(area(2, 80, 40, 220, 100))
+        moveSelection(0, -130)
+        tower.dropSelection()
+        contents += allContent()
+        assertEquals("moved over the break", listOf(0, 2, 0, 0), counts())
+
+        turnTo(pages[3])
+        allLoaded()
+        for (left in listOf(2, 1, 0)) {
+            val area = checkNotNull(editor.history.undo())
+            assertSameContent("$left left", contents[left], allContent())
+            assertTrue("it shows: ${describeView()}", area.intersect(0, 0, view.viewWidth, view.viewHeight))
+            allLoaded()
+            checkPicture("$left left", ignoredLinePx = 1)
+        }
+        assertNull("no more", editor.history.undo())
+        turnTo(pages[0])
+        for (there in 1..3) {
+            assertNotNull(editor.history.redo())
+            assertSameContent("$there there", contents[there], allContent())
+        }
+        allLoaded()
+        checkPicture("all there", ignoredLinePx = 1)
+        assertNull("no more", editor.history.redo())
+    }
+
+    /** Ink moved from a page that was deleted since has no place to go back to. */
+    @Test(timeout = 60_000)
+    fun undo_passesOverADeletedPage() = atABreak {
+        write(at(1, 100, height - 80), at(1, 200, height - 60))
+        write(at(2, 300, 100), at(2, 400, 100))
+        select(area(1, 80, height - 100, 220, height - 40))
+        moveSelection(0, 130)
+        tower.dropSelection()
+        assertEquals(listOf(0, 0, 2, 0), counts())
+        data.appRepository.deletePage(pages[1])
+        until("it is gone") { !view.shows(pages[1]) }
+        assertNotNull("the stroke drawn on the other page", editor.history.undo())
+        assertEquals("the moved one stays", 1, strokes(2).size)
+        assertNull("no more", editor.history.undo())
     }
 
     /** A cut is of one page: what is selected on another closes it, and no scroll moves ink by its line. */
