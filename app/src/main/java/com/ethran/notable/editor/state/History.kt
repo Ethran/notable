@@ -3,6 +3,7 @@ package com.ethran.notable.editor.state
 import android.graphics.Rect
 import android.os.SystemClock
 import androidx.annotation.MainThread
+import androidx.annotation.StringRes
 import com.ethran.notable.R
 import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.PageEdit
@@ -13,16 +14,20 @@ import com.ethran.notable.editor.PageView
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
+import io.shipbook.shipbooksdk.ShipBook
 
 /**
  * Makes the edits of the page [pageView] shows, and undoes and redoes them ([UndoSteps]). It draws what
  * it changes into the view; the caller posts that to the screen, once for each gesture.
+ *
+ * Every edit of the shown page goes through here, so none is made while that is [read-only][PageView.isReadOnly].
  */
 @MainThread
 class History @AssistedInject constructor(
     @Assisted private val pageView: PageView,
     private val appEventBus: AppEventBus,
 ) {
+    private val log = ShipBook.getLogger("History")
     private val steps = UndoSteps()
 
     // The time a stroke is drawn at; tests replace it.
@@ -35,11 +40,25 @@ class History @AssistedInject constructor(
     /** As [commit], for when the screen needs no more than the caller draws. Returns the edit as applied. */
     @IgnorableReturnValue
     fun commitWithoutDrawing(edit: PageEdit): PageEdit =
-        pageView.applyEdit(edit).also { steps.add(pageView.currentPageId, it) }
+        applyEdit(edit).also { steps.add(pageView.currentPageId, it) }
+
+    /** Whether the page can't be changed now. Says so to the user then: for a command to ask before it does anything. */
+    fun refusesEdits(): Boolean {
+        if (!pageView.isReadOnly) return false
+        showHint(R.string.page_still_loading)
+        return true
+    }
+
+    // Whoever edits asks first whether the page takes it. Nothing is made of an edit that comes all the same.
+    private fun applyEdit(edit: PageEdit): PageEdit {
+        if (!pageView.isReadOnly) return pageView.applyEdit(edit)
+        log.e("Edit dropped, page ${pageView.currentPageId} is read-only")
+        return PageEdit()
+    }
 
     /** As [commit], for a [stroke] just drawn: a word written quickly is undone at once. */
     fun commitStroke(stroke: Stroke): Rect {
-        val applied = pageView.applyEdit(PageEdit(added = PageContent(listOf(stroke))))
+        val applied = applyEdit(PageEdit(added = PageContent(listOf(stroke))))
         steps.addStroke(pageView.currentPageId, applied, clock())
         return pageView.drawEdit(applied)
     }
@@ -50,7 +69,8 @@ class History @AssistedInject constructor(
      * Returns the area of the screen that changed.
      */
     fun commitScribble(scribble: Stroke, content: PageContent): Rect {
-        val applied = pageView.applyEdit(PageEdit(removed = content))
+        val applied = applyEdit(PageEdit(removed = content))
+        if (applied.isEmpty) return Rect()
         val scribbled = PageContent(listOf(scribble))
         record(PageEdit(added = scribbled))
         record(applied + PageEdit(removed = scribbled))
@@ -70,11 +90,15 @@ class History @AssistedInject constructor(
     fun redo(): Rect? = move(R.string.no_redo_to_perform, steps::redo)
 
     private fun move(emptyMessage: Int, step: (pageId: String, applyEdit: (PageEdit) -> PageEdit) -> PageEdit?): Rect? {
-        // A step reads and writes the page's content, so that has to be loaded.
-        if (!pageView.isPageDataLoaded) return null
+        // A step reads and writes the page's content, which is missing also once its load has failed.
+        if (refusesEdits() || !pageView.isPageDataLoaded) return null
         val applied = step(pageView.currentPageId, pageView::applyEdit)
-        if (applied == null) appEventBus.tryEmit(AppEvent.ActionHint(pageView.context.getString(emptyMessage), 3000))
+        if (applied == null) showHint(emptyMessage)
         return applied?.let(pageView::drawEdit)
+    }
+
+    private fun showHint(@StringRes text: Int) {
+        appEventBus.tryEmit(AppEvent.ActionHint(pageView.context.getString(text), 3000))
     }
 
     @AssistedFactory

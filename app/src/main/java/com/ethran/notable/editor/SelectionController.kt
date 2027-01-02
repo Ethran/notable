@@ -7,6 +7,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toOffset
+import com.ethran.notable.R
 import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.PageEdit
 import com.ethran.notable.editor.canvas.CanvasEventBus
@@ -96,12 +97,12 @@ class SelectionController(
         get() = viewModel.pageRequest.value.let { it != null && it.pageId != page.currentPageId }
 
     /**
-     * Selects [content], unless another page is opening. What is selected now is put down. [lifted] is the part
-     * of it that is on the page already: all of it, or nothing for a paste or a new photo.
+     * Selects [content], unless the page is read-only or another one is opening. What is selected now is put down.
+     * [lifted] is the part of it that is on the page already: all of it, or nothing for a paste or a new photo.
      */
     fun select(content: PageContent, lifted: PageContent = content) {
         log.v("select: images=${content.images.size}, strokes=${content.strokes.size}, from the page=${!lifted.isEmpty}")
-        if (isPageLeaving) return
+        if (isPageLeaving || page.isReadOnly) return
         val bounds = selectionBounds(content)
         val picture = selectionBitmap(page, bounds, content)
         open(Selection(content, lifted, bounds, picture, isPictureWhole = areAllRead(content)))
@@ -122,8 +123,8 @@ class SelectionController(
     }
 
     fun paste() {
-        if (isPageLeaving || !page.pageReady) {
-            viewModel.showHint("The page is still loading")
+        if (isPageLeaving || page.isReadOnly) {
+            viewModel.showHint(page.context.getString(R.string.page_still_loading))
             return
         }
         val copied = clipboardStore.get() ?: return

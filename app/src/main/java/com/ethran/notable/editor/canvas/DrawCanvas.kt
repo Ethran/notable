@@ -92,7 +92,7 @@ class DrawCanvas(
         pen = inputHandler.pen ?: NoPenDevice,
         drawingWanted = {
             inputHandler.pen != null && viewModel.toolbarState.value.isDrawing &&
-                page.pageReady && loadedShowingPosted == page.currentShowing
+                !page.isReadOnly && loadedShowingPosted == page.currentShowing
         },
         configurePen = inputHandler::configurePen,
         postToSurface = { area, preview, rough ->
@@ -105,7 +105,7 @@ class DrawCanvas(
     )
 
     private val observers = CanvasObserverRegistry(
-        coroutineScope, this, page, viewModel, history, inputHandler
+        coroutineScope, this, page, viewModel, inputHandler
     )
 
     fun registerObservers() = observers.registerAll()

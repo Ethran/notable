@@ -10,7 +10,7 @@ Suppose a user starts a stroke on A, flips to B and then the points arrive.
 Looking up the visible page at the end would put ink on B. In
 [OnyxInputHandler](../app/src/main/java/com/ethran/notable/editor/canvas/OnyxInputHandler.kt),
 the gesture carries its original page ID. `takesInput` checks that the same
-page is still showing and ready before applying input.
+page is still showing and not read-only before applying input.
 
 Choose the check according to the work.
 

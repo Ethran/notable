@@ -70,9 +70,6 @@ object CanvasEventBus {
 
     val drawingInProgress = Mutex()
 
-    // For cleaning whole page, activated from toolbar menu
-    val clearPageSignal = MutableSharedFlow<Unit>()
-
     /** QuickNav scrubs and their page previews. */
     val quickNav = QuickNavScrubs()
 
