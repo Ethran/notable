@@ -308,9 +308,9 @@ class EditorViewModel @Inject constructor(
 
     // ---- Internal document context ----
     private var bookId: String? = null
-    // Whether the view shows the notebook as one strip: that can only be read so far.
+    // Whether the view shows the notebook as one strip: that can only be read so far. Null until it shows the first page.
     @Volatile
-    private var isStripShown = false
+    private var isStripShown: Boolean? = null
     private val currentPageId: String get() = _toolbarState.value.pageId.orEmpty()
 
     // ---- Init guard ----
@@ -364,6 +364,7 @@ class EditorViewModel @Inject constructor(
         }
 
         page.disposeOldPage()
+        isStripShown = null
         // Stops loading the pages around it. Reset, so a view opened again on the same page
         // prefetches again.
         shownPageId.value = null
@@ -435,6 +436,8 @@ class EditorViewModel @Inject constructor(
             }
 
             is ToolbarAction.ToggleBackgroundSelector -> {
+                // Asked before it opens, as it copies the file picked there.
+                if (action.isOpen && refusesNotebookChange()) return
                 _toolbarState.update { it.copy(isBackgroundSelectorModalOpen = action.isOpen) }
             }
 
@@ -536,14 +539,19 @@ class EditorViewModel @Inject constructor(
         }
     }
 
-    /** Whether the notebook can't be changed, as it is shown as a strip. Says so to the user then. */
-    private fun refusesInStrip(): Boolean {
-        if (isStripShown) showHint(context.getString(R.string.strip_is_read_only))
-        return isStripShown
+    /** Whether the notebook can't be changed now: it is shown as a strip, or still opens. Says so to the user then. */
+    private fun refusesNotebookChange(): Boolean {
+        val reason = when (isStripShown) {
+            null -> R.string.page_still_loading
+            true -> R.string.strip_is_read_only
+            false -> return false
+        }
+        showHint(context.getString(reason))
+        return true
     }
 
     private fun handleAddPage() {
-        if (refusesInStrip()) return
+        if (refusesNotebookChange()) return
         val id = bookId ?: return
         val afterPageId = currentPageId
         val request = newPageRequest()
@@ -557,7 +565,7 @@ class EditorViewModel @Inject constructor(
 
     private fun handleImagePicked(uri: Uri) {
         // Asked before the file is copied. [ImageHandler] asks the view again, which may have changed by then.
-        if (refusesInStrip()) return
+        if (refusesNotebookChange()) return
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val copiedFile = copyImageToDatabase(context, uri)
@@ -590,7 +598,7 @@ class EditorViewModel @Inject constructor(
     }
 
     private fun handleBackgroundChange(type: String, path: String?) {
-        if (refusesInStrip()) return
+        if (refusesNotebookChange()) return
         viewModelScope.launch(Dispatchers.IO) {
             val page = appRepository.pageRepository.getById(currentPageId) ?: return@launch
             val updatedPage = if (path == null) {
@@ -817,14 +825,11 @@ class EditorViewModel @Inject constructor(
     // --------------------------------------------------------
 
     private suspend fun getNextPageId(): String? {
-        return if (isStripShown) {
-            // No new one after the last: that would change the notebook.
-            bookId?.let { appRepository.getNextPageIdFromBookAndPage(it, currentPageId) }
-        } else if (bookId != null) {
-            appRepository.getNextPageIdFromBookAndPageOrCreate(
-                pageId = currentPageId, notebookId = bookId!!
-            )
-        } else null
+        val notebookId = bookId ?: return null
+        val pageId = currentPageId.ifEmpty { return null } // the toolbar hasn't loaded it yet
+        // After the last page comes a new one, unless the notebook is only read, or still opens.
+        return if (isStripShown == false) appRepository.getNextPageIdFromBookAndPageOrCreate(notebookId, pageId)
+        else appRepository.getNextPageIdFromBookAndPage(notebookId, pageId)
     }
 
     private suspend fun getPreviousPageId(): String? {
@@ -880,11 +885,11 @@ class EditorViewModel @Inject constructor(
      * Loads the pages next to the shown [pageId] ahead of a page turn, and has their thumbnails
      * rendered at full width for their first paint. Loads of pages left behind stop first, so they
      * don't compete with it; the neighbours load once the shown page has, into the budget it leaves.
-     * A strip chooses its pages itself.
+     * A strip chooses its pages itself; only the one in focus, which the page commands need, is loaded from here too.
      */
     private suspend fun prefetchAround(pageId: String) {
         try {
-            val neighborIds = if (isStripShown) emptyList() else neighborsOf(pageId)
+            val neighborIds = if (isStripShown == true) emptyList() else neighborsOf(pageId)
             pageDataManager.cancelLoadsExcept(neighborIds.toSet() + pageId)
             // The view reloads the shown page's background; here only its load is waited for.
             pageDataManager.awaitPageLoad(pageId)

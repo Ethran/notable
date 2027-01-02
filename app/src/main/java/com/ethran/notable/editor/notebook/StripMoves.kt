@@ -28,5 +28,6 @@ internal fun NotebookStrip.viewTurnedTo(pageId: String, now: StripViewport): Str
 /** This strip at [viewport] of page [placed], framed and moved to whole pixels, as it is drawn. */
 private fun NotebookStrip.framed(placed: PlacedPage, viewport: PageViewport, size: IntSize): StripViewport {
     val framed = framedOnArea(viewport, layout.areaSeenFrom(placed), size.width, size.height)
-    return StripViewport(layout, placed, StripViewport(layout, placed, framed, size).roundedToPixels(), size)
+    val unrounded = StripViewport(layout, placed, framed, size)
+    return StripViewport(layout, placed, unrounded.roundedToPixels(), size)
 }

@@ -107,6 +107,8 @@ class NotebookStripTest {
         until("the toolbar has the notebook") { model.toolbarState.value.notebookId == "notebook" }
         model.onToolbarAction(ToolbarAction.AddPage)
         model.onToolbarAction(ToolbarAction.BackgroundChanged("native", "lined"))
+        model.onToolbarAction(ToolbarAction.ToggleBackgroundSelector(true))
+        assertFalse("no background can be picked", model.toolbarState.value.isBackgroundSelectorModalOpen)
         model.goToNextPage() // there is none
         delay(200.milliseconds)
         assertEquals("no new page", pages, data.db.notebookDao().getById("notebook")?.pageIds)
