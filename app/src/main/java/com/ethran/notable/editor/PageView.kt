@@ -925,7 +925,8 @@ class PageView(
         synchronized(pageLock) { loadingJob }?.join()
         val start = viewportStart(showing) ?: return
         redrawAt(showing, viewportController.atFit(Offset(0f, start.scroll.y)))
-        focusCentrePage()
+        // A page turn meanwhile ends the redraw, and has put the focus where it belongs.
+        if (showing == currentShowing) focusCentrePage()
     }
 
     /**
