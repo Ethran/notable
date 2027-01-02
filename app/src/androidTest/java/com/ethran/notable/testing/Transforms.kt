@@ -1,6 +1,10 @@
 package com.ethran.notable.testing
 
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
+import androidx.core.graphics.createBitmap
 import com.ethran.notable.editor.PageView
 import com.ethran.notable.editor.ScreenTransform
 
@@ -16,3 +20,7 @@ suspend fun PageView.pinchAndSettle(pageId: String, factor: Float, pivot: Offset
  */
 suspend fun PageView.moveViewBy(pageId: String, delta: Offset) =
     previewTransform(pageId, listOf(ScreenTransform(pan = -delta)))
+
+/** What the view shows on the screen now, during a zoom too. */
+fun PageView.shownPicture(): Bitmap =
+    createBitmap(viewWidth, viewHeight).also { drawScreen(Canvas(it), Rect(0, 0, viewWidth, viewHeight)) }

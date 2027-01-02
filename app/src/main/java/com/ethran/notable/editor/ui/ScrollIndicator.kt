@@ -59,7 +59,7 @@ fun ScrollIndicators(
     toolbarOpen: Boolean,
     onHoldChange: (Boolean) -> Unit,
 ) {
-    val viewport by page.viewport.collectAsStateWithLifecycle()
+    val viewport by page.restingViewport.collectAsStateWithLifecycle()
     val contentHeight by page.contentHeight.collectAsStateWithLifecycle()
     val toolbarAtTop = toolbarAtTop()
     var heldVertical by remember { mutableStateOf<Boolean?>(null) }

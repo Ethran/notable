@@ -155,7 +155,10 @@ class OnyxInputHandler(
         }
     }
 
-    /** What the firmware draws the current pen's stroke with, at the zoom there is. */
+    /**
+     * What the firmware draws the current pen's stroke with. It depends on the zoom, but a zoom turns the pen off, and
+     * the pen asks again when it comes back on ([configurePen]).
+     */
     private fun liveStroke() = liveStroke(toolbarState.pen, toolbarState.activePenSetting.strokeSize, page.zoom)
 
     /**

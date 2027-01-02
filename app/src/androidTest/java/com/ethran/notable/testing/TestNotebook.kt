@@ -453,7 +453,7 @@ internal class TestNotebook(
 
     /* ---------------- what shows ---------------- */
 
-    fun picture(): IntArray = view.windowedBitmap.pixels()
+    fun picture(): IntArray = view.shownPicture().pixels()
 
     /** How many dark pixels there are in [rows] and [columns]. */
     fun dark(rows: IntRange, columns: IntRange = 0 until view.viewWidth, below: Int = DARK): Int =

@@ -15,7 +15,12 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -85,8 +90,12 @@ class NotebookStripTest {
         open()
         zoomTo(1f)
         assertFalse("out of view", "p1" in pagesOnScreen())
-        for (scale in listOf(.7f, .7f)) view.previewTransform(view.currentPageId, listOf(ScreenTransform(scaleFactor = scale)))
+        // Scrolled by parts of a pixel, as fingers do.
+        for (scale in listOf(.7f, .7f))
+            view.previewTransform(view.currentPageId, listOf(ScreenTransform(pan = Offset(0f, -30.3f), scaleFactor = scale)))
         until("p1 shows its strokes") { "p1" in pagesOnScreen() && inkShownOn("p1") > 0 }
+        // While the fingers rest, the strip isn't drawn again and again.
+        withTimeout(5000) { while (withTimeoutOrNull(300) { CanvasEventBus.refreshUiImmediately.drop(1).first() } != null) yield() }
         rest()
         check("zoomed out")
     }

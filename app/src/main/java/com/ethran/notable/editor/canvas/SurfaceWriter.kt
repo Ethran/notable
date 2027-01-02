@@ -28,7 +28,6 @@ class SurfaceWriter(
     private val viewModel: EditorViewModel,
 ) {
     private val log = ShipBook.getLogger("DrawCanvas")
-    private val bitmapPaint = Paint()
     private val debugPostPaint = Paint().apply {
         color = Color.BLUE
         style = Paint.Style.STROKE
@@ -46,7 +45,6 @@ class SurfaceWriter(
     fun write(dirtyRect: Rect?, bitmap: Bitmap?, force: Boolean): Boolean {
         checkMainThread("SurfaceWriter.write")
         val zone = dirtyRect ?: Rect(0, 0, page.viewWidth, page.viewHeight)
-        val source = bitmap ?: page.windowedBitmap
         val start = SystemClock.uptimeMillis()
         val canvas = lock(zone) ?: return false
         if (force) {
@@ -55,26 +53,25 @@ class SurfaceWriter(
             EpdController.enablePost(0)
             EpdController.enablePost(1)
         }
-        val drawn = draw(canvas, zone, source, pageCut = bitmap == null)
+        val drawn = draw(canvas, zone, bitmap)
         val posted = post(canvas) // a locked canvas is always released, drawn or not
         // Let the EPD apply the pushed region.
         if (force) EpdController.resetViewUpdateMode(drawCanvas)
         val submitted = drawn && posted
         log.d(
-            "write: page=${page.currentPageId}, rect=$zone, bitmap=${source.hashCode()}, " +
+            "write: page=${page.currentPageId}, rect=$zone, bitmap=${bitmap?.hashCode()}, " +
                 "force=$force, submitted=$submitted, took ${SystemClock.uptimeMillis() - start} ms"
         )
         return submitted
     }
 
     /**
-     * What [write] of the page shows now. A bitmap gets a new generation id with every change, and no
-     * two have the same. The cut line is on the surface only. A page that has loaded is posted once
-     * more even if it looks the same: the pen comes on after that post.
+     * What [write] of the page shows now. The cut line is on the surface only. A page that has loaded
+     * is posted once more even if it looks the same: the pen comes on after that post.
      */
     fun pagePicture() = PagePicture(
         page.currentShowing,
-        Triple(page.windowedBitmap.generationId, viewModel.selectionState.firstPageCut, page.pageReady),
+        Triple(page.screenLook, viewModel.selectionState.firstPageCut, page.pageReady),
     )
 
     /** Locks the surface over [zone]; null, logged, if it cannot be locked. */
@@ -93,11 +90,14 @@ class SurfaceWriter(
         return canvas
     }
 
-    /** Draws [source] over [zone], plus the page-cut line if [pageCut]; false if it threw. */
-    private fun draw(canvas: Canvas, zone: Rect, source: Bitmap, pageCut: Boolean): Boolean =
+    /** Draws [bitmap] over [zone] (null: the page, with the page-cut line); false if it threw. */
+    private fun draw(canvas: Canvas, zone: Rect, bitmap: Bitmap?): Boolean =
         try {
-            canvas.drawBitmap(source, zone, zone, bitmapPaint)
-            if (pageCut) drawPageCut(canvas)
+            if (bitmap != null) canvas.drawBitmap(bitmap, zone, zone, null)
+            else {
+                page.drawScreen(canvas, zone)
+                drawPageCut(canvas)
+            }
             // Debug mode: outline what this post covers, on the surface only (the page bitmap
             // stays clean), so the outline lasts until that area is posted again.
             if (GlobalAppSettings.current.debugMode) canvas.drawRect(zone, debugPostPaint)

@@ -83,7 +83,6 @@ class CanvasObserverRegistry(
         observeForceUpdate()
         observeRefreshUi()
         observeResume()
-        observeZoom()
         observeClearPage()
         observeRestartAfterConfChange()
         observeReloadFromDb()
@@ -108,7 +107,7 @@ class CanvasObserverRegistry(
     private fun observeForceUpdate() {
         observerScope.launch(Dispatchers.Main) {
             CanvasEventBus.forceUpdate.collect { pageIds ->
-                // Before a page's data is in, its load draws and shows it.
+                // Before a page's data is in, its load draws and shows it, and during a zoom the zoom.
                 log.v("Force update of pages $pageIds")
                 if (page.redrawBackgrounds(pageIds)) launch(Dispatchers.Default) { drawCanvas.refreshUiSuspend() }
             }
@@ -153,15 +152,6 @@ class CanvasObserverRegistry(
     private fun redrawIfPenStaysOff() {
         if (viewModel.toolbarState.value.isDrawing) return
         drawCanvas.refreshUi(null)
-    }
-
-    private fun observeZoom() {
-        observerScope.launch {
-            page.viewport.map { it.zoom }.distinctUntilChanged().drop(1).collect { zoom ->
-                log.v("zoom level change: $zoom")
-                inputHandler.updatePenAndStroke()
-            }
-        }
     }
 
     private fun observeClearPage() {

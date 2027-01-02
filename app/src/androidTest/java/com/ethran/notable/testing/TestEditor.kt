@@ -3,6 +3,7 @@ package com.ethran.notable.testing
 import android.content.Context
 import android.content.ContextWrapper
 import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
 import android.net.Uri
 import android.os.Looper
@@ -292,21 +293,21 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
         newPainter.readImages(pages.inCoordinatesOf(view.currentPageId, PageContent(images = photos)).images, view.zoom)
 
         val shown = view.windowedBitmap.pixels()
-        // Put back after it: what the view's own painter keeps from step to step is a part of the test.
-        val ownPainter = view.contentPainter
-        fun paintWith(painter: ContentPainter) {
-            for (drawing in listOf(view, view.privateField("vertical")!!.privateField("renderer")!!))
-                drawing.field("contentPainter").set(drawing, painter)
-        }
-        paintWith(newPainter)
+        val newBitmap = createBitmap(width, height)
+        // Put back after it: what the view keeps from step to step is a part of the test.
+        val renderer = view.privateField("vertical")!!.privateField("renderer")!!
+        val kept = (listOf("contentPainter", "windowedCanvas", "windowedBackground").map { view to it } + (renderer to "contentPainter"))
+            .map { (holder, name) -> Triple(holder, name, holder.privateField(name)) }
+        for (holder in listOf(view, renderer)) holder.field("contentPainter").set(holder, newPainter)
+        view.field("windowedCanvas").set(view, Canvas(newBitmap).apply { scale(view.zoom, view.zoom) })
         isDrawingForCheck = true
         try {
             assertTrue("drawn", view.redrawIfLoaded())
         } finally {
             isDrawingForCheck = false
-            paintWith(ownPainter)
+            for ((holder, name, value) in kept) holder.field(name).set(holder, value)
         }
-        val drawn = view.windowedBitmap.pixels()
+        val drawn = newBitmap.pixels()
         if (shown.contentEquals(drawn)) return
         fun isWrong(x: Int, y: Int) = x in 0 until width && y in 0 until height &&
             colorDifference(shown[y * width + x], drawn[y * width + x]) > (if (isExact) 0 else MAX_COLOR_DIFFERENCE)

@@ -137,14 +137,16 @@ class EditorControlTower(
         if (!page.shows(transform.pageId) || !page.isTransformationAllowed) return
         val factor = if (isZoomAllowed()) scaleFactor else 1f
         if (pan == Offset.Zero && factor == 1f) return
-        viewModel.onViewportMoved()
         if (factor != 1f) transform.lastZoomPivotPx = zoomPivotPx
+        // The scroll indicators come up after a zoom, not with its first step, which they would hold up.
+        if (transform.lastZoomPivotPx == null) viewModel.onViewportMoved()
         val sample = ViewportCommand.Sample(transform.pageId, token, ScreenTransform(pan, factor, zoomPivotPx))
         addWork(sample)
     }
 
     override fun settleTransform(token: Int) {
         val transform = transforms[token] ?: return
+        if (transform.lastZoomPivotPx != null) viewModel.onViewportMoved()
         val settle = ViewportCommand.Settle(transform.pageId, token, transform.lastZoomPivotPx)
         addWork(settle)
     }
