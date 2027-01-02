@@ -446,7 +446,7 @@ class PageView(
             val previous = lease
             if (previous != null) {
                 leftPages[previous.pageId] = LeftViewport(viewportFlow.value, viewWidth, viewHeight)
-                pageDataManager.onExit(previous.pageId, windowedBitmap, drawnViewport, windowedBackground)
+                pageDataManager.onExit(previous.pageId, windowedBitmap, bitmapViewport, windowedBackground)
                 onPageLeft(previous.pageId)
             }
             lease = pageLeases.acquire(page.pageId)
@@ -488,7 +488,7 @@ class PageView(
     }
 
     /** The viewport [windowedBitmap] shows: during a zoom it stays as it was before. */
-    private val drawnViewport: PageViewport
+    private val bitmapViewport: PageViewport
         get() = zoomPreview?.start ?: viewport.value
 
     /** A new bitmap of the view's size showing [page] at [viewport] ([FirstPaint.drawFirst]). */
@@ -504,7 +504,7 @@ class PageView(
         log.d("Dispose old page")
         synchronized(pageLock) {
             lease?.let {
-                pageDataManager.onExit(it.pageId, windowedBitmap, drawnViewport, windowedBackground)
+                pageDataManager.onExit(it.pageId, windowedBitmap, bitmapViewport, windowedBackground)
                 onPageLeft(it.pageId)
             }
             disposed = true
@@ -707,7 +707,7 @@ class PageView(
         val activeCanvas = synchronized(pageLock) { if (disposed) return; windowedCanvas }
         val omitsInk = liftedIds().isNotEmpty()
         val fullDraw = screenArea.contains(0, 0, viewWidth, viewHeight)
-        val frame = if (fullDraw) frameForFullDraw() else null
+        val frame = if (fullDraw && !omitsInk) frameForFullDraw() else null
 
         if (fullDraw || omitsInk) windowedBackground = null
         val error = drawWindowedArea(activeCanvas, screenArea, viewport.value)
@@ -718,7 +718,6 @@ class PageView(
 
     /** What a full draw of the page goes on the shelf with; null if it can't, as it lacks something. */
     private fun frameForFullDraw(): BackgroundFrame? {
-        if (liftedIds().isNotEmpty()) return null
         val page = openPage
         return pageDataManager.frameForFullDraw(page.pageId, page.backgroundStyle, page.backgroundFilePage != null)
     }
@@ -901,11 +900,11 @@ class PageView(
 
     /**
      * What the screen shows during a zoom ([drawScreen]): [bitmap], the page as drawn last, at [viewport]. Belongs to
-     * the shown page: a page change drops it. [viewZoom] is the view's own zoom when that draw began ([aheadOf]), and
-     * [start] the viewport before the zoom.
+     * the shown page: a page change drops it. [requestedZoom] is the view's own zoom when that draw began
+     * ([previewViewport]), and [start] the viewport before the zoom.
      */
     private class ZoomPreview(
-        val bitmap: Bitmap, val viewport: PageViewport, val viewZoom: Float, val start: PageViewport,
+        val bitmap: Bitmap, val viewport: PageViewport, val requestedZoom: Float, val start: PageViewport,
     )
 
     /**
@@ -925,7 +924,7 @@ class PageView(
      * Differs whenever [drawScreen] draws something else: a bitmap gets a new generation id with every change, and no
      * two have the same.
      */
-    val screenLook: Any
+    val screenKey: Any
         @MainThread get() = zoomPreview?.let { it.bitmap.generationId to viewport.value } ?: windowedBitmap.generationId
 
     // Each asks for a [drawPreview]: after each step of a zoom, and when the page changes during it.
@@ -981,37 +980,40 @@ class PageView(
      */
     private suspend fun drawPreview() {
         val preview = zoomPreview ?: return
-        val now = viewport.value
-        val at = aheadOf(now, preview.viewZoom)
+        val requested = viewport.value
+        val drawn = previewViewport(requested, preview.requestedZoom)
         val bitmap = takeSpareBitmap()
         bitmap.setHasAlpha(false) // so that the steps copy it to the screen, and don't blend it
         val screen = Rect(0, 0, bitmap.width, bitmap.height)
         val error = withContext(Dispatchers.Default) {
-            drawWindowedArea(Canvas(bitmap).apply { scale(at.zoom, at.zoom) }, screen, at)
+            drawWindowedArea(Canvas(bitmap).apply { scale(drawn.zoom, drawn.zoom) }, screen, drawn)
         }
         // The zoom has ended, or another page has come.
         if (zoomPreview !== preview) return
         if (error != null) showDrawError(error)
-        zoomPreview = ZoomPreview(bitmap, at, now.zoom, preview.start)
+        val next = ZoomPreview(bitmap, drawn, requested.zoom, preview.start)
+        zoomPreview = next
         if (preview.bitmap !== windowedBitmap) viewportBackBuffer = preview.bitmap
         // While the fingers move, their next step shows it. Shown here too, it would only hold up that step.
-        val isMoving = withTimeoutOrNull(NEXT_STEP_MS) { viewport.first { it != now } } != null
-        if (isMoving || zoomPreview?.bitmap !== bitmap) return
+        val isMoving = withTimeoutOrNull(NEXT_STEP_MS) { viewport.first { it != requested } } != null
+        // Once the fingers are lifted, [redrawAt] draws the page: images asked for here would end its reading of them.
+        if (isMoving || zoomPreview !== next || redrawJob?.isActive == true) return
         CanvasEventBus.refreshUiImmediately.emit(Unit)
         // The fingers rest. Scaled up from further out, the page isn't sharp yet. Once it is, its images are read too,
         // not for every zoom on the way.
-        if (at != now) previewRequests.trySend(Unit) else readMissingImages(screen)
+        if (drawn != requested) previewRequests.trySend(Unit) else readMissingImages(screen)
     }
 
     /**
-     * Where to draw the page for a view at [now] that had [zoomBefore] when the last draw began. On the way out that is
-     * further out, where the view will be once the next draw is done: what this one doesn't reach stays white until then.
+     * Where to draw the page for a view at [requested] that had [zoomBefore] when the last draw began. On the way out
+     * that is further out, where the view will be once the next draw is done: what this one doesn't reach stays white
+     * until then.
      */
-    private fun aheadOf(now: PageViewport, zoomBefore: Float): PageViewport {
-        if (now.zoom >= zoomBefore) return now
-        val further = (zoomBefore / now.zoom).pow(2).coerceIn(1.1f, 1.6f)
+    private fun previewViewport(requested: PageViewport, zoomBefore: Float): PageViewport {
+        if (requested.zoom >= zoomBefore) return requested
+        val further = (zoomBefore / requested.zoom).pow(2).coerceIn(1.1f, 1.6f)
         val middle = Offset(viewWidth / 2f, viewHeight / 2f)
-        return afterSamples(now, listOf(ScreenTransform(scaleFactor = 1f / further, zoomPivotPx = middle)))
+        return afterSamples(requested, listOf(ScreenTransform(scaleFactor = 1f / further, zoomPivotPx = middle)))
     }
 
     /**
