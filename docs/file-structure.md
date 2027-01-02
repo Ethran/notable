@@ -48,7 +48,12 @@ com.ethran.notable/
     - EditorViewModel.kt — Editor UI state (`ToolbarUiState`) and the actions on it.
     - SelectionController.kt — Everything done to a selection: opens, moves, resizes, copies and puts it down as one undo step.
     - EditorControlTower.kt — High-level coordination of editor components; the gesture actions.
-    - PageView.kt — The editor's view of the shown page: page changes, scroll and zoom, the screen bitmap.
+    - PageView.kt — The editor's view of the shown page: page changes, loading, and the order of scrolling, zooming and drawing.
+    - ViewportController.kt — Where the view is on its page: scroll, zoom, the fit, the view's size, the pen's area.
+    - ScreenBuffers.kt — The bitmaps behind the screen: the page's, a spare one, and the page as drawn last during a zoom.
+    - PageToDraw.kt — What one draw of a page goes by: the page, where, and without which ink.
+    - PageRenderer.kt — Draws an area of a page at a viewport, on any thread.
+    - PagePreparer.kt — Gets ready what a draw needs: recordings of slow pens, the background, images.
     - OpenPage.kt — Snapshot of the page a PageView shows.
     - PageRequest.kt — A numbered page change request.
     - SheetLayout.kt — Where a page's sheet sits in the view, the opening viewport and the fit's zoom.
