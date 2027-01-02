@@ -102,7 +102,7 @@ internal class PagePreparer(
     /** Gets ready what the page shows from files: its background, and its images in view. */
     @MainThread
     private suspend fun prepareFiles(toDraw: PageToDraw) = coroutineScope {
-        for (drawn in toDraw.pages) if (drawn.isSheetInView) launch { pageBackground.prepareForEditor(drawn.page, drawn.viewport) }
+        for (drawn in toDraw.pages) if (drawn.isOnScreen) launch { pageBackground.prepareForEditor(drawn.page, drawn.viewport) }
         readImages(toDraw).join()
     }
 

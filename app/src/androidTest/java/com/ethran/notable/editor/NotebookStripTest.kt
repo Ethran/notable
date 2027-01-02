@@ -183,12 +183,19 @@ class NotebookStripTest {
             view.focusCentrePage()
             allLoaded()
             val toDraw = view.pageToDraw(view.viewport.value)
-            assertTrue("one is next to the view", toDraw.pages.any { !it.isSheetInView })
+            assertTrue("one is next to the view", toDraw.pages.any { !it.isOnScreen })
             for (drawn in toDraw.pages) {
                 val page = pages.indexOf(drawn.page.pageId)
                 val isLarge = (widths[page] ?: 0) > checkNotNull(drawn.page.sheet).width
-                assertEquals("page $page at ${view.zoom}, widths: $widths", drawn.isSheetInView, isLarge)
+                assertEquals("page $page at ${view.zoom}, widths: $widths", drawn.isOnScreen, isLarge)
             }
+            // Turned to the top of a page, the one before it ends where the screen begins: only its border is drawn.
+            turnTo(pages[5])
+            allLoaded()
+            assertTrue(view.redrawIfLoaded())
+            until("the page is sharp") { (widths[5] ?: 0) > A6_SHEET.width }
+            delay(200.milliseconds)
+            assertTrue("the page before it, widths: $widths", (widths[4] ?: 0) <= A6_SHEET.width)
         } finally {
             CachedBackground.read = read
         }

@@ -2,19 +2,18 @@ package com.ethran.notable.editor
 
 import android.graphics.Rect
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.toAndroidRect
 import androidx.compose.ui.unit.IntSize
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.editor.notebook.StripToDraw
 import com.ethran.notable.editor.utils.offsetImage
 
-/** A [page] whose ink is drawn at [viewport], in a view of [viewSize]. */
-internal class DrawnPage(val page: OpenPage, val viewport: PageViewport, viewSize: IntSize) {
+/**
+ * A [page] whose ink is drawn at [viewport], in a view of [viewSize]. Without [isOnScreen] nothing of its sheet shows, so its
+ * background isn't needed: it is next to a strip's view.
+ */
+internal class DrawnPage(val page: OpenPage, val viewport: PageViewport, viewSize: IntSize, val isOnScreen: Boolean = true) {
     /** The part of the page that the view shows, in page coordinates. */
     val areaInView: Rect = viewport.toPage(Rect(0, 0, viewSize.width, viewSize.height))
-
-    /** Whether the page's background shows. Of a page next to a strip's view at most ink does, which runs over from it. */
-    val isSheetInView: Boolean get() = page.sheet?.let { Rect.intersects(areaInView, it.area.toAndroidRect()) } != false
 }
 
 /** The [images] of every page here, in the coordinates of one that the view shows at [viewport]. */

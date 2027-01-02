@@ -69,8 +69,9 @@ internal class NearbyPages(
     fun show(view: StripViewport, scrolled: Boolean, previews: Map<String, Bitmap> = emptyMap()) {
         checkMainThread("NearbyPages.show")
         centrePageId.value = view.centrePage.pageId
-        val near = view.pagesToLoad(MAX_PAGES).map { it.pageId }
-        reader.setOffScreen(near.toSet() - view.visiblePages().mapTo(HashSet()) { it.pageId })
+        val toLoad = view.pagesToLoad(MAX_PAGES)
+        val near = toLoad.map { it.pageId }
+        reader.setOffScreen(toLoad.filterNot(view::isOnScreen).mapTo(HashSet()) { it.pageId })
         (pages.keys - near.toSet()).forEach(::release)
         // A jump can show more of a page than its ink is ready for.
         if (!scrolled) near.filter { pages[it]?.isLoaded == true && !reader.isReady(it, view) }.forEach(::release)

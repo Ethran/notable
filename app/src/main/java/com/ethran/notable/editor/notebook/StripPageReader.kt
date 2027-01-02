@@ -121,14 +121,14 @@ internal class StripPageReader(
     /** Page [pageId] as [view] shows it, or null if another strip is shown by now. */
     private fun drawnPage(pageId: String, view: StripViewport): DrawnPage? {
         val placed = view.layout[pageId] ?: return null
-        return DrawnPage(pageOf(pageId) ?: return null, view.viewportOf(placed), view.size)
+        return DrawnPage(pageOf(pageId) ?: return null, view.viewportOf(placed), view.size, view.isOnScreen(placed))
     }
 
     // Zoomed in, a background takes tens of megabytes. So one next to the screen is rendered for no zoom, until it shows.
     private fun renderWidth(page: OpenPage): Int {
         val view = currentView()
         val zoom = view?.viewport?.zoom ?: 1f
-        val isOnScreen = view?.let { drawnPage(page.pageId, it) }?.isSheetInView == true
+        val isOnScreen = view?.let { drawnPage(page.pageId, it) }?.isOnScreen == true
         return backgroundRenderWidth(page.sheet, if (isOnScreen) zoom else zoom.coerceAtMost(1f))
     }
 }

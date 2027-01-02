@@ -54,21 +54,27 @@ internal class StripRenderer(
 
     private fun drawPaper(canvas: Canvas, screenArea: Rect, strip: StripToDraw) {
         val view = strip.view
-        val zoom = view.viewport.zoom
         // A page's edge is drawn just outside its sheet.
         for (placed in view.visiblePages(screenArea.top - SHEET_EDGE, screenArea.bottom + SHEET_EDGE)) {
             val sheet = view.screenAreaOf(placed).toAndroidRect()
-            val page = strip.page(placed.pageId)
-            val preview = strip.previewOf(placed.pageId)
-            if (preview != null) canvas.drawBitmap(preview, null, sheet, previewPaint)
-            else canvas.withClip(sheet) {
-                drawColor(Color.WHITE)
-                withScale(zoom, zoom) {
-                    if (strip.isLoaded(placed.pageId)) pageBackground.drawForEditor(this, page, view.viewportOf(placed))
-                    else pageBackground.drawWithoutFile(this, page, view.viewportOf(placed))
-                }
-            }
+            // Drawing a background asks for it, so not for the edge alone.
+            if (Rect.intersects(sheet, screenArea)) drawSheet(canvas, sheet, placed, strip)
             drawSheetEdge(canvas, sheet)
+        }
+    }
+
+    /** Draws the paper of [placed], which lies at [sheet] on the screen, or its preview. */
+    private fun drawSheet(canvas: Canvas, sheet: Rect, placed: PlacedPage, strip: StripToDraw) {
+        val preview = strip.previewOf(placed.pageId)
+        if (preview != null) return canvas.drawBitmap(preview, null, sheet, previewPaint)
+        val page = strip.page(placed.pageId)
+        val viewport = strip.view.viewportOf(placed)
+        canvas.withClip(sheet) {
+            drawColor(Color.WHITE)
+            withScale(viewport.zoom, viewport.zoom) {
+                if (strip.isLoaded(placed.pageId)) pageBackground.drawForEditor(this, page, viewport)
+                else pageBackground.drawWithoutFile(this, page, viewport)
+            }
         }
     }
 

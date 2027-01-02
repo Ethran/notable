@@ -74,8 +74,7 @@ internal class StripSession(
      * ink isn't ready, to show them at once and not blank first.
      */
     suspend fun prepareToShow(strip: NotebookStrip, view: StripViewport): Map<String, Bitmap> = withContext(Dispatchers.IO) {
-        val onScreen = view.visiblePages().toSet()
-        val shown = view.pagesToLoad(MAX_PAGES).filter { it in onScreen }.map { it.pageId }
+        val shown = view.pagesToLoad(MAX_PAGES).filter(view::isOnScreen).map { it.pageId }
         shown.forEach(reader::checkBackground)
         shown.filterNot { reader.isReady(it, view) }
             .map { pageId -> async { reader.readPreview(strip.page(pageId), view.viewport.zoom)?.let { pageId to it } } }

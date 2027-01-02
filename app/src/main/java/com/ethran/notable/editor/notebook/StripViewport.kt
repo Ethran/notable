@@ -57,6 +57,9 @@ class StripViewport(
     /** Where the strip's top left corner lies on the screen: the desk moves with it. */
     val origin: IntOffset get() = IntOffset(-left, -top)
 
+    /** Whether the view shows something of [page]'s sheet. Else it shows at most ink running over from it. */
+    fun isOnScreen(page: PlacedPage): Boolean = screenAreaOf(page).overlaps(IntRect(0, 0, size.width, size.height))
+
     // Pages are looked up by where they are drawn, so a screen pixel belongs to the page that is seen there.
 
     /** The page under the screen point [y] down the view; past an end of the strip, the nearest one. */

@@ -24,5 +24,5 @@ internal class StripToDraw(
 
     /** The loaded pages, on the screen and next to it, from the top down. */
     val loadedPages: List<DrawnPage> = loadedPageIds.mapNotNull { view.layout[it] }.sortedBy { it.index }
-        .map { DrawnPage(strip.page(it.pageId), view.viewportOf(it), view.size) }
+        .map { DrawnPage(strip.page(it.pageId), view.viewportOf(it), view.size, view.isOnScreen(it)) }
 }
