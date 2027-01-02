@@ -31,6 +31,7 @@ fun classifyGesture(tracker: PointerTracker, thresholds: GestureThresholds): Ges
     val tapped = when (fingers) {
         1 -> isOneFingerTap(tracker, thresholds)
         2 -> isTwoFingerTap(tracker, thresholds)
+        3 -> isThreeFingerTap(tracker, thresholds)
         else -> false
     }
     return if (tapped) GestureEvent.Tap(fingers) else swipeOf(tracker, fingers, thresholds)
@@ -62,6 +63,14 @@ private fun isOneFingerTap(tracker: PointerTracker, thresholds: GestureThreshold
 private fun isTwoFingerTap(tracker: PointerTracker, thresholds: GestureThresholds): Boolean {
     // A short, quick pinch can be within the tap's travel and time; it is not a tap.
     if (abs(tracker.pinchRatio()) > PINCH_ZOOM_THRESHOLD) return false
+    val duration = tracker.inputDuration()
+    return tracker.totalTravel() < thresholds.twoFingerTapMovementTolerancePx &&
+            duration < TWO_FINGER_TOUCH_TAP_MAX_TIME &&
+            duration > TWO_FINGER_TOUCH_TAP_MIN_TIME
+}
+
+/** Three fingers held still briefly; travelling, they are left to the QuickNav swipe-up. */
+private fun isThreeFingerTap(tracker: PointerTracker, thresholds: GestureThresholds): Boolean {
     val duration = tracker.inputDuration()
     return tracker.totalTravel() < thresholds.twoFingerTapMovementTolerancePx &&
             duration < TWO_FINGER_TOUCH_TAP_MAX_TIME &&
