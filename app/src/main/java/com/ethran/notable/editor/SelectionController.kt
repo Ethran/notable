@@ -8,19 +8,14 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.round
 import androidx.compose.ui.unit.toOffset
 import com.ethran.notable.data.PageContent
-import com.ethran.notable.data.db.Image
-import com.ethran.notable.data.db.Stroke
+import com.ethran.notable.data.PageEdit
 import com.ethran.notable.editor.canvas.CanvasEventBus
-import com.ethran.notable.editor.state.ClipboardContent
 import com.ethran.notable.editor.state.ClipboardStore
 import com.ethran.notable.editor.state.History
-import com.ethran.notable.editor.state.Operation
-import com.ethran.notable.editor.state.PlacementMode
 import com.ethran.notable.editor.state.Selection
 import com.ethran.notable.editor.state.SelectionState
 import com.ethran.notable.editor.utils.imageBoundsInt
-import com.ethran.notable.editor.utils.offsetImage
-import com.ethran.notable.editor.utils.offsetStroke
+import com.ethran.notable.editor.utils.movedBy
 import com.ethran.notable.editor.utils.pictureScale
 import com.ethran.notable.editor.utils.selectionBitmap
 import com.ethran.notable.editor.utils.selectionBounds
@@ -100,13 +95,16 @@ class SelectionController(
     private val isPageLeaving: Boolean
         get() = viewModel.pageRequest.value.let { it != null && it.pageId != page.currentPageId }
 
-    /** Selects [images] and [strokes], unless another page is opening. What is selected now is put down. */
-    fun select(images: List<Image>, strokes: List<Stroke>, mode: PlacementMode = PlacementMode.Move) {
-        log.v("select: images=${images.size}, strokes=${strokes.size}, mode=$mode")
+    /**
+     * Selects [content], unless another page is opening. What is selected now is put down. [lifted] is the part
+     * of it that is on the page already: all of it, or nothing for a paste or a new photo.
+     */
+    fun select(content: PageContent, lifted: PageContent = content) {
+        log.v("select: images=${content.images.size}, strokes=${content.strokes.size}, from the page=${!lifted.isEmpty}")
         if (isPageLeaving) return
-        val bounds = selectionBounds(images, strokes)
-        val picture = selectionBitmap(page, bounds, PageContent(strokes, images))
-        open(Selection(images, strokes, mode, bounds, picture, isPictureWhole = areAllRead(images)))
+        val bounds = selectionBounds(content)
+        val picture = selectionBitmap(page, bounds, content)
+        open(Selection(content, lifted, bounds, picture, isPictureWhole = areAllRead(content)))
         page.drawAreaPageCoordinates(bounds)
         refreshPage()
         fillInPicture()
@@ -116,7 +114,7 @@ class SelectionController(
     @IgnorableReturnValue
     fun drop(): Boolean {
         val selection = state.selection ?: return false
-        state.returnInk()
+        state.returnLifted()
         write(selection)
         state.reset()
         refreshIfPenStaysOff()
@@ -128,21 +126,8 @@ class SelectionController(
             viewModel.showHint("The page is still loading")
             return
         }
-        val (strokes, images) = clipboardStore.get() ?: return
-        val now = Date()
-        val scroll = page.scroll
-        val pageId = page.currentPageId
-        // What is pasted is a copy, so it gets new ids.
-        select(
-            images = images.map {
-                it.copy(
-                    id = newId(), x = it.x + scroll.x.toInt(), y = it.y + scroll.y.toInt(),
-                    createdAt = now, pageId = pageId,
-                )
-            },
-            strokes = strokes.map { offsetStroke(it, scroll).copy(id = newId(), createdAt = now, pageId = pageId) },
-            mode = PlacementMode.Paste,
-        )
+        val copied = clipboardStore.get() ?: return
+        select(copied.movedBy(page.scroll).withNewIds(), lifted = PageContent())
         viewModel.showHint("Pasted content from clipboard")
     }
 
@@ -169,15 +154,15 @@ class SelectionController(
         imagesJob?.cancel()
         val selection = state.selection ?: return
         val scale = pictureScale(selection.bounds, page.zoom)
-        if (!page.contentPainter.lacksImages(selection.images, scale, selection.bounds)) return
+        if (!page.contentPainter.lacksImages(selection.content.images, scale, selection.bounds)) return
         imagesJob = scope.launch {
-            page.contentPainter.readImages(selection.images, scale)
+            page.contentPainter.readImages(selection.content.images, scale)
             redrawPicture()
         }
     }
 
-    /** Whether a picture drawn now has all of [images]. */
-    private fun areAllRead(images: List<Image>): Boolean = images.all { page.contentPainter.hasImage(it) }
+    /** Whether a picture of [content] drawn now has all its images. */
+    private fun areAllRead(content: PageContent): Boolean = content.images.all { page.contentPainter.hasImage(it) }
 
     /** The selection's picture, for another app; null, with a message, while its images are read or if it lacks one. */
     private fun pictureToSend(): Bitmap? {
@@ -195,31 +180,26 @@ class SelectionController(
     private fun delete() {
         checkMainThread("SelectionController.delete")
         val selection = state.selection ?: return
-        // Undo brings a moved or resized selection back as it was, a copy or paste where it was shown.
-        val isMove = selection.mode == PlacementMode.Move
-        val undo = mutableListOf<Operation>()
-        if (selection.images.isNotEmpty()) {
-            page.removeImages(selection.images.map { it.id })
-            undo += Operation.AddImage(if (isMove) selection.originalImages else selection.movedImages())
-        }
-        if (selection.strokes.isNotEmpty()) {
-            page.removeStrokes(selection.strokes.map { it.id })
-            undo += Operation.AddStroke(if (isMove) selection.originalStrokes else selection.movedStrokes())
-        }
-        history.addOperationsToHistory(page.currentPageId, undo)
+        // Undo brings a moved or resized selection back as it was. A copy or paste isn't on the page yet: it comes back
+        // where it was shown, and the next undo takes it away, as if it had been put down and then deleted.
+        if (selection.lifted.isEmpty) {
+            val shown = selection.movedContent()
+            history.record(PageEdit(added = shown))
+            history.record(PageEdit(removed = shown))
+        } else history.commitWithoutDrawing(PageEdit(removed = selection.lifted))
         state.reset()
         refreshIfPenStaysOff()
     }
 
     private fun resize(percent: Int) {
         val selection = state.selection?.takeIf { it.isResizable } ?: return
-        val image = selection.images.single().let {
+        val image = selection.content.images.single().let {
             it.copy(height = it.height + it.height * percent / 100, width = it.width + it.width * percent / 100)
         }
         // It grows and shrinks around its middle: moved back by half the size change.
         val back = IntOffset(image.width * percent / 200, image.height * percent / 200)
         val resized = selection.copy(
-            images = listOf(image),
+            content = PageContent(images = listOf(image)),
             bounds = imageBoundsInt(listOf(image)),
             displacement = selection.displacement - back,
         ).withPictureRedrawn()
@@ -234,12 +214,10 @@ class SelectionController(
 
     private fun duplicate() {
         val selection = state.selection ?: return
-        val now = Date()
         open(
             selection.copy(
-                images = selection.images.map { it.copy(id = newId(), createdAt = now) },
-                strokes = selection.strokes.map { it.copy(id = newId(), createdAt = now) },
-                mode = PlacementMode.Paste,
+                content = selection.content.withNewIds(),
+                lifted = PageContent(),
                 displacement = selection.displacement + IntOffset(DUPLICATE_SHIFT, DUPLICATE_SHIFT),
             )
         )
@@ -251,14 +229,8 @@ class SelectionController(
     private fun copyToClipboard(): Boolean {
         val selection = state.selection ?: return false
         val picture = pictureToSend() ?: return false
-        val scroll = page.scroll
         copyBitmapToClipboard(page.context, picture)
-        clipboardStore.set(
-            ClipboardContent(
-                strokes = selection.strokes.map { offsetStroke(it, -scroll) },
-                images = selection.images.map { it.copy(x = it.x - scroll.x.toInt(), y = it.y - scroll.y.toInt()) },
-            )
-        )
+        clipboardStore.set(selection.content.movedBy(-page.scroll))
         return true
     }
 
@@ -273,40 +245,28 @@ class SelectionController(
     /** Writes [selection] to the page where it is now, as one undo step. The page must draw its ink again by then. */
     private fun write(selection: Selection) {
         checkMainThread("SelectionController.write")
-        val isMove = selection.mode == PlacementMode.Move
-        val isChanged = !isMove || selection.displacement != IntOffset.Zero ||
-            selection.strokes != selection.originalStrokes || selection.images != selection.originalImages
-        if (isChanged) {
-            val undo = mutableListOf<Operation>()
-            val strokes = selection.movedStrokes()
-            // A move updates what is stored, in place. Deleting and adding it again could run in the wrong order.
-            if (strokes.isNotEmpty()) undo += if (isMove) {
-                page.updateStrokes(strokes)
-                Operation.UpdateStroke(selection.originalStrokes)
-            } else {
-                page.addStrokes(strokes)
-                Operation.DeleteStroke(strokes.map { it.id })
-            }
-            val images = selection.movedImages()
-            if (images.isNotEmpty()) undo += if (isMove) {
-                page.updateImages(images)
-                Operation.UpdateImage(selection.originalImages)
-            } else {
-                page.addImage(images)
-                Operation.DeleteImage(images.map { it.id })
-            }
-            history.addOperationsToHistory(page.currentPageId, undo)
-        }
+        if (selection.isChanged)
+            history.commitWithoutDrawing(PageEdit(removed = selection.lifted, added = selection.movedContent()))
+        // Where it was lifted off, the page has been drawn without it since.
         page.drawAreaPageCoordinates(selection.movedBounds)
     }
 
-    private fun Selection.movedStrokes() = strokes.map { offsetStroke(it, displacement.toOffset()) }
+    /** Its content, where it is now. */
+    private fun Selection.movedContent(): PageContent = content.movedBy(displacement.toOffset())
 
-    private fun Selection.movedImages() = images.map { offsetImage(it, displacement.toOffset()) }
+    /** A copy of this for the page shown, with ids of its own. */
+    private fun PageContent.withNewIds(): PageContent {
+        val now = Date()
+        val pageId = page.currentPageId
+        return PageContent(
+            strokes.map { it.copy(id = newId(), createdAt = now, pageId = pageId) },
+            images.map { it.copy(id = newId(), createdAt = now, pageId = pageId) },
+        )
+    }
 
     /** The same selection with its picture drawn again, or null if there is no memory for that. */
     private fun Selection.withPictureRedrawn(): Selection? = try {
-        copy(picture = selectionBitmap(page, bounds, PageContent(strokes, images)), isPictureWhole = areAllRead(images))
+        copy(picture = selectionBitmap(page, bounds, content), isPictureWhole = areAllRead(content))
     } catch (e: OutOfMemoryError) {
         log.e("No memory for the selection's picture", e)
         null

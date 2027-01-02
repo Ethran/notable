@@ -21,26 +21,24 @@ import com.ethran.notable.data.AppRepository
 import com.ethran.notable.data.BackgroundFrame
 import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.PageDataManager
+import com.ethran.notable.data.PageEdit
 import com.ethran.notable.data.datastore.GlobalAppSettings
 import com.ethran.notable.data.model.SheetSize
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.model.FitMode
-import com.ethran.notable.data.model.SimplePointF
 import com.ethran.notable.editor.canvas.CanvasEventBus
 import com.ethran.notable.editor.canvas.CanvasEventBus.drawingInProgress
 import com.ethran.notable.editor.canvas.CanvasEventBus.waitForDrawing
 import com.ethran.notable.editor.drawing.ContentPainter
 import com.ethran.notable.editor.drawing.backgroundRenderWidth
+import com.ethran.notable.editor.drawing.contentBounds
 import com.ethran.notable.editor.drawing.drawStrips
 import com.ethran.notable.editor.drawing.largestInkBounds
 import com.ethran.notable.editor.drawing.stripsAround
 import com.ethran.notable.editor.drawing.drawOnCanvasFromPage
-import com.ethran.notable.editor.drawing.inkBounds
-import com.ethran.notable.editor.utils.divideStrokesFromCut
 import com.ethran.notable.editor.utils.imageBounds
 import com.ethran.notable.editor.utils.minus
-import com.ethran.notable.editor.utils.offsetStroke
 import com.ethran.notable.ui.SnackConf
 import com.ethran.notable.ui.SnackState
 import com.ethran.notable.utils.checkMainThread
@@ -83,11 +81,6 @@ private const val FILES_WAIT_MS = 200L
 
 /** What the toolbar shows of a [PageView]: the shown page's [sheet], the [fit] in force, and whether the view [isOffFit]. */
 data class ViewFit(val sheet: SheetSize?, val fit: FitMode, val isOffFit: Boolean)
-
-data class PageCutMoveResult(
-    val previousStrokes: List<Stroke>,
-    val movedStrokes: List<Stroke>,
-)
 
 /**
  * Manages the state and rendering of a single page within the editor.
@@ -655,70 +648,18 @@ class PageView(
         }
     }
 
-
-    fun addStrokes(strokesToAdd: List<Stroke>) {
-        pageDataManager.addStrokes(currentPageId, strokesToAdd)
-        updateContentHeight()
+    /** Makes [edit] on the page shown, without drawing it. Returns it as applied ([PageDataManager.applyEdit]). */
+    @MainThread
+    fun applyEdit(edit: PageEdit): PageEdit {
+        checkMainThread("PageView.edit")
+        return pageDataManager.applyEdit(currentPageId, edit).also { updateContentHeight() }
     }
 
-    fun applyPageCutOffset(cutLine: List<SimplePointF>, offset: Offset): PageCutMoveResult? {
-        if (offset.x < 0 || offset.y < 0) return null
-
-        val (_, previousStrokes) = divideStrokesFromCut(strokes, cutLine)
-        if (previousStrokes.isEmpty()) return null
-
-        val movedStrokes = previousStrokes.map { offsetStroke(it, offset) }
-
-        removeStrokes(strokeIds = previousStrokes.map { it.id })
-        addStrokes(movedStrokes)
-        drawAreaPageCoordinates(inkBounds(previousStrokes + movedStrokes))
-
-        return PageCutMoveResult(
-            previousStrokes = previousStrokes,
-            movedStrokes = movedStrokes,
-        )
-    }
-
-    // Completely updates strokes
-    fun updateStrokes(strokesToUpdate: List<Stroke>) {
-        pageDataManager.updateStrokes(currentPageId, strokesToUpdate)
-        updateContentHeight()
-    }
-
-    fun removeStrokes(strokeIds: List<String>) {
-        pageDataManager.removeStrokes(currentPageId, strokeIds)
-        updateContentHeight()
-    }
-
-    fun replaceStrokes(removedIds: List<String>, added: List<Stroke>) {
-        pageDataManager.replaceStrokes(currentPageId, removedIds, added)
-        updateContentHeight()
-    }
-
-    fun getStrokes(strokeIds: List<String>): List<Stroke?> {
-        return pageDataManager.getStrokes(strokeIds, currentPageId)
-    }
-
-    fun addImage(imageToAdd: Image) {
-        addImage(listOf(imageToAdd))
-    }
-
-    fun addImage(imageToAdd: List<Image>) {
-        pageDataManager.addImages(currentPageId, imageToAdd)
-        updateContentHeight()
-    }
-
-    fun removeImages(imageIds: List<String>) {
-        pageDataManager.removeImages(currentPageId, imageIds)
-        updateContentHeight()
-    }
-
-    // Moves/updates existing images in place (same ids). Mirrors updateStrokes — used for a Move
-    // displacement.
-    fun updateImages(imagesToUpdate: List<Image>) {
-        pageDataManager.updateImages(currentPageId, imagesToUpdate)
-        updateContentHeight()
-    }
+    /** Draws the page anew where [edit] changed it. Returns that area of the screen, to post it. */
+    @IgnorableReturnValue
+    @MainThread
+    fun drawEdit(edit: PageEdit): Rect =
+        toScreenCoordinates(contentBounds(edit.removed + edit.added)).also { drawAreaScreenCoordinates(it) }
 
     // Measured and published in one step, so a measurement never overwrites a newer one.
     private fun updateContentHeight() {
@@ -726,10 +667,6 @@ class PageView(
             contentHeightFlow.value = pageDataManager.contentHeight(currentPageId)
         }
     }
-
-    fun getImages(imageIds: List<String>): List<Image?> =
-        pageDataManager.getImages(imageIds, currentPageId)
-
 
     private fun cleanJob() {
         pageDataManager.cancelLoadingPage(pageId = currentPageId)

@@ -13,6 +13,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.ethran.notable.SCREEN_HEIGHT
 import com.ethran.notable.SCREEN_WIDTH
 import com.ethran.notable.data.CachedBackground
+import com.ethran.notable.data.PageContent
+import com.ethran.notable.data.PageEdit
 import com.ethran.notable.data.db.Page
 import com.ethran.notable.data.model.BackgroundType
 import com.ethran.notable.editor.canvas.CanvasEventBus
@@ -484,16 +486,13 @@ class PageViewportTest {
         val low = SCREEN_HEIGHT + 2000
         val stroke = testStroke(pageId, y = low.toFloat())
         val image = testImage(pageId, x = 10, y = low + 500)
-        val edits: List<Pair<String, () -> Unit>> = listOf(
-            "add stroke" to { view.addStrokes(listOf(stroke)) },
-            "add image" to { view.addImage(image) },
-            "move image down" to { view.updateImages(listOf(image.copy(y = low + 1500))) },
-            "move stroke down" to { view.updateStrokes(listOf(stroke.movedDown(3000f))) },
-            "remove stroke" to { view.removeStrokes(listOf(stroke.id)) },
-            "remove image" to { view.removeImages(listOf(image.id)) },
+        val both = PageContent(listOf(stroke), listOf(image))
+        val moved = PageContent(listOf(stroke.movedDown(3000f)), listOf(image.copy(y = low + 1500)))
+        val edits = listOf(
+            "add" to PageEdit(added = both), "move" to PageEdit(both, moved), "remove" to PageEdit(removed = moved),
         )
         for ((name, edit) in edits) {
-            edit()
+            onMain { view.applyEdit(edit) }
             assertEquals(name, expected(), view.contentHeight.value)
         }
         view.disposeOldPage()
