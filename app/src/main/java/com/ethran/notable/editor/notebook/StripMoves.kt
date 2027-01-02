@@ -21,7 +21,7 @@ internal class StripMoves(private val strip: NotebookStrip, private val fit: Fit
     fun viewportFor(pageId: String, move: PageMove, now: StripViewport?, before: StripViewport?): StripViewport {
         val kept = when (move) {
             PageMove.STAY -> now
-            PageMove.RETURN -> before?.takeIf { it.focus.pageId == pageId && IntSize(it.width, it.height) == size }
+            PageMove.RETURN -> before?.takeIf { it.focus.pageId == pageId && it.size == size }
             else -> null
         }
         val page = strip.placedPage(pageId)
@@ -34,7 +34,7 @@ internal class StripMoves(private val strip: NotebookStrip, private val fit: Fit
 
     /** As [view] was, as far as the strip still goes. Null if the page that had the focus there is gone. */
     private fun viewAsLeft(view: StripViewport): StripViewport? = strip.layout[view.focus.pageId]?.let {
-        shown(it, fittedToArea(view.viewport, strip.layout.areaFrom(it), size.width, size.height))
+        shown(it, fittedToArea(view.viewport, strip.layout.areaSeenFrom(it), size.width, size.height))
     }
 
     /**
@@ -45,7 +45,7 @@ internal class StripMoves(private val strip: NotebookStrip, private val fit: Fit
         val saved = strip.page(page.pageId).savedScroll
         val zoom = fitZoom(page)
         val there = framed(page, PageViewport(saved, zoom))
-        return if (page in there.pagesBetween()) there else fromTop(page, saved.x, zoom)
+        return if (page in there.visiblePages()) there else fromTop(page, saved.x, zoom)
     }
 
     /** From the top of [page], at the zoom there is. */
@@ -58,10 +58,10 @@ internal class StripMoves(private val strip: NotebookStrip, private val fit: Fit
     private fun fromTop(page: PlacedPage, x: Float, zoom: Float) = framed(page, PageViewport(Offset(x, 0f), zoom))
 
     private fun framed(page: PlacedPage, viewport: PageViewport) =
-        shown(page, framedOnArea(viewport, strip.layout.frameFrom(page), size.width, size.height))
+        shown(page, framedOnArea(viewport, strip.layout.frameSeenFrom(page), size.width, size.height))
 
     private fun shown(page: PlacedPage, viewport: PageViewport) =
-        StripViewport(strip.layout, page, viewport, size.width, size.height)
+        StripViewport(strip.layout, page, viewport, size)
 
     private fun fitZoom(page: PlacedPage) = fitZoomFor(fit, page.sheet, size.width)
 }

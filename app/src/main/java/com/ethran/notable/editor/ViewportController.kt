@@ -62,7 +62,7 @@ internal class ViewportController(
 
     /** The strip as this view shows it with the page in focus at [at], or null for a page by itself. */
     fun stripAt(at: PageViewport = viewport.value): StripViewport? =
-        strip.value?.let { StripViewport(it.layout, it.placedPage(openPage.value.pageId), at, size.width, size.height) }
+        strip.value?.let { StripViewport(it.layout, it.placedPage(openPage.value.pageId), at, size) }
 
     /** Whether this view is wider than tall, read from its own size rather than the device's. */
     val isLandscape: Boolean get() = size.width > size.height
@@ -191,7 +191,7 @@ internal class ViewportController(
 
     /** Where the shown page's sheet, or the strip, lies on the screen now; the whole view for an infinite page. */
     val sheetArea: IntRect
-        get() = stripAt()?.area ?: areaOnView(extent.whole, viewport.value, size.width, size.height)
+        get() = stripAt()?.screenArea ?: areaOnView(extent.whole, viewport.value, size.width, size.height)
 
     /** Whether [area] of the screen is all of the view. */
     fun fillsView(area: IntRect): Boolean = area == wholeView(size)

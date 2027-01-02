@@ -141,7 +141,7 @@ class PageSaver @Inject constructor(
     private class Written(val failed: Map<String, Exception>, val saveTimestamps: Map<String, PageSaveTimestamps>)
 
     /**
-     * Writes [changes] in one transaction. If that fails, in one for each of their [groups], so a failing page
+     * Writes [changes] in one transaction. If that fails, in one for each of their [groupedByEdits], so a failing page
      * only holds back those it was edited together with.
      */
     private suspend fun write(changes: Map<String, PageChanges>): Written {
@@ -157,7 +157,7 @@ class PageSaver @Inject constructor(
         if (deleted.isNotEmpty()) log.w("Pages $deleted were deleted, dropping their unsaved changes")
         val failed = HashMap<String, Exception>()
         val saveTimestamps = HashMap<String, PageSaveTimestamps>()
-        for (group in (changes - deleted).groups()) {
+        for (group in (changes - deleted).groupedByEdits()) {
             try {
                 saveTimestamps += writeTogether(group)
             } catch (e: CancellationException) {
@@ -225,7 +225,7 @@ class PageSaver @Inject constructor(
 }
 
 /** These changes in groups to save apart from each other: the pages of one edit are in one ([PageChanges.editedWith]). */
-internal fun Map<String, PageChanges>.groups(): List<Map<String, PageChanges>> =
+internal fun Map<String, PageChanges>.groupedByEdits(): List<Map<String, PageChanges>> =
     entries.fold(emptyList<Set<String>>()) { groups, [pageId, changes] ->
         val pages = changes.editedWith + pageId
         val [joined, others] = groups.partition { group -> pages.any { it in group } }

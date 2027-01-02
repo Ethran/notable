@@ -49,7 +49,7 @@ class PageContentTest {
         val image = Image(id = "3", height = 1, width = 1, pageId = "A")
         val from = PageContent(listOf(stroke("1"), stroke("2")), listOf(image))
         val to = PageContent(listOf(stroke("1", top = 5f), stroke("2", page = "B"), stroke("new", page = "B")), listOf(image.copy(pageId = "B")))
-        val edit = PageEdit(removed = from, added = to).assignAdded { it }
+        val edit = PageEdit(removed = from, added = to).withNewIdsForMovedContent()
         assertEquals(listOf(to.strokes[0], to.strokes[2]), listOf(edit.added.strokes[0], edit.added.strokes[2]))
         assertNotEquals("2", edit.added.strokes[1].id)
         assertNotEquals("3", edit.added.images[0].id)

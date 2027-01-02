@@ -395,7 +395,7 @@ internal class TestNotebook(
 
     /** The pages on the screen, those aside of which only a few rows show. */
     fun pagesOnScreen(): List<String> =
-        checkNotNull(stripView).pagesBetween(SLIVER, view.viewHeight - SLIVER).map { it.pageId }
+        checkNotNull(stripView).visiblePages(SLIVER, view.viewHeight - SLIVER).map { it.pageId }
 
     private fun blankPages() = pagesOnScreen().filterNot { nearby.isReady(it) || nearby.previewOf(it) != null }
 

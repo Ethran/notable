@@ -112,7 +112,7 @@ internal class StripPageReader(
     }
 
     /** What this view shows, in the coordinates of [page]. */
-    private fun StripViewport.areaOn(page: PlacedPage): Rect = viewportOf(page).toPage(Rect(0, 0, width, height))
+    private fun StripViewport.areaOn(page: PlacedPage): Rect = viewportOf(page).toPage(Rect(0, 0, size.width, size.height))
 
     private fun renderWidth(page: OpenPage) = backgroundRenderWidth(page.sheet, viewport()?.viewport?.zoom ?: 1f)
 }

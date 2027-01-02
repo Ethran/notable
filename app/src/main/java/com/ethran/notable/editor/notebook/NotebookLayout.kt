@@ -22,8 +22,8 @@ data class PlacedPage(
 }
 
 /**
- * A notebook's pages in one vertical strip: in their order, each centred on the widest. They touch,
- * so a drawing over a break has no hole.
+ * A notebook's pages in one vertical strip: in their order, each centred on the widest, with no gap
+ * between them. Ink may run over from one page onto the next.
  *
  * It only says how far the pages are from each other, in whole page pixels. What a view shows is
  * still given by the viewport of one of the pages ([StripViewport]), so ink keeps its page's
@@ -56,30 +56,10 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>) {
     operator fun get(pageId: String): PlacedPage? = byId[pageId]
 
     /** The whole strip, in [page]'s coordinates: what a view may move over. */
-    fun areaFrom(page: PlacedPage) = IntRect(-page.left, -page.top, width - page.left, height - page.top)
+    fun areaSeenFrom(page: PlacedPage) = IntRect(-page.left, -page.top, width - page.left, height - page.top)
 
     /** What fitting a view to [page] frames, in its coordinates: its sheet's width, all along the strip. */
-    fun frameFrom(page: PlacedPage) = IntRect(0, -page.top, page.sheet.width, height - page.top)
-
-    /** The page at height [y] of the strip; past an end, the nearest one. */
-    fun pageAt(y: Double): PlacedPage = pages[indexAt(y)]
-
-    /** The pages with some of their sheet between [top] and [bottom] of the strip. */
-    fun pagesBetween(top: Double, bottom: Double): List<PlacedPage> {
-        val first = indexAt(top).let { if (pages[it].bottom <= top) it + 1 else it }
-        val last = indexAt(bottom).let { if (pages[it].top >= bottom) it - 1 else it }
-        return if (first > last) emptyList() else pages.subList(first, last + 1)
-    }
-
-    /**
-     * The pages whose ink may lie between [top] and [bottom] of the strip: those there, and their
-     * neighbours, whose ink may run over onto them ([contentSpan]).
-     */
-    fun pagesWithContentBetween(top: Double, bottom: Double): List<PlacedPage> {
-        val first = (indexAt(top) - 1).coerceAtLeast(0)
-        val last = (indexAt(bottom) + 1).coerceAtMost(pages.lastIndex)
-        return pages.subList(first, last + 1)
-    }
+    fun frameSeenFrom(page: PlacedPage) = IntRect(0, -page.top, page.sheet.width, height - page.top)
 
     /** From where to where along the strip [page]'s ink shows: on itself, over the page either side, and no further. */
     fun contentSpan(page: PlacedPage): IntRange {
@@ -101,7 +81,9 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>) {
     fun inCoordinatesOf(page: PlacedPage, content: PageContent) = PageContent(content.strokes.map { it.movedTo(page) }, content.images.map { it.movedTo(page) })
 
     /** The page that what lies at height [y] of page [pageId] belongs to, or null if that isn't of the strip. */
-    private fun pageOf(pageId: String, y: Double): PlacedPage? = this[pageId]?.let { pageAt(it.top + y) }
+    private fun pageOf(pageId: String, y: Double): PlacedPage? = this[pageId]?.let { from ->
+        pages.lastOrNull { it.top <= from.top + y } ?: pages.first()
+    }
 
     private fun Stroke.movedTo(page: PlacedPage?): Stroke {
         val offset = offsetBetween(pageId, page ?: return this) ?: return this
@@ -116,15 +98,4 @@ class NotebookLayout(sheets: List<Pair<String, SheetSize>>) {
     /** What to add to page [from]'s coordinates for those of [to]; null if they are one page, or [from] isn't of the strip. */
     private fun offsetBetween(from: String, to: PlacedPage): Offset? = this[from]?.takeIf { it != to }
         ?.let { Offset((it.left - to.left).toFloat(), (it.top - to.top).toFloat()) }
-
-    /** The index of the last page that starts at or above [y]; the first page for a [y] above all. */
-    private fun indexAt(y: Double): Int {
-        var low = 0
-        var high = pages.lastIndex
-        while (low < high) {
-            val middle = (low + high + 1) / 2
-            if (pages[middle].top <= y) low = middle else high = middle - 1
-        }
-        return low
-    }
 }

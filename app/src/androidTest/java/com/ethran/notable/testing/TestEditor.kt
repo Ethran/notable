@@ -341,7 +341,7 @@ internal class TestEditor(private val width: Int = 400, private val height: Int 
     private fun drawAnew(canvas: Canvas, screen: Rect, painter: ContentPainter): DomainError? {
         val [page, viewport] = view.openPage to view.viewport.value
         val vertical = view.privateField("vertical") as VerticalNotebook
-        val strip = vertical.strip?.run { StripViewport(layout, placedPage(page.pageId), viewport, screen.width(), screen.height()) }
+        val strip = vertical.strip?.run { StripViewport(layout, placedPage(page.pageId), viewport, IntSize(screen.width(), screen.height())) }
         if (strip == null) {
             val toDraw = PageToDraw(
                 page, viewport, IntSize(screen.width(), screen.height()), strip = null,

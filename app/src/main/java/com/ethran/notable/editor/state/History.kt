@@ -41,7 +41,7 @@ class History @AssistedInject constructor(
     /** As [commit], for when the screen needs no more than the caller draws. Returns the edit as applied. */
     @IgnorableReturnValue
     fun commitWithoutDrawing(edit: PageEdit): PageEdit =
-        applyEdit(edit.assignAdded(pageView.shownPages::assignToPages)).also { steps.add(pageView.undoScope, it) }
+        applyEdit(edit.copy(added = pageView.shownPages.assignToPages(edit.added))).also { steps.add(pageView.undoScope, it) }
 
     /** As [commit], for a [stroke] just drawn: a word written quickly is undone at once. */
     fun commitStroke(stroke: Stroke): Rect {

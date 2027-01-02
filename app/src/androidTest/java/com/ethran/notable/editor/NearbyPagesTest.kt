@@ -1,5 +1,6 @@
 package com.ethran.notable.editor
 
+import androidx.compose.ui.unit.IntSize
 import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.core.graphics.createBitmap
@@ -66,7 +67,7 @@ class NearbyPagesTest {
 
     /** A view as large as a page, with [page] at its top. */
     private fun view(page: Int, zoom: Float) =
-        StripViewport(layout, layout.pages[page], PageViewport(Offset.Zero, zoom), 800, 1000)
+        StripViewport(layout, layout.pages[page], PageViewport(Offset.Zero, zoom), IntSize(800, 1000))
 
     private fun seen(pageId: String) = when {
         pages.isReady(pageId) -> "data"

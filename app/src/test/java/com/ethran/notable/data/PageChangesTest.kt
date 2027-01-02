@@ -34,7 +34,7 @@ class PageChangesTest {
         )
         assertEquals(
             setOf(setOf("a", "b", "c"), setOf("x"), setOf("scrolled")),
-            changes.groups().map { it.keys }.toSet(),
+            changes.groupedByEdits().map { it.keys }.toSet(),
         )
     }
 }

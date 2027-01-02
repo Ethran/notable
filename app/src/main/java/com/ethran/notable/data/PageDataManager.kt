@@ -145,8 +145,8 @@ internal class PageChanges {
     val images = LinkedHashMap<String, Image?>()
 
     /**
-     * The pages that an edit changed at the same time, this one too: they are saved together or not at all. Saved
-     * in part, a move between pages would lose the ink.
+     * The pages that one edit changed together with this one: they are saved together or not at all. Saved in part,
+     * a move between pages would lose the ink.
      */
     val editedWith = HashSet<String>()
 
@@ -159,7 +159,7 @@ internal class PageChanges {
     /** When strokes or images last changed, in epoch millis; 0 if they didn't. */
     var editedAtMs: Long = 0
 
-    /** Adds the part of an edit made just now on this page. */
+    /** Adds the part on this page of an edit made just now. */
     fun add(edit: PageEdit) {
         edit.removed.strokes.forEach { strokes[it.id] = null }
         edit.added.strokes.forEach { strokes[it.id] = it }
@@ -1022,16 +1022,16 @@ class PageDataManager @Inject constructor(
     /* ---------------- edits and saving ---------------- */
 
     /**
-     * Makes [edit] on all its pages and notes it for [PageSaver], in one critical section: the database
-     * ends up with exactly what the cache shows, and no save holds a part of an edit. Returns the edit as
-     * applied: with what the pages really had, so that its inverse gives that back. On a page not loaded that
-     * isn't known, so there it counts in full.
+     * Makes [edit] on all its pages and notes it for [PageSaver] in one critical section, so the database ends up
+     * with exactly what the cache shows, and no save holds only a part of an edit. Returns the edit as applied:
+     * with what the pages really had, so that its inverse gives that back, and with new ids for what has moved to
+     * another page. On a page not loaded what it had isn't known, so there the edit is made in full.
      */
     fun applyEdit(edit: PageEdit): PageEdit = synchronized(lock) {
-        val applied = edit.pageIds.map { pageId -> editPageLocked(pageId, edit.onPages { it == pageId }) }
-            .fold(PageEdit(), PageEdit::plus)
+        val whole = edit.withNewIdsForMovedContent()
+        val applied = whole.pageIds.map { editPageLocked(it, whole.onPage(it)) }.fold(PageEdit(), PageEdit::plus)
         val pageIds = applied.pageIds
-        for (pageId in pageIds) unsavedLocked(pageId).editedWith += pageIds
+        if (pageIds.size > 1) for (pageId in pageIds) unsavedLocked(pageId).editedWith += pageIds
         applied
     }.also { unsavedSignal.trySend(Unit) }
 
@@ -1044,7 +1044,10 @@ class PageDataManager @Inject constructor(
         entry.images = images.items
         recomputeEntrySizeLocked(entry)
         val applied = PageEdit(PageContent(strokes.removed, images.removed), PageContent(strokes.added, images.added))
-        if (!applied.isEmpty) unsavedLocked(pageId).add(applied)
+        if (!applied.isEmpty) {
+            unsavedLocked(pageId).add(applied)
+            clearBitmapLocked(entry) // of a page not shown, it lacks the edit
+        }
         return applied
     }
 

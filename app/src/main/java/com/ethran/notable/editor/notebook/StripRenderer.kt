@@ -62,7 +62,7 @@ internal class StripRenderer(
             withClip(area) {
                 drawDesk(this, area, view.origin)
                 // A page's edge is drawn just outside its sheet.
-                for (page in view.pagesBetween(area.top - SHEET_EDGE, area.bottom + SHEET_EDGE)) {
+                for (page in view.visiblePages(area.top - SHEET_EDGE, area.bottom + SHEET_EDGE)) {
                     val sheet = view.screenAreaOf(page).toAndroidRect()
                     val preview = previewOf(page.pageId)
                     if (preview != null) {
@@ -75,7 +75,7 @@ internal class StripRenderer(
                     drawSheetEdge(this, sheet)
                 }
                 val room = contentPainter.newRoom()
-                for (page in view.pagesWithContentBetween(area.top, area.bottom)) {
+                for (page in view.pagesToDraw(area.top, area.bottom)) {
                     if (page.pageId in previewed || !isReady(page.pageId)) continue
                     val shown = view.contentArea(page).toAndroidRect()
                     if (!shown.intersect(area)) continue

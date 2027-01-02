@@ -107,14 +107,14 @@ class PageSaverTest {
                 4 -> PageContent(
                     some.strokes.map { it.movedDown(random.nextFloat() * 50).copy(pageId = pages.random(random)) },
                     some.images.map { it.copy(y = it.y + 40, pageId = pages.random(random)) },
-                ).let { moved -> made += make(PageEdit(some, moved).assignAdded { it }) }
+                ).let { moved -> made += make(PageEdit(some, moved).withNewIdsForMovedContent()) }
 
                 // Undo of the last edit not undone yet.
                 5 -> made.removeLastOrNull()?.let { make(it.inverse) }
 
                 6 -> saveAndCompare()
 
-                // On its own page: with a new id on another one it would be new ink.
+                // What the page has lost stays away. On another page it would come back, as new ink.
                 8 -> erased.values.pick(3).let { lost ->
                     made += make(PageEdit(PageContent(lost), PageContent(lost.map { it.movedDown(30f) })))
                 }

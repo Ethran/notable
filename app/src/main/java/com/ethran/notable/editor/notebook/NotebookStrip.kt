@@ -41,7 +41,7 @@ internal class NotebookStrip @VisibleForTesting constructor(
 
     /** What a view moves over that has page [pageId] in focus. */
     fun extentFrom(pageId: String): Extent =
-        placedPage(pageId).let { Extent(it.sheet, whole = layout.areaFrom(it), framed = layout.frameFrom(it)) }
+        placedPage(pageId).let { Extent(it.sheet, whole = layout.areaSeenFrom(it), framed = layout.frameSeenFrom(it)) }
 
     /**
      * The pages its notebook lists by now, each time those aren't its [pageIds], or a sync has brought one of them

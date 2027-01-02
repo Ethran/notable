@@ -28,7 +28,7 @@ class StripMovesTest {
     ) = StripMoves(this, FitMode.FIT_TO_WIDTH, size).viewportFor(pageId, move, now, before)
 
     private fun NotebookStrip.view(pageId: String, x: Float, y: Float, zoom: Float) =
-        StripViewport(layout, placedPage(pageId), PageViewport(Offset(x, y), zoom), size.width, size.height)
+        StripViewport(layout, placedPage(pageId), PageViewport(Offset(x, y), zoom), size)
 
     private fun assertAt(pageId: String, x: Float, y: Float, zoom: Float, view: StripViewport) =
         assertEquals(pageId to PageViewport(Offset(x, y), zoom), view.focus.pageId to view.viewport)
@@ -53,7 +53,7 @@ class StripMovesTest {
         // Two views of its height fit a screen half as wide, so the page before it shows as well.
         val last = strip().goTo("5", PageMove.PICK, now, size = IntSize(400, 1000))
         assertAt("5", 0f, -1000f, .5f, last)
-        assertEquals(listOf("4", "5"), last.pagesBetween().map { it.pageId })
+        assertEquals(listOf("4", "5"), last.visiblePages().map { it.pageId })
     }
 
     @Test

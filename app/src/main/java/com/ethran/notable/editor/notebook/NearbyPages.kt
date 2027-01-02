@@ -105,7 +105,7 @@ internal class NearbyPages(
     val readyPageIds: Set<String> get() = nearbyPages.filterValues { it.ready }.keys
 
     /** Whether every page that [view] shows takes edits. In an overview they are too small to. */
-    fun allReady(view: StripViewport): Boolean = !view.isOverview && view.pagesBetween().all { isReady(it.pageId) }
+    fun allReady(view: StripViewport): Boolean = !view.isOverview && view.visiblePages().all { isReady(it.pageId) }
 
     /** What stands in for [pageId] until it is ready, or null if that isn't read yet. */
     fun previewOf(pageId: String): Bitmap? = nearbyPages[pageId]?.preview
@@ -130,7 +130,7 @@ internal class NearbyPages(
     fun show(view: StripViewport, scrolled: Boolean) {
         checkMainThread("NearbyPages.show")
         // Those on the screen are read first. Page commands need the data of the one in focus, wherever it is.
-        val pages = (view.pagesBetween() + view.pagesWithContentBetween() + view.focus).distinct()
+        val pages = (view.visiblePages() + view.pagesToDraw() + view.focus).distinct()
         (nearbyPages.keys - pages.mapTo(HashSet()) { it.pageId }).forEach(::release)
         for (page in pages) {
             val known = nearbyPages[page.pageId]

@@ -110,7 +110,7 @@ internal class VerticalNotebook(
     suspend fun previewsFor(strip: NotebookStrip, view: () -> StripViewport): Map<String, Bitmap> {
         val [shown, unread] = withContext(Dispatchers.Main) {
             val shown = view()
-            shown to shown.pagesBetween().filterNot {
+            shown to shown.visiblePages().filterNot {
                 nearby.isReady(it.pageId) || !shown.isOverview && pageDataManager.isInMemory(it.pageId) ||
                     (nearby.previewOf(it.pageId)?.width ?: 0) >= shown.previewWidth(it)
             }
@@ -158,7 +158,7 @@ internal class VerticalNotebook(
     @MainThread
     suspend fun prepareBackgrounds(view: StripViewport): Unit = coroutineScope {
         val strip = strip ?: return@coroutineScope
-        for (page in view.pagesBetween()) if (nearby.isReady(page.pageId))
+        for (page in view.visiblePages()) if (nearby.isReady(page.pageId))
             launch { background.prepareForEditor(strip.page(page.pageId), view.viewportOf(page)) }
     }
 
@@ -195,16 +195,16 @@ internal class VerticalNotebook(
      */
     suspend fun firstBitmap(strip: NotebookStrip, view: StripViewport): Bitmap {
         ensureNotMainThread("VerticalNotebook.firstBitmap")
-        val read = readPreviews(strip, view, view.pagesBetween())
-        reader.readImages(view, view.pagesWithContentBetween().map { it.pageId }.filter { it !in read && pageDataManager.isInMemory(it) })
+        val read = readPreviews(strip, view, view.visiblePages())
+        reader.readImages(view, view.pagesToDraw().map { it.pageId }.filter { it !in read && pageDataManager.isInMemory(it) })
         val renderer = StripRenderer(
             getContent = pageDataManager::getContent, contentPainter, paper = background::drawReady,
             previewOf = read::get, isReady = pageDataManager::isInMemory,
         )
-        val picture = createBitmap(view.width, view.height)
+        val picture = createBitmap(view.size.width, view.size.height)
         val canvas = Canvas(picture).apply { scale(view.viewport.zoom, view.viewport.zoom) }
         // What fails to draw is logged there. The strip itself tells the user, once it comes up.
-        val _ = renderer.draw(canvas, strip, view, Rect(0, 0, view.width, view.height))
+        val _ = renderer.draw(canvas, strip, view, Rect(0, 0, view.size.width, view.size.height))
         read.values.forEach { it.recycle() }
         return picture
     }

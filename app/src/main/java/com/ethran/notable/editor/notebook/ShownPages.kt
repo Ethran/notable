@@ -45,7 +45,7 @@ class ShownPages private constructor(
 
     /** The pages whose ink may show in [area] of the screen: where a tool used there has to look. */
     fun pagesUnder(area: IntRect): List<ShownPage> =
-        strip?.run { pagesWithContentBetween(area.top, area.bottom).map { shown(it) } } ?: listOf(focus)
+        strip?.run { pagesToDraw(area.top, area.bottom).map { shown(it) } } ?: listOf(focus)
 
     /** [content] of these pages with each stroke and image on the page it belongs to ([NotebookLayout.assignToPages]). */
     fun assignToPages(content: PageContent): PageContent = strip?.layout?.assignToPages(content) ?: content

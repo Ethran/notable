@@ -8,6 +8,7 @@ import java.util.UUID
 data class PageContent(val strokes: List<Stroke> = emptyList(), val images: List<Image> = emptyList()) {
     val isEmpty: Boolean get() = strokes.isEmpty() && images.isEmpty()
 
+    /** The pages it is on. */
     val pageIds: Set<String>
         get() = strokes.mapTo(LinkedHashSet()) { it.pageId }.also { ids -> images.mapTo(ids) { it.pageId } }
 
@@ -16,9 +17,8 @@ data class PageContent(val strokes: List<Stroke> = emptyList(), val images: List
 
     operator fun plus(other: PageContent) = PageContent(strokes + other.strokes, images + other.images)
 
-    /** The part of it on the pages that are wanted ([isWanted]). */
-    fun onPages(isWanted: (pageId: String) -> Boolean) =
-        PageContent(strokes.filter { isWanted(it.pageId) }, images.filter { isWanted(it.pageId) })
+    /** The part of it on [pageId]. */
+    fun onPage(pageId: String) = PageContent(strokes.filter { it.pageId == pageId }, images.filter { it.pageId == pageId })
 
     /** This content but for the strokes and images [ids]. */
     fun without(ids: Set<String>): PageContent =
@@ -32,6 +32,7 @@ data class PageContent(val strokes: List<Stroke> = emptyList(), val images: List
 data class PageEdit(val removed: PageContent = PageContent(), val added: PageContent = PageContent()) {
     val isEmpty: Boolean get() = removed.isEmpty && added.isEmpty
 
+    /** The pages it changes. */
     val pageIds: Set<String> get() = removed.pageIds + added.pageIds
 
     /** The edit that takes this one back. */
@@ -40,22 +41,21 @@ data class PageEdit(val removed: PageContent = PageContent(), val added: PageCon
     /** This edit and [other], of other strokes and images, as one. */
     operator fun plus(other: PageEdit) = PageEdit(removed + other.removed, added + other.added)
 
-    /** The part of it on the pages that are wanted ([isWanted]). */
-    fun onPages(isWanted: (pageId: String) -> Boolean) = PageEdit(removed.onPages(isWanted), added.onPages(isWanted))
+    /** The part of it on [pageId]. */
+    fun onPage(pageId: String) = PageEdit(removed.onPage(pageId), added.onPage(pageId))
 
     /**
-     * This edit with what it adds put on the pages that [assign] says. What comes from one page to another
-     * gets a new id there: rows are deleted by id alone, and a downloaded page inserts its own, so no id may
-     * be on two pages.
+     * This edit with a new id for what it moves to another page. Rows are deleted by id alone, and a downloaded
+     * page inserts its own, so no id may be on two pages.
      */
-    fun assignAdded(assign: (PageContent) -> PageContent): PageEdit {
+    fun withNewIdsForMovedContent(): PageEdit {
+        if (pageIds.size < 2) return this
         val strokePages = removed.strokes.associate { it.id to it.pageId }
         val imagePages = removed.images.associate { it.id to it.pageId }
-        val to = assign(added)
         return copy(
             added = PageContent(
-                to.strokes.map { if ((strokePages[it.id] ?: it.pageId) == it.pageId) it else it.copy(id = newId()) },
-                to.images.map { if ((imagePages[it.id] ?: it.pageId) == it.pageId) it else it.copy(id = newId()) },
+                added.strokes.map { if ((strokePages[it.id] ?: it.pageId) == it.pageId) it else it.copy(id = newId()) },
+                added.images.map { if ((imagePages[it.id] ?: it.pageId) == it.pageId) it else it.copy(id = newId()) },
             ),
         )
     }
