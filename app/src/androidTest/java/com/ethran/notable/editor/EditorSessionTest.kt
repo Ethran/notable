@@ -118,11 +118,11 @@ class EditorSessionTest {
         val red = write(50 to 100, 350 to 100)
         val blue = write(200 to 50, 200 to 300)
         val word = writeWord(listOf(60 to 400, 90 to 450), listOf(90 to 400, 60 to 450))
-        erase(red) { handleErase(editor.view, editor.history, editor.path(80 to 60, 80 to 140), Eraser.PEN) }
+        erase(red) { handleErase(editor.view, editor.history, editor.track(80 to 60, 80 to 140), Eraser.PEN) }
         undo()
-        erase(*word) { handleErase(editor.view, editor.history, editor.path(40 to 380, 110 to 380, 110 to 470, 40 to 470), Eraser.SELECT) }
+        erase(*word) { handleErase(editor.view, editor.history, editor.track(40 to 380, 110 to 380, 110 to 470, 40 to 470), Eraser.SELECT) }
         undo()
-        val middle = editor.path(150 to 80, 250 to 80, 250 to 120, 150 to 120)
+        val middle = editor.track(150 to 80, 250 to 80, 250 to 120, 150 to 120)
         val pieces = trim(red, blue) { handleErase(editor.view, editor.history, middle, Eraser.TRIM) }
         assertEquals("two pieces of each", 4, pieces.size)
         // Their bounds are 5 wider on each side than their points.
@@ -173,7 +173,10 @@ class EditorSessionTest {
         view("zoom out") { pinchAndSettle(currentPageId, 0.7f, Offset(200f, 300f)) }
         write(100 to 50, 300 to 550)
         view("scroll while zoomed") { moveViewBy(currentPageId, Offset(0f, -140f)) }
-        val startOfRed = editor.view.strokes.single { it.id == red }.points.take(5).map { SimplePointF(it.x, it.y) }
+        val startOfRed = editor.view.strokes.single { it.id == red }.points.take(5).map {
+            val [scroll, zoom] = editor.view.viewport.value
+            SimplePointF((it.x - scroll.x) * zoom, (it.y - scroll.y) * zoom)
+        }
         erase(red) { handleErase(editor.view, editor.history, startOfRed, Eraser.PEN) }
         undo()
         val first = editor.view.currentPageId
@@ -346,7 +349,7 @@ private class EditorSession(
     }
 
     fun selectWithLasso(vararg at: Pair<Int, Int>) =
-        handleSelect(view, editor.selection, LassoMode.TOUCH, editor.path(*at))
+        handleSelect(view, editor.selection, LassoMode.TOUCH, editor.track(*at))
 
     /** [act] should select [stroke], and so put down the selection of [putsDown], which was dragged by [movedBy]. */
     suspend fun selectNext(stroke: String, putsDown: String, movedBy: IntOffset, act: suspend () -> Unit) {

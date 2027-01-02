@@ -234,7 +234,7 @@ class EditorControlTower(
         if (!isPageCutOpen()) return false
         val pan = samples.fold(Offset.Zero) { sum, sample -> sum + sample.pan }
         // No move (a pinch's samples, their zoom dropped) leaves the cut open, uncommitted.
-        if (pageId == page.currentPageId && pan != Offset.Zero) onOpenPageCut(pan / page.zoom)
+        if (page.shows(pageId) && pan != Offset.Zero) onOpenPageCut(pan / page.zoom)
         return true
     }
 
@@ -329,8 +329,9 @@ class EditorControlTower(
     /** Moves the strokes below the open cut by [offset], down or to the right, and closes the cut. */
     private fun onOpenPageCut(offset: Offset) {
         val cutLine = viewModel.selectionState.firstPageCut ?: return
+        val pageId = viewModel.selectionState.cutPageId ?: return
         if (offset.x < 0 || offset.y < 0) return
-        val below = PageContent(divideStrokesFromCut(page.strokes, cutLine).second)
+        val below = PageContent(divideStrokesFromCut(page.pageDataManager.getStrokes(pageId), cutLine).second)
         if (below.isEmpty) return
         history.commit(PageEdit(removed = below, added = below.movedBy(offset)))
         viewModel.selectionState.reset()

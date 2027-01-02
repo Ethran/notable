@@ -91,6 +91,8 @@ or one with a cover, is shown page by page.
 - **Focus.** One page has it: the one at the middle of the view, once the view rests
   (`PageView.focusCentrePage`). `openPage`, the viewport and page commands are that
   page's. Nothing on the screen moves with the focus.
+- **Tools.** Erasers, lasso and selection take what is drawn on the screen and ask `PageView.shownPages` for the pages
+  under it. A stroke belongs to the page it begins on, an image to the page its top is on; `History` puts each there.
 - **Changes to the notebook.** The strip follows pages that are added, deleted, moved or changed elsewhere, by QuickNav or a
   sync (`StripSession.changes`). The view stays where it is; if the page in focus is gone, it goes to the nearest one.
   The button under the last page (`AddPageButton`) is the only way to add one at the end.

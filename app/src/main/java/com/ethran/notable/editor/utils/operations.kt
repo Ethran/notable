@@ -7,13 +7,22 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Region
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.unit.IntRect
 import androidx.core.graphics.toRegion
 import com.ethran.notable.data.PageContent
 import com.ethran.notable.data.db.Image
 import com.ethran.notable.data.db.Stroke
 import com.ethran.notable.data.db.StrokePoint
 import com.ethran.notable.data.model.SimplePointF
+import kotlin.math.ceil
+import kotlin.math.floor
 
+
+/** The smallest area that holds [track]. */
+fun trackBounds(track: List<SimplePointF>): IntRect = IntRect(
+    floor(track.minOf { it.x }).toInt(), floor(track.minOf { it.y }).toInt(),
+    ceil(track.maxOf { it.x }).toInt(), ceil(track.maxOf { it.y }).toInt(),
+)
 
 fun pointsToPath(points: List<SimplePointF>): Path {
     val path = Path()

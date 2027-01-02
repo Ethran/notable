@@ -39,8 +39,11 @@ internal class StripRenderer(
     private val log = ShipBook.getLogger("StripRenderer")
     private val previewPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
-    /** Draws [screenArea] of [strip] into [canvas], which is scaled by the view's zoom. Returns what went wrong, or null. */
-    fun draw(canvas: Canvas, screenArea: Rect, strip: StripToDraw): DomainError? {
+    /**
+     * Draws [screenArea] of [strip] without the ink in [liftedIds] into [canvas], which is scaled by the view's zoom.
+     * Returns what went wrong, or null.
+     */
+    fun draw(canvas: Canvas, screenArea: Rect, strip: StripToDraw, liftedIds: Set<String>): DomainError? {
         val zoom = strip.view.viewport.zoom
         var error: DomainError? = null
         // In screen pixels, as the pages' places on the screen are.
@@ -49,7 +52,7 @@ internal class StripRenderer(
                 drawDesk(this, screenArea, strip.view.origin)
                 drawPaper(this, screenArea, strip)
                 error = try {
-                    drawInk(this, strip.loadedPages.mapNotNull { inkOf(it, strip.view, screenArea) })
+                    drawInk(this, strip.loadedPages.mapNotNull { inkOf(it, strip.view, screenArea, liftedIds) })
                 } catch (e: Exception) {
                     log.e("Drawing the strokes and images of the strip failed", e)
                     DomainError.DrawingError("Strokes and images failed: ${e.message ?: e}")
@@ -82,8 +85,8 @@ internal class StripRenderer(
     /** The [content] of a page at [viewport], to be drawn in [area] of the screen. */
     private class PageInk(val content: PageContent, val viewport: PageViewport, val area: Rect)
 
-    /** What [drawn] shows in [screenArea], or null if that is nothing. */
-    private fun inkOf(drawn: DrawnPage, view: StripViewport, screenArea: Rect): PageInk? {
+    /** What [drawn] shows in [screenArea] without the [liftedIds], or null if it isn't there. */
+    private fun inkOf(drawn: DrawnPage, view: StripViewport, screenArea: Rect, liftedIds: Set<String>): PageInk? {
         val pageId = drawn.page.pageId
         val shown = view.inkArea(checkNotNull(view.layout[pageId])).toAndroidRect()
         if (!shown.intersect(screenArea)) return null
@@ -94,7 +97,7 @@ internal class StripRenderer(
             ceil(shown.right / zoom + scroll.x).toInt(),
             ceil(shown.bottom / zoom + scroll.y).toInt(),
         )
-        return PageInk(pageDataManager.getContent(pageId).inArea(onPage), drawn.viewport, shown)
+        return PageInk(pageDataManager.getContent(pageId).inArea(onPage).without(liftedIds), drawn.viewport, shown)
     }
 
     private fun drawInk(canvas: Canvas, pages: List<PageInk>): DomainError? {

@@ -31,6 +31,7 @@ import com.ethran.notable.editor.drawing.backgroundRenderWidth
 import com.ethran.notable.editor.drawing.contentBounds
 import com.ethran.notable.editor.drawing.stripsAround
 import com.ethran.notable.editor.notebook.NotebookStrip
+import com.ethran.notable.editor.notebook.ShownPages
 import com.ethran.notable.editor.notebook.StripSession
 import com.ethran.notable.editor.notebook.StripViewport
 import com.ethran.notable.ui.SnackConf
@@ -224,6 +225,9 @@ class PageView(
     /** Whether the shown page's strokes and images are loaded. */
     val isPageDataLoaded: Boolean
         get() = pageDataManager.validatePageDataLoaded(currentPageId)
+
+    // Pages of the strip with edits that [onPageLeft] hasn't heard of.
+    private val editedInStrip = HashSet<String>()
 
     private val pageReadyFlow = MutableStateFlow(false)
 
@@ -543,6 +547,10 @@ class PageView(
         if (redrawPages(setOf(pageId))) coroutineScope.launch { CanvasEventBus.refreshUi.emit(Unit) }
     }
 
+    /** The page shown, or all pages of the strip, and where: for whoever works on what is under a place of the screen. */
+    val shownPages: ShownPages
+        get() = viewportController.stripAt()?.let(::ShownPages) ?: ShownPages(currentPageId, viewport.value)
+
     /** Whether the view shows [pageId]: by itself, or as a page of the strip, on the screen or not. */
     fun shows(pageId: String): Boolean = stripSession.strip?.contains(pageId) ?: (pageId == currentPageId)
 
@@ -567,19 +575,26 @@ class PageView(
                 viewportController.stripAt()?.let(stripSession::onViewMoved)
             }
             redrawExchangedPages(drawn)
+            leaveEditedInStrip()
             onFocusMoved(PageRequest(shownRequests.value, centre.pageId))
         }
         recordPosition(currentPageId, viewport.value)
     }
 
     /**
-     * Takes leave of the page shown by itself, if there is one: its bitmap goes on the shelf. Under [pageLock]; the
-     * page's lease is still to be closed.
+     * Takes leave of the page shown by itself, if there is one: its bitmap goes on the shelf. Or of the pages edited in
+     * the strip. Under [pageLock]; the page's lease is still to be closed.
      */
     private fun leaveShown() {
+        leaveEditedInStrip()
         val shown = lease ?: return
         pageDataManager.onExit(shown.pageId, screen.bitmap, screen.bitmapViewport, screen.background)
         onPageLeft(shown.pageId)
+    }
+
+    private fun leaveEditedInStrip() {
+        editedInStrip.forEach(onPageLeft)
+        editedInStrip.clear()
     }
 
     /** A new bitmap of the view's size showing [page] at [viewport] ([FirstPaint.drawFirst]). */
@@ -701,14 +716,17 @@ class PageView(
     @MainThread
     fun applyEdit(edit: PageEdit): PageEdit {
         checkMainThread("PageView.edit")
-        return pageDataManager.applyEdit(edit).also { updateContentHeight() }
+        val applied = pageDataManager.applyEdit(edit)
+        if (stripSession.strip != null) editedInStrip += applied.pageIds
+        updateContentHeight()
+        return applied
     }
 
-    /** Draws the page anew where [edit] changed it. Returns that area of the screen, to post it. */
+    /** Draws the pages anew where [edit] changed them. Returns that area of the screen, to post it. */
     @IgnorableReturnValue
     @MainThread
     fun drawEdit(edit: PageEdit): Rect =
-        toScreenCoordinates(contentBounds(edit.removed + edit.added)).also { drawAreaScreenCoordinates(it) }
+        shownPages.screenAreaOf(edit.removed + edit.added).also { drawAreaScreenCoordinates(it) }
 
     // Measured and published in one step, so a measurement never overwrites a newer one.
     private fun updateContentHeight() {

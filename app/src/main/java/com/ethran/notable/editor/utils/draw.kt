@@ -15,8 +15,9 @@ private val log = ShipBook.getLogger("draw")
 /**
  * Adds a stroke through [touchPoints] to [pageId], the page the pen went down on, through [history],
  * which draws it.
- * [touchPoints] are in page coordinates. Returns the screen area of its ink, or null if another
- * page is shown by now, which adds nothing, or if drawing failed. Both cases are logged here.
+ * [touchPoints] are in that page's coordinates; in a strip the stroke goes to the page it begins on.
+ * Returns the screen area of its ink, or null if [pageId] isn't shown any more, which adds nothing, or
+ * if drawing failed. Both cases are logged here.
  */
 fun handleDraw(
     page: PageView,
@@ -27,7 +28,7 @@ fun handleDraw(
     pen: Pen,
     touchPoints: List<StrokePoint>
 ): Rect? {
-    if (pageId != page.currentPageId) {
+    if (!page.shows(pageId)) {
         log.i("Handle Draw: page $pageId is no longer shown, stroke dropped")
         return null
     }
