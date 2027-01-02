@@ -525,11 +525,11 @@ class PageView(
         }
     }
 
-    /** Makes [edit] on the page shown, without drawing it. Returns it as applied ([PageDataManager.applyEdit]). */
+    /** Makes [edit] on its pages, without drawing it. Returns it as applied ([PageDataManager.applyEdit]). */
     @MainThread
     fun applyEdit(edit: PageEdit): PageEdit {
         checkMainThread("PageView.edit")
-        return pageDataManager.applyEdit(currentPageId, edit).also { updateContentHeight() }
+        return pageDataManager.applyEdit(edit).also { updateContentHeight() }
     }
 
     /** Draws the page anew where [edit] changed it. Returns that area of the screen, to post it. */

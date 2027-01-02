@@ -15,7 +15,7 @@ com.ethran.notable/
     - events/ — `AppEvent` and `AppEventBus`: domain events turned into snacks by the UI (see `docs/snacks.md`).
     - model/ — Common data types (BackgroundType, SimplePointF, SheetSize, PageFormat, FitMode).
     - AppRepository.kt — Main entry point for data operations, coordinating multiple repositories.
-    - PageContent.kt — Strokes and images together (`PageContent`), and a change of them (`PageEdit`).
+    - PageContent.kt — Strokes and images of one or more pages (`PageContent`), and a change of them (`PageEdit`).
     - CachedBackground.kt — A background bitmap shared by pages that use the same file and PDF page.
     - PageDataManager.kt — In-memory page content (strokes, images, backgrounds) by page id: loading, held pages, unsaved edits.
     - PageCache.kt — Cache sizing and eviction policy for PageDataManager.

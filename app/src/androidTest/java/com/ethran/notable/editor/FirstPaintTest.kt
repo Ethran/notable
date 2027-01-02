@@ -92,7 +92,7 @@ class FirstPaintTest {
 
         // The harness's saver is not started, so the edit stays unsaved until saveAll below.
         data.pageDataManager.requestPageLoadJoin(page.id)
-        data.pageDataManager.add(page.id, testStroke(page.id))
+        data.pageDataManager.add(testStroke(page.id))
         // As PageView reads them: the unsaved state, then the record, before the save commits.
         val edited = data.pageDataManager.hasUnsavedEdits(page.id)
         val record = checkNotNull(data.pageDataManager.getPageRecord(page.id))

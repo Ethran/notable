@@ -79,9 +79,9 @@ internal class PageDataTestHarness(context: Context) {
     @Volatile
     var beforePageRecordRead: suspend (pageId: String) -> Unit = {}
 
-    /** Runs before strokes are written to the database. */
+    /** Runs before strokes are written to the database. The write fails if it throws. */
     @Volatile
-    var beforeStrokeWrite: suspend () -> Unit = {}
+    var beforeStrokeWrite: suspend (strokes: List<Stroke>) -> Unit = {}
 
     private val pageDao = object : PageDao by db.pageDao() {
         override suspend fun getPageWithDataById(pageId: String): PageWithData? {
@@ -96,7 +96,7 @@ internal class PageDataTestHarness(context: Context) {
     }
     private val strokeDao = object : StrokeDao by db.strokeDao() {
         override suspend fun upsert(strokes: List<Stroke>) {
-            beforeStrokeWrite()
+            beforeStrokeWrite(strokes)
             db.strokeDao().upsert(strokes)
         }
     }
@@ -120,15 +120,12 @@ internal class PageDataTestHarness(context: Context) {
     fun close() = db.close()
 }
 
-/** Edits as the editor makes them. */
-internal fun PageDataManager.add(pageId: String, vararg strokes: Stroke) =
-    applyEdit(pageId, PageEdit(added = PageContent(strokes.asList())))
+/** Edits as the editor makes them, each stroke on the page it names. */
+internal fun PageDataManager.add(vararg strokes: Stroke) = applyEdit(PageEdit(added = PageContent(strokes.asList())))
 
-internal fun PageDataManager.remove(pageId: String, vararg strokes: Stroke) =
-    applyEdit(pageId, PageEdit(removed = PageContent(strokes.asList())))
+internal fun PageDataManager.remove(vararg strokes: Stroke) = applyEdit(PageEdit(removed = PageContent(strokes.asList())))
 
-internal fun PageDataManager.move(pageId: String, from: Stroke, to: Stroke) =
-    applyEdit(pageId, PageEdit(removed = PageContent(listOf(from)), added = PageContent(listOf(to))))
+internal fun PageDataManager.move(from: Stroke, to: Stroke) = applyEdit(PageEdit(PageContent(listOf(from)), PageContent(listOf(to))))
 
 /** What identifies a stroke's stored state: its id, page and geometry. */
 internal data class StrokeRow(
